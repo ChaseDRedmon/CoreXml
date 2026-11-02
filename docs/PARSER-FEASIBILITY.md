@@ -4,7 +4,36 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 No replacement parser was adopted; the runtime library is unchanged.
 
-## Reproduce the experiment
+## Follow-up: controlled adaptation milestone1
+
+Implemented an isolated [experimental input/DTD slice](../experiments/System.Text.Xml.Reader/PROVENANCE.md):
+- Incremental caller-owned decoded TextReader input with bounded root buffering and a one-excess-character
+  quota probe; no Stream decoder or XML encoding switching.
+- Explicit entity frames/end boundaries, parent-state restoration, logical recursion checks and eager
+  atomic charging of replacement syntax against both document/entity limits.
+- Local structured failures using public framework XmlException, terminal fault cleanup, source-callback
+  reentrancy rejection and unconditional external denial without resolver/URI I/O.
+- A runnable internal-subset lexical consumer: quoted internal ENTITY declarations and top-level references
+  to already declared parameter entities; first declaration wins. ASCII NCName namespace-aware profile,
+  character-checked values, explicit exclusions—NOT the full DTD grammar.
+
+**Gate:188 tests passed (62 new candidate cases); separate Release solution build0 warnings/errors.**
+Independent correctness/security reviews completed; the new assembly has internal types only, is nonpackable
+and is referenced only by tests. No public framework XML types or full internal adapter with stub callbacks
+were imported. Adapted state/accounting concepts retain upstream MIT attribution/notice and a change log.
+
+[Retained evidence](evidence/controlled-reader-summary.json) distinguishes this compilable component from
+the unchanged four-file seed, which still fails with736 errors.
+Production reader factories and AllowDtd=true behavior remain native and unchanged:
+overlaid corpus **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1, identical per-case results.
+The candidate is not exposed as a full XmlReader, document parser, DOM adapter or conformance profile.
+
+Next bounded adaptation: implement EntityValue reference/parameter-entity rules and comment/PI callbacks
+over the input boundary; then the nonvalidating DTD model/ATTLIST normalization/defaults and full reader events.
+Stream decoding, Fifth Edition names and remaining syntax/security gates stay open.
+Do not wire this limited slice into production or silently delegate its unsupported syntax to a second parser.
+
+## Original unchanged-seed experiment (historical)
 
 From the repository with SDK10.0.300 and its Microsoft.NETCore.App.Ref10.0.8 pack installed:
 
@@ -98,7 +127,7 @@ Reject the unchanged four-file drop-in route. Retain the public XmlReader factor
 isolated candidate, rather than shadowing framework public XML types or replacing System.Private.Xml.
 No new native package/dependency or permissive fallback is selected.
 
-Next bounded task: port the necessary private reader/DTD contracts and synchronous helpers, replace
+Original next task (partially delivered by milestone1 above): port the necessary private reader/DTD contracts and synchronous helpers, replace
 internal base/settings/exception plumbing with explicit local state and public XmlException diagnostics,
 and record every adaptation plus notices. A DTD-prohibited compile milestone may precede DTD support,
 but MUST NOT replace today's AllowDtd=true behavior or count as that profile's implementation.

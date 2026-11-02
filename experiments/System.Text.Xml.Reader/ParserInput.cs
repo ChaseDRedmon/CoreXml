@@ -1,0 +1,202 @@
+// Portions adapted from .NET runtime. Licensed under the MIT license.
+// See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace System.Text.Xml.Experimental.Reader;
+
+// Controlled adaptation of ParsingState, ReadData, PushInternalEntity and quota accounting.
+// This is decoded input machinery, NOT an XmlReader, decoder, or complete DTD parser.
+internal sealed class ParserInput : IDisposable
+{
+    private sealed class Frame
+    {
+        internal ReadOnlyMemory<char> Buffer;
+        internal int Position;
+        internal int Length => Buffer.Length;
+        internal bool SourceExhausted, PreviousCr, EolNormalized;
+        internal required SourceLocation Location;
+        internal EntityDefinition? Entity;
+    }
+
+    private readonly TextReader _source;
+    private readonly char[] _readBuffer;
+    private readonly Stack<Frame> _parents = new();
+    private readonly HashSet<(string Name, bool IsParameter)> _activeEntities = new();
+    private readonly int _entityDepthLimit;
+    private Frame? _current;
+    private SourceLocation _lastLocation;
+    private long _nextEntityId;
+    private bool _readingSource;
+
+    internal ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
+        long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "")
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(baseUri);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(entityDepthLimit);
+        if (bufferSize is < 1 or > 65536) throw new ArgumentOutOfRangeException(nameof(bufferSize));
+        _source = source;
+        _readBuffer = new char[bufferSize];
+        _entityDepthLimit = entityDepthLimit;
+        Budget = new CharacterBudget(documentLimit, entityLimit);
+        _current = new Frame { Location = new(baseUri, 1, 1, 0) };
+    }
+
+    internal CharacterBudget Budget { get; }
+    internal ParserInputState State { get; private set; }
+    internal SourceLocation Location => _current?.Location ?? _lastLocation;
+    internal bool InEntity => _current?.Entity is not null;
+    internal int EntityDepth => _parents.Count;
+    internal bool SourceExhausted => _current?.SourceExhausted ?? true;
+    internal bool EolNormalized => _current?.EolNormalized ?? false;
+    internal int BufferedCharacters => _current is null ? 0 : _current.Length - _current.Position;
+
+    internal int Peek()
+    {
+        RejectReentrancy();
+        if (State is ParserInputState.Error or ParserInputState.Closed or ParserInputState.EndOfInput) return -1;
+        try
+        {
+            var frame = _current!;
+            if (frame.Position < frame.Length) return frame.Buffer.Span[frame.Position];
+            if (!frame.SourceExhausted)
+            {
+                // Admit at most one excess character to distinguish exact-limit EOF from over-limit input.
+                int request = Budget.RemainingDocument >= _readBuffer.Length
+                    ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
+                int count;
+                _readingSource = true;
+                try { count = _source.Read(_readBuffer, 0, request); }
+                finally { _readingSource = false; }
+                if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
+                    Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
+                if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
+                if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
+                frame.Position = 0;
+                frame.Buffer = _readBuffer.AsMemory(0, count);
+                frame.SourceExhausted = count == 0;
+                if (count > 0) return frame.Buffer.Span[0];
+            }
+            // Entity exhaustion is observable; only PopEntity may restore the suspended parent.
+            if (!InEntity) State = ParserInputState.EndOfInput;
+            return -1;
+        }
+        catch
+        {
+            Fault();
+            throw;
+        }
+    }
+
+    internal int Read()
+    {
+        int value = Peek();
+        if (value < 0) return value;
+        var frame = _current!;
+        var location = frame.Location;
+        char ch = (char)value;
+        try
+        {
+            int line = location.Line, column = location.Column;
+            if (ch == '\r' || (ch == '\n' && !frame.PreviousCr)) { line = checked(line + 1); column = 1; }
+            else if (ch != '\n') column = checked(column + 1);
+            frame.Position++;
+            frame.PreviousCr = ch == '\r';
+            frame.Location = location with { Line = line, Column = column };
+            return value;
+        }
+        catch (OverflowException error)
+        {
+            Throw(ParserErrorCode.LocationLimit, "XML line/column counter exceeds the supported range.", error);
+            return -1;
+        }
+    }
+
+    internal void PushEntity(EntityDefinition entity)
+    {
+        RequireActive();
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(entity.Name);
+        ArgumentNullException.ThrowIfNull(entity.Text);
+        ArgumentNullException.ThrowIfNull(entity.BaseUri);
+        if (entity.Line <= 0 || entity.Column <= 0) throw new ArgumentOutOfRangeException(nameof(entity));
+        if (_activeEntities.Contains((entity.Name, entity.IsParameter)))
+            Throw(ParserErrorCode.RecursiveEntity, $"Recursive entity '{entity.Name}'.");
+        if (_parents.Count >= _entityDepthLimit)
+            Throw(ParserErrorCode.EntityNestingLimit, "XML entity nesting limit exceeded.");
+        if (_nextEntityId == long.MaxValue)
+            Throw(ParserErrorCode.EntityNestingLimit, "XML entity invocation identifier limit exceeded.");
+        if (!Budget.TryCharge(entity.Text.Length, true, out var error))
+            Throw(error, error == ParserErrorCode.DocumentLimit ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded.");
+
+        // Charge the entire replacement before publishing the frame, even when it is empty.
+        var next = new Frame
+        {
+            Buffer = entity.Text.AsMemory(), SourceExhausted = true,
+            Entity = entity, EolNormalized = true,
+            Location = new(entity.BaseUri, entity.Line, entity.Column, ++_nextEntityId)
+        };
+        _parents.Push(_current!);
+        _activeEntities.Add((entity.Name, entity.IsParameter));
+        _current = next;
+    }
+
+    internal void PopEntity()
+    {
+        RequireActive();
+        if (!InEntity || _current!.Position != _current.Length)
+            throw new InvalidOperationException("Only a completely consumed entity may be popped.");
+        _activeEntities.Remove((_current.Entity!.Name, _current.Entity.IsParameter));
+        _current = _parents.Pop();
+    }
+
+    [DoesNotReturn]
+    internal void RejectExternal() => Throw(ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
+
+    [DoesNotReturn]
+    internal void Throw(ParserErrorCode code, string message, Exception? inner = null)
+    {
+        var error = new ParserFailure(code, message, Location, inner);
+        Fault();
+        throw error;
+    }
+
+    [DoesNotReturn]
+    internal void Unsupported(string message)
+    {
+        Fault();
+        throw new NotSupportedException(message);
+    }
+
+    private void RejectReentrancy()
+    {
+        if (_readingSource) Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
+    }
+
+    private void RequireActive()
+    {
+        RejectReentrancy();
+        if (State != ParserInputState.Active) throw new InvalidOperationException("Parser input is not active.");
+    }
+
+    private void Fault()
+    {
+        _lastLocation = Location;
+        _current = null;
+        _parents.Clear();
+        _activeEntities.Clear();
+        if (State != ParserInputState.Closed) State = ParserInputState.Error;
+    }
+
+    public void Dispose()
+    {
+        RejectReentrancy();
+        _lastLocation = Location;
+        _current = null;
+        _parents.Clear();
+        _activeEntities.Clear();
+        State = ParserInputState.Closed;
+        // Caller owns the TextReader. No Dispose/Close or URI/resolver access here.
+    }
+}

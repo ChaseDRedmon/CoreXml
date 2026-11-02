@@ -1,0 +1,96 @@
+{
+  "BaselineCommit": "164fabffcb407119f5c4c7606c1d36e935409096",
+  "Scope": "Isolated decoded TextReader input/entity-budget boundary and narrow internal-DTD lexical consumer; not a complete XmlReader/Stream decoder/DTD parser.",
+  "Runtime": "10.0.8",
+  "SDK": "10.0.300",
+  "CandidateAssembly": "System.Text.Xml.Reader.Experimental",
+  "ProductionReaderWired": false,
+  "PublicCandidateTypes": 0,
+  "Packable": false,
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "b7a4a00ce65abd566811563fdcef98c4ebfed0c0094183c37d9b4fb6f4ab6fdf"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "718ec0b13a48f646ca1894d72eda93a00e21a16efb2f34fc89d725066a1d3c3b"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "b7f0c2a3c741304da56d18486649fa03aa3dc5f9873ef78fa4f5a360232da122"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "270e8431ba402af86eb8cea3639fe64318061909f97f935c755386f6f4faada0"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "1c610ce94bfe10f52114d18e77338b635104054cd5dfe053950de1db5b5d50e2"
+    }
+  ],
+  "Tests": {
+    "TotalPassed": 188,
+    "CandidatePassed": 62,
+    "Failed": 0,
+    "Skipped": 0,
+    "Trx": "artifacts/test-results/controlled-reader-final.trx"
+  },
+  "SeparateReleaseBuild": {
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "Log": "artifacts/controlled-reader-build.log"
+  },
+  "CandidateChecks": [
+    "overflow-safe atomic document/entity quotas",
+    "eager nested/repeated replacement accounting including syntax",
+    "bounded admission and at most one excess source character",
+    "explicit entity EOF and parent state/line/CR restoration",
+    "logical identity cycles and independent entity depth",
+    "no cross-frame token/literal/surrogate completion",
+    "terminal source/quota/unsupported/external faults and non-owning close",
+    "read/push/pop/dispose reentrancy, including swallowed callback failures",
+    "supported entity-declaration lexical fixture compared with native content across five buffer sizes",
+    "namespace-aware ASCII NCNames and XML-character-checked literals",
+    "first declaration wins, kind separation, value origins and read-only output",
+    "internal-only assembly/public framework XmlException/no production dependency"
+  ],
+  "ProductionCorpus": {
+    "Counts": {
+      "pass": 1398,
+      "fail": 320,
+      "not-run": 867,
+      "harness-error": 0
+    },
+    "ExitCode": 1,
+    "AllCaseResultsUnchanged": true,
+    "Report": "artifacts/conformance-controlled-reader.json"
+  },
+  "UnchangedSeedAudit": {
+    "EmitSuccess": false,
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "JsonIdentical": true,
+    "Report": "artifacts/parser-audit-controlled-reader.json"
+  },
+  "Review": "Independent read-only source/security review, focused re-review and final source/test/evidence review; no remaining material findings in declared scope.",
+  "Limitations": [
+    "No full DTD grammar, EntityValue references, comments/PIs, ATTLIST/default normalization, notation/content models or XML5 names.",
+    "No Stream decoder, full XmlReader events, production factory/converter/DOM integration or async.",
+    "No candidate W3C/fuzz/full-spec/performance/NativeAOT certification.",
+    "Single-owner synchronous use; not concurrently thread-safe.",
+    "No separate Peek reentrancy, line-overflow or lone-CR-normalization cases; related read/column/CRLF paths tested.",
+    "Bounded MIT provenance review, not legal assurance for a future full fork."
+  ]
+}
