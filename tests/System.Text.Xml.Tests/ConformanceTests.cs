@@ -85,6 +85,24 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public void Public_reader_boundary_preserves_internal_dtd_defaults_and_expansion_in_both_native_doms()
+    {
+        const string xml = "<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ATTLIST r a NMTOKENS '  foo   bar  '><!ENTITY e 'content'>]><r>&e;</r>";
+        using var first = new StringReader(xml);
+        using var linqReader = new XmlSerializerOptions { AllowDtd = true }.CreateReader(first);
+        var linq = XDocument.Load(linqReader);
+        Assert.Equal("foo bar", linq.Root!.Attribute("a")!.Value);
+        Assert.Equal("content", linq.Root.Value);
+
+        using var second = new StringReader(xml);
+        using var domReader = new XmlSerializerOptions { AllowDtd = true }.CreateReader(second);
+        var dom = new XmlDocument();
+        dom.Load(domReader);
+        Assert.Equal("foo bar", dom.DocumentElement!.GetAttribute("a"));
+        Assert.Equal("content", dom.DocumentElement.InnerText);
+    }
+
+    [Fact]
     public void Reader_interoperates_with_native_dom_without_reimplementing_xml_nodes()
     {
         using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");

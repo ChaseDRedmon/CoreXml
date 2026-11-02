@@ -51,6 +51,10 @@ No category or expected result was changed to suppress a failure.
 
 ## Parser direction and remaining decision gate
 
+Follow-up: [the reproducible feasibility audit](PARSER-FEASIBILITY.md) confirms that the unchanged
+four-file seed cannot compile against public System.Xml references. It also measures writer/metadata
+name limitations; no replacement was adopted. The initial direction below is historical context.
+
 Pinned .NET10 source confirms that reader implementation is internal sealed:
 [XmlTextReaderImpl](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs).
 Its declaration parser tests StartsWith("1.0") around line3784; document/DTD name predicates consult

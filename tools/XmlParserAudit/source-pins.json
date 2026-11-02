@@ -1,0 +1,33 @@
+{
+  "Revision": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+  "Files": [
+    {
+      "Path": "LICENSE.TXT",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "THIRD-PARTY-NOTICES.TXT",
+      "Sha256": "66f1d4e44973185519bb4aa8a9718eb22fc7af2cc532e3ae9cfc4c127ee7fc54"
+    },
+    {
+      "Path": "src/libraries/System.Private.Xml/src/System.Private.Xml.csproj",
+      "Sha256": "d33e5d48763d9731c7b4a9820332531d4cddd8ccb0adf37ea042b0213e68c995"
+    },
+    {
+      "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+      "Sha256": "5766642f85ee315ab84d36552b5184fe5c5d2b85411a27575fda6aae4df4d3f1"
+    },
+    {
+      "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImplHelpers.cs",
+      "Sha256": "57eb268fb6c17e9cedbdbba476173783d88742e89b8c2f56ef03e45703c4b9c3"
+    },
+    {
+      "Path": "src/libraries/System.Private.Xml/src/System/Xml/Schema/DtdParser.cs",
+      "Sha256": "5cc771d9e587680eb9ef9aa699b28459636e4da73dc702f76cf5b46f8b9424e8"
+    },
+    {
+      "Path": "src/libraries/System.Private.Xml/src/System/Xml/XmlCharType.cs",
+      "Sha256": "2512b0ea522485ed3e455de1239ed6c4fd2c85cb41f423600f2b323cb25dd4dd"
+    }
+  ]
+}
