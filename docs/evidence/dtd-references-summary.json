@@ -1,0 +1,116 @@
+{
+  "BaselineCommit": "e6420e3e36a44ccb99d494936d9e016f80600f2a",
+  "Scope": "Isolated EntityValue CharRef/general-reference handling, all-internal PE rules and guarded comment/PI callbacks, not a complete DTD/XmlReader implementation.",
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "b7a4a00ce65abd566811563fdcef98c4ebfed0c0094183c37d9b4fb6f4ab6fdf"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "7d42ac739862d87e97e3be3a57c000696eab1737ee32b180f557a0d0921107b8"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "2257cca9ac1e10560754ab0c2bd05647b7b7069ba8a1626921cbc98781efd603"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "e9edfccf92508845fbe10c569881354fd005c48ee9a86b33f53f4327b110a177"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "fe269613c638c5d4d8015986b77d86b2b12d08f231b3f703b13810d652ca6985"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "3212d45f563ba2846b711465160eba2490540ecc01690c4795e50ba39d26e991"
+    }
+  ],
+  "Tests": {
+    "TotalPassed": 278,
+    "CandidatePassed": 152,
+    "Failed": 0,
+    "Skipped": 0,
+    "Added": 94,
+    "RetiredUnsupportedCases": [
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<!--comment-->\")",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<!ENTITY n '%p;'>\")",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<!ENTITY n 'a&amp;b'>\")",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<?pi data?>\")"
+    ],
+    "NetIncrease": 90,
+    "Trx": "artifacts/test-results/dtd-references.trx",
+    "Log": "artifacts/dtd-references-tests.log"
+  },
+  "SeparateReleaseBuild": {
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "Log": "artifacts/dtd-references-build.log"
+  },
+  "VerifiedBehavior": [
+    "CharRefs decode once, exact decimal/hex syntax, Unicode/XML scalar checks and overflow rejection",
+    "general/predefined/forward references bypassed rather than expanded",
+    "source CR/CRLF normalizes, CharRef-produced CR survives already-normalized internal PE use",
+    "declaration-internal PEs fail even in internal PE-generated declarations",
+    "top-level complete-token boundaries provide separating semantics without charging padding",
+    "empty/nested/adjacent/repeated PEs and actual direct/indirect recursion",
+    "actual PE entity-quota boundary rejects entire replacement before callbacks",
+    "shared value/comment/PI XML character and surrogate checks; no parent frame completion",
+    "comment/PI delimiter checks, ASCII namespaceNCNames, reserved xml targets, literal references",
+    "both markup callback kinds emit only completed tokens, preserve location/exception identity and stream prefixes",
+    "source and markup callback peek/read/push/pop/close/nested-dispatch reentrancy rejects propagated/swallowed errors",
+    "root buffer sizes1/2/3/7/64 native markup event fixture; four separate native entity-content fixtures"
+  ],
+  "ProductionCorpus": {
+    "Counts": {
+      "pass": 1398,
+      "fail": 320,
+      "not-run": 867,
+      "harness-error": 0
+    },
+    "ExitCode": 1,
+    "JsonIdenticalToPrevious": true,
+    "All2585CaseResultsUnchanged": true,
+    "RootManifestSha256": "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52",
+    "Report": "artifacts/conformance-dtd-references.json"
+  },
+  "UnchangedSeedAudit": {
+    "EmitSuccess": false,
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "JsonIdenticalToOriginal": true,
+    "Report": "artifacts/parser-audit-dtd-references.json"
+  },
+  "Review": "Read-only normative/upstream research, independent source/security approval before acceptance changes, source/test approval before execution; final claims review retained in issue checkpoint.",
+  "Isolation": {
+    "ProductionReaderWired": false,
+    "PublicCandidateTypes": 0,
+    "Packable": false,
+    "NewDependencies": []
+  },
+  "Limitations": [
+    "ASCII name profile only; no full DTD model/ATTLIST/defaults/content models/notations.",
+    "General references stored, not a document-content general-entity expansion engine.",
+    "Missing PEs remain strict profile errors, not complete nonvalidating validity classification.",
+    "No standalone/declaration-origin constraints, external-PE contexts, Stream decoding, full reader events, async or production integration.",
+    "Native comparisons cover lexical fixtures, not whole-document/differential corpus certification.",
+    "Actual PE lexer tests cover entity quota; input-level tests cover document/depth policy without a new lexer-level boundary test.",
+    "Line-counter overflow has no dedicated case; column overflow tested.",
+    "No candidate W3C profile, fuzz campaign, performance or NativeAOT certification.",
+    "Optional callbacks stream values and discard unhandled markup; no public XmlReader event-contract claim."
+  ]
+}

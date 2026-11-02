@@ -4,7 +4,36 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 No replacement parser was adopted; the runtime library is unchanged.
 
-## Follow-up: controlled adaptation milestone1
+## Follow-up: controlled adaptation milestone2 — EntityValue and markup
+
+Extended the isolated [candidate](../experiments/System.Text.Xml.Reader/PROVENANCE.md), without changing
+production reader factories:
+- Decimal/hexadecimal CharRefs decode once with overflow/scalar checks; general references are retained
+  verbatim, including predefined/forward references. Source CR/CRLF normalization remains distinct
+  from CharRef-produced CR, including when declarations/comments/PIs are supplied by internal PEs.
+- Internal-subset declarations reject PE references per XML §2.8, including declarations in internal
+  PE frames. Top-level boundaries provide §4.4.8 separation for supported complete tokens without
+  allocating/charging padding. Empty/nested/reused/adjacent PEs use existing budgets and cycle checks.
+- Comments and PIs have real scanners, delimiter/character checks and optional callbacks after completion.
+  PI targets follow the namespace-aware ASCII profile and reject case-insensitive xml.
+  Apparent references are literal in comment/PI data. Source and markup callbacks share fail-closed
+  reentrancy handling; ordinary callback exceptions are preserved. Events identify the opening '<'.
+
+**Gate:278 tests passed (152 candidate cases); separate Release solution build0 warnings/errors.**
+94 cases added and four obsolete unsupported expectations retired (net+90); percent references inside
+values now have explicit malformed classification, not an unsupported-feature exemption.
+Independent source/security and acceptance reviews found no material findings in this scope.
+[Retained evidence](evidence/dtd-references-summary.json) records hashes, outcomes and limitations.
+Production corpus remains **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1, all2585 results
+identical; the unchanged-seed audit still fails with736 errors/12 warnings/9 hidden diagnostics.
+
+This is not a full DTD or document reader, general-entity expansion engine, Stream decoder or new W3C
+profile. Missing PEs remain strict profile errors; standalone/origin/validity distinctions are unimplemented.
+Next bounded adaptation: nonvalidating DTD model with declaration-origin metadata and ATTLIST
+type/default normalization, before full reader events, Stream decoding and production integration gates.
+Do not infer general conformance, performance or AOT safety from these lexical tests.
+
+## Historical follow-up: controlled adaptation milestone1
 
 Implemented an isolated [experimental input/DTD slice](../experiments/System.Text.Xml.Reader/PROVENANCE.md):
 - Incremental caller-owned decoded TextReader input with bounded root buffering and a one-excess-character
@@ -28,8 +57,8 @@ Production reader factories and AllowDtd=true behavior remain native and unchang
 overlaid corpus **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1, identical per-case results.
 The candidate is not exposed as a full XmlReader, document parser, DOM adapter or conformance profile.
 
-Next bounded adaptation: implement EntityValue reference/parameter-entity rules and comment/PI callbacks
-over the input boundary; then the nonvalidating DTD model/ATTLIST normalization/defaults and full reader events.
+The original next task (EntityValue rules and comment/PI callbacks) is delivered by milestone2 above.
+The nonvalidating DTD model/ATTLIST normalization/defaults and full reader events remain pending.
 Stream decoding, Fifth Edition names and remaining syntax/security gates stay open.
 Do not wire this limited slice into production or silently delegate its unsupported syntax to a second parser.
 
@@ -127,7 +156,7 @@ Reject the unchanged four-file drop-in route. Retain the public XmlReader factor
 isolated candidate, rather than shadowing framework public XML types or replacing System.Private.Xml.
 No new native package/dependency or permissive fallback is selected.
 
-Original next task (partially delivered by milestone1 above): port the necessary private reader/DTD contracts and synchronous helpers, replace
+Original next task (partially delivered by milestones1–2 above): port the necessary private reader/DTD contracts and synchronous helpers, replace
 internal base/settings/exception plumbing with explicit local state and public XmlException diagnostics,
 and record every adaptation plus notices. A DTD-prohibited compile milestone may precede DTD support,
 but MUST NOT replace today's AllowDtd=true behavior or count as that profile's implementation.

@@ -3,7 +3,38 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
-## Checkpoint4: controlled decoded-input/DTD adaptation
+## Checkpoint5: EntityValue/PE rules and comment/PI callbacks
+
+- Full xUnit gate: **278 passed,0 failed,0 skipped**;152 candidate cases.
+  Compared with checkpoint4,94 added cases and four obsolete unsupported expectations retired (net+90).
+  Separate Release solution build: **0 warnings,0 errors**.
+- Independent source/security review preceded acceptance-test changes; source/test review preceded
+  execution. Editor diagnostics consulted for all changed C# files: hints/style information only,
+  not behavioral proof. No remaining material review findings within declared scope.
+- References: decimal/hex, leading zeros, supplementary/noncharacter XML scalars, invalid/overflow
+  references, semicolon and frame/quote boundaries, general-reference bypass and no same-pass rescanning.
+- Normalization: literal CR/CRLF versus CharRef-produced CR, including already-normalized internal PEs.
+  Entity values, comments and PI data share character/surrogate checks; no cross-frame completion.
+- Real comment/PI values compared with native event tuples across five root buffer sizes; four native
+  entity-content fixtures checked separately. This is not full-grammar/corpus differential validation.
+- Actual PE integration covers empty/nested/adjacent/reused expansions, eager entity-quota rejection,
+  accounting without synthetic padding, cycles, value origins and declaration-internal PE rejection.
+- Source and both markup callback kinds exercise peek/read/push/pop/close/nested callback operations,
+  propagated/swallowed failures, arbitrary exceptions, post-terminator publication and ownership.
+- Production overlaid corpus rerun: **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1.
+  Full report JSON-identical to checkpoint4, all2585 case results retained.
+- Original unchanged-seed audit: **736 errors /12 warnings /9 hidden**, emission unsuccessful/exit1;
+  JSON-identical to original. This is separate from the successful candidate/solution build.
+- Retained artifacts: test-results/dtd-references.trx, dtd-references-tests.log,
+  dtd-references-build.log, conformance-dtd-references.json and parser-audit-dtd-references.json,
+  under gitignored artifacts/. Summary: evidence/dtd-references-summary.json.
+- Limits: no full DTD/model/ATTLIST/defaults, standalone/origin rules, general parsed-entity markup,
+  external contexts, Stream decoding, document events, candidate W3C profile or production wiring.
+  No fuzz/performance/AOT claim. Actual lexer PE document/depth-quota integration remains narrower
+  than the existing input-level policy tests. Line-counter overflow still lacks a dedicated case.
+  No hosted workflow, package publication or paid-resource change.
+
+## Historical checkpoint4: controlled decoded-input/DTD adaptation
 
 - Full xUnit gate: **188 passed,0 failed,0 skipped**;62 new candidate cases. Separate Release solution
   build: **0 warnings,0 errors**. SDK10.0.300 / runtime10.0.8, repository global.json.
