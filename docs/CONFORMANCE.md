@@ -18,6 +18,10 @@ dotnet build System.Text.Xml.slnx -c Release
 mkdir -p artifacts
 dotnet run --project tools/XmlConformance -c Release --no-build -- \
   corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/conformance.json
+# Optional explicit path correction; never modifies downloaded files:
+dotnet run --project tools/XmlConformance -c Release --no-build -- \\
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/conformance-overlay.json \\
+  --overlay tools/XmlConformance/overlays/w3c-20130923-paths.json
 ```
 
 The fetcher refuses existing destinations, verifies the pinned SHA-256, and rejects unsafe archive names,
@@ -42,7 +46,22 @@ Missing/invalid catalog data and missing test files are harness errors, never pa
 Catalog entity resolution is local-file-only, contained beneath the corpus root, with symlinks rejected.
 This assumes trusted, stable local corpus files: it is NOT a race-proof filesystem sandbox.
 
-## Observed results (.NET 10.0.8, Linux x64)
+## Latest results (.NET 10.0.8, Linux x64)
+
+Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.
+Explicit path overlay: **1398 pass / 320 mismatch / 867 not-run / 0 harness-error**.
+Both exit1. Total remains2585. The extra mismatch is a previously inaccessible encoding case.
+
+[Checkpoint2 triage and source citations](CONFORMANCE-TRIAGE.md) explains the four fixed malformed cases,
+seven remaining behavior groups and backend decision gate.
+[Current retained summary](evidence/conformance-step2-summary.json) lists all remaining failed IDs.
+The overlay checks the root catalog SHA-256, requires one matching TESTCASES base, rejects
+unknown/duplicate JSON properties, and confines the replacement to an existing local corpus directory.
+It changes only in-memory xml:base, not inputs/expectations; reports record the correction and affected IDs.
+The hash is not authentication of every included entity file or an arbitrary caller-supplied XDocument;
+trusted, stable corpus files remain required.
+
+## Initial results at cf44593 (historical)
 
 | Outcome | Count |
 |---|---:|
@@ -63,7 +82,7 @@ These are initial harness observations, not 323 independently confirmed new-libr
 Not-run categories: 310 different edition, 274 unsupported version, 265 external-entity,
 9 namespace-disabled, 9 optional-error.
 The 9 harness errors come from upstream xmlconf.xml's eduni/namespaces/misc/ xml:base versus actual
-eduni/misc/ files. No silent path repair was applied.
+eduni/misc/ files. No silent path repair was applied. The later opt-in overlay above resolves these paths explicitly.
 A supplemental run against eduni/misc/ht-bh.xml resolves those files directly:
 **8 pass, 1 mismatch**. It is separate evidence, not added to the primary counts.
 

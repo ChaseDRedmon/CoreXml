@@ -9,7 +9,9 @@ contracts, namespace-aware elements/attributes, text-only contracts, arrays/list
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
-**1,386 passes, 323 mismatches, 867 not-run cases, 9 catalog-path errors**.
+**1,390 passes, 319 mismatches, 867 not-run cases, 9 catalog-path errors** in the raw catalog.
+An explicit path overlay makes all nine missing cases runnable: **1,398 passes, 320 mismatches,
+867 not-run cases, zero harness errors**. Four malformed cases are fixed; full conformance still fails.
 See [conformance](docs/CONFORMANCE.md); this is not a full-spec-conforming release.
 
 ## Build and verify

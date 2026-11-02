@@ -4,9 +4,9 @@ using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
 
-if (args.Length != 2)
+if (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay"))
 {
-    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json>");
+    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json> [--overlay <paths.json>]");
     return 2;
 }
 string manifest = Path.GetFullPath(args[0]);
@@ -21,6 +21,7 @@ var catalogSettings = new XmlReaderSettings
 using var catalogReader = XmlReader.Create(manifest, catalogSettings);
 var catalog = XDocument.Load(catalogReader);
 var cases = Catalog.Validate(catalog);
+var overlay = args.Length == 4 ? CatalogOverlay.Apply(catalog, manifest, args[3]) : null;
 var options = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 };
 var results = new List<CaseResult>();
 foreach (var test in cases)
@@ -34,9 +35,7 @@ foreach (var test in cases)
     if (skipped is not null) { results.Add(new(id, "not-run", skipped, attributes)); continue; }
     try
     {
-        Uri baseUri = new(manifest);
-        foreach (var parent in test.AncestorsAndSelf().Reverse())
-            if (parent.Attribute(XNamespace.Xml + "base") is { } xmlBase) baseUri = new Uri(baseUri, xmlBase.Value);
+        Uri baseUri = Catalog.ResolveBaseUri(manifest, test.AncestorsAndSelf().Reverse());
         string path = LocalCatalogResolver.CheckedPath(root, new Uri(baseUri, Get("URI")));
         using var input = File.OpenRead(path);
         bool accepted = true;
@@ -66,6 +65,7 @@ var report = new
     Profile = "XML1.0 edition5 / NS1.0 edition3; namespace-aware nonvalidating; internal DTD only",
     Manifest = manifest,
     Counts = counts,
+    AppliedOverlay = overlay,
     Limitations = "No canonical output/DTD validity check; not-run is not pass; rejection reason not certified. No XML1.1, external resources, or namespace-disabled profile.",
     Results = results
 };

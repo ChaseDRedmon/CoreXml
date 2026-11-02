@@ -1,0 +1,6 @@
+{
+  "ManifestSha256": "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52",
+  "FromBaseUri": "eduni/namespaces/misc/",
+  "ToBaseUri": "eduni/misc/",
+  "Reason": "The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, but the eduni-misc entity and all nine inputs reside in eduni/misc/. Change only xml:base in memory."
+}

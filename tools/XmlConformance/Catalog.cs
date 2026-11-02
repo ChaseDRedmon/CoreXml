@@ -4,6 +4,14 @@ namespace XmlConformance;
 
 public static class Catalog
 {
+    public static Uri ResolveBaseUri(string manifest, IEnumerable<XElement> ancestors)
+    {
+        Uri baseUri = new(Path.GetFullPath(manifest));
+        foreach (var parent in ancestors)
+            if (parent.Attribute(XNamespace.Xml + "base") is { } xmlBase) baseUri = new Uri(baseUri, xmlBase.Value);
+        return baseUri;
+    }
+
     public static IReadOnlyList<XElement> Validate(XDocument document)
     {
         if (document.Root?.Name != "TESTSUITE" && document.Root?.Name != "TESTCASES")
