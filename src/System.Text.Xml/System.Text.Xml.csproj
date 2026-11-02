@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>XML-first serialization with cached and generated contracts.</Description>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+</Project>

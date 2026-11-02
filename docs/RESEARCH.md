@@ -1,0 +1,65 @@
+# Research baseline and design decisions
+
+## Upstream inspected
+
+The baseline is .NET 10, dotnet/runtime v10.0.8, commit
+[b82454cad0aaaae3db2cf18fbf2cccc36e201ccc](https://github.com/dotnet/runtime/tree/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc).
+This is a pinned comparison target, not a claim that all of runtime was read or converted.
+No upstream implementation was copied; this repository uses the installed System.Xml implementation.
+
+Representative files read by bounded research:
+- [options](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializerOptions.cs)
+- [caching](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializerOptions.Caching.cs)
+- [serializer helpers](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonSerializer.Helpers.cs)
+- [type contracts](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/Metadata/JsonTypeInfo.cs)
+- [converter reads](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonConverterOfT.ReadCore.cs)
+- [converter writes](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonConverterOfT.WriteCore.cs)
+- [reader](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs)
+- [writer](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/src/System/Text/Json/Writer/Utf8JsonWriter.cs)
+- [generator emitter](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Text.Json/gen/JsonSourceGenerator.Emitter.cs)
+
+### Lessons applied
+Frozen options own their caches. Immutable contracts use expanded-name lookup maps.
+Contract creation is lazy and shared; per-operation state is never cached in options.
+Generated contracts use typed access and construction instead of PropertyInfo invocation.
+Readers/writers operate on streams without a document tree. Performance must still be measured.
+
+### Lessons not yet implemented
+STJ's resumable state machines, segmented spans, optimized encoded-name matching, generated
+direct write handlers, trimming annotations and full NativeAOT execution need dedicated work.
+Reflection-backed collections and boxing remain in the M1 runtime. A generator is not an AOT guarantee.
+
+## XML standards and contract differences
+
+- [XML 1.0 Fifth Edition](https://www.w3.org/TR/2008/REC-xml-20081126/)
+- [Namespaces in XML 1.0 Third Edition](https://www.w3.org/TR/2009/REC-xml-names-20091208/)
+- [XML 1.1 Second Edition](https://www.w3.org/TR/2006/REC-xml11-20060816/)
+- [System.Xml overview](https://learn.microsoft.com/dotnet/standard/data/xml/)
+- [W3C conformance suite and 20130923 release](https://www.w3.org/XML/Test/)
+
+System.Xml is the initial XML 1.0/namespace processor. Fifth Edition name coverage, DTD validity,
+all encodings, XML1.1 and Namespaces1.1 are NOT certified by that choice.
+XML well-formedness and DTD validity are different. A secure serializer need not be a validating processor.
+Rejecting a valid DTD-containing document by policy does not make that document malformed.
+
+Objects are not arbitrary XML documents. M1 bindings use a single root, expanded-name attributes/elements,
+explicit text-only members, Item-wrapped sequences and string-key Entry/Value dictionaries.
+Mixed content ordering, lexical prefixes, comments, PIs, CDATA boundaries and DTD round trips require
+a document model, not a property dictionary. Use System.Xml.Linq today; lossless API parity remains open.
+
+## Security and lifecycle
+
+Default read limits: 64 element levels (root counts as 1), 16 MiB decoded characters per document,
+1 MiB expanded entity characters. Values are positive and configurable; depth is capped at 1024.
+DTD processing is prohibited by default. Opt-in internal DTD parsing uses a resolver that throws
+on ALL external entity/DTD requests, without I/O. No schema or DTD validation is performed.
+Unknown members skip by default; strict mode rejects them. Duplicates and missing required members fail.
+A null element is xsi:nil; that attribute and namespace declarations cannot be CLR member mappings.
+Nil with non-whitespace text or child elements is rejected; strict mode accepts no additional attributes on a nil value.
+Empty nullable value-type text maps to null; null reference-type text cannot be represented unambiguously
+and serialization rejects it. Empty string text is preserved.
+Configure options before first use; racing configuration with use is unsupported.
+Frozen options support concurrent operations, provided custom resolvers/converters are thread-safe.
+Read converters are subtree-sandboxed and must consume one element. Write converters are trusted;
+their own nesting is not checked by the engine's MaxDepth counter.
+Streams remain open, but serialization errors can leave partial output.

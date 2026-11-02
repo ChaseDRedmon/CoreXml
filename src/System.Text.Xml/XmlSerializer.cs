@@ -1,0 +1,358 @@
+using System.Collections;
+using System.Globalization;
+using System.Xml;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+/// <summary>XML-first serialization. Object members are matched by expanded name, never by prefix.</summary>
+public static class XmlSerializer
+{
+    private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
+    private const string Xmlns = "http://www.w3.org/2000/xmlns/";
+    private static readonly XmlSerializerOptions DefaultOptions = CreateDefault();
+
+    private static XmlSerializerOptions CreateDefault()
+    {
+        var options = new XmlSerializerOptions();
+        options.MakeReadOnly();
+        return options;
+    }
+
+    private static XmlSerializerOptions Prepare(XmlSerializerOptions? options)
+    {
+        options ??= DefaultOptions;
+        options.MakeReadOnly();
+        return options;
+    }
+
+    public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
+
+    public static string Serialize(object? value, Type inputType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(inputType);
+        options = Prepare(options);
+        var buffer = new StringBuilder();
+        using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
+        using (var writer = XmlWriter.Create(text, options.WriterSettings())) WriteRoot(writer, value, inputType, options);
+        return buffer.ToString();
+    }
+
+    public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerOptions? options = null)
+    {
+        using var stream = new MemoryStream();
+        Serialize(stream, value, options);
+        return stream.ToArray();
+    }
+
+    /// <summary>Writes UTF-8 without a BOM; leaves the caller's stream open. Errors may leave partial output.</summary>
+    public static void Serialize<T>(Stream utf8Xml, T value, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        options = Prepare(options);
+        using var writer = XmlWriter.Create(utf8Xml, options.WriterSettings());
+        WriteRoot(writer, value, typeof(T), options);
+    }
+
+    public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) => (T?)Deserialize(xml, typeof(T), options);
+
+    public static object? Deserialize(string xml, Type returnType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(returnType);
+        options = Prepare(options);
+        using var text = new StringReader(xml);
+        using var reader = options.CreateReader(text);
+        return ReadRoot(reader, returnType, options);
+    }
+
+    /// <summary>Honors BOMs and XML encoding declarations. Leaves the caller's stream open.</summary>
+    public static T? Deserialize<T>(Stream xml, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        options = Prepare(options);
+        using var reader = options.CreateReader(xml);
+        return (T?)ReadRoot(reader, typeof(T), options);
+    }
+
+    /// <summary>Contiguous input convenience API. Currently copies to an owned stream; no zero-copy claim.</summary>
+    public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
+    {
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        return Deserialize<T>(stream, options);
+    }
+
+    private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options)
+    {
+        if (Scalar.IsSupported(type) || options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
+        {
+            var name = (Nullable.GetUnderlyingType(type) ?? type).Name;
+            if (type.IsArray) name = "Array";
+            int tick = name.IndexOf('`');
+            if (tick >= 0) name = name[..tick];
+            return new XmlQualifiedName(XmlConvert.EncodeLocalName(name));
+        }
+        return options.GetTypeInfo(type).RootName;
+    }
+
+    private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options)
+    {
+        var name = RootName(type, options);
+        WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0);
+    }
+
+    private static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options)
+    {
+        var root = RootName(type, options);
+        if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
+            throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
+        object? result = ReadElement(reader, type, options);
+        if (reader.MoveToContent() != XmlNodeType.None) throw Error(reader, "Content after the root element.");
+        return result;
+    }
+
+    private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
+        XmlSerializerOptions options, HashSet<object> active, int depth)
+    {
+        if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
+        writer.WriteStartElement(name, ns);
+        if (value is null)
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+                throw new InvalidOperationException($"Null cannot represent '{type}'.");
+            writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+            writer.WriteEndElement();
+            return;
+        }
+        var actualType = Nullable.GetUnderlyingType(type) ?? type;
+        if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");
+        var converter = options.FindConverter(type);
+        if (converter is not null) converter.WriteCore(writer, value, options);
+        else if (Scalar.IsSupported(type)) writer.WriteString(Scalar.Format(value, type));
+        else
+        {
+            if (!active.Add(value)) throw new XmlException("A reference cycle was detected.");
+            try
+            {
+                var shape = options.GetCollection(type);
+                if (shape.ItemType is not null)
+                {
+                    if (shape.IsDictionary)
+                    {
+                        foreach (DictionaryEntry item in (IDictionary)value)
+                        {
+                            if (depth + 1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+                            writer.WriteStartElement("Entry", "");
+                            writer.WriteAttributeString("key", (string)item.Key);
+                            WriteElement(writer, "Value", "", item.Value, shape.ItemType, options, active, depth + 2);
+                            writer.WriteEndElement();
+                        }
+                    }
+                    else foreach (var item in (IEnumerable)value)
+                        WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1);
+                }
+                else
+                {
+                    if (value.GetType() != type) throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                    var info = options.GetTypeInfo(type);
+                    // Attributes must precede content regardless of CLR declaration order.
+                    foreach (var p in info.Properties)
+                    {
+                        if (p.Kind != XmlMemberKind.Attribute) continue;
+                        var member = p.Get(value);
+                        if (member is null)
+                        {
+                            if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
+                            continue;
+                        }
+                        writer.WriteAttributeString(p.Name, p.NamespaceUri, Scalar.Format(member, p.PropertyType));
+                    }
+                    foreach (var p in info.Properties)
+                    {
+                        if (p.Kind == XmlMemberKind.Attribute) continue;
+                        var member = p.Get(value);
+                        if (p.Kind == XmlMemberKind.Text)
+                        {
+                            if (member is not null) writer.WriteString(Scalar.Format(member, p.PropertyType));
+                            else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
+                                throw new XmlException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                        }
+                        else
+                        {
+                            if (member is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1);
+                        }
+                    }
+                }
+            }
+            finally { active.Remove(value); }
+        }
+        writer.WriteEndElement();
+    }
+
+    private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options)
+    {
+        var nil = reader.GetAttribute("nil", Xsi);
+        if (nil is not null && XmlConvert.ToBoolean(nil))
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
+            ValidateAttributes(reader, options, false);
+            if (!string.IsNullOrWhiteSpace(reader.ReadElementContentAsString())) throw Error(reader, "A nil element must not contain text.");
+            return null;
+        }
+        var converter = options.FindConverter(type);
+        if (converter is not null)
+        {
+            // Sandbox consumption so a converter cannot read sibling elements accidentally.
+            using (var subtree = reader.ReadSubtree())
+            {
+                subtree.Read();
+                var result = converter.ReadCore(subtree, options);
+                if (!subtree.EOF) throw Error(subtree, "Converter must consume exactly one complete element.");
+                reader.Read();
+                return result;
+            }
+        }
+        if (Scalar.IsSupported(type))
+        {
+            ValidateAttributes(reader, options, false);
+            return Scalar.Parse(reader.ReadElementContentAsString(), type);
+        }
+        var shape = options.GetCollection(type);
+        return shape.ItemType is null ? ReadObject(reader, type, options) : ReadCollection(reader, shape, options);
+    }
+
+    private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options)
+    {
+        var info = options.GetTypeInfo(type);
+        var value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
+        if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
+        var seen = new bool[info.Properties.Count];
+        if (reader.MoveToFirstAttribute())
+        {
+            do
+            {
+                if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
+                if (info.Lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
+                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index);
+                else Unknown(reader, options);
+            } while (reader.MoveToNextAttribute());
+            reader.MoveToElement();
+        }
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        var text = info.TextIndex >= 0 ? new StringBuilder() : null;
+        if (!empty)
+        {
+            while (reader.NodeType != XmlNodeType.EndElement)
+            {
+                if (reader.EOF) throw Error(reader, "Unexpected end of XML.");
+                if (reader.NodeType == XmlNodeType.Element)
+                {
+                    if (info.Lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
+                    {
+                        if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
+                        var p = info.Properties[index];
+                        Assign(value, p, ReadElement(reader, p.PropertyType, options), reader, seen, index);
+                    }
+                    else { Unknown(reader, options); reader.Skip(); }
+                }
+                else
+                {
+                    if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+                    {
+                        if (text is not null) text.Append(reader.Value);
+                        else if (!string.IsNullOrWhiteSpace(reader.Value)) throw Error(reader, "Unexpected text in an object element.");
+                    }
+                    reader.Read();
+                }
+            }
+            reader.ReadEndElement();
+        }
+        if (text is not null)
+        {
+            var p = info.Properties[info.TextIndex];
+            // Empty text is a present value, including an empty string.
+            object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
+                ? null : Scalar.Parse(text.ToString(), p.PropertyType);
+            Assign(value, p, content, reader, seen, info.TextIndex);
+        }
+        for (int i = 0; i < seen.Length; i++)
+            if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
+        return value;
+    }
+
+    private static void Assign(object target, XmlPropertyInfo property, object? value, XmlReader reader, bool[] seen, int index)
+    {
+        if (seen[index]) throw Error(reader, $"Duplicate member '{property.Name}'.");
+        if (property.Set is null) throw new NotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
+        property.Set(target, value);
+        seen[index] = true;
+    }
+
+    private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options)
+    {
+        ValidateAttributes(reader, options, false);
+        var target = shape.IsArray ? new ArrayList() : shape.Create!();
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        if (!empty)
+        {
+            while (reader.MoveToContent() != XmlNodeType.EndElement)
+            {
+                if (reader.NodeType != XmlNodeType.Element) throw Error(reader, "Expected a collection item.");
+                string expected = shape.IsDictionary ? "Entry" : "Item";
+                if (reader.LocalName != expected || reader.NamespaceURI.Length != 0)
+                {
+                    Unknown(reader, options);
+                    reader.Skip();
+                    continue;
+                }
+                if (shape.IsDictionary)
+                {
+                    var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
+                    ValidateAttributes(reader, options, true);
+                    reader.ReadStartElement();
+                    if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
+                        throw Error(reader, "A dictionary entry needs one Value element.");
+                    object? item = ReadElement(reader, shape.ItemType!, options);
+                    if (reader.MoveToContent() != XmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
+                    reader.ReadEndElement();
+                    var dictionary = (IDictionary)target;
+                    if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
+                    dictionary.Add(key, item);
+                }
+                else ((IList)target).Add(ReadElement(reader, shape.ItemType!, options));
+            }
+            reader.ReadEndElement();
+        }
+        if (!shape.IsArray) return target;
+        var array = Array.CreateInstance(shape.ItemType!, ((ArrayList)target).Count);
+        ((ArrayList)target).CopyTo(array);
+        return array;
+    }
+
+    private static void ValidateAttributes(XmlReader reader, XmlSerializerOptions options, bool allowKey)
+    {
+        if (!reader.MoveToFirstAttribute()) return;
+        do
+        {
+            if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")
+                || (allowKey && reader.NamespaceURI.Length == 0 && reader.LocalName == "key")) continue;
+            Unknown(reader, options);
+        } while (reader.MoveToNextAttribute());
+        reader.MoveToElement();
+    }
+
+    private static void Unknown(XmlReader reader, XmlSerializerOptions options)
+    {
+        if (options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+            throw Error(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
+    }
+
+    private static XmlException Error(XmlReader reader, string message)
+    {
+        var info = reader as IXmlLineInfo;
+        return new XmlException(message, null, info?.LineNumber ?? 0, info?.LinePosition ?? 0);
+    }
+}

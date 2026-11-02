@@ -1,0 +1,13 @@
+name: verify
+on: workflow_dispatch
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore System.Text.Xml.slnx
+      - run: dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-restore
+      - run: dotnet build System.Text.Xml.slnx -c Release --no-restore
