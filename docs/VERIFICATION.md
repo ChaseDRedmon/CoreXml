@@ -3,6 +3,35 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint4: controlled decoded-input/DTD adaptation
+
+- Full xUnit gate: **188 passed,0 failed,0 skipped**;62 new candidate cases. Separate Release solution
+  build: **0 warnings,0 errors**. SDK10.0.300 / runtime10.0.8, repository global.json.
+- Actual isolated candidate source compiles; all types internal, project nonpackable/test-only.
+  It is a decoded-input/entity-budget component and narrow lexical consumer, NOT a complete XmlReader.
+- Independent source/security review, focused re-review and final source/test/evidence review found
+  no remaining material defect within that declared scope.
+- Tests cover atomic long-overflow-safe quotas, eager nested syntax accounting, bounded admission,
+  source read-ahead, entity/frame/CRLF restoration, logical cycles/depth, explicit boundary truncation,
+  source/unsupported/policy faults, reentrant callbacks (including swallowed errors), input ownership,
+  ASCII-name profile and XML-character/surrogate checks, immutable declarations and assembly isolation.
+- One supported lexical fixture is compared with native parsing across five buffer sizes.
+  This is not broad grammar, encoding or W3C validation of the experimental component.
+- Native production overlaid corpus rerun: **1398 pass /320 mismatch /867 not-run /0 harness-error**,
+  exit1, all per-case results unchanged from checkpoint3.
+- Original seed audit repeated unchanged: **736 errors /12 warnings /9 hidden diagnostics**, exit1;
+  report JSON-identical to the original. It is NOT the new component's build result.
+- Retained logs/reports (gitignored): artifacts/test-results/controlled-reader-final.trx,
+  artifacts/controlled-reader-tests.log, artifacts/controlled-reader-build.log, artifacts/conformance-controlled-reader.json and
+  artifacts/parser-audit-controlled-reader.json.
+- Editor diagnostics for ParserInput.cs were consulted; not behavioral proof.
+- Review limits: no candidate Stream decoder/full DTD/full document parser, no fuzz campaign,
+  no general performance/AOT claim. Dedicated Peek reentrancy, line-counter overflow (distinct from
+  tested column overflow) and lone-CR normalization (distinct from CRLF) were not separate test cases.
+- See experiments/System.Text.Xml.Reader/PROVENANCE.md, its upstream MIT notice,
+  PARSER-FEASIBILITY.md and evidence/controlled-reader-summary.json.
+  No production reader wiring, hosted workflow, publication or paid-resource change.
+
 ## Checkpoint3: parser extraction feasibility
 
 - Current xUnit gate: **126 passed, 0 failed, 0 skipped**; separate Release solution build: **0 warnings/errors**.

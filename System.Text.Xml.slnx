@@ -5,4 +5,5 @@
   <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
   <Project Path="tools/XmlConformance/XmlConformance.csproj" />
   <Project Path="tools/XmlParserAudit/XmlParserAudit.csproj" />
+  <Project Path="experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
 </Solution>
