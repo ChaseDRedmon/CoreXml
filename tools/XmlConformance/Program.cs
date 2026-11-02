@@ -1,0 +1,106 @@
+using System.Text.Json;
+using System.Text.Xml;
+using System.Xml;
+using System.Xml.Linq;
+using XmlConformance;
+
+if (args.Length != 2)
+{
+    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json>");
+    return 2;
+}
+string manifest = Path.GetFullPath(args[0]);
+string root = Path.GetDirectoryName(manifest)!;
+var catalogSettings = new XmlReaderSettings
+{
+    DtdProcessing = DtdProcessing.Parse,
+    XmlResolver = new LocalCatalogResolver(root),
+    MaxCharactersInDocument = 32 * 1024 * 1024,
+    MaxCharactersFromEntities = 16 * 1024 * 1024
+};
+using var catalogReader = XmlReader.Create(manifest, catalogSettings);
+var catalog = XDocument.Load(catalogReader);
+var cases = Catalog.Validate(catalog);
+var options = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 };
+var results = new List<CaseResult>();
+foreach (var test in cases)
+{
+    var attributes = test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value);
+    string Get(string name) => (string?)test.Attribute(name) ?? "";
+    string id = Get("ID");
+    string kind = Get("TYPE");
+    string recommendation = Get("RECOMMENDATION");
+    string? skipped = Selection.SkipReason(kind, recommendation, Get("VERSION"), Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES"));
+    if (skipped is not null) { results.Add(new(id, "not-run", skipped, attributes)); continue; }
+    try
+    {
+        Uri baseUri = new(manifest);
+        foreach (var parent in test.AncestorsAndSelf().Reverse())
+            if (parent.Attribute(XNamespace.Xml + "base") is { } xmlBase) baseUri = new Uri(baseUri, xmlBase.Value);
+        string path = LocalCatalogResolver.CheckedPath(root, new Uri(baseUri, Get("URI")));
+        using var input = File.OpenRead(path);
+        bool accepted = true;
+        string message = "";
+        try { using var reader = options.CreateReader(input); while (reader.Read()) { } }
+        catch (XmlException e)
+        {
+            accepted = false;
+            message = e.Message;
+            if (Selection.PolicyReason(e) is { } policy)
+            { results.Add(new(id, "not-run", policy + ": " + message, attributes)); continue; }
+        }
+        // A nonvalidating processor must accept validity errors in well-formed documents.
+        bool expected = kind is "valid" or "invalid";
+        results.Add(new(id, accepted == expected ? "pass" : "fail", message, attributes));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+    {
+        // Harness failures (missing files, paths, encodings) are never parser passes.
+        results.Add(new(id, "harness-error", e.Message, attributes));
+    }
+}
+var counts = results.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count());
+var report = new
+{
+    Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+    Profile = "XML1.0 edition5 / NS1.0 edition3; namespace-aware nonvalidating; internal DTD only",
+    Manifest = manifest,
+    Counts = counts,
+    Limitations = "No canonical output/DTD validity check; not-run is not pass; rejection reason not certified. No XML1.1, external resources, or namespace-disabled profile.",
+    Results = results
+};
+File.WriteAllText(args[1], JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine(JsonSerializer.Serialize(counts));
+Console.WriteLine("Report: " + Path.GetFullPath(args[1]));
+return results.Any(r => r.Status is "fail" or "harness-error") ? 1 : 0;
+
+namespace XmlConformance
+{
+    public sealed record CaseResult(string Id, string Status, string Detail, Dictionary<string, string> Attributes);
+
+    public static class Selection
+    {
+        public static string? PolicyReason(XmlException error)
+        {
+            string message = error.Message;
+            if (message.Contains("External XML entities and DTDs are not permitted.", StringComparison.Ordinal)) return "external-resource-policy";
+            // System.Xml quota errors name their setting even in localized messages.
+            if (message.Contains("MaxCharactersInDocument", StringComparison.Ordinal)
+                || message.Contains("MaxCharactersFromEntities", StringComparison.Ordinal)
+                || message.Contains("XML depth exceeds the limit of", StringComparison.Ordinal)) return "resource-limit-policy";
+            return null;
+        }
+
+        public static string? SkipReason(string kind, string recommendation, string version, string edition, string namespaces, string entities)
+        {
+            if (recommendation.Contains("1.1", StringComparison.Ordinal) || (version.Length != 0 && !version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("1.0"))) return "unsupported XML/namespace version";
+            // EDITION denotes the XML edition even for namespace recommendations (testcases.dtd).
+            if (edition.Length != 0 && !edition.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("5")) return "different specification edition";
+            if (namespaces == "no") return "namespace-disabled profile";
+            if (entities.Length != 0 && entities != "none") return "external entities required by manifest";
+            if (kind == "error") return "optional-error case";
+            if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
+            return null;
+        }
+    }
+}

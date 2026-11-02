@@ -1,0 +1,96 @@
+using System.Text;
+using System.Text.Xml;
+using System.Xml;
+using System.Xml.Linq;
+using XmlConformance;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed class ConformanceTests
+{
+    [Fact]
+    public void Reader_factory_freezes_options_preserves_nodes_and_leaves_inputs_open()
+    {
+        var options = new XmlSerializerOptions();
+        using var text = new StringReader("<r><!--comment--><?pi data?><x/></r>");
+        using (var reader = options.CreateReader(text))
+        {
+            var nodes = new List<XmlNodeType>();
+            while (reader.Read()) nodes.Add(reader.NodeType);
+            Assert.Contains(XmlNodeType.Comment, nodes);
+            Assert.Contains(XmlNodeType.ProcessingInstruction, nodes);
+        }
+        Assert.True(options.IsReadOnly);
+        Assert.Equal(-1, text.Read());
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<r><x/></r>"));
+        using (var reader = new XmlSerializerOptions { MaxDepth = 1 }.CreateReader(stream))
+            Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
+        Assert.True(stream.CanRead);
+    }
+
+    [Theory]
+    [InlineData("<r/>")]
+    [InlineData("<TESTSUITE/>")]
+    [InlineData("<TESTSUITE><TEST TYPE='valid' URI='x'/></TESTSUITE>")]
+    [InlineData("<TESTSUITE><TEST ID='x' TYPE='valid'/></TESTSUITE>")]
+    [InlineData("<TESTSUITE><TEST ID='x' TYPE='valid' URI=' '/></TESTSUITE>")]
+    [InlineData("<TESTSUITE><TEST ID='x' URI='x'/></TESTSUITE>")]
+    [InlineData("<TESTSUITE><TEST ID='x' TYPE='maybe' URI='x'/></TESTSUITE>")]
+    public void Broken_catalogs_are_not_successful_empty_runs(string xml) =>
+        Assert.Throws<InvalidDataException>(() => Catalog.Validate(XDocument.Parse(xml)));
+
+    [Theory]
+    [InlineData("valid", "XML1.0", "1.0", "5", "yes", "none", false)]
+    [InlineData("invalid", "XML1.0", "1.0", "", "yes", "none", false)]
+    [InlineData("not-wf", "NS1.0", "1.0", "5", "yes", "none", false)]
+    [InlineData("not-wf", "NS1.0", "1.0", "3", "yes", "none", true)]
+    [InlineData("valid", "NS1.0", "1.0", "1 2 3 4 5", "yes", "none", false)]
+    [InlineData("valid", "XML1.1", "1.1", "", "yes", "none", true)]
+    [InlineData("valid", "NS1.1", "1.0", "", "yes", "none", true)]
+    [InlineData("valid", "XML1.0", "1.0", "", "no", "none", true)]
+    [InlineData("valid", "XML1.0", "1.0", "", "yes", "general", true)]
+    [InlineData("error", "XML1.0", "1.0", "", "yes", "none", true)]
+    public void Manifest_selection_distinguishes_version_edition_policy_and_expectation(
+        string kind, string recommendation, string version, string edition, string namespaces, string entities, bool skip) =>
+        Assert.Equal(skip, Selection.SkipReason(kind, recommendation, version, edition, namespaces, entities) is not null);
+
+    [Fact]
+    public void Policy_rejections_are_never_negative_conformance_passes()
+    {
+        var inputs = new (string Xml, XmlSerializerOptions Options)[]
+        {
+            ("<r><a><b/></a></r><", new() { MaxDepth = 2 }),
+            ("<r>abcdefghij</r><", new() { MaxCharactersInDocument = 5 }),
+            ("<!DOCTYPE r [<!ENTITY e 'abcdefgh'>]><r>&e;</r><", new() { AllowDtd = true, MaxCharactersFromEntities = 2 })
+        };
+        foreach (var (xml, options) in inputs)
+        {
+            using var text = new StringReader(xml);
+            var error = Assert.Throws<XmlException>(() => { using var reader = options.CreateReader(text); while (reader.Read()) { } });
+            Assert.Equal("resource-limit-policy", Selection.PolicyReason(error));
+        }
+        using var malformed = new StringReader("<r></x>");
+        var syntax = Assert.Throws<XmlException>(() => { using var reader = new XmlSerializerOptions().CreateReader(malformed); while (reader.Read()) { } });
+        Assert.Null(Selection.PolicyReason(syntax));
+    }
+
+    [Theory]
+    [InlineData("https://example.invalid/x")]
+    [InlineData("file:///outside-corpus")]
+    public void Catalog_resolver_refuses_network_and_parent_escape(string uri)
+    {
+        string root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "no-such-corpus-root"));
+        Assert.Throws<IOException>(() => LocalCatalogResolver.CheckedPath(root, new Uri(uri)));
+    }
+
+    [Fact]
+    public void Reader_interoperates_with_native_dom_without_reimplementing_xml_nodes()
+    {
+        using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");
+        using var reader = new XmlSerializerOptions().CreateReader(text);
+        var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        Assert.Equal("beforeafter", doc.Root!.Value);
+        Assert.Equal("v", doc.Root.Element(XName.Get("x", "u"))!.Attribute("a")!.Value);
+    }
+}

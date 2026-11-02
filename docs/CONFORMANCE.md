@@ -1,0 +1,80 @@
+# XML conformance: measured, incomplete
+
+## Specification profiles
+
+Target research: XML 1.0 Fifth Edition and Namespaces in XML 1.0 Third Edition.
+XML1.1/Namespaces1.1 are separate unsupported profiles, not implicitly covered.
+The library's default is a secure, nonvalidating, namespace-aware document reader.
+The conformance runner opts into internal DTD processing to exercise more grammar; external access is still denied.
+
+## Reproduce
+
+From the repository directory:
+
+```sh
+python3 tools/fetch-conformance.py --self-test
+python3 tools/fetch-conformance.py
+dotnet build System.Text.Xml.slnx -c Release
+mkdir -p artifacts
+dotnet run --project tools/XmlConformance -c Release --no-build -- \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/conformance.json
+```
+
+The fetcher refuses existing destinations, verifies the pinned SHA-256, and rejects unsafe archive names,
+symlinks and excessive declared extraction size. It never deletes or overwrites an existing corpus.
+Current pinned digest: f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb.
+This download is the W3C 20130923 archive, not a claim of an exhaustive modern XML test oracle.
+
+Corpus files retain contributor notices (including Sun/OASIS/IBM/James Clark/Edinburgh material).
+Archive inspection found all-rights-reserved notices and collection-specific terms; no blanket
+redistribution permission is asserted. The corpus is deliberately gitignored, not vendored.
+[Suite source](https://www.w3.org/XML/Test/) · [IBM readme source in archive](../corpus/w3c-20130923/xmlconf/ibm/ibm_oasis_readme.txt)
+(the latter exists only after downloading).
+
+## Classification
+
+The manifest, its DTD defaults, nested xml:base attributes, XML version/edition, NAMESPACE and
+ENTITIES metadata drive selection. EDITION refers to XML editions even for NS recommendations.
+For a nonvalidating processor, valid and invalid documents must be accepted; not-wf must be rejected.
+Optional-error cases, other editions, XML1.1, namespace-disabled and external-entity profiles are not-run.
+Unexpected quota/external-policy rejections are not-run, never negative-test passes.
+Missing/invalid catalog data and missing test files are harness errors, never passes.
+Catalog entity resolution is local-file-only, contained beneath the corpus root, with symlinks rejected.
+This assumes trusted, stable local corpus files: it is NOT a race-proof filesystem sandbox.
+
+## Observed results (.NET 10.0.8, Linux x64)
+
+| Outcome | Count |
+|---|---:|
+| Manifest cases | 2,585 |
+| Pass (accept/reject expectation only) | 1,386 |
+| Expectation mismatch | 323 |
+| Not run | 867 |
+| Harness errors | 9 |
+
+The run exits **1**, intentionally. [Retained summary and failed IDs](evidence/conformance-summary.json).
+The complete per-case report is regenerated under artifacts/ (gitignored).
+314 mismatches are XML1.0-errata4e valid/invalid cases, predominantly Fifth-Edition name rules.
+Examples include invalid-sa-140, invalid-sa-141 and x-rmt-008b (version 1.7).
+Eight not-wf cases are accepted; they require specification/diagnostic triage.
+There is also an invalid errata3e case rejected for an undeclared entity.
+These are initial harness observations, not 323 independently confirmed new-library bugs.
+
+Not-run categories: 310 different edition, 274 unsupported version, 265 external-entity,
+9 namespace-disabled, 9 optional-error.
+The 9 harness errors come from upstream xmlconf.xml's eduni/namespaces/misc/ xml:base versus actual
+eduni/misc/ files. No silent path repair was applied.
+A supplemental run against eduni/misc/ht-bh.xml resolves those files directly:
+**8 pass, 1 mismatch**. It is separate evidence, not added to the primary counts.
+
+## What this does NOT establish
+
+This is a syntax accept/reject harness, not full XML certification.
+Canonical OUTPUT/OUTPUT3 comparisons, DTD validity checking, external-entity conformance, complete
+encoding coverage, namespace-disabled parsing, XML1.1 and full recommendation-rule traceability remain open.
+A negative rejection can still be for the wrong syntax reason; diagnostics need individual triage.
+Focused xUnit tests cover binding/security behavior and the harness itself, not the entire specification.
+
+[Blocker #7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7):
+native System.Xml alone does not meet the Fifth-Edition goal. Rewriting names/text before parsing would
+hide semantics and is not an acceptable fix. A conforming parser/dependency strategy is required.

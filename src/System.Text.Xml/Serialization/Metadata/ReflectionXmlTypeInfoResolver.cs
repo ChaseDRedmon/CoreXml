@@ -1,0 +1,41 @@
+using System.Reflection;
+using System.Xml;
+
+namespace System.Text.Xml.Serialization.Metadata;
+
+/// <summary>Reflection-backed public-property contracts. Prefer generated contexts for static models.</summary>
+public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
+{
+    public static ReflectionXmlTypeInfoResolver Instance { get; } = new();
+
+    public XmlTypeInfo? GetTypeInfo(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        if (!type.IsClass || !type.IsVisible || type == typeof(object) || type.IsAbstract || type.ContainsGenericParameters)
+            throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
+        for (var current = type; current is not null; current = current.BaseType)
+            if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute))))
+                throw new NotSupportedException("C# required members need constructor/required-contract support (not yet implemented).");
+        var root = type.GetCustomAttribute<XmlRootAttribute>();
+        var properties = new List<XmlPropertyInfo>();
+        foreach (var p in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        {
+            if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0 || p.IsDefined(typeof(XmlIgnoreAttribute))) continue;
+            var element = p.GetCustomAttribute<XmlElementAttribute>();
+            var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
+            bool text = p.IsDefined(typeof(XmlTextAttribute));
+            if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1)
+                throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
+            if (p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
+                throw new NotSupportedException($"Init-only property '{p.Name}' needs constructor binding (not yet supported).");
+            properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
+                p.GetValue, p.SetMethod?.IsPublic == true ? p.SetValue : null,
+                attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
+                element?.Namespace ?? attribute?.Namespace ?? "", p.IsDefined(typeof(XmlRequiredAttribute))));
+        }
+        var constructor = type.GetConstructor(Type.EmptyTypes);
+        return new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
+            constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "");
+    }
+}

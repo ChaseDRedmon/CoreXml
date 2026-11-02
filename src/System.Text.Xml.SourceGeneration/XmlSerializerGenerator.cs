@@ -1,0 +1,264 @@
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace System.Text.Xml.SourceGeneration;
+
+[Generator]
+public sealed class XmlSerializerGenerator : IIncrementalGenerator
+{
+    private const string Serializable = "System.Text.Xml.Serialization.XmlSerializableAttribute";
+    private const string Root = "System.Text.Xml.Serialization.XmlRootAttribute";
+    private const string Element = "System.Text.Xml.Serialization.XmlElementAttribute";
+    private const string Attribute = "System.Text.Xml.Serialization.XmlAttributeAttribute";
+    private const string Text = "System.Text.Xml.Serialization.XmlTextAttribute";
+    private const string Ignore = "System.Text.Xml.Serialization.XmlIgnoreAttribute";
+    private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
+    private static readonly DiagnosticDescriptor InvalidContext = new("STXG001", "Invalid XML serializer context", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
+
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        var contexts = context.SyntaxProvider.CreateSyntaxProvider(
+            static (node, _) => node is ClassDeclarationSyntax { AttributeLists.Count: > 0 },
+            static (ctx, _) => ctx.SemanticModel.GetDeclaredSymbol((ClassDeclarationSyntax)ctx.Node) as INamedTypeSymbol)
+            .Where(static symbol => symbol is not null)
+            .Collect();
+        context.RegisterSourceOutput(contexts, Emit);
+    }
+
+    private static void Emit(SourceProductionContext context, System.Collections.Immutable.ImmutableArray<INamedTypeSymbol?> candidates)
+    {
+        foreach (INamedTypeSymbol type in candidates.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
+        {
+            var registrations = type.GetAttributes().Where(a => a.AttributeClass?.ToDisplayString() == Serializable).ToArray();
+            if (registrations.Length == 0) continue;
+            if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
+                type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
+                !HasBase(type, "System.Text.Xml.Serialization.XmlSerializerContext"))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(), $"'{type}' must be a public, partial, nonnested, nongeneric class explicitly deriving from XmlSerializerContext."));
+                continue;
+            }
+            var models = new List<INamedTypeSymbol>();
+            var invalid = false;
+            foreach (var registration in registrations)
+                if (registration.ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol model) AddModel(model, models);
+                else
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(), "XmlSerializable requires a supported model type."));
+                    invalid = true;
+                }
+            var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            foreach (var model in models)
+                if (!Validate(model, context, validated)) invalid = true;
+            if (invalid) continue;
+            var source = Generate(type, models);
+            context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
+        }
+    }
+
+    private static bool HasBase(INamedTypeSymbol type, string name) => type.BaseType?.ToDisplayString() == name;
+
+    private static void AddModel(INamedTypeSymbol model, List<INamedTypeSymbol> models)
+    {
+        if (models.Any(t => SymbolEqualityComparer.Default.Equals(t, model))) return;
+        models.Add(model);
+        foreach (var property in Properties(model).Where(p => GetKind(p) is not null))
+            foreach (var nested in ObjectTypes(property.Type)) AddModel(nested, models);
+    }
+
+    private static bool Validate(INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated)
+    {
+        if (!validated.Add(model)) return true;
+        string? reason = null;
+        if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public)
+            reason = "only public, nonnested, nongeneric concrete classes are supported";
+        else if (model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
+            reason = "a public parameterless constructor is required";
+        else
+        {
+            foreach (var member in AllProperties(model).Cast<ISymbol>().Concat(AllFields(model)))
+                if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+                { reason = $"required member '{member.Name}' prevents generated construction"; break; }
+            if (reason is null)
+                foreach (var property in Properties(model).Where(p => GetKind(p) is not null))
+                {
+                    if (property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
+                    if (!ValidateType(property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
+                }
+            if (reason is null) reason = ValidateMappings(model);
+            if (reason is null && GetRootNamespace(model) == "http://www.w3.org/2000/xmlns/") reason = "root uses a reserved xmlns name or namespace";
+            if (reason is null)
+            {
+                var root = GetRoot(model);
+                try { System.Xml.XmlConvert.VerifyNCName(root); }
+                catch (System.Xml.XmlException) { reason = $"root name '{root}' is not a valid XML name"; }
+            }
+        }
+        if (reason is null) return true;
+        context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
+        return false;
+    }
+
+    private static IEnumerable<IPropertySymbol> AllProperties(INamedTypeSymbol model)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = model; current is not null; current = current.BaseType)
+            foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+                if (seen.Add(property.Name)) yield return property;
+    }
+
+    private static IEnumerable<IPropertySymbol> Properties(INamedTypeSymbol model) => AllProperties(model)
+        .Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod?.DeclaredAccessibility == Accessibility.Public);
+
+    private static IEnumerable<IFieldSymbol> AllFields(INamedTypeSymbol model)
+    {
+        for (var current = model; current is not null; current = current.BaseType)
+            foreach (var field in current.GetMembers().OfType<IFieldSymbol>())
+                if (!field.IsStatic) yield return field;
+    }
+
+    private static bool ValidateType(ITypeSymbol type, SourceProductionContext context, HashSet<INamedTypeSymbol> validated, out string? reason)
+    {
+        reason = null;
+        if (IsScalar(type)) return true;
+        if (type is IArrayTypeSymbol array)
+        {
+            if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
+            return ValidateType(array.ElementType, context, validated, out reason);
+        }
+        if (TryCollection(type, out var item, out var unsupported))
+            return ValidateType(item!, context, validated, out reason);
+        if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
+        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
+        { reason = $"unsupported type '{type}'"; return false; }
+        return Validate(named, context, validated);
+    }
+
+    private static bool TryCollection(ITypeSymbol type, out ITypeSymbol? item, out bool unsupported)
+    {
+        item = null; unsupported = false;
+        if (type is not INamedTypeSymbol named) return false;
+        var definitions = named.AllInterfaces.Append(named).Where(i => i.IsGenericType).ToArray();
+        var dictionary = definitions.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>");
+        if (dictionary is not null)
+        {
+            if (dictionary.TypeArguments[0].SpecialType != SpecialType.System_String || named.OriginalDefinition.ToDisplayString() is not ("System.Collections.Generic.Dictionary<TKey, TValue>" or "System.Collections.Generic.IDictionary<TKey, TValue>")) { unsupported = true; return false; }
+            item = dictionary.TypeArguments[1]; return true;
+        }
+        var allowed = new[] { "System.Collections.Generic.List<T>", "System.Collections.Generic.IList<T>", "System.Collections.Generic.ICollection<T>", "System.Collections.Generic.IEnumerable<T>", "System.Collections.Generic.IReadOnlyList<T>", "System.Collections.Generic.IReadOnlyCollection<T>" };
+        var definition = named.OriginalDefinition.ToDisplayString();
+        if (allowed.Contains(definition) && named.TypeArguments.Length == 1) { item = named.TypeArguments[0]; return true; }
+        var any = definitions.Any(i => i.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.IEnumerable<T>" or "System.Collections.Generic.ICollection<T>" or "System.Collections.Generic.IList<T>" or "System.Collections.Generic.IReadOnlyList<T>" or "System.Collections.Generic.IReadOnlyCollection<T>" or "System.Collections.Generic.IDictionary<TKey, TValue>" or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
+        unsupported = any || named.AllInterfaces.Any(i => i.ToDisplayString() == "System.Collections.IEnumerable");
+        return false;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> ObjectTypes(ITypeSymbol type)
+    {
+        if (IsScalar(type)) yield break;
+        if (type is IArrayTypeSymbol array) { foreach (var nested in ObjectTypes(array.ElementType)) yield return nested; yield break; }
+        if (TryCollection(type, out var item, out _)) { foreach (var nested in ObjectTypes(item!)) yield return nested; yield break; }
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;
+    }
+
+    private static string? ValidateMappings(INamedTypeSymbol model)
+    {
+        var expanded = new HashSet<(string Name, string Namespace, string Kind)>();
+        var textCount = 0;
+        foreach (var p in Properties(model).Where(p => GetKind(p) is not null))
+        {
+            var attrs = new[] { Element, Attribute, Text }.Count(name => Find(p, name) is not null);
+            if (attrs > 1) return $"property '{p.Name}' has conflicting mapping attributes";
+            var kind = GetKind(p)!;
+            if (kind == "Text")
+            {
+                textCount++;
+                if (!IsScalar(p.Type)) return $"property '{p.Name}' maps a non-scalar type as Text";
+                continue;
+            }
+            var name = GetMemberName(p); var ns = GetNamespace(p);
+            try { if (kind != "Text") System.Xml.XmlConvert.VerifyNCName(name); }
+            catch (System.Xml.XmlException) { return $"property '{p.Name}' has invalid XML name '{name}'"; }
+            if ((kind == "Attribute" && name == "xmlns") || ns == "http://www.w3.org/2000/xmlns/" || (kind == "Attribute" && name == "nil" && ns == "http://www.w3.org/2001/XMLSchema-instance")) return $"property '{p.Name}' uses a reserved XML name or namespace";
+            if (kind != "Element" && !IsScalar(p.Type)) return $"property '{p.Name}' maps a non-scalar type as {kind}";
+            if (!expanded.Add((name, ns, kind))) return $"duplicate {kind} mapping '{{{ns}}}{name}'";
+        }
+        if (textCount > 1) return "only one text-mapped property is supported";
+        if (textCount > 0 && Properties(model).Any(p => GetKind(p) == "Element")) return "text and element mappings cannot be combined";
+        return null;
+    }
+
+    private static bool IsScalar(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte, Rank: 1, IsSZArray: true }) return true;
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) type = nullable.TypeArguments[0];
+        if (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal) return true;
+        return type.ToDisplayString() is "System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Byte[]" or "System.Uri" or "System.DateOnly" or "System.TimeOnly";
+    }
+
+    private static string Generate(INamedTypeSymbol contextType, List<INamedTypeSymbol> models)
+    {
+        var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
+        var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
+        if (ns is not null) b.Append("namespace ").Append(ns).AppendLine(";");
+        b.Append("partial class ").Append(Escape(contextType.Name)).AppendLine(" {");
+        for (var i = 0; i < models.Count; i++)
+        {
+            b.Append("private static readonly global::System.Lazy<global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo> __xmlInfo").Append(i).Append(" = new(() => ");
+            AppendTypeInfo(b, models[i]);
+            b.AppendLine(");");
+        }
+        b.AppendLine("public override global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type) {");
+        for (var i = 0; i < models.Count; i++)
+            b.Append("if (type == typeof(").Append(models[i].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) return __xmlInfo").Append(i).AppendLine(".Value;");
+        return b.AppendLine("return null; } }").ToString();
+    }
+
+    private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model)
+    {
+        var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo(typeof(").Append(full).Append("), ").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+        foreach (var p in Properties(model))
+        {
+            var kind = GetKind(p); if (kind is null) continue;
+            var name = GetMemberName(p); var nsValue = GetNamespace(p);
+            var pt = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var castType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+                SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
+            var prop = Escape(p.Name);
+            b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(full).Append(")o).").Append(prop).Append(", ");
+            b.Append(p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + full + ")o)." + prop + " = (" + castType + ")v!" : "null");
+            b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(p, Required) is not null ? "true" : "false").AppendLine("),");
+        }
+        b.Append("}, ").Append(Literal(GetRootNamespace(model))).Append(")");
+    }
+
+    private static string? GetKind(IPropertySymbol p)
+    {
+        if (Find(p, Ignore) is not null) return null;
+        if (Find(p, Text) is not null) return "Text";
+        if (Find(p, Attribute) is not null) return "Attribute";
+        return "Element";
+    }
+    private static AttributeData? Find(ISymbol symbol, string name)
+    {
+        for (ISymbol? current = symbol; current is not null; current = current switch
+        {
+            IPropertySymbol { OverriddenProperty: not null } property => property.OverriddenProperty,
+            INamedTypeSymbol { BaseType: not null } type => type.BaseType,
+            _ => null
+        })
+            if (current.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == name) is { } attribute) return attribute;
+        return null;
+    }
+    private static string GetRoot(INamedTypeSymbol t) => Find(t, Root)?.ConstructorArguments.FirstOrDefault().Value as string ?? t.Name;
+    private static string GetRootNamespace(INamedTypeSymbol t) => Find(t, Root)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
+    private static string GetMemberName(IPropertySymbol p) => Find(p, GetKind(p) == "Attribute" ? Attribute : Element)?.ConstructorArguments.FirstOrDefault().Value as string ?? p.Name;
+    private static string GetNamespace(IPropertySymbol p) => Find(p, GetKind(p) == "Attribute" ? Attribute : Element)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
+    private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, true);
+    private static string SafeHint(INamedTypeSymbol type) => string.Concat(type.ToDisplayString().Select(c => char.IsLetterOrDigit(c) ? c : '_'));
+    private static string Escape(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+}

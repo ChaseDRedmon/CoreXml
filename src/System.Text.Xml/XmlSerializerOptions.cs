@@ -1,0 +1,133 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+public enum XmlUnmappedMemberHandling { Skip, Disallow }
+
+/// <summary>Configure before first use. Concurrent reads/serialization are supported after freezing.</summary>
+public sealed class XmlSerializerOptions
+{
+    private readonly object _gate = new();
+    private volatile bool _isReadOnly;
+    private bool _writeIndented, _ignoreNullValues, _allowDtd;
+    private int _maxDepth = 64;
+    private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
+    private XmlUnmappedMemberHandling _unmapped;
+    private IXmlTypeInfoResolver? _resolver;
+    private readonly ConcurrentDictionary<Type, Lazy<XmlTypeInfo>> _contracts = new();
+    private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
+    private readonly ConverterCollection _converters;
+
+    public XmlSerializerOptions() => _converters = new(this);
+
+    public bool IsReadOnly => _isReadOnly;
+    public bool WriteIndented { get => _writeIndented; set { VerifyMutable(); _writeIndented = value; } }
+    public bool IgnoreNullValues { get => _ignoreNullValues; set { VerifyMutable(); _ignoreNullValues = value; } }
+    public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
+    public int MaxDepth
+    {
+        get => _maxDepth;
+        set { VerifyMutable(); if (value <= 0 || value > 1024) throw new ArgumentOutOfRangeException(nameof(value)); _maxDepth = value; }
+    }
+    public long MaxCharactersInDocument
+    {
+        get => _maxCharactersInDocument;
+        set { VerifyMutable(); if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value)); _maxCharactersInDocument = value; }
+    }
+    public long MaxCharactersFromEntities
+    {
+        get => _maxCharactersFromEntities;
+        set { VerifyMutable(); if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value)); _maxCharactersFromEntities = value; }
+    }
+    public XmlUnmappedMemberHandling UnmappedMemberHandling
+    {
+        get => _unmapped;
+        set { VerifyMutable(); if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value)); _unmapped = value; }
+    }
+    public IXmlTypeInfoResolver? TypeInfoResolver { get => _resolver; set { VerifyMutable(); _resolver = value; } }
+    public IList<XmlConverter> Converters => _converters;
+
+    public void MakeReadOnly()
+    {
+        if (_isReadOnly) return;
+        lock (_gate) _isReadOnly = true;
+    }
+
+    internal void VerifyMutable()
+    {
+        if (_isReadOnly) throw new InvalidOperationException("Options are read-only after their first use.");
+    }
+
+    internal XmlTypeInfo GetTypeInfo(Type type)
+    {
+        MakeReadOnly();
+        return _contracts.GetOrAdd(type, static (t, self) => new Lazy<XmlTypeInfo>(() =>
+        {
+            var info = self._resolver is null ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(t) : self._resolver.GetTypeInfo(t);
+            if (info is null) throw new NotSupportedException($"No XML contract was supplied for '{t}'.");
+            if (info.Type != t) throw new InvalidOperationException("Resolver returned metadata for a different type.");
+            return info;
+        }, LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
+    }
+
+    internal CollectionShape GetCollection(Type type) => _collections.GetOrAdd(type, CollectionShape.Inspect);
+
+    internal XmlConverter? FindConverter(Type type)
+    {
+        foreach (var converter in _converters)
+            if (converter.Type == type) return converter;
+        return null;
+    }
+
+    /// <summary>Creates a namespace-aware, bounded document reader. Leaves input open; freezes these options.</summary>
+    public XmlReader CreateReader(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth);
+    }
+
+    /// <summary>Creates a bounded reader over decoded text; encoding declarations cannot change a TextReader's decoding.</summary>
+    public XmlReader CreateReader(TextReader input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth);
+    }
+
+    internal XmlReaderSettings ReaderSettings() => new()
+    {
+        DtdProcessing = AllowDtd ? DtdProcessing.Parse : DtdProcessing.Prohibit,
+        XmlResolver = AllowDtd ? RejectingXmlResolver.Instance : null,
+        MaxCharactersInDocument = MaxCharactersInDocument,
+        MaxCharactersFromEntities = MaxCharactersFromEntities,
+        ConformanceLevel = ConformanceLevel.Document,
+        CheckCharacters = true,
+        CloseInput = false,
+        IgnoreComments = false,
+        IgnoreProcessingInstructions = false
+    };
+
+    internal XmlWriterSettings WriterSettings() => new()
+    {
+        Encoding = new UTF8Encoding(false, true),
+        OmitXmlDeclaration = true,
+        Indent = WriteIndented,
+        CheckCharacters = true,
+        CloseOutput = false,
+        NewLineHandling = NewLineHandling.Entitize,
+        ConformanceLevel = ConformanceLevel.Document
+    };
+
+    private sealed class ConverterCollection(XmlSerializerOptions owner) : Collection<XmlConverter>
+    {
+        protected override void InsertItem(int index, XmlConverter item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.InsertItem(index, item); }
+        protected override void SetItem(int index, XmlConverter item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.SetItem(index, item); }
+        protected override void RemoveItem(int index) { owner.VerifyMutable(); base.RemoveItem(index); }
+        protected override void ClearItems() { owner.VerifyMutable(); base.ClearItems(); }
+    }
+}

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
+  <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
+  <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
+  <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
+  <Project Path="tools/XmlConformance/XmlConformance.csproj" />
+</Solution>

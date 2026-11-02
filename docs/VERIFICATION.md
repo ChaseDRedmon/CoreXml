@@ -1,0 +1,41 @@
+# Verification checkpoint
+
+Environment: SDK 10.0.300 selected by global.json from the repository directory;
+runtime .NET10.0.8, Linux x64.
+
+## Completed checks
+
+- dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release:
+  **81 passed, 0 failed, 0 skipped**, zero build warnings.
+- Separate dotnet build System.Text.Xml.slnx -c Release --no-restore:
+  **0 errors, 0 warnings** (runtime, generator, test, benchmark and conformance projects).
+- python3 tools/fetch-conformance.py --self-test: archive path checks passed.
+- Local W3C primary corpus run: exits1, **1386 pass / 323 mismatch / 867 not-run / 9 harness-error**.
+- Supplemental misc catalog: exits1, **8 pass / 1 mismatch**.
+- Allocation/timing probe completed; see PERFORMANCE.md.
+- Independent read-only runtime, generator and corpus/security reviews performed before final gates.
+  Fixes include namespace reset for dictionary entries, reserved xsi:nil mappings, strict nil attributes,
+  nullable text semantics, C# required rejection, inherited ignore/mapping attributes, typed nullable
+  generated setters, generator diagnostics, catalog validation and policy rejection classification.
+- C# editor diagnostics were consulted during implementation; they were not treated as behavioral proof.
+- No hosted workflow, package publication, deployment, NativeAOT validation or production access performed.
+
+## Failures encountered and corrected
+
+- First test command was launched from the parent directory, selecting preview SDK11 rather than the
+  repository's pinned SDK10. It failed to compile malformed test-context attribute placement.
+  Corrected the model declaration and reran all subsequent gates from this repository with SDK10.
+- Generated nullable dictionary setters initially produced CS8619; generated cast types now preserve
+  nullable annotations separately from typeof expressions.
+- One invalid-character writer assertion expected XmlException, but System.Xml correctly throws
+  ArgumentException; the test now verifies that actual documented error surface.
+- Conformance failures are NOT corrected/hidden: full specification conformance remains blocked in #7.
+
+## Test boundaries
+
+The xUnit suite checks runtime binding, scalar lexical forms, namespace mapping, arrays/lists/dictionaries,
+unknown/duplicate/required/null behavior, encoding and ownership, limits, DTD/XXE, cycles, converters,
+frozen-option concurrency, real generated consumers, generator diagnostics, and corpus-harness safeguards.
+It is not an exhaustive System.Text.Json API suite, full XML rule suite, fuzz campaign, or AOT test.
+The fetcher network/download/digest/extraction paths have not been exercised end-to-end via the script:
+the archive was downloaded separately, hash-checked, path-checked and extracted for the corpus run.

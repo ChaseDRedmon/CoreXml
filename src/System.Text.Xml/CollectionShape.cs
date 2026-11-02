@@ -1,0 +1,52 @@
+using System.Collections;
+
+namespace System.Text.Xml;
+
+internal sealed class CollectionShape
+{
+    internal static CollectionShape None { get; } = new();
+    internal Type? ItemType { get; private init; }
+    internal bool IsDictionary { get; private init; }
+    internal bool IsArray { get; private init; }
+    internal Func<object>? Create { get; private init; }
+
+    internal static CollectionShape Inspect(Type type)
+    {
+        if (Scalar.IsSupported(type)) return None;
+        if (type.IsArray)
+        {
+            if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
+            return new() { ItemType = type.GetElementType()!, IsArray = true };
+        }
+        var interfaces = type.GetInterfaces().Prepend(type).ToArray();
+        var dictionary = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+        if (dictionary is not null)
+        {
+            var args = dictionary.GetGenericArguments();
+            if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
+            var concrete = type.IsInterface ? typeof(Dictionary<,>).MakeGenericType(args) : type;
+            if (!type.IsAssignableFrom(concrete) || !typeof(IDictionary).IsAssignableFrom(concrete))
+                throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
+            return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete) };
+        }
+        var enumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+        if (enumerable is not null)
+        {
+            var itemType = enumerable.GetGenericArguments()[0];
+            var concrete = type.IsInterface ? typeof(List<>).MakeGenericType(itemType) : type;
+            if (!type.IsAssignableFrom(concrete) || !typeof(IList).IsAssignableFrom(concrete))
+                throw new NotSupportedException("Collection must be a List-compatible IList or an array.");
+            return new() { ItemType = itemType, Create = Factory(concrete) };
+        }
+        if (typeof(IEnumerable).IsAssignableFrom(type))
+            throw new NotSupportedException("Non-generic enumerables are not supported.");
+        return None;
+    }
+
+    private static Func<object> Factory(Type type)
+    {
+        var constructor = type.GetConstructor(Type.EmptyTypes)
+            ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
+        return () => constructor.Invoke(null);
+    }
+}
