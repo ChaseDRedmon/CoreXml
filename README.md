@@ -96,4 +96,5 @@ Read converters consume exactly one element; write converters are trusted and re
 - Failed serialization can leave partial output. Use an application-owned buffer for atomic output.
 
 [Feature map](docs/FEATURES.md) · [Research](docs/RESEARCH.md) · [Verification](docs/VERIFICATION.md) ·
-[Performance](docs/PERFORMANCE.md) · [Delivery gates](docs/PLAN.md)
+[Performance](docs/PERFORMANCE.md) · [Delivery gates](docs/PLAN.md) ·
+[Next design stage: generation, hosting and UTF-8 APIs](docs/NEXT-DESIGN-STAGE.md)
