@@ -9,10 +9,13 @@ GitHub issues are the authoritative work tracker. This file explains gates, not 
 2. M1: stream-based object/scalar/collection serialization, frozen options/caches, generated object metadata.
 3. Final M1 gate: independent correctness/security review, write tests, run tests, build separately,
    measure warm/cold paths; report exact gaps. Only then commit/push and update issue evidence.
-4. Subsequent parity: async/segmented input, document model and lossless mixed content, constructors,
+4. [Next design stage](NEXT-DESIGN-STAGE.md): like-for-like JSON-shaped XML source-generation attributes/context (#3),
+   ASP.NET Core/CoreWCF adapters (#8), and Utf8XmlWriter/Utf8XmlReader (#9). Review APIs, security,
+   compatibility, dependencies and acceptance cases before each implementation; all remain planned.
+5. Subsequent parity: async/segmented input, document model and lossless mixed content, constructors,
    polymorphism/references, converter factories, required/nullability contracts, AOT fast paths, schema/DTD policy.
-5. Version-scoped W3C conformance harness and full corpus classification; XML1.1 requires its own implementation.
-6. Differential/fuzz tests, benchmark regression gates, cross-platform/TFM packaging and compatibility.
+6. Version-scoped W3C conformance harness and full corpus classification; XML1.1 requires its own implementation.
+7. Differential/fuzz tests, benchmark regression gates, cross-platform/TFM packaging and compatibility.
 
 ## Rules
 - No full-spec or high-performance claim from a handful of tests or from using System.Xml.
