@@ -3,7 +3,26 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
-## Completed checks
+## Checkpoint2: reader guards and explicit catalog overlay
+
+- SDK10.0.300; dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release:
+  **118 passed, 0 failed, 0 skipped**, zero build warnings.
+- Separate dotnet build System.Text.Xml.slnx -c Release --no-restore: **0 errors, 0 warnings**.
+- Editor diagnostics for DepthLimitedXmlReader.cs: no reported diagnostics; not behavioral proof.
+- Current raw corpus: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**, exit1.
+- Current explicit overlay: **1398 pass / 320 mismatch / 867 not-run / 0 harness-error**, exit1.
+- Supplemental misc catalog: **8 pass / 1 mismatch**, exit1.
+- Verified exactly four previous mismatch IDs became passes; only newly runnable hst-lhs-007 adds a mismatch.
+- Root catalog SHA-256 unchanged after runs:
+  a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52.
+- Independent read-only correctness/security review completed before test gate.
+- New tests cover full VersionNum tokens, namespace prefix guards, Skip/converter paths, error states,
+  opt-in in-memory overlay behavior, hash/path/link/JSON rejection and unchanged input bytes.
+- Benchmark probe rerun; provisional results and caveats remain in PERFORMANCE.md.
+- Full conformance, parser-fork feasibility, XML1.1, AOT and remaining parity remain open.
+  No hosted workflows, package publication, deployment or paid services were run.
+
+## Initial cf44593 completed checks
 
 - dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release:
   **81 passed, 0 failed, 0 skipped**, zero build warnings.

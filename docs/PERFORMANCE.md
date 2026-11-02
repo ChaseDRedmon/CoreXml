@@ -7,7 +7,7 @@ Five sequential rounds per operation after 1,000 warmups; median elapsed-time sa
 No CPU affinity/frequency isolation or concurrent-load control. GC.GetAllocatedBytesForCurrentThread
 excludes allocations on other threads. This is a small reproducible probe, not a release benchmark suite.
 
-Latest local run:
+Initial cf44593 local run:
 
 | Path | ns/op | B/op |
 |---|---:|---:|
@@ -23,6 +23,15 @@ was partially pre-JITed. Those cold values are NOT comparable source-generation 
 A shorter 10k-iteration run had substantially different timings due to warmup/tiering/noise.
 Wire shapes and output declarations/namespaces differ from the BCL serializer. Do not generalize
 these numbers to arbitrary models, XML processors, STJ JSON, machines or runtime versions.
+
+## Checkpoint2 reader-guard probe
+
+Same command/environment, no controlled before/after experiment:
+reflection/generated serialize **1337.0 / 1280.2ns**, BCL1464.3ns;
+reflection/generated deserialize **1946.4 / 1827.6ns**, BCL3329.3ns.
+Allocations remained **15112B/op write**, **11495.7B/op read** for both library paths;
+BCL15872B /13824B. Valid element guard checks do not materialize a document or per-node buffers.
+These noisy samples do not establish a speedup or prove absence of a regression.
 
 ## Optimizations present
 

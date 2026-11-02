@@ -3,15 +3,40 @@ using System.Net;
 
 namespace System.Text.Xml;
 
-/// <summary>Checks every element, including skipped subtrees and converter reads.</summary>
+/// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
 internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : XmlReader, IXmlLineInfo
 {
+    private bool _failed;
+
     public override bool Read()
     {
-        bool result = inner.Read();
-        if (result && inner.NodeType == XmlNodeType.Element && inner.Depth >= maxDepth)
-            throw new XmlException($"XML depth exceeds the limit of {maxDepth}.");
-        return result;
+        if (_failed) return false;
+        try
+        {
+            bool result = inner.Read();
+            if (!result) return false;
+            if (inner.NodeType == XmlNodeType.Element)
+            {
+                if (inner.Depth >= maxDepth)
+                    throw new XmlException($"XML depth exceeds the limit of {maxDepth}.");
+                // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
+                if (inner.Prefix == "xmlns")
+                    throw new XmlException("Element names must not have the reserved 'xmlns' prefix.", null, LineNumber, LinePosition);
+            }
+            else if (inner.NodeType == XmlNodeType.XmlDeclaration)
+            {
+                // XML 1.0 §2.8 [26]. Check the complete token, not just a "1.0" prefix.
+                ReadOnlySpan<char> version = inner.GetAttribute("version").AsSpan();
+                if (version.Length < 3 || !version.StartsWith("1.") || version[2..].ContainsAnyExceptInRange('0', '9'))
+                    throw new XmlException("An XML version must match '1.' followed by ASCII digits.", null, LineNumber, LinePosition);
+            }
+            return true;
+        }
+        catch
+        {
+            _failed = true;
+            throw;
+        }
     }
     public override int AttributeCount => inner.AttributeCount;
     public override string BaseURI => inner.BaseURI;
@@ -24,7 +49,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
     public override XmlNameTable NameTable => inner.NameTable;
     public override XmlNodeType NodeType => inner.NodeType;
     public override string Prefix => inner.Prefix;
-    public override ReadState ReadState => inner.ReadState;
+    public override ReadState ReadState => inner.ReadState == ReadState.Closed ? ReadState.Closed : _failed ? ReadState.Error : inner.ReadState;
     public override string Value => inner.Value;
     public override string Name => inner.Name;
     public override char QuoteChar => inner.QuoteChar;
