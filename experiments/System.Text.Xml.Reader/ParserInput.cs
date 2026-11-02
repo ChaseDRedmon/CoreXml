@@ -27,7 +27,7 @@ internal sealed class ParserInput : IDisposable
     private Frame? _current;
     private SourceLocation _lastLocation;
     private long _nextEntityId;
-    private bool _readingSource;
+    private bool _inCallback;
 
     internal ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
         long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "")
@@ -66,9 +66,9 @@ internal sealed class ParserInput : IDisposable
                 int request = Budget.RemainingDocument >= _readBuffer.Length
                     ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
                 int count;
-                _readingSource = true;
+                _inCallback = true;
                 try { count = _source.Read(_readBuffer, 0, request); }
-                finally { _readingSource = false; }
+                finally { _inCallback = false; }
                 if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
                     Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
                 if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
@@ -151,6 +151,22 @@ internal sealed class ParserInput : IDisposable
         _current = _parents.Pop();
     }
 
+    // Markup callbacks have the same single-owner/fail-closed boundary as source callbacks.
+    internal void InvokeCallback(Action callback)
+    {
+        RequireActive();
+        ArgumentNullException.ThrowIfNull(callback);
+        _inCallback = true;
+        try
+        {
+            callback();
+            if (State != ParserInputState.Active)
+                Throw(ParserErrorCode.ReentrantOperation, "Markup callback changed parser input state.");
+        }
+        catch { Fault(); throw; }
+        finally { _inCallback = false; }
+    }
+
     [DoesNotReturn]
     internal void RejectExternal() => Throw(ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
 
@@ -171,7 +187,7 @@ internal sealed class ParserInput : IDisposable
 
     private void RejectReentrancy()
     {
-        if (_readingSource) Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
+        if (_inCallback) Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
     }
 
     private void RequireActive()

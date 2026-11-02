@@ -7,9 +7,13 @@ namespace System.Text.Xml.Experimental.Reader;
 
 // Grammar profile adapted from the pinned runtime DtdParser routines for whitespace,
 // entity declarations, names, and parameter-entity references; deliberately not a full DTD parser.
-internal sealed class InternalSubsetReader(ParserInput input)
+internal sealed partial class InternalSubsetReader(ParserInput input,
+    Action<string, SourceLocation>? onComment = null,
+    Action<string, string, SourceLocation>? onProcessingInstruction = null)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
+    private readonly Action<string, SourceLocation>? _onComment = onComment;
+    private readonly Action<string, string, SourceLocation>? _onProcessingInstruction = onProcessingInstruction;
     private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
     private bool _read;
 
@@ -24,6 +28,8 @@ internal sealed class InternalSubsetReader(ParserInput input)
             int ch = _input.Peek();
             if (ch < 0)
             {
+                // Entry/exit at top-level only acts as XML §4.4.8 separating space.
+                // No token may join parent text; synthetic separators do not consume quota.
                 if (_input.InEntity) { _input.PopEntity(); continue; }
                 return new ReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition>(_entities);
             }
@@ -40,10 +46,12 @@ internal sealed class InternalSubsetReader(ParserInput input)
 
     private void ReadDeclaration()
     {
+        var markupOrigin = _input.Location;
         Expect('<');
-        if (_input.Peek() == '?') _input.Unsupported("Processing instructions are not yet supported.");
+        if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
         Expect('!');
-        if (_input.Peek() is '-' or '[') _input.Unsupported("Comments and conditional sections are not yet supported.");
+        if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
+        if (_input.Peek() == '[') _input.Unsupported("Conditional sections are unsupported in this internal-only profile.");
         string keyword = ReadName();
         if (keyword != "ENTITY")
         {
@@ -73,27 +81,75 @@ internal sealed class InternalSubsetReader(ParserInput input)
             int ch = _input.Peek();
             if (ch < 0) Truncated("Unterminated entity value.");
             if (ch == quote) { _input.Read(); break; }
-            if (ch is '&' or '%') _input.Unsupported("Entity and parameter references inside entity values are unsupported.");
-            ch = _input.Read();
-            if (ch == '\r' && !_input.EolNormalized)
-            {
-                if (_input.Peek() == '\n') _input.Read();
-                value.Append('\n');
-            }
-            else if (char.IsHighSurrogate((char)ch))
-            {
-                int low = _input.Peek();
-                if (low < 0) Truncated("Truncated surrogate pair in entity value.");
-                if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid surrogate pair in entity value.");
-                value.Append((char)ch).Append((char)_input.Read());
-            }
-            else if (ch is '\t' or '\n' or '\r' || ch is >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD)
-                value.Append((char)ch);
-            else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character in entity value.");
+            // XML §2.8 WFC: applies also to declarations supplied by internal PE frames.
+            if (ch == '%') _input.Throw(ParserErrorCode.MalformedSubset, "Parameter references cannot occur within internal-subset declarations.");
+            if (ch == '&') ReadValueReference(value);
+            else ReadXmlCharacter(value);
         }
         SkipWhitespace(); Expect('>');
         _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, value.ToString(), origin.BaseUri, origin.Line, origin.Column));
     }
+
+    // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now, bypass general references.
+    private void ReadValueReference(System.Text.StringBuilder value)
+    {
+        Expect('&');
+        if (_input.Peek() != '#')
+        {
+            string name = ReadName();
+            Expect(';');
+            value.Append('&').Append(name).Append(';');
+            return;
+        }
+
+        _input.Read();
+        int radix = 10;
+        if (_input.Peek() == 'x') { _input.Read(); radix = 16; }
+        int scalar = 0;
+        bool hasDigit = false;
+        while (true)
+        {
+            int ch = _input.Peek();
+            if (ch < 0) Truncated("Truncated character reference.");
+            int digit = ch is >= '0' and <= '9' ? ch - '0'
+                : radix == 16 && ch is >= 'a' and <= 'f' ? ch - 'a' + 10
+                : radix == 16 && ch is >= 'A' and <= 'F' ? ch - 'A' + 10 : -1;
+            if (digit < 0) break;
+            if (scalar > (0x10FFFF - digit) / radix)
+                _input.Throw(ParserErrorCode.MalformedSubset, "Character reference exceeds the Unicode range.");
+            scalar = scalar * radix + digit;
+            hasDigit = true;
+            _input.Read();
+        }
+        if (!hasDigit) _input.Throw(ParserErrorCode.MalformedSubset, "Character reference requires digits.");
+        Expect(';');
+        if (!IsXmlCharacter(scalar)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character reference.");
+        // This character is not rescanned as syntax or subjected to source EOL normalization.
+        value.Append(char.ConvertFromUtf32(scalar));
+    }
+
+    private void ReadXmlCharacter(System.Text.StringBuilder value)
+    {
+        int ch = _input.Read();
+        if (ch < 0) Truncated("Truncated XML token.");
+        if (ch == '\r' && !_input.EolNormalized)
+        {
+            if (_input.Peek() == '\n') _input.Read();
+            value.Append('\n');
+        }
+        else if (char.IsHighSurrogate((char)ch))
+        {
+            int low = _input.Peek();
+            if (low < 0) Truncated("Truncated XML surrogate pair.");
+            if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML surrogate pair.");
+            value.Append((char)ch).Append((char)_input.Read());
+        }
+        else if (IsXmlCharacter(ch)) value.Append((char)ch);
+        else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character.");
+    }
+
+    private static bool IsXmlCharacter(int ch) =>
+        ch is '\t' or '\n' or '\r' or >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
 
     private void ExpandReference()
     {

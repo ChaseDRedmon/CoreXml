@@ -88,7 +88,7 @@ public sealed class CandidateReaderTests
     [InlineData(13, 9, "EntityLimit")]
     public void Nested_replacement_syntax_and_repeated_invocations_are_eagerly_charged(int document, int entities, string error)
     {
-        // Scripted reference consumer exercises input accounting, not the unsupported EntityValue grammar.
+        // Scripted general-content expansion exercises accounting, not a full document grammar.
         using var source = new RecordingReader("&a;");
         using var input = new ParserInput(source, documentLimit: document, entityLimit: entities);
         var definitions = new Dictionary<string, EntityDefinition>
@@ -258,14 +258,12 @@ public sealed class CandidateReaderTests
     }
 
     [Theory]
-    [InlineData("<!--comment-->")]
-    [InlineData("<?pi data?>")]
     [InlineData("<!ELEMENT r EMPTY>")]
     [InlineData("<!ATTLIST r a CDATA 'x'>")]
     [InlineData("<!ENTITY é 'x'>")]
     [InlineData("<!ENTITY aſ 'x'>")]
-    [InlineData("<!ENTITY n 'a&amp;b'>")]
-    [InlineData("<!ENTITY n '%p;'>")]
+    [InlineData("<!ENTITY n '&é;'>")]
+    [InlineData("<?é data?>")]
     public void Excluded_constructs_are_explicitly_unsupported(string subset)
     {
         using var source = new RecordingReader(subset);
@@ -280,6 +278,23 @@ public sealed class CandidateReaderTests
     [InlineData("<!ENTITY a:b 'x'>", "MalformedSubset")]
     [InlineData("<!ENTITY :a 'x'>", "MalformedSubset")]
     [InlineData("<!ENTITY %n 'x'>", "MalformedSubset")]
+    [InlineData("<!ENTITY n '%p;'>", "MalformedSubset")]
+    [InlineData("<!ENTITY % p 'text'><!ENTITY n '%p;'>", "MalformedSubset")]
+    [InlineData("<!ENTITY % defs \"<!ENTITY n '&#37;p;'>\">%defs;", "MalformedSubset")]
+    [InlineData("<!--a--b-->", "MalformedSubset")]
+    [InlineData("<!--a--->", "MalformedSubset")]
+    [InlineData("<?xml?>", "MalformedSubset")]
+    [InlineData("<?XmL ?>", "MalformedSubset")]
+    [InlineData("<?p:data?>", "MalformedSubset")]
+    [InlineData("<?1bad?>", "MalformedSubset")]
+    [InlineData("<?pi/data?>", "MalformedSubset")]
+    [InlineData("<?pi?x?>", "MalformedSubset")]
+    [InlineData("<!-", "TruncatedToken")]
+    [InlineData("<!--x--", "TruncatedToken")]
+    [InlineData("<?pi x?", "TruncatedToken")]
+    [InlineData("<?pi", "TruncatedToken")]
+    [InlineData("<!ENTITY n '&#x4", "TruncatedToken")]
+    [InlineData("<!ENTITY n '&am", "TruncatedToken")]
     [InlineData("<!ENTITY n 'x'x>", "MalformedSubset")]
     [InlineData("<", "TruncatedToken")]
     [InlineData("<!ENT", "TruncatedToken")]
@@ -302,6 +317,11 @@ public sealed class CandidateReaderTests
     [InlineData("<!ENTITY n", " 'x'>")]
     [InlineData("<!ENTITY n 'x", "'>")]
     [InlineData("%name", ";")]
+    [InlineData("<!ENTITY n '&#x4", "1;'>")]
+    [InlineData("<!ENTITY n '&am", "p;'>")]
+    [InlineData("<!--x--", ">")]
+    [InlineData("<?pi x?", ">")]
+    [InlineData("<?p", "i?>")]
     [InlineData("<!ENTITY n 'x'", ">")]
     public void Parent_text_cannot_complete_a_token_from_an_exhausted_entity(string fragment, string parent)
     {
@@ -326,12 +346,16 @@ public sealed class CandidateReaderTests
                 Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code);
             AssertFaulted(input, source);
         }
-        using var parent = new RecordingReader("\uDC00'>");
-        using var split = new ParserInput(parent);
-        split.PushEntity(new("fragment", true, "<!ENTITY n '\uD800"));
-        Assert.Equal(ParserErrorCode.TruncatedToken,
-            Assert.Throws<ParserFailure>(() => new InternalSubsetReader(split).ReadAll()).Code);
-        Assert.Equal(0, parent.Supplied);
+        foreach (string prefix in new[] { "<!ENTITY n '", "<!--", "<?pi " })
+        {
+            using var parent = new RecordingReader("\uDC00'>--><?>");
+            using var split = new ParserInput(parent);
+            split.PushEntity(new("fragment", true, prefix + "\uD800"));
+            Assert.Equal(ParserErrorCode.TruncatedToken,
+                Assert.Throws<ParserFailure>(() => new InternalSubsetReader(split).ReadAll()).Code);
+            Assert.Equal(0, parent.Supplied);
+            AssertFaulted(split, parent);
+        }
     }
 
     [Theory]
@@ -364,6 +388,8 @@ public sealed class CandidateReaderTests
     }
 
     [Theory]
+    [InlineData("peek", false)]
+    [InlineData("peek", true)]
     [InlineData("read", false)]
     [InlineData("read", true)]
     [InlineData("push", false)]
@@ -372,16 +398,20 @@ public sealed class CandidateReaderTests
     [InlineData("pop", true)]
     [InlineData("dispose", false)]
     [InlineData("dispose", true)]
+    [InlineData("callback", false)]
+    [InlineData("callback", true)]
     public void Source_callbacks_cannot_reenter_or_hide_a_terminal_failure(string operation, bool swallow)
     {
         using var source = new RecordingReader("x") { SwallowCallbackError = swallow };
         using var input = new ParserInput(source);
         source.BeforeRead = operation switch
         {
+            "peek" => () => input.Peek(),
             "read" => () => input.Read(),
             "push" => () => input.PushEntity(new("callback", false, "")),
             "pop" => () => input.PopEntity(),
-            _ => () => input.Dispose()
+            "dispose" => () => input.Dispose(),
+            _ => () => input.InvokeCallback(() => { })
         };
         Assert.Equal(ParserErrorCode.ReentrantOperation, Assert.Throws<ParserFailure>(() => input.Read()).Code);
         Assert.Equal(0, input.Budget.DocumentCharacters);
@@ -395,6 +425,262 @@ public sealed class CandidateReaderTests
         Assert.Empty(assembly.GetExportedTypes());
         Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name == "System.Text.Xml");
         Assert.Equal(typeof(XmlException), typeof(ParserFailure).BaseType);
+    }
+
+    [Theory]
+    [InlineData("&#65;&#x42;&#00067;", "ABC")]
+    [InlineData("a\r\nb\rc\nd\t", "a\nb\nc\nd\t")]
+    [InlineData("&#13;&#xD;&#10;&#9;", "\r\r\n\t")]
+    [InlineData("&#x1f600;&#128512;", "😀😀")]
+    [InlineData("&#x10FFFF;", "\U0010FFFF")]
+    [InlineData("&#x1FFFE;", "\U0001FFFE")]
+    [InlineData("&#34;&#39;&#37;&#38;&#60;&#62;", "\"'%&<>")]
+    [InlineData("&amp; &lt; &gt; &quot; &apos;", "&amp; &lt; &gt; &quot; &apos;")]
+    [InlineData("&forward;&e;", "&forward;&e;")]
+    [InlineData("&#38;#13;", "&#13;")]
+    [InlineData("&#37;unused;", "%unused;")]
+    [InlineData("<tag>text</tag>", "<tag>text</tag>")]
+    public void Entity_values_decode_only_character_references_once(string literal, string replacement)
+    {
+        foreach (int buffer in new[] { 1, 2, 7, 64 })
+        {
+            using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">", maxChunk: 3);
+            using var input = new ParserInput(source, bufferSize: buffer);
+            Assert.Equal(replacement, new InternalSubsetReader(input).ReadAll()[("e", false)].Text);
+            Assert.Equal(0, input.Budget.EntityCharacters); // Construction is not expansion.
+        }
+    }
+
+    [Theory]
+    [InlineData("&#;")]
+    [InlineData("&#x;")]
+    [InlineData("&#X41;")]
+    [InlineData("&#-1;")]
+    [InlineData("&# +1;")]
+    [InlineData("&#xG;")]
+    [InlineData("&#0;")]
+    [InlineData("&#1;")]
+    [InlineData("&#xB;")]
+    [InlineData("&#xD800;")]
+    [InlineData("&#xDC00;")]
+    [InlineData("&#xFFFE;")]
+    [InlineData("&#xFFFF;")]
+    [InlineData("&#x110000;")]
+    [InlineData("&#999999999999999999999999;")]
+    [InlineData("&;")]
+    [InlineData("&a:b;")]
+    [InlineData("&1bad;")]
+    [InlineData("&amp")]
+    [InlineData("&#65")]
+    public void Invalid_value_references_are_malformed_not_repaired(string literal)
+    {
+        using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">");
+        using var input = new ParserInput(source, bufferSize: 1);
+        Assert.Equal(ParserErrorCode.MalformedSubset,
+            Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code);
+        AssertFaulted(input, source);
+    }
+
+    [Theory]
+    [InlineData("A&#xD;B", "A\rB")]
+    [InlineData("A\r\nB", "A\nB")]
+    [InlineData("&#x1f600;", "😀")]
+    [InlineData("&amp;|&lt;|&later;", "&|<|tail")]
+    public void New_entity_value_fixtures_have_expected_native_content(string literal, string content)
+    {
+        string subset = "<!ENTITY e \"" + literal + "\"><!ENTITY later 'tail'>";
+        using var source = new StringReader(subset);
+        using var input = new ParserInput(source, bufferSize: 1);
+        var entities = new InternalSubsetReader(input).ReadAll();
+        Assert.Equal(literal.Contains("&later;", StringComparison.Ordinal) ? literal : content, entities[("e", false)].Text);
+        using var document = new StringReader("<!DOCTYPE r [" + subset + "]><r>&e;</r>");
+        using var native = XmlReader.Create(document, new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
+        Assert.Equal(content, XDocument.Load(native).Root!.Value);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(64)]
+    public void Comment_and_PI_callbacks_match_native_markup_values_across_refills(int buffer)
+    {
+        const string markup = "\r\n<!--a-b &amp; %unknown; \r\n😀--><?target \t\r\nv??x &#13; &amp; %unknown; \rX?><?xml-stylesheet?><?empty ?><!---->";
+        var actual = new List<(XmlNodeType Type, string Name, string Value)>();
+        var origins = new List<SourceLocation>();
+        using var source = new RecordingReader(markup, maxChunk: 2);
+        using var input = new ParserInput(source, bufferSize: buffer, baseUri: "subset");
+        var entities = new InternalSubsetReader(input,
+            (value, location) => { actual.Add((XmlNodeType.Comment, "", value)); origins.Add(location); },
+            (name, value, location) => { actual.Add((XmlNodeType.ProcessingInstruction, name, value)); origins.Add(location); }).ReadAll();
+        Assert.Empty(entities);
+        Assert.Equal(5, actual.Count);
+        Assert.Equal("a-b &amp; %unknown; \n😀", actual[0].Value);
+        Assert.Equal("v??x &#13; &amp; %unknown; \nX", actual[1].Value);
+        Assert.Equal(new SourceLocation("subset", 2, 1, 0), origins[0]); // Opening '<', not value location.
+        Assert.All(origins, location => { Assert.Equal("subset", location.BaseUri); Assert.Equal(0, location.EntityId); });
+        var expected = new List<(XmlNodeType, string, string)>();
+        using var native = XmlReader.Create(new StringReader(markup + "<r/>"));
+        while (native.Read())
+            if (native.NodeType is XmlNodeType.Comment or XmlNodeType.ProcessingInstruction)
+                expected.Add((native.NodeType, native.Name, native.Value));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Internal_PE_boundaries_separate_complete_markup_and_charge_only_replacement_text(bool denyLastExpansion)
+    {
+        const string subset = "<!ENTITY % leaf \"<!--leaf--><?p leaf?><!ENTITY answer 'A&#38;#x42;'>\">"
+            + "<!ENTITY % mid '&#37;leaf;'><!ENTITY % empty ''>%empty;%mid;%leaf;";
+        const string leaf = "<!--leaf--><?p leaf?><!ENTITY answer 'A&#x42;'>";
+        long expanded = "%leaf;".Length + 2 * leaf.Length;
+        var origins = new List<SourceLocation>();
+        int callbacks = 0;
+        using var source = new RecordingReader(subset);
+        using var input = new ParserInput(source, entityLimit: expanded - (denyLastExpansion ? 1 : 0), bufferSize: 1, baseUri: "subset");
+        var lexer = new InternalSubsetReader(input,
+            (_, location) => { callbacks++; origins.Add(location); },
+            (_, _, location) => { callbacks++; origins.Add(location); });
+        if (denyLastExpansion)
+        {
+            Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() => lexer.ReadAll()).Code);
+            Assert.Equal("%leaf;".Length + leaf.Length, input.Budget.EntityCharacters);
+            Assert.Equal(2, callbacks); // No callback for a rejected replacement.
+            AssertFaulted(input, source);
+        }
+        else
+        {
+            var entities = lexer.ReadAll();
+            Assert.Equal("AB", entities[("answer", false)].Text);
+            Assert.Equal(4, callbacks);
+            Assert.Equal(origins[0].EntityId, origins[1].EntityId);
+            Assert.NotEqual(origins[0].EntityId, origins[2].EntityId);
+            Assert.All(origins, location => { Assert.Equal("subset", location.BaseUri); Assert.True(location.EntityId > 0); });
+            Assert.Equal(expanded, input.Budget.EntityCharacters);
+            Assert.Equal(subset.Length + expanded, input.Budget.DocumentCharacters);
+        }
+    }
+
+    [Theory]
+    [InlineData("&#13;", "\r")]
+    [InlineData("&#13;&#10;", "\r\n")]
+    public void Already_normalized_PE_text_preserves_character_reference_line_endings(string reference, string expected)
+    {
+        string subset = "<!ENTITY % defs \"<!ENTITY e '" + reference + "'><!--" + reference + "--><?pi a" + reference + "x?>\">%defs;";
+        string? comment = null, pi = null;
+        using var source = new StringReader(subset);
+        using var input = new ParserInput(source, bufferSize: 1);
+        var entities = new InternalSubsetReader(input, (value, _) => comment = value, (_, value, _) => pi = value).ReadAll();
+        Assert.Equal(expected, entities[("e", false)].Text);
+        Assert.Equal(expected, comment);
+        Assert.Equal("a" + expected + "x", pi);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Actual_PE_reference_cycles_are_rejected_when_they_are_expanded(bool indirect)
+    {
+        string subset = "<!ENTITY % a '&#37;" + (indirect ? "b" : "a") + ";'><!ENTITY % b '&#37;a;'>%a;";
+        using var source = new RecordingReader(subset);
+        using var input = new ParserInput(source, bufferSize: 1);
+        Assert.Equal(ParserErrorCode.RecursiveEntity, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code);
+        AssertFaulted(input, source);
+    }
+
+    [Theory]
+    [InlineData("peek", false)]
+    [InlineData("peek", true)]
+    [InlineData("read", false)]
+    [InlineData("read", true)]
+    [InlineData("push", false)]
+    [InlineData("push", true)]
+    [InlineData("pop", false)]
+    [InlineData("pop", true)]
+    [InlineData("dispose", false)]
+    [InlineData("dispose", true)]
+    [InlineData("callback", false)]
+    [InlineData("callback", true)]
+    public void Markup_callbacks_cannot_reenter_or_swallow_input_failures(string operation, bool swallow)
+    {
+        foreach (string markup in new[] { "<!--first--><?later?>", "<?first?><!--later-->" })
+        {
+            using var source = new RecordingReader(markup);
+            using var input = new ParserInput(source, bufferSize: 1);
+            int callbacks = 0;
+            Action action = operation switch
+            {
+                "peek" => () => input.Peek(),
+                "read" => () => input.Read(),
+                "push" => () => input.PushEntity(new("callback", false, "")),
+                "pop" => () => input.PopEntity(),
+                "dispose" => () => input.Dispose(),
+                _ => () => input.InvokeCallback(() => { })
+            };
+            void Callback()
+            {
+                callbacks++;
+                try { action(); } catch when (swallow) { }
+            }
+            var lexer = new InternalSubsetReader(input, (_, _) => Callback(), (_, _, _) => Callback());
+            Assert.Equal(ParserErrorCode.ReentrantOperation, Assert.Throws<ParserFailure>(() => lexer.ReadAll()).Code);
+            Assert.Equal(1, callbacks);
+            Assert.Throws<InvalidOperationException>(() => lexer.ReadAll());
+            AssertFaulted(input, source);
+        }
+    }
+
+    [Theory]
+    [InlineData("<!--first--><?later?>")]
+    [InlineData("<?first?><!--later-->")]
+    public void Callback_exceptions_are_preserved_and_terminal(string markup)
+    {
+        using var source = new RecordingReader(markup);
+        using var input = new ParserInput(source, bufferSize: 1);
+        var injected = new IOException("callback failure");
+        int callbacks = 0;
+        void Callback() { callbacks++; throw injected; }
+        Assert.Same(injected, Assert.Throws<IOException>(() => new InternalSubsetReader(input, (_, _) => Callback(), (_, _, _) => Callback()).ReadAll()));
+        Assert.Equal(1, callbacks);
+        AssertFaulted(input, source);
+    }
+
+    [Theory]
+    [InlineData("<!--a--b-->")]
+    [InlineData("<!--a--->")]
+    [InlineData("<!--a--")]
+    [InlineData("<?pi data?")]
+    public void Incomplete_or_malformed_markup_does_not_emit_a_callback(string markup)
+    {
+        using var source = new RecordingReader(markup);
+        using var input = new ParserInput(source, bufferSize: 1);
+        int callbacks = 0;
+        Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input, (_, _) => callbacks++, (_, _, _) => callbacks++).ReadAll());
+        Assert.Equal(0, callbacks);
+        AssertFaulted(input, source);
+    }
+
+    [Fact]
+    public void Shared_character_checks_cover_comments_and_PI_data_and_long_references_remain_bounded()
+    {
+        foreach (char ch in new[] { '\0', '\u0001', '\uFFFE', '\uFFFF', '\uDC00', '\uD800' })
+        foreach (string markup in new[] { "<!--" + ch + "-->", "<?pi " + ch + "?>" })
+        {
+            using var source = new RecordingReader(markup);
+            using var input = new ParserInput(source, bufferSize: 1);
+            Assert.Equal(ParserErrorCode.MalformedSubset,
+                Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code);
+            AssertFaulted(input, source);
+        }
+
+        using var largeSource = new RecordingReader("<!ENTITY e '&#" + new string('0', 1024) + "65;'>");
+        using var bounded = new ParserInput(largeSource, documentLimit: 128, bufferSize: 1);
+        Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(bounded).ReadAll()).Code);
+        Assert.Equal(128, bounded.Budget.DocumentCharacters);
+        AssertFaulted(bounded, largeSource);
     }
 
     private static string DrainFrame(ParserInput input)
