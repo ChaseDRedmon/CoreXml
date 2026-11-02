@@ -1,0 +1,251 @@
+{
+  "Runtime": "10.0.8",
+  "CompilerVersion": "5.6.0.0",
+  "CompilerAssemblies": [
+    {
+      "Path": "Microsoft.CodeAnalysis.CSharp.dll",
+      "Sha256": "C8014F7E81681EEE812F74C6076134F36AC1B67A25F319FE30A836A0154AB7C6"
+    },
+    {
+      "Path": "Microsoft.CodeAnalysis.dll",
+      "Sha256": "850D8A5B1B436B9D4F33989032AA1F67E4C42471F4762D097EEA4719268563E4"
+    }
+  ],
+  "Sources": {
+    "Revision": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "Files": [
+      {
+        "Path": "LICENSE.TXT",
+        "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+      },
+      {
+        "Path": "THIRD-PARTY-NOTICES.TXT",
+        "Sha256": "66f1d4e44973185519bb4aa8a9718eb22fc7af2cc532e3ae9cfc4c127ee7fc54"
+      },
+      {
+        "Path": "src/libraries/System.Private.Xml/src/System.Private.Xml.csproj",
+        "Sha256": "d33e5d48763d9731c7b4a9820332531d4cddd8ccb0adf37ea042b0213e68c995"
+      },
+      {
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+        "Sha256": "5766642f85ee315ab84d36552b5184fe5c5d2b85411a27575fda6aae4df4d3f1"
+      },
+      {
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImplHelpers.cs",
+        "Sha256": "57eb268fb6c17e9cedbdbba476173783d88742e89b8c2f56ef03e45703c4b9c3"
+      },
+      {
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Schema/DtdParser.cs",
+        "Sha256": "5cc771d9e587680eb9ef9aa699b28459636e4da73dc702f76cf5b46f8b9424e8"
+      },
+      {
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/XmlCharType.cs",
+        "Sha256": "2512b0ea522485ed3e455de1239ed6c4fd2c85cb41f423600f2b323cb25dd4dd"
+      }
+    ]
+  },
+  "CompilationOptions": {
+    "LanguageVersion": "CSharp14",
+    "Output": "Library",
+    "AllowUnsafe": true,
+    "Nullable": "Enable",
+    "Optimize": "Release",
+    "Deterministic": true,
+    "Defines": [],
+    "Transformations": [],
+    "Resources": []
+  },
+  "EmitSuccess": false,
+  "ErrorCount": 736,
+  "WarningCount": 12,
+  "DiagnosticCounts": {
+    "CS8019": 9,
+    "CS0246": 161,
+    "CS1061": 123,
+    "CS0103": 313,
+    "CS1503": 20,
+    "CS8604": 3,
+    "CS0019": 38,
+    "CS0117": 27,
+    "CS1729": 17,
+    "CS7036": 4,
+    "CS8763": 4,
+    "CS8603": 2,
+    "CS8601": 2,
+    "CS8602": 1,
+    "CS0115": 2,
+    "CS0538": 31
+  },
+  "ReferencePack": {
+    "Version": "10.0.8",
+    "FrameworkListSha256": "ea0f100b49442f82548173510391aae9672f9cd6dbd40185f3d8f87c5f7209ba",
+    "AssemblyCount": 167,
+    "CompletePins": "tools/XmlParserAudit/reference-pins.json"
+  },
+  "DiagnosticSeverityCounts": {
+    "Hidden": 9,
+    "Error": 736,
+    "Warning": 12
+  },
+  "RepresentativeBlockers": [
+    {
+      "Category": "missing-base-hooks",
+      "MatchingDiagnosticCount": 2,
+      "Example": {
+        "Id": "CS0115",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+        "Line": 9054,
+        "Column": 37,
+        "Message": "'XmlTextReaderImpl.DtdInfo': no suitable method found to override"
+      }
+    },
+    {
+      "Category": "settings-internal-member",
+      "MatchingDiagnosticCount": 7,
+      "Example": {
+        "Id": "CS1061",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+        "Line": 586,
+        "Column": 29,
+        "Message": "'XmlReaderSettings' does not contain a definition for 'GetXmlResolver' and no accessible extension method 'GetXmlResolver' accepting a first argument of type 'XmlReaderSettings' could be found (are you missing a using directive or an assembly reference?)"
+      }
+    },
+    {
+      "Category": "exception-internal-member",
+      "MatchingDiagnosticCount": 2,
+      "Example": {
+        "Id": "CS1061",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+        "Line": 2514,
+        "Column": 23,
+        "Message": "'XmlException' does not contain a definition for 'ResString' and no accessible extension method 'ResString' accepting a first argument of type 'XmlException' could be found (are you missing a using directive or an assembly reference?)"
+      }
+    },
+    {
+      "Category": "missing-diagnostic-resource",
+      "MatchingDiagnosticCount": 260,
+      "Example": {
+        "Id": "CS0103",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+        "Line": 599,
+        "Column": 31,
+        "Message": "The name 'SR' does not exist in the current context"
+      }
+    },
+    {
+      "Category": "missing-DTD-interface",
+      "MatchingDiagnosticCount": 79,
+      "Example": {
+        "Id": "CS0246",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImplHelpers.cs",
+        "Line": 167,
+        "Column": 56,
+        "Message": "The type or namespace name 'IDtdParserAdapterV1' could not be found (are you missing a using directive or an assembly reference?)"
+      }
+    },
+    {
+      "Category": "missing-schema-helper",
+      "MatchingDiagnosticCount": 11,
+      "Example": {
+        "Id": "CS0246",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Schema/DtdParser.cs",
+        "Line": 976,
+        "Column": 33,
+        "Message": "The type or namespace name 'ParticleContentValidator' could not be found (are you missing a using directive or an assembly reference?)"
+      }
+    },
+    {
+      "Category": "reader-internal-helper",
+      "MatchingDiagnosticCount": 2,
+      "Example": {
+        "Id": "CS0117",
+        "Severity": "Error",
+        "Path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs",
+        "Line": 1620,
+        "Column": 32,
+        "Message": "'XmlReader' does not contain a definition for 'CanReadContentAs'"
+      }
+    }
+  ],
+  "NameProbes": [
+    {
+      "Name": "r",
+      "VerifyNCName": true,
+      "Reader": true,
+      "Writer": true,
+      "RootMetadata": true,
+      "MemberMetadata": true
+    },
+    {
+      "Name": "\u02fe",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    },
+    {
+      "Name": "\u037f",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    },
+    {
+      "Name": "\u200c",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    },
+    {
+      "Name": "\ud800\udc00",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    },
+    {
+      "Name": "\udb7f\udfff",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    },
+    {
+      "Name": "\u037e",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    },
+    {
+      "Name": "a b",
+      "VerifyNCName": false,
+      "Reader": false,
+      "Writer": false,
+      "RootMetadata": false,
+      "MemberMetadata": false
+    }
+  ],
+  "Repeat": "Offline rerun report was JSON-identical to the successful fetch-plus-audit report; both exit1 because seed emission fails.",
+  "Limitations": [
+    "Four unchanged seed files are not a complete dependency closure.",
+    "Diagnostic counts include cascading errors, not independent fixes or proof that all possible forks fail.",
+    "No copied public System.Xml types, patches, stubs, emitted-code execution or runtime parser change.",
+    "Trusted stable local source/reference/output directories; hashes are integrity pins, not authenticity or race-proof sandboxing.",
+    "No full XML conformance, performance, AOT or complete license/provenance certification.",
+    "Negative HTTP timeout/redirect/server-error paths were inspected, not exercised against a controlled server."
+  ]
+}

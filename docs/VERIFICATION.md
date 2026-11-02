@@ -3,6 +3,28 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint3: parser extraction feasibility
+
+- Current xUnit gate: **126 passed, 0 failed, 0 skipped**; separate Release solution build: **0 warnings/errors**.
+  Local retained logs: artifacts/parser-feasibility-tests.log, artifacts/parser-feasibility-build.log and
+  artifacts/test-results/parser-feasibility.trx (gitignored).
+- Independent read-only dependency/license investigation, correctness/security review and focused re-review.
+- Actual end-to-end opt-in fetch verified all seven pinned source/context files; four unchanged C# files
+  audited against167 pinned public net10.0.8 reference assemblies, with no candidate-code execution.
+- Seed emission intentionally fails: **736 errors /12 warnings /9 hidden diagnostics**, audit CLI exit1.
+  This is NOT a failure to build the library/audit tool; nor is it a working replacement parser.
+- Offline repeat report is JSON-identical to the first fetched run.
+- CLI report-inside-input rejection: exit2; verified no report was written there.
+- Added tests cover source hash/size, reference inventory/substitution/manifest checks, diagnostic retention,
+  native/metadata probe controls, path separation and internal-DTD behavior through both native DOMs.
+- Overlaid W3C rerun: **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1.
+  Per-case results exactly equal checkpoint2; runtime library source is unchanged.
+- First gate encountered xUnit2031 analyzer errors in new assertions; changed them to Assert.Single's
+  predicate overload, then tests and separate build passed.
+- See PARSER-FEASIBILITY.md and evidence/parser-feasibility-summary.json for concrete blockers, scope and
+  the next controlled adaptation gate. Negative HTTP timeout/redirect/server-error paths were inspected,
+  not exercised with a controlled server. No hosted workflow, package publication or new paid service.
+
 ## Checkpoint2: reader guards and explicit catalog overlay
 
 - SDK10.0.300; dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release:
