@@ -47,7 +47,7 @@ public sealed class UntypedMetadataStringTests
     {
         var options = new XmlSerializerOptions(); XmlTypeInfo invalid = new(typeof(void), "bad", null, []);
         Assert.Equal("typeInfo", Assert.Throws<ArgumentNullException>(() => S.Serialize(value: null, options: null!, typeInfo: (XmlTypeInfo)null!)).ParamName);
-        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => S.Deserialize(xml: null!, options: null!, typeInfo: invalid)).ParamName);
+        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => S.Deserialize(xml: (string)null!, options: null!, typeInfo: invalid)).ParamName);
         Assert.Equal("typeInfo", Assert.Throws<ArgumentNullException>(() => S.Deserialize("<badxml", options, (XmlTypeInfo)null!)).ParamName);
         Assert.Equal("options", Assert.Throws<ArgumentNullException>(() => S.Deserialize("<badxml", null!, invalid)).ParamName);
         Assert.False(options.IsReadOnly);

@@ -328,9 +328,64 @@ retained as an unexecuted archive; no failed .NET gate is hidden or invented.
 Actual pinned167reference hashes/FrameworkList:32expressions x real parent/candidate=64compilations,
 33success/31deliberate negatives,0csc warnings. Parent-compiled consumer executes all22prior routes on
 candidate/.NET10.0.8;199refpack files archived. Finite evidence, not package/other-host/trim/AOT approval.
-Complete candidate corpus bytes/114/E13/standalone profile/1086NotAssessed unchanged. Other untyped
-transports/ref-reader/owner-bound/copy/query/chain/member dependencies/handlers/DOM/schema/adapters stay
-separate gates; A12 upload and A13–A15 host/async/lease/DI/package/metadata factory HOLDs are not resolved.
+Complete candidate corpus bytes/114/E13/standalone profile/1086NotAssessed unchanged. Untyped I/O was
+still open at checkpoint43; checkpoint44 below now adds the four byte/stream/span routes. Ref-reader/
+owner-bound/copy/query/chain/member dependencies/handlers/DOM/schema/adapters stay separate gates;
+A12 upload and A13–A15 host/async/lease/DI/package/metadata factory HOLDs are not resolved.
+
+## Non-generic metadata byte/stream/span routes (#3 / #6, A7-T I/O follow-on)
+
+```csharp
+XmlTypeInfo definition = context.Entry;
+byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(value, options, definition);
+XmlSerializer.Serialize(outputStream, value, options, definition);
+object? fromStream = XmlSerializer.Deserialize(inputStream, options, definition);
+object? fromSpan = XmlSerializer.Deserialize(bytes.AsSpan(), options, definition);
+```
+
+Four NON-GENERIC synchronous routes now extend the metadata.Type string pair. All arguments required,
+metadata LAST/actual non-null options, same conservative RUC/RDC. Root Type is metadata.Type, not the
+value's static object type or runtime rediscovery. All24 previous methods and MetadataRootType through
+EOF stay unchanged: no second engine, root cache insertion, owner association, graph preflight or new
+transport/profile semantics.
+
+- Stream guards run stream/typeInfo/options, existing root guard, then preparation/resources/payload.
+  Byte/span wrappers guard typeInfo/options/root before owned allocation/copy, then delegate to the new
+  stream method, intentionally repeating root validation. Ordinary runtime Type metadata is stable;
+  custom Type implementations and collaborators stay trusted. There is no validation-once guarantee.
+- UTF8/no-BOM output writer completes/disposes before owned byte extraction. Borrowed streams stay open,
+  including faults; failures may freeze options, consume input, emit partial output or retain user
+  effects. Native read exceptions may wrap transport errors. No rollback, async/cancellation, deep
+  collaborator synchronization or transport exception-identity guarantee.
+- Both stream/span input retain native XML BOM/declaration decoding, including UTF16 and Latin1 despite
+  `utf8Xml` naming. Span input COPIES into an owned MemoryStream; not zero-copy, UTF8-only, total-memory
+  or byte-budget admission. Existing native character quotas/bootstrap behavior/DTD opt-in/external
+  denial remain. Root validation protects these six new non-generic metadata routes collectively;
+  older runtime-Type/options routes and metadata constructor unsupported-root gaps remain unchanged.
+- **Two source migrations:** implicit wrong-typed metadata writes to SerializeToUtf8Bytes and stream
+  Serialize now select non-generic methods and fail value compatibility at runtime, not compilation.
+  Original expressions/theory IDs are preserved with symbol/emit assertions and executed counterparts;
+  explicit `<Model>` mismatches still fail compilation. Adding non-generic Stream/span reads also makes
+  previous `Deserialize(null/default, options, baseInfo)` and named `xml:null` ambiguous (CS0121). Cast
+  the intended source; named xml alone is not sufficient. The old string guard adds only `(string)` to
+  its null input, preserving identity/ANE xml. Existing generic null-input ambiguities remain.
+
+Checkpoint44 / [evidence](evidence/untyped-root-io-summary.json): FIRST613focused/2327full UNFILTERED
+passes, separate Release build0warnings/errors, benchmark verify-only0/Trials=[]/no timings. All2265
+parent IDs retained+62/0retired:38runtime/24driver,46old sources44byte-identical/two exact migrations,
+new fixture=>47. Generated consumers execute both source orders x3owners x3definitions x4routes, root
+self through direct/list/dict and converter offsets/origin hook0.12symbol probes are CompileOnly, six
+expected negatives, three ambiguity rows and one actual unsafe function-pointer I/O consumer are
+separate expectations. Shared-options parallel loops are not forced contention/collaborator proof.
+
+Pinned167DLL/FrameworkList evidence:33expressions x actual parent/candidate=66compilations,31successes/
+35expected negatives,0csc warnings; three old untyped null/default reads become CS0121, two wrong writes
+become runtime-bound. Parent-compiled consumer runs all24prior routes against candidate/.NET10.0.8;
+202refpack files archived. Finite source/binary checks, not full ABI/package/host/AOT. Original114/complete
+corpus bytes/E13/profile/provenance/1086NotAssessed unchanged. One initial GitHub GraphQL504 was retained
+as failed observation, followed by complete successful REST reads; no stale data credited. Ref-reader,
+owner-bound/copy/query/chain/richer definitions/handlers/DOM/schema/async/token/adapter/package gates and
+A12 upload/A13–A15 server admission HOLDs remain.
 
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 
