@@ -251,7 +251,7 @@ public sealed class TypedMetadataStringTests
         var options = new XmlSerializerOptions();
         Assert.Equal("typeInfo", Assert.Throws<ArgumentNullException>(() => Serializer.Serialize<Model>(value: null!, options: null!, typeInfo: null!)).ParamName);
         Assert.Equal("typeInfo", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize<Model>("<wire/>", null!, null!)).ParamName);
-        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize<Model>(null!, options, null!)).ParamName);
+        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize<Model>((string)null!, options, null!)).ParamName);
         Assert.False(options.IsReadOnly);
     }
 

@@ -224,9 +224,60 @@ FrameworkList verified;40 actual parent/candidate compilations matched finite ex
 18 successes and22 deliberate negative failures, no warnings. Sixteen old routes compiled against the
 actual saved parent ran against the candidate. This is not exhaustive source/binary/package/host proof.
 The first gate failed at compilation with four fixture errors/no TRX; unexecuted worker defects, review
-misses and the IDE-before-command batch mistake remain recorded. Remaining typed stream/UTF8/runtime-Type/
-ref-reader routes, owner-bound migration/copy/query/chain, richer member dependencies, handlers and
-package/trim/AOT remain separate gates.
+misses and the IDE-before-command batch mistake remain recorded. Typed stream/UTF8 routes were still
+open at checkpoint41; checkpoint42 below now delivers the four generic byte/stream/span routes.
+Runtime-Type/ref-reader routes, owner-bound migration/copy/query/chain, richer member dependencies,
+handlers and package/trim/AOT remain separate gates.
+
+## Typed-metadata byte/stream/span routes (#3 / #6, A7-T follow-on)
+
+```csharp
+byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(value, options, context.Entry);
+XmlSerializer.Serialize(outputStream, value, options, context.Entry);
+var fromStream = XmlSerializer.Deserialize(inputStream, options, context.Entry);
+var fromSpan = XmlSerializer.Deserialize(bytes.AsSpan(), options, context.Entry);
+```
+
+All four generic synchronous routes require actual non-null options and typed metadata LAST, with no
+optional arguments. They reuse the operation-local authority described above; no private payload engine,
+old public method, options, metadata, attribute or generator implementation changes. The four methods
+carry the same conservative RUC/RDC annotations. Runtime-Type and ref-reader metadata APIs remain open.
+
+- Stream guards run stream/typeInfo/options before freezing options or touching the stream. Byte/span
+  wrappers guard typeInfo/options before allocating/copying. Serialization writes UTF8 without BOM;
+  the temporary writer flushes/disposes before owned byte output is extracted. Borrowed streams stay
+  open on success/failure. Output/user effects are not rolled back; transport exceptions may be wrapped
+  by native XML reading, so no blanket exception-identity guarantee is made.
+- Stream AND span input retain native XML BOM/declaration encoding detection, including UTF16 and
+  Latin1—not UTF8-only admission despite `utf8Xml` naming. The span is COPIED into an owned MemoryStream,
+  not borrowed or zero-copy; decoder/character quotas are not total-memory/input-byte bounds. Empty or
+  default span is empty invalid XML, not a nullable source. Existing native UTF8 quota-bootstrap behavior
+  remains unchanged. DTD defaults/opt-in internal expansion, external denial and all budgets stay intact.
+- **New source migration:** adding stream/span typed reads makes `Deserialize<Model>(null, options,
+  info)`, `Deserialize<Model>(default, options, info)` and named `xml: null` ambiguous (CS0121). Cast the
+  intended input, e.g. `(string)null!` or `(Stream)null!`; named `xml` alone does not distinguish string
+  from Stream. Typed nulls without suppression still warn (these exact constant-cast probes emit CS8625).
+  Existing signatures/binary routes remain, but unchanged signatures do NOT imply source compatibility.
+  Original compiler-row inputs/IDs were retained with expected ambiguity; one runtime guard adds only
+  the string cast, retaining the null source and `ArgumentNullException("xml")` assertion.
+
+Checkpoint42 / [evidence](evidence/typed-root-io-summary.json):503 corrected focused/2217 full UNFILTERED
+passes, separate Release build0warnings/errors, benchmark verify-only0/no timings. All2163 parent IDs
+retained+54/0retired:31 runtime/23 driver cases. Generated consumers execute both source orders with
+three actual owners and three definitions; eight positive symbol probes are CompileOnly, not executed
+payload calls. Security rows preserve inputs and include valid relaxed-policy counterparts; external
+access is never relaxed. Shared-options parallel loops/cache failures do not prove arbitrary collaborators
+thread-safe or forced contention. Five local ZIPs retain parent/unexecuted/failed/corrected/refpack bytes.
+
+First focused503=501passed/2failed: fixture guessed CS8604 for two typed-null casts, but real Roslyn emitted
+CS8625. Corrected that ONE assertion only after review; expressions/data/IDs/production stayed unchanged.
+The prior fixture review missed that expectation. Fresh file diagnostics were explicitly inspected before
+both command epochs; clean IDE queries do not validate diagnostic-ID string assertions.52 real pinned
+parent/candidate compilations (26 expressions) yield25 successes/27 deliberate negatives, no csc warnings;
+three original typed-string null/default forms change success to CS0121. Parent-compiled consumer runs
+all18 previous routes against the candidate on .NET10.0.8. These are finite probes, not full ABI/source,
+package/other-host/trim/AOT proof. A14 mapping was reread: no server APIs, async lease/host acceptance or
+A12 client upload-hold resolution follows from these synchronous Core routes.
 
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 
