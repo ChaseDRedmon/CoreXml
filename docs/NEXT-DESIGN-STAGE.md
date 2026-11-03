@@ -516,12 +516,86 @@ Runtime sorting adds generated-contract construction cost versus checkpoint46's 
 Lazy publication is not a speedup or allocation gate. Full corpus/114/E13/profile/1086NotAssessed and
 A12–A17 HOLDs remain unchanged. Complete late thread refresh had no body/comment architecture delta.
 
+## Immutable object-binding unmapped policy (#6 / #3, A7-P153/T1/P4)
+
+Getter-only nullable `XmlTypeInfo.UnmappedMemberHandling` uses the EXISTING root-namespace enum:
+Skip=0, Disallow=1, null inherits the ACTUAL options. New base10/typed9 constructors append
+`XmlUnmappedMemberHandling? unmappedMemberHandling` after the four existing actions; ALL arguments
+required. They delegate through old base9/base5 validation and snapshotting; the exact old base5/9 and
+typed4/8 signatures/defaults/NRT/bodies remain unchanged and leave the new property null. All four actions
+retain identity. Invalid defined-value checks throw ArgumentOutOfRangeException(unmappedMemberHandling);
+legacy argument/member/callback failures still precede the new validation.
+
+This is the first ORDINARY-OBJECT BINDING profile, not whole-type/all-host parity. Non-null policy requires
+a class that is neither built-in scalar nor IEnumerable, otherwise NotSupportedException:
+`Unmapped-member handling requires a non-scalar, non-enumerable class contract.`
+Null preserves legacy kind admission. Nonpublic/manual and abstract compatible read factories remain
+supported. Reflection/generator/attributes/options/collection sources do not change; existing producers
+leave it null. No source attribute/discovery, mutable setter, owner field, member-level condition,
+extension capture, second engine or whole-graph preflight is delivered.
+
+Only the selected ReadObject's unknown ordinary attributes/elements use definition ?? options. Other
+contracts choose their OWN definition/options, never the parent's override; exact-Type supplied metadata
+still follows self/direct/foreign/list/dictionary recursion without insertion into the normal options
+cache. Parser names remain ordinal expanded names. Known duplicates, required presence, unexpected object
+text, XML namespace/protocol rules, skipped-subtree syntax/DTD/external denial/depth/shared character
+budgets and native final-document validation remain authoritative. Skip is not conversion/DTD permission.
+
+**Nil/scalar/collection/structural hosts retain GLOBAL options**, including unknown collection children
+and dictionary Entry attributes. Entry still rejects xsi:nil and requires exactly one Value child regardless
+of policy. True nil returns before ordinary object
+binding/factory/hooks/child metadata: even a metadata-known ordinary attribute on nil is NOT bound or
+consumed, so its admission uses global host policy. No forced nested-nil metadata resolution to discover
+an override. This boundary is explicit, not a claim that the metadata flag controls every host or that
+A8's future per-type attribute is complete. Overrides must not become silent options/policy relaxation.
+
+Both shared root routines reject EXPLICIT non-null override plus an actual selected opaque converter,
+including nil reads/null writes, before payload effects:
+`Unmapped-member handling cannot be combined with an opaque converter.`
+Callback-bearing roots retain their older callback-conflict error first. Options/native resources may
+already prepare; trusted uncached converter Type getters may run. Default converter-first selection does
+not query unselected object metadata merely to discover a policy. No converter suppression/cache
+contamination/retry/rollback/exception-identity-at-disposal guarantee. The read policy does not suppress
+normal write callbacks; object-local callback timing remains checkpoints49/50's.
+
+Checkpoint51 / [evidence](evidence/unmapped-metadata-summary.json): FIRST778focused/2617full UNFILTERED
+corpus-opt-in pass;2569retained+48 (46runtime/2driver),0retired. Separate Release build0warnings/errors,
+verify-only0/Trials=[]/no timing. Seven Facts+39rows/eight Theories across15runtime methods; both Gen source
+orders, two contexts/three owner paths, actual default4/callback8 constructor symbols and immutable9arg
+replacement binding/nondefault values/callback preservation/cache isolation. Two LifecycleTests inventory
+expectations add the new arities; removing exact Gen insertion restores its parent.
+
+Workers' incorrect unexecuted fixtures retained, then coordinator rewrote before execution: omitted old
+constructors, enum-first precedence, mutable options/metadata, incorrect child/nil/write-callback rules
+and wrong generated ctor assertion were NOT credited. Independent production and rewritten-fixture
+reviews CLEAR. Fresh IDE caught THREE CS8620 in nullable test-write inference after fixture review;
+STOP before .NET, six inputs archived, three calls use existing explicit<Model>(value!) pattern with
+same null inputs/routes; correction reviewed. External review added both-owner mutable-options proof.
+Five fresh corrected project-file diagnostics0errors/warnings before first .NET. No failed .NET epoch.
+
+Actual SDK10.0.300/167pins/FrameworkList:10csc=5success/5intentionalnegative/0warnings;17external processes
+TOTAL includes12 archive-verified saved47-generated-DLL runs (six inputs, both actual Core versions), not
+17+12. Parent-compiled28route/legacy5/9/typed4/8 API consumers run on both actual Core; all28invalid-root
+observations each retain both owners mutable and zero hooks/resolver/factory effects. New API checks exact
+constructor types/defaults/read-only nullable policy, four delegate identities and factory/get/set once.
+The legacy external consumer narrowly adapts exact constructor INVENTORY counts2->3 when the additive
+property exists; no old constructor signature/default or binary call changes. Finite compatibility only,
+not blanket ABI/package/host/trim/AOT/forced unloading. Runtime nullable-fallback/guard work is not a
+speedup or performance acceptance.
+
+Complete late refresh saved A21; full H/K/index read. Native error handlers/suppression/results/metrics
+do not prove XML provenance/body delivery/redaction; native clear/reroute/developer UI is not rollback or
+an admitted XML host model. Actual-owner/protocol/provenance/async/lease/startup/rewriting/version/AOT HOLDs
+remain separate. Documentation XML/OpenAPI source cohorts are not payload XML parity. M23 correction,
+full corpus/114pass/E13three mismatches/profile/1086NotAssessed unchanged. Raw evidence local/ignored;
+no push/body edits/closure/host execution/spending. Whole goal remains open.
+
 ## Object lifecycle interface discovery (#6 / #3, A8-C1)
 
 Four public IXmlOnSerializing/IXmlOnSerialized/IXmlOnDeserializing/IXmlOnDeserialized interfaces expose
 matching parameterless void methods. Reflection and generation discover them ONLY for supported ordinary
-class metadata, assigning checkpoint49's immutable actions. Engine, metadata constructors, options and
-collection-shape code are byte-identical49. No runtime interface rediscovery or duplicate interface-plus-
+class metadata, assigning checkpoint49's immutable actions. At checkpoint50, engine, metadata constructors,
+options and collection-shape code were byte-identical49; checkpoint51 separately extends metadata/read policy. No runtime interface rediscovery or duplicate interface-plus-
 delegate/base/derived invocation. One interface cast follows CLR inherited/virtual/explicit/reimplemented
 dispatch; public same-named methods without the real interface do nothing.
 

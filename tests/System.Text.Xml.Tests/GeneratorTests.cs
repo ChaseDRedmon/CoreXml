@@ -1607,6 +1607,81 @@ public sealed class GeneratorTests
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
+    public void Generated_definitions_accept_unmapped_metadata_replacements_under_actual_owners(bool reverse)
+    {
+        const string model = """
+            #nullable enable
+            using System.Text.Xml.Serialization;
+            [XmlRoot("m")] public class Model {[XmlAttribute("a")]public int A{get;set;}public int V{get;set;}}
+            [XmlRoot("h")] public sealed class Hooked:Model,IXmlOnDeserialized {public int Hooks;public void OnDeserialized(){Hooks++;}}
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Xml;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Hooked))]public partial class C:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Hooked))]public partial class D:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            public static class Consumer{
+                static XmlTypeInfo<T> Replace<T>(XmlTypeInfo<T> source,XmlUnmappedMemberHandling? policy)where T:Model =>
+                    new(source.RootName.Name,()=>(T)source.CreateObject!(),source.Properties,source.RootName.Namespace,source.OnSerializing,source.OnSerialized,source.OnDeserializing,source.OnDeserialized,policy);
+                static void Check<T>(XmlSerializerOptions options,XmlTypeInfo<T> source)where T:Model,new(){
+                    if(source.UnmappedMemberHandling!=null)throw new Exception("generated default");
+                    string name=source.RootName.Name;var plain=new T{A=1,V=2};string original=S.Serialize(plain,options);
+                    if(!original.Contains("a=\"1\"")||!original.Contains("<V>2</V>"))throw new Exception("original");
+                    foreach(string xml in new[]{"<"+name+" a='11' extra='x'><V>17</V></"+name+">","<"+name+" a='11'><V>17</V><Noise/></"+name+">"}){
+                        bool rejected=false;T? global=null;try{global=S.Deserialize<T>(xml,options);}catch(XmlException){rejected=true;}
+                        if(rejected!=(options.UnmappedMemberHandling==XmlUnmappedMemberHandling.Disallow))throw new Exception("actual owner fallback");
+                        if(!rejected&&(global?.A!=11||global.V!=17))throw new Exception("global binding");
+                        foreach(var policy in new[]{XmlUnmappedMemberHandling.Skip,XmlUnmappedMemberHandling.Disallow}){
+                            var replacement=Replace(source,policy);
+                            if(!ReferenceEquals(replacement.OnDeserialized,source.OnDeserialized))throw new Exception("callback identity");
+                            for(int form=0;form<2;form++){
+                                rejected=false;T? copy=null;try{copy=form==0?S.Deserialize(xml,options,replacement):(T?)S.Deserialize(xml,options,(XmlTypeInfo)replacement);}catch(XmlException){rejected=true;}
+                                if(rejected!=(policy==XmlUnmappedMemberHandling.Disallow))throw new Exception("explicit override");
+                                if(!rejected&&(copy?.A!=11||copy.V!=17||(copy is Hooked h&&h.Hooks!=1)))throw new Exception("replacement binding/callback");
+                            }
+                        }
+                    }
+                    if(S.Serialize(plain,options)!=original||source.UnmappedMemberHandling!=null)throw new Exception("owner contamination");
+                }
+                static void Both(XmlSerializerOptions options,XmlSerializerContext origin){Check(options,(XmlTypeInfo<Model>)origin.GetTypeInfo(typeof(Model))!);Check(options,(XmlTypeInfo<Hooked>)origin.GetTypeInfo(typeof(Hooked))!);}
+                public static string Run(){
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        var source=origin.GetTypeInfo(typeof(Model))!;
+                        foreach(var policy in new[]{XmlUnmappedMemberHandling.Skip,XmlUnmappedMemberHandling.Disallow})Both(new XmlSerializerOptions{TypeInfoResolver=origin,UnmappedMemberHandling=policy},origin);
+                        if((origin is C c?c.Hooks:((D)origin).Hooks)!=0)throw new Exception("external hook");
+                        var suppliedOptions=new XmlSerializerOptions{UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow};XmlSerializerContext supplied=origin is C?new C(suppliedOptions):new D(suppliedOptions);
+                        if(!ReferenceEquals(supplied.Options,suppliedOptions)||!ReferenceEquals(supplied.GetTypeInfo(typeof(Model)),source))throw new Exception("owner identity");
+                        Both(suppliedOptions,supplied);Both(origin.Options,origin);
+                        if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
+                        int modifiers=0;var modified=new XmlSerializerOptions{TypeInfoResolver=origin.WithAddedModifier(i=>{
+                            if(i.Type!=typeof(Model))return i;modifiers++;return new XmlTypeInfo(i.Type,i.RootName.Name,i.CreateObject,i.Properties,i.RootName.Namespace,i.OnSerializing,i.OnSerialized,i.OnDeserializing,i.OnDeserialized,XmlUnmappedMemberHandling.Disallow);})};
+                        for(int n=0;n<2;n++){bool rejected=false;try{S.Deserialize<Model>("<m><Noise/><V>17</V></m>",modified);}catch(XmlException){rejected=true;}if(!rejected)throw new Exception("modifier policy");}
+                        if(modifiers!=1||source.UnmappedMemberHandling!=null)throw new Exception("modifier cache/isolation");
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? [consumer, model] : [model, consumer]); Assert.Empty(run.Diagnostics);
+        var constructions = output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Select(n => (Tree: t, Node: n)))
+            .Where(p => p.Node.Type.ToString().StartsWith("global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, constructions.Length);
+        foreach (var (tree, node) in constructions) {
+            var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol);
+            var hooked = node.Type.ToString().Contains("Hooked", StringComparison.Ordinal); Assert.Equal(hooked ? 8 : 4, symbol.Parameters.Length);
+            Assert.Equal(SpecialType.System_String, symbol.Parameters[0].Type.SpecialType);
+            var factory = Assert.IsAssignableFrom<INamedTypeSymbol>(symbol.Parameters[1].Type); Assert.Equal("Func", factory.Name);
+            Assert.Equal(hooked ? "Hooked" : "Model", Assert.Single(factory.TypeArguments).Name);
+            if (hooked) Assert.All(symbol.Parameters.Skip(4), p => {
+                var action = Assert.IsAssignableFrom<INamedTypeSymbol>(p.Type); Assert.Equal("Action", action.Name);
+                Assert.Equal(SpecialType.System_Object, Assert.Single(action.TypeArguments).SpecialType); Assert.Equal(NullableAnnotation.Annotated, p.NullableAnnotation);
+            });
+        }
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
     public void Generated_definitions_accept_lifecycle_replacements_under_actual_owners(bool reverse)
     {
         const string model = """

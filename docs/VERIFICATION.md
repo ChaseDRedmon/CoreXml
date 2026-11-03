@@ -3,6 +3,68 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint51: immutable ordinary-object unmapped policy (#6 / #3, A7-P153/T1/P4)
+
+- Started cleana333bf1f334d15a915e262a9e82e112be68696e6 preserving24unpushed commits. Complete initial
+  open/#1/#3/#6/#7/#8/#9/#10 REST: no body/architecture delta, only own50comment. Actual P153/A4 read;
+  independent design admits FIRSTordinary-object binding profile, explicitly NOT whole-type/nil/host
+  parity or A8 attribute discovery. Actual production/API/security/concurrency review CLEAR.
+- Only2productionfiles39insertions/8deletions. Getter-only nullable existingROOTnamespace enum property;
+  new base10/typed9 ALLrequired constructors append it after four actions, delegate old9->5 validation.
+  Exact old base5/9/typed4/8 declarations/defaults/NRT/bodies unchanged; olddefaultnull. Strict enum
+  ArgumentOutOfRange(unmappedMemberHandling), then !class/scalar/IEnumerable guard for non-null only;
+  all-null legacy admission and manual nonpublic/abstract compatible factories preserved.
+- Shared ReadObject chooses info.UnmappedMemberHandling??ACTUALoptions for unknown ordinary attributes/
+  elements ONLY. No parent cascade; supplied exact-Type root follows self/foreign/list/dictionary without
+  cache insertion. Nil/scalar/collection/structural hosts retainGLOBALoptions, Entry nil hardguard intact.
+  Metadata-known attribute on nil is not consumed/bound; no factory/hooks/child metadata. No forced
+  nested-nil resolution, preflight, source scan, new cache/owner/global state or parser-policy relaxation.
+- Explicit override+actual opaque converter rejects nil/read/nullwrite before payload with new exact
+  error; callback-conflict error wins first. Default converter opacity unchanged. Options/resources/
+  trusted Type getters may already have effects. Normal write hooks still execute; policy is read-only.
+  Options/attributes/reflection/generator/CollectionShape and all28publicserializer declarations unchanged.
+- Two unexecuted worker files retained: incorrect oldctor inventory/validation precedence, option/
+  metadata mutation, child/nil/write-hook expectations and generated9arg assertion did not match scope.
+  Coordinator rewrote before execution; no worker coverage claims credited. Rewritten fixture review
+  CLEAR missed three nullable helper inference errors: fresh IDE CS8620x3 => STOPbefore.NET; six inputs
+  archived. Only three typed writes explicitly<Model>(value!), same null inputs/routes, matching existing
+  LifecycleTests. Narrow review CLEAR. External review found missing ContextProducedFrozen assertion,
+  now both owners verified mutable; original script archived. Five fresh corrected checks0errorswarnings.
+- FIRST778focused and FIRST2617full UNFILTERED corpus-opt-in pass,0fail/skip; separate Release solution
+  build0warnings/errors; benchmarkverify-only0/Trials=[]/no timing. NO failed .NET epoch.2569parentIDs all
+  retained+48 (46runtime/15methods=7Facts+39rows8Theories;2Gen driverrows),0retired.53prior test sources
+ 51byte-identical; exact two ctorinventory migrations and exact Gen insertion removal restore parents;
+  newfixture=>54sources. Parent Core matches50actualcandidate. Selected gate sources stable.
+- Tests six read transports/typed-base12overall converter shapes; both override directions and null
+  fallback on attr/element input, factoryonce/real setters11/17, nilglobaloptions/zerobinding, no child
+  cascade/own child policy/unresolvednestednil, self/foreign/list/dict exactrootreuse/cachemisscounts,
+  structural/global hosts, hardEntryNil, samebyte depth/document/entity/DTD controls, malformed skipped
+  namespace/duplicate/external rejection, required/duplicates/case/ns/text, callbacks/IOidentity, opaque
+  converter default/explicitnullnilconflicts/messageprecedence, manualfactories/modifier16parallelisolates.
+  Gen bothorders/twocontexts/threeowners realdefault4/callback8 symbols; immutable9argreplacement typed/
+  base actualvalues/callback identity and completion/normalcache/no owner contamination.
+- Actual SDK10.0.300/167pins/FrameworkList:10csc=5success/5intentionalnegative/0warnings;17externalprocesses
+  TOTAL INCLUDING12saved47generated-DLL runs, sixolderinputs archiveverified/copiedunchanged, not
+  regenerated. Parentcompiled28route and legacy5/9/typed4/8 consumers run BOTHactualCore/.NET10.0.8;
+ 28invalidroots each unchanged incl both mutableowners and0hook/resolver/factoryeffects. NewAPI exact
+  ctor types/requiredargs/defaults/nullablegetter/fourdelegateidentities/factory-get-set1/binding checked.
+  External legacy consumer narrowly accounts additive constructor INVENTORY2->3 via reflected property
+  presence; not a signature/body/default migration or blanket ABI/host/package/trim/AOT proof.
+- CandidateDtd1440/full939name+7755stream reportbytes unchanged; original11496bytes/hash/threeacceptpass
+  rows retained; E13ent2 7:6 THREEexpectedaccept/actualreject mismatches, not conformance acceptance.
+  M23A3-P/profile/1086NotAssessed and previous failure history persist. No standalone nativeconformance/
+  seed/classification/host/AOT gate rerun or performance acceptance from this task.
+- Complete late REST saved A21; H/K/index read FULL. Native handlers/metrics/suppression not XML-origin/
+  bytes/confidentiality; developer UI and clear/reroute not admitted XML model/rollback. No host fork/
+  OpenAPI/documentationXML payload admission; earlier A12–A20 owner/provenance/async/lease/startup/
+  rewrite/TFM/package/AOT holds remain. Semantic first ctor query hit doc comment (retained failure),
+  corrected actual-symbol query succeeded; no tool error treated as gate success.
+- [Evidence registry](evidence/unmapped-metadata-summary.json): exact source/document/artifact records
+  and5ZIP110members (4baseline+2workerunexecuted+6preIDEfix+10gate+88refpack). Final independent integrated
+  consistency review recorded there; hashes/CRC assume trusted stablefilesystem, not authentication/
+  chronology/independently witnessed execution/fullrepo attestation. Raw artifacts ignored/local.
+  No push/bodyedit/closure/workflow/package/deploy/publication/spending. Whole goal remains open.
+
 ## Checkpoint50: ordinary-object lifecycle interface discovery (#6 / #3, A8-C1)
 
 - Started clean254559e4ef785b87dbfa5e122ef6ddee72ab4d7a, preserving23unpushed commits. Complete initial

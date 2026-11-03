@@ -326,14 +326,14 @@ public static class XmlSerializer
 
     private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
-        ValidateCallbacks(options, rootInfo);
+        ValidateRootContract(options, rootInfo);
         var name = RootName(type, options, rootInfo);
         WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo);
     }
 
     private static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
-        ValidateCallbacks(options, rootInfo);
+        ValidateRootContract(options, rootInfo);
         var root = RootName(type, options, rootInfo);
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
@@ -342,10 +342,13 @@ public static class XmlSerializer
         return result;
     }
 
-    private static void ValidateCallbacks(XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    private static void ValidateRootContract(XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
-        if (rootInfo?.HasCallbacks == true && options.FindConverter(rootInfo.Type) is not null)
+        if (rootInfo is null || (!rootInfo.HasCallbacks && rootInfo.UnmappedMemberHandling is null) ||
+            options.FindConverter(rootInfo.Type) is null) return;
+        if (rootInfo.HasCallbacks)
             throw new NotSupportedException("Lifecycle callbacks cannot be combined with an opaque converter.");
+        throw new NotSupportedException("Unmapped-member handling cannot be combined with an opaque converter.");
     }
 
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
@@ -473,6 +476,7 @@ public static class XmlSerializer
     private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
+        var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         var value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
         if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
         info.OnDeserializing?.Invoke(value);
@@ -484,7 +488,7 @@ public static class XmlSerializer
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
                 if (info.Lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
                     Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index);
-                else Unknown(reader, options);
+                else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
         }
@@ -504,7 +508,7 @@ public static class XmlSerializer
                         var p = info.Properties[index];
                         Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index);
                     }
-                    else { Unknown(reader, options); reader.Skip(); }
+                    else { Unknown(reader, unmapped); reader.Skip(); }
                 }
                 else
                 {
@@ -599,9 +603,11 @@ public static class XmlSerializer
         reader.MoveToElement();
     }
 
-    private static void Unknown(XmlReader reader, XmlSerializerOptions options)
+    private static void Unknown(XmlReader reader, XmlSerializerOptions options) => Unknown(reader, options.UnmappedMemberHandling);
+
+    private static void Unknown(XmlReader reader, XmlUnmappedMemberHandling handling)
     {
-        if (options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+        if (handling == XmlUnmappedMemberHandling.Disallow)
             throw Error(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
     }
 
