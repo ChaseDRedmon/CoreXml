@@ -1,0 +1,218 @@
+{
+  "Milestone": "M24 / issue3: bounded generated public options-constructor subtask",
+  "Parent": "123b6dfa867869f9464a8c0a7a00cabc0ed135ca",
+  "Status": "Scoped implementation and focused verification passed; whole-project full gate remains NON-GREEN solely from unchanged known M23 acceptance failure.",
+  "Delivery": "User authorizes local completed-subtask commits and progress comments. No push, issue-body change, closure, hosted execution or publication.",
+  "MapperGuidance": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6596307478; bounded sequence1 constructor/settings/modes/typed metadata. This subtask implements constructors only, not the entire sequence or issue.",
+  "Implementation": {
+    "ChangedBehaviorFile": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+    "AddedLines": 12,
+    "GeneratedSignature": "public Context(global::System.Text.Xml.XmlSerializerOptions? options) : base(options) { }",
+    "ExistingOptionsConstructor": "Exactly one by-value actual options-type parameter is user-owned regardless of nullable/accessibility/optionality/obsolete/body; no duplicate or visibility bypass. ref/in/out remain distinct.",
+    "PrimaryException": "Any partial primary declaration skips automatic new constructors, preserving legacy zero-primary generation; do not use invalid base(options) or ignore options via this().",
+    "ZeroConstructor": "Only preserve a previously implicit public zero explicitly when introducing the options overload. Existing explicit zero/Default validation remain.",
+    "RuntimeReuse": "Existing base binds mutable/no-resolver supplied options by identity, freezes; null lazy defaults. No clone, new cache, converter policy, metadata affinity or runtime engine change."
+  },
+  "Compatibility": {
+    "Overloads": "Added constructors can change object/params routing or make null/default/target-typed new and this(null) ambiguous. Explicitly typed/cast arguments select intended routes. User exact options constructors remain authoritative.",
+    "Initialization": "Generated constructor does not run user zero body. Normal field/property initializers run; nullable warnings remain visible (CS8618).",
+    "RequiredMembers": "Do not copy SetsRequiredMembers from zero constructor; generated options calls require caller initialization (CS9035 otherwise).",
+    "Limits": "No blanket source compatibility, all-context emission, compiler-validity, static-order/deadlock or arbitrary user-state concurrency claim."
+  },
+  "IndependentReview": {
+    "DesignFinding": "Zero-primary constructors require secondary this(...) chaining; resolved with documented automatic-emission exception.",
+    "Functional": "Read-only functional review cleared12-line generator change before writing tests.",
+    "Acceptance": "Read-only full test/security review cleared; two coverage caveats corrected before execution: all8 serializer routes through actual generated constructor and execution of reversed primary partial order.",
+    "CompileCorrection": "Independent review confirmed same-array/predicate equivalence of analyzer-driven Assert.DoesNotContain correction; implementation/input/remaining assertions unchanged.",
+    "FinalIntegrated": "Independent read-only integrated correctness/security/concurrency/compatibility/evidence review clear for the bounded M24 subtask. Verified5source/3doc/16artifact hashes and lengths, source/baseline/compile-failure archives,209focused results,1761pass/1unchangedM23fail full gate,1727retained+35added IDs,35prior test sources unchanged and byte-identical corpus reports. Not whole-project green, broad issue3 completion, global IDE cleanliness, or independent witnessing of historical execution. Commit/comment publication verified separately after actions."
+  },
+  "FirstGate": {
+    "Exit": 1,
+    "Stage": "Compilation; xUnit2029 at Assert.Empty(lines.Where(predicate))",
+    "TestsExecuted": false,
+    "TrxExists": false,
+    "Correction": "Assert.DoesNotContain(lines,predicate), exact same predicate/array. No source-generator fix.",
+    "Preservation": "Initial two-source ZIP, log, exit and pre-gate IDE errors retained."
+  },
+  "FocusedGate": {
+    "Passed": 209,
+    "Failed": 0,
+    "Skipped": 0,
+    "Exit": 0,
+    "NewCases": 35,
+    "PriorCases": 174,
+    "NewCoverage": "7facts+28theory rows;6owned rows each2partial orders;6security rows eachStream/TextReader. Inner trials are not extra xUnit cases.",
+    "PublicConsumers": "Real emitted assemblies execute Consumer.Run in collectible AssemblyLoadContext; unload requested, not forced GC or package/AOT proof."
+  },
+  "FullGate": {
+    "Total": 1762,
+    "Passed": 1761,
+    "Failed": 1,
+    "Skipped": 0,
+    "Exit": 1,
+    "KnownFailure": "DtdInternalSubsetEntityValueTests.Original_valid_sa_114_accepts_entity_supplied_CDATA_without_resolving_its_text",
+    "Meaning": "NON-GREEN. Same M23 failure ID; no new failure or retired ID. Not relabeled expected-success."
+  },
+  "SeparateReleaseBuild": {
+    "Exit": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "SDK": "10.0.300",
+    "Runtime": "10.0.8"
+  },
+  "Accounting": {
+    "ParentCombinedInitialFullAndFailingAcceptanceIDs": 1727,
+    "CurrentTotal": 1762,
+    "RetainedIDs": 1727,
+    "AddedIDs": 35,
+    "RetiredIDs": 0,
+    "KnownFailureIDUnchanged": true,
+    "CorpusComparisons": [
+      {
+        "Kind": "name",
+        "Before": "artifacts/candidate-name-corpus-20261103T053557652Z-e273d1c892f64d228a2bb3d1c912e477.json",
+        "After": "artifacts/candidate-name-corpus-20261103T060135072Z-fee55587efd043fd9a4df84a3916c56b.json",
+        "ByteIdentical": true
+      },
+      {
+        "Kind": "stream",
+        "Before": "artifacts/candidate-stream-corpus-20261103T053558160Z-791b5e14cb76416d8b40941bfaf7607b.json",
+        "After": "artifacts/candidate-stream-corpus-20261103T060135589Z-a70d5a775ac340f78f3a12a6e37882f3.json",
+        "ByteIdentical": true
+      }
+    ],
+    "OldTestSourceCount": 35,
+    "OldTestSourcesUnchangedFromParent": true
+  },
+  "IDE": "Two pre-gate file queries retain xUnit2029 and generated-member errors. CLI correction/gates do not establish solution-wide Rider cleanliness or explain generated-member discrepancies.",
+  "SourceStableDuringFinalGates": true,
+  "ScopeIsolation": "Only generator behavior changed. All35 prior C# test files, runtime, experimental parser, tools, projects and pins unchanged from parent. New test file is36th. M23 remains held; corpus reports byte-identical M23, including valid114/E13 mismatches.",
+  "NotRun": "Fresh production CLI corpus, seed/API CLI, benchmark, packed consumer, trim/NativeAOT, hosted CI. No performance/whole-library conformance/full API parity claim.",
+  "SourceFiles": [
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+      "Bytes": 25537,
+      "Sha256": "da03f401df889d16b51023ce696a1bec4710e82d9f654132fde64b9fad255833"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratedOptionsConstructorTests.cs",
+      "Bytes": 21364,
+      "Sha256": "c1a1492fc82ea091d8f6acf5fa201f22b2d5a9c58d0933adb66a26551f654fda"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+      "Bytes": 4461,
+      "Sha256": "e10d6ce9be8c888448bb21daf58f678db14ff57af8d8986e0f28d307b053eb6c"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Bytes": 6065,
+      "Sha256": "66c293b40e399ebc36406d32da0247999eccd0858d5f18dc8271bbfdfde2c79f"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Bytes": 19937,
+      "Sha256": "07ac78fbf0cb2d1a5c9a7f788b09f0009b15f759b5b9c422721a592cae363b10"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Bytes": 7050,
+      "Sha256": "e6b506e010f5d3937532539ec9f8b329d8e5245f9868be292a0ee107db010b87"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Bytes": 23401,
+      "Sha256": "826956b7faa980d1bb9e1919b4fc800ecf264702a5d29c6a2c5d37c40c9b7874"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Bytes": 112180,
+      "Sha256": "8722494c8dbc2968194407812ff16687d313b8cdb9f9c393841e17fa59b1096e"
+    }
+  ],
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/generated-options-constructor-baseline.zip",
+      "Bytes": 7408,
+      "Sha256": "9cc8bfbc18a787d4178f671211d13cfbb345f2e803881398a3ffe9391c05e3bb"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-initial-source.zip",
+      "Bytes": 11487,
+      "Sha256": "63c7b6ca7298d603b51c9151bad2d55904aaa827dfb6ee983e4edf05b159a42a"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-affected-tests.log",
+      "Bytes": 1233,
+      "Sha256": "df0a25c2bdc3c0351c9d2c9864f5eb5455aacc023fb427f2b8603fcaf3beb914"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-focused-exit.json",
+      "Bytes": 630,
+      "Sha256": "d350ac835dd61ee68d33e6015b0c40a2517f1d19abff83861613fa23ea831285"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-ide-diagnostics.json",
+      "Bytes": 10813,
+      "Sha256": "a28075a71a68e94a9cf58b833392ce5894a06ce11ce5982c0e952b784d05a8b5"
+    },
+    {
+      "Path": "artifacts/test-results/generated-options-constructor-reviewed-affected.trx",
+      "Bytes": 331763,
+      "Sha256": "b85044f56d86a07244b503fd851c7b817028fef9631c578cebf099cf7b8b7288"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-reviewed-affected-tests.log",
+      "Bytes": 1468,
+      "Sha256": "5695ba1540d0d88c4b6d005ac4fdc0dcfc9018e1b22c79e440a0b841b63d0995"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-reviewed-focused-exit.json",
+      "Bytes": 639,
+      "Sha256": "8fdeb01fc520dd1593e07b03f9af6dc4a3a7781bbd4c444c701c0daa41181390"
+    },
+    {
+      "Path": "artifacts/test-results/generated-options-constructor-final.trx",
+      "Bytes": 2806768,
+      "Sha256": "85e23b30989594c5d3dac2d6cea103b575c18412477f0fa6ce61b31ef511461b"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-final-tests.log",
+      "Bytes": 3744,
+      "Sha256": "3fa2ae3055e811644d0e855fafd3473555cd3806afb389a99e0db7459a1c5e16"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-build.log",
+      "Bytes": 1221,
+      "Sha256": "07f145bddf2bdfeaed1fdeae62c685e50ed27ae63e953f20ea6bf37c9c9553f7"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-process-exits.json",
+      "Bytes": 1708,
+      "Sha256": "782dac9c0ab08b7266cbebc4fb266414ae749548729b7184467767b16dbe4471"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-comparison.json",
+      "Bytes": 6891,
+      "Sha256": "f37da2307083d6a8779186d50864428f138189db6fb79361218d06cb6f60e60d"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T060135072Z-fee55587efd043fd9a4df84a3916c56b.json",
+      "Bytes": 251420,
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T060135589Z-a70d5a775ac340f78f3a12a6e37882f3.json",
+      "Bytes": 2381524,
+      "Sha256": "ecff4a69000eb44633af10436a8f998ba76ec45a9a05e632807dcbf29a166b28"
+    },
+    {
+      "Path": "artifacts/generated-options-constructor-issues.json",
+      "Bytes": 26285,
+      "Sha256": "97130aaafe09b8ee73d3ca59f24e5b81b1fef1208b5644011c42e7b41d4c1ca4"
+    }
+  ],
+  "Remaining": "Issue3 settings/defaults attribute, generation modes, typed-metadata overloads, advanced contracts/direct handlers, package/consumer/trim/AOT gates; M23 architecture decision and broader issue work remain. No whole-goal completion or genuine overall blocker."
+}

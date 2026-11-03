@@ -11,7 +11,7 @@ VERIFICATION.md for actual test/build evidence. Issues are authoritative:
 [hosting adapters #8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8),
 [UTF-8 token APIs #9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9).
 The [next design stage](NEXT-DESIGN-STAGE.md) defines the requested source-generation/hosting/token-API gates;
-named typed metadata, lazy Context.Default, context-owned frozen Options and context-taking serializer overloads are implemented; remaining gates are planned, not supported.
+named typed metadata, lazy Context.Default, context-owned frozen Options, context-taking serializer overloads and bounded generated options constructors are implemented; remaining gates are planned, not supported.
 
 The table below is a broad feature-area map, not an API-by-API parity assessment.
 A separate [pinned .NET10.0.8 declared API inventory](evidence/json-api-inventory-net10.json) now enumerates
@@ -44,7 +44,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | Converter / factory / attributes | element converters only; no factory/attribute selection | Partial #6 | consumption, options, precedence |
 | TypeInfo resolver / modifiers / chain | single resolver + immutable metadata | Partial #6 | no silent fallback, composition |
 | Serialization callbacks | XML equivalents | Open #6 | callback lifecycle tests |
-| Source-generation attributes/context | TypeInfoPropertyName, typed metadata, lazy Default, frozen Options and context-taking serialization; generated options constructors/settings/modes and typed-metadata serializer overloads pending | Partial #3 | public consumers, ownership/rejection/collision diagnostics, options/metadata isolation and explicit-null/default/new overload migration; not full parity |
+| Source-generation attributes/context | TypeInfoPropertyName, typed metadata, lazy Default, frozen Options, context-taking serialization and generated options constructors; settings/modes and typed-metadata serializer overloads pending | Partial #3 | public consumers, ownership/rejection/collision diagnostics, options/metadata isolation and explicit overload migrations; primary-constructor contexts retain legacy generation ([scope](NEXT-DESIGN-STAGE.md)); not full parity |
 | Source generation metadata | incremental generator, typed metadata association/factory binding and delegates | Implemented subset #3 | generated public consumer + STXG001/002/003 diagnostics; [scope/migration](NEXT-DESIGN-STAGE.md) |
 | Source-generation fast path | generated direct writer handlers | Open #5 | compatibility and benchmark gates |
 | Trimming / NativeAOT | reflection collections remain, no blanket guarantee | Open #5/#6 | publish/run real AOT consumer |

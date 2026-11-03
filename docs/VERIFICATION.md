@@ -3,6 +3,47 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint29: generated public options-constructor subtask (#3, M24)
+
+- Continued safely on mapper #3's A1 constructor/settings/metadata work while M23 awaits the #7 decision.
+  Parent123b6dfa867869f9464a8c0a7a00cabc0ed135ca. User authorizes subtask commits and issue-thread progress
+  comments, not push, issue-body edits/closure, publication or hosted execution. No M23 completion claim.
+- Only behavior source change:12 lines in XmlSerializerGenerator.Generate. An eligible ordinary context
+  gets a public nullable-options constructor delegating directly to the existing protected base path.
+  Preserve its previously implicit public zero constructor explicitly only when necessary. Existing explicit
+  zero constructors and all earlier Default/model/name validation remain unchanged. A single by-value options
+  constructor is user-owned regardless of nullable/accessibility/optional/obsolete/body; ref/in/out differ.
+- Independent design review found C# primary-constructor chaining restrictions; automatic emission now skips
+  primary contexts across all partial declarations, preserving legacy output rather than ignoring options.
+  Documented other compatibility effects: constructor overload resolution and this(null) ambiguity, bypassed
+  zero-body initialization/CS8618, and no propagated SetsRequiredMembers (caller CS9035 remains). See
+  NEXT-DESIGN-STAGE.md for scope/migrations. No settings/modes/typed-metadata/AOT implementation implied.
+- Source and acceptance/security reviews cleared before execution. Review's two coverage caveats were fixed:
+  real generated-constructor options now exercise all eight serializer routes and ownership; reversed primary
+  partial order reaches emission/execution too. New35 cases=7facts+28rows;6 owned-constructor rows each test
+  both partial orders;6 security rows each use Stream/TextReader (12 inner trials), not additional cases.
+- First attempted focused gate failed during compilation on xUnit2029; no tests/TRX. Pre-gate IDE already
+  reported that error plus unresolved generated members. Preserved two-source ZIP/log/exit/IDE record. Changed
+  only Assert.Empty(lines.Where(predicate)) to equivalent Assert.DoesNotContain(lines,predicate), independently
+  reviewed before rerun; no input/assertion weakening or generator-source fix. Initial source ZIP SHA256
+  63c7b6ca7298d603b51c9151bad2d55904aaa827dfb6ee983e4edf05b159a42a.
+- Corrected focused gate: **209 passed/0failed/skipped**, including35 new cases and174 unchanged prior cases.
+  Full opt-in gate: **1761 passed/1failed/0skipped**, exit1. The sole failure remains the exact M23 pinned
+  valid-sa-114 CorpusFact; no new failure/retired ID. All1727 parent IDs (initial1726 plus its failing acceptance
+  case) retained,35 added. All35 prior C# test files remain byte-identical; one new fixture. The full suite is
+  NOT green. Separate Release solution build **0warnings/errors**, exit0,SDK10.0.300/runtime10.0.8.
+- Full-run Stream7755/decoded-name939 reports are byte-identical to the M23 reports, not conformance passes.
+  M23 remains1705matches/2mismatches/11policy/867skips perbuffer, including E13 and valid114. Candidate parser,
+  runtime, tools, projects and pins unchanged. No renewed CLI corpus/seed/API, benchmark, package/trim/AOT or CI
+  gate. Pre-gate Rider generated-member errors are retained, not claimed globally resolved by CLI success.
+- Actual pre-edit generator/base-attributes baseline: artifacts/generated-options-constructor-baseline.zip,
+  SHA2569cc8bfbc18a787d4178f671211d13cfbb345f2e803881398a3ffe9391c05e3bb. Source unchanged during final gates.
+  Evidence: [generated-options-constructor-summary.json](evidence/generated-options-constructor-summary.json),
+  artifacts/test-results/generated-options-constructor-{reviewed-affected,final}.trx, matching logs,
+  generated-options-constructor-{build.log,process-exits.json,comparison.json}. Raw artifacts stay local/ignored.
+  Commit/comment report actual local availability, not pushed links. #3 remains open for settings/modes,
+  typed-metadata overloads, advanced contracts, packages and actual trim/AOT. Overall goal remains incomplete.
+
 ## Checkpoint28: M23 acceptance regression — held for mapper decision (#7)
 
 **M23 is not complete. The current opt-in acceptance gate fails.** Continued from local WIP1c8dbf1 after
