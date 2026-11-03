@@ -1,0 +1,570 @@
+{
+  "Checkpoint": 56,
+  "Parent": "dcc3247cf59fb3403bb659dd5a9b1b7bc735bb45",
+  "Scope": "Issue #6 A4-O37/O045 public non-generic Try definition query, separately admitted under immutable A7-T Type-only metadata. Generic queries, GetConverter, owner migration, mutable chains and presets remain held.",
+  "Environment": {
+    "Sdk": "10.0.300",
+    "Runtime": "10.0.8",
+    "Platform": "Linux x64"
+  },
+  "Production": {
+    "Files": 1,
+    "AddedLines": 23,
+    "RemovedLines": 4,
+    "Policy": "Null/type guards before freeze; nullable out with NotNullWhen(true); exact Get RUC/RDC. One per-options Lazy tuple cache: found/normal absence/real fault; Try/Get/serializer share it. Only normal selected-resolver null is absence. No catch/retry/repair/fallback/owner/converter-binding approval.",
+    "LegacyMissing": "One original-type/message NotSupportedException is constructed/formatted at first resolution even for Try-only misses; later throwing APIs share object identity. Formatting failures are real cached faults. Stored miss now throws outside Lazy: no exact stack-shape or first-throw timing compatibility promise.",
+    "Sharing": "Copy retains fresh cache and shallow-shared collaborators; context remains original owner; explicit operation-local metadata bypasses but does not populate or repair cache. Frozen reads do not synchronize collaborators or support racing configuration/callback cycles.",
+    "Effects": "Lookup engine dispatches no model-operation delegates; selected resolver/modifier/discovery code may execute arbitrary effects. Not binding/dependency/trim/AOT approval."
+  },
+  "Gates": {
+    "PythonPassed": 2,
+    "FocusedPassed": 1044,
+    "FullPassed": 2780,
+    "Failed": 0,
+    "Skipped": 0,
+    "UnfilteredCorpusOptIn": true,
+    "SeparateReleaseBuildWarnings": 0,
+    "SeparateReleaseBuildErrors": 0,
+    "Benchmark": "verify-only exit0 / Trials=[]; no timing",
+    "Cadence": "Production and fixture reviews, fresh scoped diagnostics0errors/warnings before first.NET. Runtime/Python/build gates preceded external-consumer-only correction; they are not claimed as post-fix reruns. Corrected external/package/benchmark actually executed afterward."
+  },
+  "Tests": {
+    "Retained": 2748,
+    "Added": 32,
+    "Retired": 0,
+    "Facts": 10,
+    "Theories": 5,
+    "TheoryRows": 22,
+    "ParentCSharpSourcesByteUnchanged": 57,
+    "CurrentCSharpSources": 58,
+    "CandidateDtd": 1440,
+    "Limits": "Three first-entry choices, not six complete permutations. Loops are not extra xUnit cases or forced contention. Relaxed controls use a common successful internal-entity document, not replay every rejected payload. Actual function-pointer guard is external unsafe typeof(delegate*<void>), not unsafe test-project changes/fake Type."
+  },
+  "External": {
+    "CompileRows": 7,
+    "CompileSuccesses": 5,
+    "IntentionalNegatives": [
+      {
+        "command": "compile-TryParent",
+        "exit_code": 1,
+        "ids": [
+          "CS1061"
+        ]
+      },
+      {
+        "command": "compile-NullabilityNegative",
+        "exit_code": 1,
+        "ids": [
+          "CS8602",
+          "CS8625"
+        ]
+      }
+    ],
+    "DiagnosticCheck": "Expected-ID membership, not exact multiset.",
+    "ConsumerRuntimeProcessesTotal": 10,
+    "BehaviorProcesses": 8,
+    "SelectedApiExtractions": 2,
+    "CompilerInvocationsSeparate": true,
+    "OldSelectedOptionsApiRows": 36,
+    "NewSelectedOptionsApiRows": 37,
+    "PinnedReferenceDlls": 167,
+    "ApiObservations": "Old selected records retained, now additionally observe parameter WriteState/IsOut/NotNullWhen(true) from actual extraction; new conditional flow has direct guarded dereference and unchecked-output negative.",
+    "Compatibility": "Same parent-compiled legacy/Get/Try-extension PEs execute old/new libraries; recompiled Try extension source selects instance, explicit-static invocation remains migration. No full assembly ABI or universal source/compiler/host/TFM approval.",
+    "Result": "artifacts/loop4-20261103T215122Z/compiler-corrected/result.json"
+  },
+  "FailedCompilerEpoch": {
+    "Commands": 4,
+    "Completed": "Two legacy successes; parent intentional CS1061 plus unrelated CS1503; current unexpected CS1503. No consumer runtime/package/benchmark execution in this epoch.",
+    "Finding": "Coordinator supplied base XmlTypeInfo to generic Deserialize<TryModel>; external static fixture review missed it.",
+    "Fix": "Exactly one consumer line now casts result of existing untyped metadata-last Deserialize. Metadata remains base immutable definition; B==17 and cache-count assertion retained. No input drops, stubs, reference fallback, suppressions or expected-ID changes.",
+    "Archive": "artifacts/loop4-20261103T215122Z/failed-compiler-epoch.zip"
+  },
+  "Packages": {
+    "Commands": 9,
+    "ExpectedNegativeBuilds": 2,
+    "WorkDirectory": "/tmp/stx-package-consumer-v_8ohc9l",
+    "Payloads": [
+      {
+        "Id": "System.Text.Xml",
+        "PackageSha256": "6c43527dec45576ab24981bf523a85caef32e20dea24dcbe95349f6efec10ea9",
+        "DllSha256": "01907fe05aadb9b4fa23ad52a8dc635bf958db2da96f1be316d623505ba9e7e9",
+        "PayloadEqual": true
+      },
+      {
+        "Id": "System.Text.Xml.SourceGeneration",
+        "PackageSha256": "74a80f5a7c38bdb6709681af56ea055a18d6bf08a8ede27ee77994a9d1918462",
+        "DllSha256": "7cd5bb2a937a3315d7a7dcf10b77e13cf3477aa07dca0dc2cf5ec7c3ab47a33e",
+        "PayloadEqual": true
+      }
+    ],
+    "Scope": "Existing local package profile rerun unchanged. New Try consumer separately uses built Core, not a combined package-Try scenario or distribution/release/host/TFM/trim/AOT acceptance."
+  },
+  "Reviews": {
+    "Design": "Actual bounded DESIGN CLEAR, not implementation approval.",
+    "Production": "Actual source/API/security/concurrency CLEAR before runtime fixture.",
+    "Fixture": "Actual rewritten runtime and external fixture CLEAR. External static review missed later CS1503. Correct prebuild parent/current DLL equality observation was resolved only by later actual test/build output, not substituted baseline.",
+    "CompilerFix": "Actual narrow CLEAR after one-line correction; seven other initial gate hashes unchanged; actual fresh diagnostics0errors/warnings.",
+    "Limits": "Source/stored-evidence consistency only, not independent execution witnessing, authentication or chronology."
+  },
+  "PreservedMisses": [
+    "Worker original unexecuted draft and exact report retained; coordinator findings/type errors/incorrect expectations and weak proofs corrected in new fixture before its review.",
+    "External static fixture CLEAR missed CS1503; original source/output/negative extra diagnostic and stopped epoch remain.",
+    "Coordinator structured-result display parsed truncated read output and failed; two reads only. Correct complete on-disk JSON analysis retained, no gate/source changes."
+  ],
+  "Corpus": [
+    {
+      "current": "artifacts/candidate-name-corpus-20261103T221750125Z-a314156e85184b799b93ed77663c0088.json",
+      "parent": "artifacts/candidate-name-corpus-20261103T213716136Z-f227dd3efd934ba18ae6b8d69ebddca7.json",
+      "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+      "byte_equal": true
+    },
+    {
+      "current": "artifacts/candidate-stream-corpus-20261103T221750711Z-d5ed866391f741e4b9ab88f07aed8295.json",
+      "parent": "artifacts/candidate-stream-corpus-20261103T213716671Z-b9e9906573654599bf9e060ca903fc61.json",
+      "sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a",
+      "byte_equal": true
+    }
+  ],
+  "SelectedBinaries": {
+    "parent_core": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c",
+    "current_core": "01907fe05aadb9b4fa23ad52a8dc635bf958db2da96f1be316d623505ba9e7e9",
+    "parent_generator": "b69130c0de45e653ebd814d401a0ded6de452c9a05528499e511e8cb4ca853d4",
+    "current_generator": "7cd5bb2a937a3315d7a7dcf10b77e13cf3477aa07dca0dc2cf5ec7c3ab47a33e"
+  },
+  "Remaining": [
+    "Generic Get/Try, GetConverter, mutable chains, owner-bound metadata, presets and richer construction are separate.",
+    "True async, token/DOM/schema/host APIs, direct handlers and controlled performance remain open.",
+    "All 1,086 baseline API declarations remain NotAssessed; candidate isolation, E13, unsupported standalone/PE profiles and native production conformance gaps remain.",
+    "A9\u2013A25 holds remain. No new late architecture comments appeared between saved issue snapshots; previously read A25-K/index do not approve payload/context generation.",
+    "Broader compiler/IDE/TFM/package distribution/release metadata/trim/NativeAOT acceptance remains open."
+  ],
+  "EvidenceLimits": [
+    "Trusted stable-filesystem selected stored-byte consistency, not authentication, chronology, execution witnessing or full-repository attestation.",
+    "Endpoint comparisons are not atomic CAS; parallel loops are not forced contention or arbitrary collaborator safety.",
+    "Actual saved baseline/current binary hashes differ; generator source unchanged does not imply rebuilt binary equality.",
+    "No push, closure, workflow dispatch, package publication, deployment or spending.",
+    "Registry includes selected files observed before later diagnostics/review/commit/publication records, not whole-directory attestation."
+  ],
+  "SourceInputs": [
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Bytes": 9774,
+      "Sha256": "cd416e7b383e0e651fe4d10c9c0cb2e874800935922cb482b8b942ea2dafc2d1"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/MetadataTryQueryTests.cs",
+      "Bytes": 22552,
+      "Sha256": "53f03d16880aa8782174ded6a008c29bbc23c4d1e56d95356b2a72bdf785b229"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "README.md",
+      "Bytes": 8071,
+      "Sha256": "6f5b90f5d7c905c9ff33a53c6346bbc3829029149d264cd6d9d5acf80c90ba02"
+    },
+    {
+      "Path": "docs/FEATURES.md",
+      "Bytes": 10622,
+      "Sha256": "86bb8a24a8b373d47b329863a5cc09e7bb6cf69132f054831692c0c59bac53be"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Bytes": 115036,
+      "Sha256": "918afc5a039f9d76732c967be13ce17fa9234f9309775a2c74edbbafad1c98c6"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Bytes": 260003,
+      "Sha256": "b641506fb5ec5857b1f85e2e055412eddbe9bc541834e5aafc85b899586db3df"
+    }
+  ],
+  "ArtifactInputs": [
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/LegacyConsumer.cs",
+      "Bytes": 4967,
+      "Sha256": "b196292aa04f12fb89701b5794d4d197c90d3cecb2d5879afb288e3f95c91dac"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/LegacyGetConsumer.cs",
+      "Bytes": 5327,
+      "Sha256": "8a51e954efaa6b5c8e20d4a7f79b0e28b08c9e0136c3ff8cec7695777620b246"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/NullabilityNegative.cs",
+      "Bytes": 351,
+      "Sha256": "14d5c772e3b8feee27426b15572fa5dd82ff7f80afbbeaeefdfd0e4dc9cd8d31"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/TryConsumer.cs",
+      "Bytes": 11432,
+      "Sha256": "9b47a80ef3c56187b17e4e1d4d4f7f904ec43911b73cdd43419cf5fdc74bf129"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/TryExtensionConsumer.cs",
+      "Bytes": 1494,
+      "Sha256": "e01c9e963755da3bedcc83417e379eacfde1f55c908543e33535804adc86ec1f"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/archive-manifest.json",
+      "Bytes": 31036,
+      "Sha256": "ea64e8ff205db295b8c7e0e62ce458df5a650a253988b581190710d9bc15138f"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/baseline.json",
+      "Bytes": 11128,
+      "Sha256": "297a165b219fc5fba768af0d094a4ff7a5f3db6ee06bb44f7323dcf0010765b6"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/baseline.zip",
+      "Bytes": 179946,
+      "Sha256": "c84a996a9677bdba0175399c7681900050787d8b3b77b1f87af97b92e33e6e2c"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/benchmark-attempt.json",
+      "Bytes": 275,
+      "Sha256": "1b49bd734e5941f28250dc8c8f4f919fa480172ab84cd9deea1242faddc0fa5e"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/benchmark-exit.json",
+      "Bytes": 53,
+      "Sha256": "b6514e01205edabf25fcf5aaca0d516910036bff588d2404a110217e68f6a541"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/benchmark.log",
+      "Bytes": 5672,
+      "Sha256": "0dbb7614bb8af930cbfb1ea49a87921ab908a0124726ee4166b16849687a8098"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/build-attempt.json",
+      "Bytes": 348,
+      "Sha256": "25d8ab9ba30be57e939bc3663afb641ae502cd0d63f7379bfd9a18b2a2a4b8fb"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/build-exit.json",
+      "Bytes": 53,
+      "Sha256": "16b3c36350b2d25d97098329571857f61e9fd11c6362cd44f80f9b7257725bf2"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/build.log",
+      "Bytes": 1231,
+      "Sha256": "07090fb2fd23ae36bf7af34092d4595c91fa3a85e32dc90df1d51799bf270570"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/comparison.json",
+      "Bytes": 3733,
+      "Sha256": "b0af8483ce239bff2e38811e12f9d0ac387a11ad5f3a04a1d53751b38b08d750"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-check-attempt.json",
+      "Bytes": 355,
+      "Sha256": "33b1e189748704f395d732b12146897acbeb5a0d6d1c496698d4d75989224540"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-check-exit.json",
+      "Bytes": 53,
+      "Sha256": "08b3715d69f54986e0133f04150f953976f26b5d19f6047d9c6b9e98db2c3b27"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-check.log",
+      "Bytes": 656,
+      "Sha256": "ed1387797383ee4509ad9485d5f66567beb58f5c871133db0e6714258c389c25"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-checks.py",
+      "Bytes": 7090,
+      "Sha256": "292f7cfac59073ef3921d8782a8cb0db3c95010cbbdc397d51c867023b3c3a08"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-corrected-attempt.json",
+      "Bytes": 359,
+      "Sha256": "4bee2d3dc3bfe6cfa2f80be1ed65403bdeb58fba793abc0f813e62ed7e064a53"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-corrected-exit.json",
+      "Bytes": 52,
+      "Sha256": "59fab3fe6c553c0b5b58f1bf5e258af48732af82b5b4860b7e81460fe2bcecb0"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-corrected.log",
+      "Bytes": 157,
+      "Sha256": "a328f3272a3e1746c3dab7f992b957f8643fe6a8fc0344f83f55c3ae3c87a7ed"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/compiler-fix-review.json",
+      "Bytes": 1709,
+      "Sha256": "f2348ac2b7d091f27c5f09d9d72cbc9c3d8e33c08b1f92d56fe5ec0f21b100d7"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/coordinator-helper-failure.json",
+      "Bytes": 402,
+      "Sha256": "22458626a99ade53e6f48ff99ae019a101e7907a4d6da3d274e6917020565fe9"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/core-usages-before.json",
+      "Bytes": 593,
+      "Sha256": "bde11aa1e4583f432e306504d17be900d3d0c781c0a97d489db7e51d3f997aa4"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/corrected-gate-inputs.json",
+      "Bytes": 1436,
+      "Sha256": "0278ffeecd8cbe5d528e17306907f8964fd7a147b384c18987e6ce8dbb4fe8f8"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/corrected-gate-inputs.zip",
+      "Bytes": 20063,
+      "Sha256": "7de61c145d92f4ea02df29ee1871e8a696086a12881405fb7c8a1ab391084e4a"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/corrected-ide-diagnostics.json",
+      "Bytes": 7434,
+      "Sha256": "e98b8799e46decd95c2ba5503b07f9949b9071963554145f2673bedef6151995"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/current-binaries-before-external.json",
+      "Bytes": 342,
+      "Sha256": "aad74c62f8fb31c6f85b2f997e008b58521bab172e227e32be9855609cd15e7e"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/design-review.json",
+      "Bytes": 5676,
+      "Sha256": "6dbb1795a73608a9cd0a9646d3fe6544f93096cc838fed7b7f0a1468a026e403"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/dotnet-info-attempt.json",
+      "Bytes": 276,
+      "Sha256": "c6d6478aee255a6699dac2a536778991bf5f195b7b543c3ab9ed3592ce1e1c01"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/dotnet-info-exit.json",
+      "Bytes": 54,
+      "Sha256": "eb72dfe91f566a8703db88081d0c7a5375ff2e8feebeff5b0701dcca830f1c02"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/dotnet-info.log",
+      "Bytes": 2359,
+      "Sha256": "f0edc947e8d225a63aa88d25d14b41e3c2380638ec16350127b7cc9089e741a3"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/external-outputs.zip",
+      "Bytes": 444175,
+      "Sha256": "0a6325c11fba9b95c15e467b69c53550de1711fb7172f9953171a09406038108"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/failed-compiler-epoch.json",
+      "Bytes": 2473,
+      "Sha256": "11a3371c66e6efeaa8d9eefc637dc4328af94d4dceb49f5ae3593febfb6ab7c8"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/failed-compiler-epoch.zip",
+      "Bytes": 36640,
+      "Sha256": "945318e4f82f9fdf1534e3076a4197bdf0f7e3cd562d4dbcd025192a681bc6fc"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/fixture-reviews.json",
+      "Bytes": 10434,
+      "Sha256": "d25aa1ac2416e30be145164fbdd76befd0dd91b161c3637659eb8b43169bbb52"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/focused-attempt.json",
+      "Bytes": 1914,
+      "Sha256": "8e6ee2d8943152174aa5dc308d65e54b6ff8e9bffacadee6c038a17b80039ad3"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/focused-exit.json",
+      "Bytes": 52,
+      "Sha256": "ac931f27e255daa81e7552c56ed0547b301924645d224159892c63d2e9f268c1"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/focused.log",
+      "Bytes": 1458,
+      "Sha256": "4bd6526b69f7841ae6042bc6a2dace8d786acfcbebf2e3576f3dc308b95df1f8"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/full-attempt.json",
+      "Bytes": 507,
+      "Sha256": "6774f31ba1685a45b2707b63887c79e44d9ec9c8b3f53be09583065d186a9e12"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/full-exit.json",
+      "Bytes": 52,
+      "Sha256": "d66104bfb9e170e09d03ab084007529e525358d6c9b9b59b48e8096ae9f26921"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/full.log",
+      "Bytes": 1455,
+      "Sha256": "eabc66c2864062725f3813e24d3b983d544166f1a2eb801ef241b29a32b18622"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/gate-inputs.json",
+      "Bytes": 1338,
+      "Sha256": "731152a483ac6d9d50b5c10fa10a66b4e7ee38864aeb1d1877b3d882517164d7"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/gate-inputs.zip",
+      "Bytes": 20060,
+      "Sha256": "4064ca76a83359eb93efe3b14fe183a7cc156695a304bfa14e9eaccce7ddc2c2"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/ide-diagnostics.json",
+      "Bytes": 4059,
+      "Sha256": "42967d94d9ca6c6fcac205cf7193efae148747619c90633d7fe19d1e3048ee43"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/issues-before.json",
+      "Bytes": 1700125,
+      "Sha256": "055187fd2290ca244b3d02b33fc4f6f9624fe30d226ee1f55c5f15297b26a2c8"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/issues-late.json",
+      "Bytes": 1700125,
+      "Sha256": "055187fd2290ca244b3d02b33fc4f6f9624fe30d226ee1f55c5f15297b26a2c8"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/package-check-attempt.json",
+      "Bytes": 267,
+      "Sha256": "5df127c51ddc091a147c0082d116fd230bc7e9c7e108dd7fa97007a759a7be59"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/package-check-exit.json",
+      "Bytes": 52,
+      "Sha256": "74577978bb02981c763b70f090a2871a3a5af75d1e06d061606ac9b48c097071"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/package-check.log",
+      "Bytes": 228,
+      "Sha256": "ff8412389bb455af8257ca449bb2fbaeefdc6e9f0c0081ddcffcd69592e22292"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/parent-core.dll",
+      "Bytes": 54784,
+      "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/parent-generator.dll",
+      "Bytes": 48128,
+      "Sha256": "b69130c0de45e653ebd814d401a0ded6de452c9a05528499e511e8cb4ca853d4"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/production-review.json",
+      "Bytes": 4068,
+      "Sha256": "84d74cba5cf635661ed0b038b55745a2c632e912b731b5bfc46759748e43994a"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/python-tests-attempt.json",
+      "Bytes": 379,
+      "Sha256": "67e2ffd705f6c4a6f1dcb27086b913353e6d223db494eacb4d7abbb5a4861f85"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/python-tests-exit.json",
+      "Bytes": 54,
+      "Sha256": "03617c9e603bf9fd55be7bbd6287fe0de4318d4bdd6af80a010939e8b0c65d37"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/python-tests.log",
+      "Bytes": 110,
+      "Sha256": "e5f28abb8ccb8b48c88abc6bf17e0819d4e87b42364e803f6205e697a8de3f02"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/research.json",
+      "Bytes": 4661,
+      "Sha256": "1ad0ccddeff019dab01c39ba5466425ff5f9ae2136ea970bce6286e59138c51b"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/unexecuted-worker-fixture.zip",
+      "Bytes": 4850,
+      "Sha256": "e0315b1d65db272fe6a629a91a53039dac7b05d05a6ec4a8f09b7a87bfdba24e"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/worker-fixture-findings.json",
+      "Bytes": 1249,
+      "Sha256": "d957432677d13f9eb3f27f9d263b4ebda5b4fecf21bc9f822ac0ad49d64d6056"
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/worker-fixture-result.json",
+      "Bytes": 636,
+      "Sha256": "283a2b3a93efc9f408a8d2b9a0b86dfee01f6664a0ee7517fe6932c2f03da1f1"
+    },
+    {
+      "Path": "artifacts/test-results/metadata-try-query-focused.trx",
+      "Bytes": 1632097,
+      "Sha256": "81791be43c450267d831a8ad8a61520746483abab9a18d16c0ea0e8029f2585d"
+    },
+    {
+      "Path": "artifacts/test-results/metadata-try-query-full.trx",
+      "Bytes": 4395939,
+      "Sha256": "56b574d71b1d4bbdb2190506fa9ed84295d02d2894049f4f97a40b33aecd98a1"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T221750125Z-a314156e85184b799b93ed77663c0088.json",
+      "Bytes": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T221750711Z-d5ed866391f741e4b9ab88f07aed8295.json",
+      "Bytes": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    },
+    {
+      "Path": "tools/XmlParserAudit/source-pins.json",
+      "Bytes": 1254,
+      "Sha256": "dd2aaad539c6027a1df82674f1c2b50341a9d35053ca5932403cf2722d5009ea"
+    },
+    {
+      "Path": "tools/XmlParserAudit/reference-pins.json",
+      "Bytes": 23956,
+      "Sha256": "e7a4b7570575a565dce197a9bc066b912d80ad3e47fbeb1463e3633677cd7c3f"
+    },
+    {
+      "Path": "tools/verify-packages.py",
+      "Bytes": 14056,
+      "Sha256": "ce87056b2934d516f03b28d33e916b737bf056c3a24d5814f06554ed4112620b"
+    },
+    {
+      "Path": "tests/test_verify_packages.py",
+      "Bytes": 2146,
+      "Sha256": "fdb26b60f4620ee58376ce4287507ee8e02f1b76fd2a862ec967f7893072ad13"
+    }
+  ],
+  "Archives": [
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/baseline.zip",
+      "Sha256": "c84a996a9677bdba0175399c7681900050787d8b3b77b1f87af97b92e33e6e2c",
+      "Members": 8
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/corrected-gate-inputs.zip",
+      "Sha256": "7de61c145d92f4ea02df29ee1871e8a696086a12881405fb7c8a1ab391084e4a",
+      "Members": 8
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/external-outputs.zip",
+      "Sha256": "0a6325c11fba9b95c15e467b69c53550de1711fb7172f9953171a09406038108",
+      "Members": 114
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/failed-compiler-epoch.zip",
+      "Sha256": "945318e4f82f9fdf1534e3076a4197bdf0f7e3cd562d4dbcd025192a681bc6fc",
+      "Members": 12
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/gate-inputs.zip",
+      "Sha256": "4064ca76a83359eb93efe3b14fe183a7cc156695a304bfa14e9eaccce7ddc2c2",
+      "Members": 8
+    },
+    {
+      "Path": "artifacts/loop4-20261103T215122Z/unexecuted-worker-fixture.zip",
+      "Sha256": "e0315b1d65db272fe6a629a91a53039dac7b05d05a6ec4a8f09b7a87bfdba24e",
+      "Members": 1
+    }
+  ],
+  "ArchiveMemberManifest": {
+    "Path": "artifacts/loop4-20261103T215122Z/archive-manifest.json",
+    "Bytes": 31036,
+    "Sha256": "ea64e8ff205db295b8c7e0e62ce458df5a650a253988b581190710d9bc15138f"
+  },
+  "IntegratedReview": {
+    "Status": "Actual independent INTEGRATED CLEAR; no actionable finding. Reviewed two source, four document and 69 selected artifact records, six ZIPs / 151 members.",
+    "Scope": "Seven proposed tracked paths and selected stored evidence only; not execution witness/authentication/chronology."
+  }
+}

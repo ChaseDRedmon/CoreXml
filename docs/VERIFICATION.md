@@ -3,6 +3,61 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 56: Try definition query (#6, A4-O37/O045)
+
+- Parent is local `dcc3247cf59fb3403bb659dd5a9b1b7bc735bb45`. Checkpoints 53–55 remain
+  unpushed. Actual independent design and production/security/concurrency reviews cleared only the
+  non-generic Try query under the immutable A7-T Type-only contract. One production file, 23 added and
+  four removed lines: guarded/annotated public Try plus one private tuple cache shared with Get/serializer.
+- Only a selected resolver's normal null result becomes false/null. Real exceptions, wrong-Type results,
+  default reflection errors and modifier errors remain cached throwing faults. The cached legacy miss
+  retains exception type/message/object identity; construction/formatting still occurs at first resolution,
+  even for Try-only misses. Throwing the stored miss outside Lazy can change stack shape/first-throw
+  timing; no exact stack-trace, allocation/performance or universal compatibility claim.
+- The original worker fixture is archived unexecuted. Coordinator fixed helper argument/type errors,
+  self-identity and discarded-value assertions, incorrect miss/copy/chain/explicit-root/parallel-fault
+  expectations, EOF ownership checks and missing security/assignment evidence. Actual rewritten runtime
+  and external fixture reviews were clear. Fresh diagnostics on the two selected C# inputs plus unchanged
+  serializer had zero errors/warnings (eight informational suggestions, seven hints); Python AST parsed.
+- Actual first runtime gates passed: **two Python checks**, **1,044 focused tests**, **2,780 full
+  unfiltered corpus-opt-in tests**, zero failed/skipped. All **2,748 parent IDs** and **57 existing C#
+  test-source files** remain byte-identical; 32 cases were added: 10 Facts plus 22 rows across five
+  Theories, now 58 C# files. Internal loops are not extra xUnit cases. Separate Release solution build
+  passed with **zero warnings/errors**.
+- The external fixture review correctly observed that the prebuild current DLL still equaled the saved
+  parent. The later test/build gates produced a different selected current DLL before external execution;
+  this was an expected prebuild state, not permission to substitute a rebuilt baseline.
+- First external compiler epoch stopped after four compilations: two legacy successes, intended parent
+  rejection with CS1061 plus unrelated CS1503, then current CS1503 failure. The coordinator supplied base
+  XmlTypeInfo to a typed Deserialize overload; static fixture review missed it. The original source,
+  helper, attempts, results and emitted legacy PEs remain archived. No runtime/package/benchmark pass is
+  credited to this epoch.
+- Only one consumer line changed to cast the result of the existing untyped metadata-last Deserialize;
+  the metadata itself was not cast/adapted. Value17/cache-count assertions stayed intact. Actual narrow
+  fix review was clear; fresh source/test/consumer diagnostics had zero errors/warnings (17 informational
+  suggestions, 15 hints). Production and runtime fixtures stayed unchanged; focused/full/build/Python
+  checks above are not claimed as post-fix reruns.
+- Corrected external gate passed **seven compilations: five successes and two intentional negatives**:
+  parent CS1061; current CS8625 and CS8602. Expected diagnostics use membership, not exact multisets.
+  **Ten consumer runtime processes total** comprise eight behavior runs and two selected API extractions;
+  compiler invocations are separate. All 36 old selected Options API rows remain, with one Try addition.
+  The gate checks output nullability/NotNullWhen(true), direct positive flow, a real unsafe function
+  pointer, base-factory/member identity, 11/17 assignments, lifecycle, cache/copy/context isolation,
+  security reasons and borrowed inputs. Same parent-compiled legacy/Get/extension PEs execute old/new
+  libraries; a recompiled Try extension call changes to instance binding, with explicit-static migration.
+- The existing local package profile passed nine commands with fresh feed/cache/external consumer,
+  retaining two expected negative builds and package DLL equality to selected tested Release bytes.
+  The Try consumer uses built Core separately, not a new combined package-Try or host/TFM/compiler-matrix
+  acceptance. Benchmark verify-only passed with `Trials=[]`; no timing was collected.
+- Candidate/DTD remains 1,440 cases. Fresh corpus bytes match checkpoint 55, preserving E13 and restricted
+  profiles. Candidate isolation, native production conformance gaps, all 1,086 NotAssessed declarations,
+  richer APIs and A9–A25 holds remain. No push, closure, workflow dispatch, package publication,
+  deployment or spending. [Selected summary](evidence/metadata-try-query-summary.json).
+  Hashes/CRC/archives establish selected stored-byte consistency under trusted stable-filesystem
+  assumptions, not authentication, chronology, independent execution witnessing or whole-repository
+  attestation. A structured-result display hit read truncation; the failed display and corrected complete
+  on-disk JSON analysis are recorded, without changing execution output.
+
 ## Checkpoint 55: public definition query (#6, A4-O34/O041)
 
 - Parent is local `5b46acd9fb6843d5157f9e511273af26e2d44f6b`; prior local checkpoints remain
