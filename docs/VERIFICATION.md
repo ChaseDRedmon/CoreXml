@@ -3,6 +3,57 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint35: immutable resolver replacement modifiers (#6, A7-T1)
+
+- Started clean at f4be51ed6c6abd1f7be17ea93501c82d779f9051. Refreshed full #1/#3/#6/#7/#11 threads,
+  read A7-T1/A7-H and prior A6-R2; selected only the compatible Func replacement candidate after independent
+  API/ownership/security/concurrency design review. Actual three-input pre-edit baseline/39 test hashes saved.
+  This does not complete T1 typed-route/manual-root/cache-key/ref-reader or mutable metadata migration gates.
+- One production file adds34 lines: public WithAddedModifier(this IXmlTypeInfoResolver,
+  Func<XmlTypeInfo,XmlTypeInfo>) and a private sealed wrapper. Ordered snapshotted delegates/owned flattening,
+  no registration-time user code, misses skip callbacks, source Type validated BEFORE first callback, exact
+  intermediate/final identities, null/wrong-Type replacements error (never fallback), exceptions unchanged.
+  Correct-Type untyped replacements allowed, no unsafe typed cast or mutation of shared generated definitions.
+  No query-time factory/accessor probe, reflection/discovery, cache, lock, retry/rollback or new engine.
+  Append-copy O(n²) configuration ceiling documented; callback captures/sources remain caller-owned.
+- Functional review preceded test edits; acceptance review checked actual fixtures. IDE then caught a static
+  review miss: xUnit2031 on Assert.Single(GetMethods().Where(...)). Actual three-input reviewed ZIP/diagnostics
+  retained UNEXECUTED; changed only to the equivalent supported Assert.Single(GetMethods(),predicate),
+  independently reviewed against that ZIP. Fresh gate ZIP and revised IDE diagnostics precede first execution.
+  No analyzer suppression/weakening, failed .NET test/build attempt or gate-time source correction.
+- New30=10 runtime facts+13 runtime theory rows+7 compiler rows (16 methods). Guard/signature/extension/
+  top-level nullability/annotation checks; snapshots/order/intermediate identity/deep2048 callback loop;
+  misses/wrong source/invalid replacement/exception/no-fallback; direct versus per-options success/failure
+  caches/repair; two contexts sharing a Type with distinct original identities/options; untyped root/member
+  namespace remapping across all8 options routes/finite self-recursion/required/nil; factory error timing;
+  same-entry/acyclic reentry; explicit reflection only and scalar/converter/container bypasses.
+  Two32-iteration parallel passes exercise cold entries then warm use, not forced contention or performance.
+- Existing six security rows preserve XML/messages/IDs and add decorated/undecorated paths over Stream/
+  TextReader (24 inner trials); reader-only paths don't prove callback execution. Four positive compiler rows
+  in both source orders emit/execute8 public generated consumers, each all8 options routes; three negative
+  rows require Action/void-lambda diagnostics. Reused driver/collectible ALC helpers, unload requested only.
+  Inner trials are not additional discovered tests, package/host/forced-GC/trim/AOT proof.
+- First focused299 passed; full UNFILTERED1922 passed,0 failed/skipped, corpus opt-in; separate Release
+  solution build0 warnings/errors, exits0. All1892 parent IDs retained+30/0 retired;39 prior C# test paths
+  retained,37 byte-identical, only GeneratorTests/ResolverCompositionTests changed. Candidate/Dtd1440.
+  Fresh7755 Stream/939 decoded-name report bytes identical checkpoint34; original114 remains same96 bytes/
+  hash/ID and passes. E13/profile/provenance/adoption and all1086 NotAssessed API rows remain unchanged.
+- Separate real compiler/ref-pack admission: SDK10.0.300 csc on explicit runtime10.0.8, all167 pinned
+  .NET10.0.8 reference DLL hashes and FrameworkList verified, plus actual built XML assembly. Static/extension
+  Func library compiles exit0/no warnings; Action library intentionally rejects CS1503/exit1/no output DLL.
+  Both source/compiler/own-assembly before/after hashes match; built XML bytes preserved locally. Not another
+  xUnit case, execution of those standalone outputs, packed/compiler-host matrix or comprehensive ABI proof.
+- Three initial file-scoped IDE queries:17 generated-member CS0117 errors in ResolverCompositionTests plus
+  xUnit2031; production/GeneratorTests info/hints only. After the predicate fix, that file retains17 CS0117
+  with no xUnit2031. No matched pre-edit IDE baseline/causal/global-clean claim. CLI success doesn't erase it.
+  Three gate-source hashes match focused/full endpoints; no continuous monitoring/whole-repository attestation.
+- Monitored new A8-P/A8-G and issues#12/#13 during delivery; read their actual contracts. Required/ignore
+  contradiction and structural Entry nil are newly mapped existing defects, not fixed or accepted by this
+  modifier gate. They are next corrective priorities; no mapper approval is inferred from source naming.
+- [Evidence](evidence/resolver-modifier-summary.json). No production-corpus/seed/API CLI, benchmark,
+  package/compiler-host/trim/AOT, physical hint-path, hosted-CI or parser-adoption gate renewed. No push,
+  issue-body edit/closure, workflow, deployment, spending or publication. Full #6/overall goal remains open.
+
 ## Checkpoint34: expose existing shared runtime defaults (#6, A4-O08)
 
 - Started clean at f6ab28aeb3507a78a10d803bb706ec28778bb595; preserved the actual two-source baseline

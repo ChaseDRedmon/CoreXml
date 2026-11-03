@@ -277,8 +277,10 @@ public sealed class ResolverCompositionTests
     public void Composed_options_preserve_Stream_deserialization_and_TextReader_security_with_nonowning_sources(string policy)
     {
         foreach (bool bytes in new[] { false, true })
+        foreach (bool modified in new[] { false, true })
         {
-            var info = PlainInfo(); var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine(new Probe(_ => info)) }; string xml, message;
+            var info = PlainInfo(); var source = XmlTypeInfoResolver.Combine(new Probe(_ => info));
+            var options = new XmlSerializerOptions { TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
             switch (policy)
             {
                 case "dtd": xml = "<!DOCTYPE composition [<!ENTITY e 'value'>]><composition>&e;</composition>"; message = "DTD"; break;
@@ -298,6 +300,249 @@ public sealed class ResolverCompositionTests
             if (bytes) Assert.True(stream.CanRead); else Assert.InRange(text.Peek(), -1, char.MaxValue);
         }
     }
+
+    [Fact]
+    public void Modifier_API_is_one_non_generic_Func_extension_with_ordered_argument_guards()
+    {
+        var method = Assert.Single(typeof(XmlTypeInfoResolver).GetMethods(), m => m.Name == "WithAddedModifier");
+        Assert.True(method.IsPublic && method.IsStatic); Assert.False(method.IsGenericMethod);
+        Assert.Equal(typeof(IXmlTypeInfoResolver), method.ReturnType);
+        Assert.Equal(new[] { typeof(IXmlTypeInfoResolver), typeof(Func<XmlTypeInfo, XmlTypeInfo>) }, method.GetParameters().Select(p => p.ParameterType));
+        Assert.True(method.IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), false));
+        var nullable = new System.Reflection.NullabilityInfoContext();
+        Assert.Equal(System.Reflection.NullabilityState.NotNull, nullable.Create(method.ReturnParameter).ReadState);
+        Assert.All(method.GetParameters(), p => Assert.Equal(System.Reflection.NullabilityState.NotNull, nullable.Create(p).ReadState));
+        Assert.DoesNotContain(method.GetCustomAttributes(false), a => a is System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute or System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute);
+        Assert.Equal("resolver", Assert.Throws<ArgumentNullException>(() => XmlTypeInfoResolver.WithAddedModifier(null!, null!)).ParamName);
+        Assert.Equal("modifier", Assert.Throws<ArgumentNullException>(() => new Probe(_ => null).WithAddedModifier(null!)).ParamName);
+        int calls = 0;
+        var resolver = new Probe(_ => { calls++; return PlainInfo(); }).WithAddedModifier(i => { calls++; return i; });
+        Assert.Equal("type", Assert.Throws<ArgumentNullException>(() => resolver.GetTypeInfo(null!)).ParamName); Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void Modifier_registration_is_pure_branching_snapshots_keep_order_and_exact_intermediate_identity()
+    {
+        var original = PlainInfo(); var middle = Rename(original, "middle"); var left = Rename(original, "left"); var right = Rename(original, "right");
+        var trace = new List<string>();
+        var source = new Probe(_ => { trace.Add("source"); return original; });
+        var first = source.WithAddedModifier(i => { Assert.Same(original, i); trace.Add("first"); return middle; });
+        var a = first.WithAddedModifier(i => { Assert.Same(middle, i); trace.Add("left"); return left; });
+        var b = first.WithAddedModifier(i => { Assert.Same(middle, i); trace.Add("right"); return right; });
+        Assert.Empty(trace);
+        Assert.Same(left, a.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(["source", "first", "left"], trace); trace.Clear();
+        Assert.Same(right, b.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(["source", "first", "right"], trace); trace.Clear();
+        Assert.Same(middle, first.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(["source", "first"], trace);
+        Assert.Same(original, source.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal("composition", original.RootName.Name);
+    }
+
+    [Fact]
+    public void Deep_contiguous_modifier_registration_queries_iteratively_and_preserves_duplicate_callbacks()
+    {
+        int sourceCalls = 0, callbacks = 0; var info = PlainInfo();
+        IXmlTypeInfoResolver resolver = new Probe(_ => { sourceCalls++; return info; });
+        Func<XmlTypeInfo, XmlTypeInfo> same = i => { callbacks++; return i; };
+        for (int i = 0; i < 2048; i++) resolver = resolver.WithAddedModifier(same);
+        Assert.Equal(0, sourceCalls); Assert.Equal(0, callbacks);
+        Assert.Same(info, resolver.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(1, sourceCalls); Assert.Equal(2048, callbacks);
+    }
+
+    [Theory]
+    [InlineData("miss")] [InlineData("throw")] [InlineData("wrong")]
+    public void Modifier_source_misses_errors_and_wrong_types_never_reach_callbacks(string kind)
+    {
+        int calls = 0, callbacks = 0; var error = new IOException("source");
+        var resolver = new Probe(_ => { calls++; if (kind == "throw") throw error; return kind == "miss" ? null : ConstructorContext.Default.Entry; })
+            .WithAddedModifier(i => { callbacks++; return PlainInfo(); });
+        for (int i = 0; i < 2; i++)
+        {
+            if (kind == "miss") Assert.Null(resolver.GetTypeInfo(typeof(CompositionPlain)));
+            else if (kind == "throw") Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
+            else Assert.Contains("different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
+        }
+        Assert.Equal(2, calls); Assert.Equal(0, callbacks);
+    }
+
+    [Theory]
+    [InlineData("null")] [InlineData("wrong")] [InlineData("throw")] [InlineData("invalid")]
+    public void Invalid_modifier_results_and_exceptions_stop_without_retrying_later_modifiers_or_resolvers(string kind)
+    {
+        int calls = 0, callbacks = 0, after = 0, fallback = 0; var info = PlainInfo(); var error = new IOException("modifier");
+        var modified = new Probe(_ => { calls++; return info; }).WithAddedModifier(i => {
+            callbacks++;
+            return kind switch { "null" => null!, "wrong" => ConstructorContext.Default.Entry, "throw" => throw error,
+                _ => Rename(i, "bad:name") };
+        }).WithAddedModifier(i => { after++; return i; });
+        var resolver = XmlTypeInfoResolver.Combine(modified, new Probe(_ => { fallback++; return info; }));
+        for (int i = 0; i < 2; i++)
+        {
+            if (kind == "throw") Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
+            else if (kind == "invalid") Assert.Throws<XmlException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
+            else Assert.Contains(kind == "null" ? "returned null" : "different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
+        }
+        Assert.Equal(2, calls); Assert.Equal(2, callbacks); Assert.Equal(0, after); Assert.Equal(0, fallback);
+    }
+
+    [Fact]
+    public void Whole_combination_and_individual_branch_modifiers_do_not_cross_boundaries()
+    {
+        var trace = new List<string>(); var original = PlainInfo(); var branch = Rename(original, "branch"); var whole = Rename(original, "whole");
+        var miss = new Probe(_ => { trace.Add("miss"); return null; }).WithAddedModifier(i => throw new InvalidOperationException("miss callback"));
+        var hit = new Probe(_ => { trace.Add("hit"); return original; }).WithAddedModifier(i => { Assert.Same(original, i); trace.Add("branch"); return branch; });
+        var resolver = XmlTypeInfoResolver.Combine(XmlTypeInfoResolver.Combine(miss, hit).WithAddedModifier(i => {
+            Assert.Same(branch, i); trace.Add("whole"); return whole;
+        }), new Probe(_ => throw new InvalidOperationException("later resolver")));
+        Assert.Empty(trace); Assert.Same(whole, resolver.GetTypeInfo(typeof(CompositionPlain)));
+        Assert.Equal(["miss", "hit", "branch", "whole"], trace);
+        Assert.Same(branch, hit.GetTypeInfo(typeof(CompositionPlain)));
+    }
+
+    [Theory]
+    [InlineData("miss")] [InlineData("null")] [InlineData("wrong")] [InlineData("throw")]
+    public void Modifier_failures_remain_cached_after_repair_but_direct_queries_and_fresh_options_retry(string kind)
+    {
+        int calls = 0, callbacks = 0; bool repaired = false; var info = PlainInfo(); var error = new IOException("modifier");
+        var resolver = new Probe(_ => { calls++; return kind == "miss" && !repaired ? null : info; }).WithAddedModifier(i => {
+            callbacks++; if (repaired) return i;
+            return kind switch { "null" => null!, "wrong" => ConstructorContext.Default.Entry, "throw" => throw error, _ => i };
+        });
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        var first = Xunit.Record.Exception(() => Serializer.Serialize(new CompositionPlain(), options)); Assert.NotNull(first);
+        Assert.Equal(kind == "miss" ? typeof(NotSupportedException) : kind == "throw" ? typeof(IOException) : typeof(InvalidOperationException), first.GetType());
+        if (kind == "throw") Assert.Same(error, first);
+        repaired = true;
+        Assert.Same(first, Xunit.Record.Exception(() => Serializer.Deserialize<CompositionPlain>("<composition/>", options)));
+        Assert.Equal(1, calls); Assert.Equal(kind == "miss" ? 0 : 1, callbacks);
+        Assert.Same(info, resolver.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(2, calls);
+        Assert.NotNull(Serializer.Deserialize<CompositionPlain>(Serializer.Serialize(new CompositionPlain(), new XmlSerializerOptions { TypeInfoResolver = resolver }), new XmlSerializerOptions { TypeInfoResolver = resolver }));
+        Assert.Equal(4, calls);
+    }
+
+    [Fact]
+    public void Successful_modifier_results_are_cached_only_by_the_existing_options_owner()
+    {
+        int calls = 0, callbacks = 0; string name = "first";
+        var resolver = new Probe(_ => { calls++; return PlainInfo(); }).WithAddedModifier(i => { callbacks++; return Rename(i, name); });
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        string first = Serializer.Serialize(new CompositionPlain(), options); Assert.Contains("first", first);
+        name = "second"; Assert.Equal(first, Serializer.Serialize(new CompositionPlain(), options)); Assert.Equal(1, calls); Assert.Equal(1, callbacks);
+        Assert.Equal("second", resolver.GetTypeInfo(typeof(CompositionPlain))!.RootName.Name);
+        Assert.Contains("second", Serializer.Serialize(new CompositionPlain(), new XmlSerializerOptions { TypeInfoResolver = resolver }));
+        Assert.Equal(3, calls); Assert.Equal(3, callbacks);
+    }
+
+    [Fact]
+    public void Two_contexts_registering_the_same_type_keep_original_identity_and_independent_external_options()
+    {
+        var a = MetadataNamedContext.Default; var b = MetadataDefaultContext.Default;
+        var originalA = a.Entry; var originalB = b.MetadataRecord; Assert.NotSame(originalA, originalB);
+        var left = new XmlSerializerOptions { TypeInfoResolver = a.WithAddedModifier(i => Rename(i, "left", "urn:left")) };
+        var right = new XmlSerializerOptions { TypeInfoResolver = b.WithAddedModifier(i => Rename(i, "right", "urn:right")), IgnoreNullValues = true };
+        var value = new MetadataRecord { Value = 7 };
+        string x = Serializer.Serialize(value, left), y = Serializer.Serialize(value, right);
+        Assert.Equal(System.Xml.Linq.XName.Get("left", "urn:left"), System.Xml.Linq.XElement.Parse(x).Name);
+        Assert.Equal(System.Xml.Linq.XName.Get("right", "urn:right"), System.Xml.Linq.XElement.Parse(y).Name);
+        Assert.Equal(7, Serializer.Deserialize<MetadataRecord>(x, left)!.Value); Assert.Equal(7, Serializer.Deserialize<MetadataRecord>(y, right)!.Value);
+        Assert.Contains("Label", x); Assert.DoesNotContain("Label", y);
+        Assert.Same(originalA, a.Entry); Assert.Same(originalA, a.GetTypeInfo(typeof(MetadataRecord)));
+        Assert.Same(originalB, b.MetadataRecord); Assert.Same(originalB, b.GetTypeInfo(typeof(MetadataRecord)));
+        Assert.Equal("wire", originalA.RootName.Name); Assert.Equal("wire", originalB.RootName.Name);
+        Assert.Same(a, a.Options.TypeInfoResolver); Assert.Same(b, b.Options.TypeInfoResolver);
+        Assert.NotSame(left, a.Options); Assert.NotSame(right, b.Options);
+        Assert.Equal("wire", System.Xml.Linq.XElement.Parse(Serializer.Serialize(value, a)).Name.LocalName);
+    }
+
+    [Fact]
+    public void Untyped_replacement_controls_all_eight_routes_and_self_recursion_without_mutating_generated_metadata()
+    {
+        var context = TestContext.Default; var original = context.Child; int callbacks = 0;
+        var resolver = context.WithAddedModifier(i => {
+            callbacks++; if (i.Type != typeof(Child)) return i;
+            return new XmlTypeInfo(typeof(Child), "changed", original.CreateObject, [
+                new XmlPropertyInfo("code", typeof(string), o => ((Child)o).Name, (o, v) => ((Child)o).Name = (string)v!, XmlMemberKind.Attribute, "urn:code", true),
+                new XmlPropertyInfo("tail", typeof(Child), o => ((Child)o).Next, (o, v) => ((Child)o).Next = (Child?)v, namespaceUri: "urn:tail")
+            ], "urn:changed");
+        });
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        var value = new Child { Name = "<&Ω", Next = new Child { Name = "inner" } };
+        string xml = Serializer.Serialize(value, options); var root = System.Xml.Linq.XElement.Parse(xml);
+        Assert.Equal(System.Xml.Linq.XName.Get("changed", "urn:changed"), root.Name);
+        Assert.Equal(value.Name, root.Attribute(System.Xml.Linq.XName.Get("code", "urn:code"))!.Value);
+        Assert.Equal("inner", root.Element(System.Xml.Linq.XName.Get("tail", "urn:tail"))!.Attribute(System.Xml.Linq.XName.Get("code", "urn:code"))!.Value);
+        Assert.Equal(xml, Serializer.Serialize(value, typeof(Child), options));
+        byte[] bytes = Serializer.SerializeToUtf8Bytes(value, options); Assert.Equal(Encoding.UTF8.GetBytes(xml), bytes);
+        using var output = new MemoryStream(); Serializer.Serialize(output, value, options); Assert.True(output.CanWrite); Assert.Equal(bytes, output.ToArray());
+        Check(Serializer.Deserialize<Child>(xml, options)); Check(Assert.IsType<Child>(Serializer.Deserialize(xml, typeof(Child), options)));
+        using var input = new MemoryStream(bytes); Check(Serializer.Deserialize<Child>(input, options)); Assert.True(input.CanRead);
+        Check(Serializer.Deserialize<Child>(bytes.AsSpan(), options));
+        Assert.Throws<XmlException>(() => Serializer.Deserialize<Child>("<changed xmlns='urn:changed'/>", options));
+        Assert.Null(Serializer.Deserialize<Child>("<changed xmlns='urn:changed' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", options));
+        Assert.Equal(1, callbacks); Assert.Same(original, context.Child); Assert.Same(original, context.GetTypeInfo(typeof(Child)));
+        Assert.Equal("Child", original.RootName.Name); Assert.Equal("Name", original.Properties[0].Name);
+        void Check(Child? copy) { Assert.NotNull(copy); Assert.Equal(value.Name, copy.Name); var next = Assert.IsType<Child>(copy.Next); Assert.Equal("inner", next.Name); Assert.Null(next.Next); }
+    }
+
+    [Fact]
+    public void Modifier_lookup_never_invokes_factories_and_wrong_factory_results_are_not_fallback_signals()
+    {
+        int callbacks = 0, factories = 0, later = 0;
+        var modified = new Probe(_ => PlainInfo()).WithAddedModifier(i => {
+            callbacks++; return new XmlTypeInfo(i.Type, "factory", () => { factories++; return new object(); }, []);
+        });
+        Assert.NotNull(modified.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(0, factories);
+        var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine(modified, new Probe(_ => { later++; return PlainInfo(); })) };
+        for (int i = 0; i < 2; i++) Assert.Contains("factory produced a different type", Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<CompositionPlain>("<factory/>", options)).Message);
+        Assert.Equal(2, callbacks); Assert.Equal(2, factories); Assert.Equal(0, later);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Modifier_reentry_uses_existing_same_entry_failure_and_acyclic_other_type_resolution(bool same)
+    {
+        XmlSerializerOptions? options = null; int calls = 0;
+        var resolver = XmlTypeInfoResolver.Combine(new Probe(t => t == typeof(CompositionPlain) ? PlainInfo() : null), ConstructorContext.Default)
+            .WithAddedModifier(i => { if (i.Type == typeof(CompositionPlain)) { calls++; Serializer.Serialize(same ? (object)new CompositionPlain() : new ConstructorModel(), same ? typeof(CompositionPlain) : typeof(ConstructorModel), options!); } return i; });
+        options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        if (same)
+        {
+            var failure = Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new CompositionPlain(), options));
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new CompositionPlain(), options)));
+        }
+        else Assert.NotNull(Serializer.Deserialize<CompositionPlain>(Serializer.Serialize(new CompositionPlain(), options), options));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Parallel_shared_options_resolve_and_transform_each_type_once_then_support_warm_reads()
+    {
+        int plain = 0, model = 0;
+        var resolver = XmlTypeInfoResolver.Combine(new Probe(t => t == typeof(CompositionPlain) ? PlainInfo() : null), ConstructorContext.Default)
+            .WithAddedModifier(i => { if (i.Type == typeof(CompositionPlain)) Interlocked.Increment(ref plain); else if (i.Type == typeof(ConstructorModel)) Interlocked.Increment(ref model); return Rename(i, "parallel" + i.Type.Name); });
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver }; options.MakeReadOnly();
+        for (int pass = 0; pass < 2; pass++) Parallel.For(0, 32, i => {
+            Assert.NotNull(Serializer.Deserialize<CompositionPlain>(Serializer.Serialize(new CompositionPlain(), options), options));
+            Assert.Equal(i, Serializer.Deserialize<ConstructorModel>(Serializer.Serialize(new ConstructorModel { Value = i }, options), options)!.Value);
+        });
+        Assert.Equal(1, plain); Assert.Equal(1, model);
+    }
+
+    [Fact]
+    public void Modifier_does_not_add_hidden_reflection_or_override_builtin_converter_and_container_paths()
+    {
+        int callbacks = 0;
+        var missing = XmlTypeInfoResolver.Combine().WithAddedModifier(i => { callbacks++; return i; });
+        var options = new XmlSerializerOptions { TypeInfoResolver = missing }; options.Converters.Add(new OffsetIntConverter());
+        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new CompositionFallback(), options));
+        Assert.Equal(0, callbacks);
+        Assert.Equal("text", Serializer.Deserialize<string>(Serializer.Serialize("text", options), options));
+        Assert.Contains("101", Serializer.Serialize(1, options));
+        Assert.Equal(new[] { 1, 2 }, Serializer.Deserialize<int[]>(Serializer.Serialize(new[] { 1, 2 }, options), options));
+        Assert.Equal(0, callbacks);
+        var reflected = new XmlSerializerOptions { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance.WithAddedModifier(i => Rename(i, "reflected")) };
+        Assert.Equal(12, Serializer.Deserialize<CompositionFallback>(Serializer.Serialize(new CompositionFallback { Value = 12 }, reflected), reflected)!.Value);
+    }
+
+    private static XmlTypeInfo Rename(XmlTypeInfo info, string name, string ns = "") => new(info.Type, name, info.CreateObject, info.Properties, ns);
 
     private sealed class Probe(Func<Type, XmlTypeInfo?> query) : IXmlTypeInfoResolver
     { public XmlTypeInfo? GetTypeInfo(Type type) => query(type); }

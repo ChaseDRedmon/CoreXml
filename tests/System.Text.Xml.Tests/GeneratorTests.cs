@@ -329,6 +329,88 @@ public sealed class GeneratorTests
         }
     }
 
+    [Theory]
+    [InlineData("extension-lambda")] [InlineData("static-func")]
+    [InlineData("extension-func")] [InlineData("extension-method-group")]
+    public void Immutable_modifier_external_generated_consumers_compile_and_execute(string shape)
+    {
+        string call = shape switch {
+            "extension-lambda" => "a.WithAddedModifier(i => Transform(i))",
+            "static-func" => "XmlTypeInfoResolver.WithAddedModifier(a, modifier)",
+            "extension-func" => "a.WithAddedModifier(modifier)",
+            _ => "a.WithAddedModifier(Transform)"
+        };
+        const string models = "using System.Text.Xml.Serialization; [XmlRoot(\"wire\",Namespace=\"urn:original\")] public class Model {public static int Calls; public Model(){Calls++;} [XmlRequired] public int Value{get;set;} public Model? Next{get;set;}} public class Missing {}";
+        const string contexts = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class A:XmlSerializerContext {} [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class B:XmlSerializerContext {}";
+        string consumer = ModifierConsumer.Replace("__CALL__", call, StringComparison.Ordinal);
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] sources = [models, contexts, consumer];
+            var (output, run) = GenerateSources(reverse ? sources.Reverse().ToArray() : sources);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Theory]
+    [InlineData("a.WithAddedModifier(observer)", "CS1503")]
+    [InlineData("XmlTypeInfoResolver.WithAddedModifier(a, observer)", "CS1503")]
+    [InlineData("a.WithAddedModifier(i => {})", "CS1643")]
+    public void Immutable_modifier_does_not_admit_Action_observers(string call, string error)
+    {
+        string source = "using System; using System.Text.Xml.Serialization; using System.Text.Xml.Serialization.Metadata; public class Model {} [XmlSerializable(typeof(Model))] public partial class Context:XmlSerializerContext {} public static class Consumer {public static void Run(){var a=Context.Default; Action<XmlTypeInfo> observer=_=>{}; var rejected=" + call + ";}}";
+        var (output, run) = GenerateSources(source);
+        Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id == error);
+    }
+
+    private const string ModifierConsumer = """
+        #nullable enable
+        using System;
+        using System.IO;
+        using System.Linq;
+        using System.Text;
+        using System.Text.Xml;
+        using System.Text.Xml.Serialization.Metadata;
+        public static class Consumer {
+            private static int Calls;
+            public static XmlTypeInfo Transform(XmlTypeInfo info) {
+                Calls++;
+                return new XmlTypeInfo(info.Type,"changed",info.CreateObject,info.Properties.Select(p =>
+                    p.Name=="Value" ? new XmlPropertyInfo("code",p.PropertyType,p.Get,p.Set,XmlMemberKind.Attribute,"urn:code",p.IsRequired) : p),"urn:changed");
+            }
+            public static string Run() {
+                var a=A.Default; var b=B.Default; var original=a.Entry;
+                Func<XmlTypeInfo,XmlTypeInfo> modifier=Transform;
+                var resolver=__CALL__;
+                if(Calls!=0 || Model.Calls!=0) throw new Exception("eager user code");
+                var info=resolver.GetTypeInfo(typeof(Model));
+                if(info is null || info is XmlTypeInfo<Model> || info.RootName.Name!="changed" || Model.Calls!=0 || Calls!=1) throw new Exception("replacement");
+                var options=new XmlSerializerOptions {TypeInfoResolver=resolver};
+                var value=new Model {Value=7,Next=new Model{Value=8}};
+                string xml=XmlSerializer.Serialize(value,options);
+                if(System.Xml.Linq.XElement.Parse(xml).Name!=System.Xml.Linq.XName.Get("changed","urn:changed") || !xml.Contains("code=")) throw new Exception("wire");
+                if(xml!=XmlSerializer.Serialize(value,typeof(Model),options)) throw new Exception("runtime route");
+                byte[] bytes=XmlSerializer.SerializeToUtf8Bytes(value,options);
+                if(!bytes.SequenceEqual(Encoding.UTF8.GetBytes(xml))) throw new Exception("encoding");
+                using var output=new MemoryStream(); XmlSerializer.Serialize(output,value,options);
+                if(!output.CanWrite || !bytes.SequenceEqual(output.ToArray())) throw new Exception("output");
+                Check(XmlSerializer.Deserialize<Model>(xml,options));
+                Check((Model?)XmlSerializer.Deserialize(xml,typeof(Model),options));
+                using var input=new MemoryStream(bytes); Check(XmlSerializer.Deserialize<Model>(input,options));
+                if(!input.CanRead) throw new Exception("input");
+                Check(XmlSerializer.Deserialize<Model>(new ReadOnlySpan<byte>(bytes),options));
+                if(Calls!=2 || !options.IsReadOnly || !object.ReferenceEquals(original,a.Entry) || !object.ReferenceEquals(original,a.GetTypeInfo(typeof(Model))) || object.ReferenceEquals(original,b.Entry) || !object.ReferenceEquals(a,a.Options.TypeInfoResolver) || object.ReferenceEquals(options,a.Options)) throw new Exception("ownership/cache");
+                if(resolver.GetTypeInfo(typeof(Missing))!=null) throw new Exception("missing");
+                try {XmlSerializer.Serialize(new Missing(),options); throw new Exception("reflection fallback");} catch(NotSupportedException){}
+                if(System.Xml.Linq.XElement.Parse(XmlSerializer.Serialize(value,a)).Name.LocalName!="wire") throw new Exception("original mutation");
+                return "ok";
+            }
+            private static void Check(Model? value) {if(value is null || value.Value!=7 || value.Next is not {Value:8,Next:null}) throw new Exception("roundtrip");}
+        }
+        """;
+
     private static void AssertModeErrors(GeneratorDriverRunResult run, int count)
     {
         Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(count, run.Diagnostics.Length);

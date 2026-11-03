@@ -251,7 +251,59 @@ parallel iterations are warm checks, not cold-publication contention or a perfor
 Full unfiltered1892 tests and a separate zero-warning/error Release build are recorded in checkpoint34
 and [evidence](evidence/options-default-summary.json). New A7-T/A7-H proposals were observed during work;
 they do not change O08, nor admit generated-default hooks, copy/query/chain migration, typed-metadata
-routes or modifiers. Those retain their separate design/compiler/runtime gates.
+routes or modifiers. Those retain their separate design/compiler/runtime gates; the following checkpoint
+implements only the reviewed immutable replacement-modifier candidate.
+
+## Immutable contract replacement modifiers (#6, A7-T1)
+
+```csharp
+public static IXmlTypeInfoResolver WithAddedModifier(
+    this IXmlTypeInfoResolver resolver, Func<XmlTypeInfo, XmlTypeInfo> modifier);
+```
+
+This is intentionally NOT JSON's Action/mutable-metadata API. A callback returns a complete definition
+using existing constructors; it may return its input or another correct-Type untyped definition. No builder,
+setters, TypeInfo.Options owner, typed-metadata serializer route or second discovery/serialization engine.
+Generated typed-property/GetTypeInfo identities and complete-definition constructors remain unchanged.
+
+- Registration checks resolver then modifier, without querying/invoking user code. Each append snapshots
+  a new owned delegate array, leaving earlier wrappers untouched. Only contiguous own modifier wrappers
+  flatten; modifiers never move across Combine boundaries. Appending n registrations costs O(n²) total
+  configuration work; query iteration is linear without that wrapper-depth recursion. Persistent registration
+  is deferred until genuinely large configuration chains require it; no payload performance claim.
+- A query rejects null Type first, calls the source once and skips callbacks on a miss. Wrong-Type source
+  metadata throws BEFORE callbacks (stricter than raw Combine's direct first-hit return); it cannot be repaired.
+  Each exact callback result becomes the next input. Null/wrong-Type replacement throws before later work,
+  never another miss/fallback. Source/callback/constructor exceptions propagate without retry/rollback.
+  Structural checks belong to existing complete constructors; query does not invoke model factories/accessors.
+  Arbitrary factory-result errors still occur at operation time, not an eager usability probe.
+- Direct queries repeat transformations. Existing per-options/type Lazy caches resolution successes AND
+  failures; repairing captures does not repair an old options failure. Fresh options can retry. Root/self
+  recursion through that resolver uses its ordinary cached replacement; no manual root override/cache key
+  migration is introduced. Same-entry/different-Type reentry retains existing Lazy behavior. No global lock,
+  callback-cycle detector, collaborator/capture immutability or arbitrary concurrent-collaborator guarantee.
+- Use the wrapper on separate external options, not a context's already-bound/frozen Options. Explicit source
+  misses/errors never gain implicit reflection. Reflection is available only when explicitly chosen in that
+  resolver graph; existing default reflection semantics elsewhere remain. Scalar/converter/container paths
+  can bypass metadata and are not overridden by this API. No wrapper RUC/RDC is needed for interface/delegate
+  calls alone; that is not a trim/AOT guarantee for collaborators or the engine.
+
+Thirty new cases cover API/guards, branching/intermediate identity/order,2048 callbacks, Combine boundaries,
+miss/error/type/factory behavior, failure repair/cache ownership, two generated contexts/same Type, untyped
+renamed root/member namespaces, all8 options routes/finite self-recursion/required/nil, reentry and64 parallel
+iterations over cold entries then warm use. No forced contention/performance proof. Existing six security rows
+retain XML/IDs while adding decorated/undecorated Stream/TextReader trials (24 inner trials, not new cases).
+Four positive compiler rows run both source orders (8 emitted/executed public consumers, each all8 routes);
+three negative rows reject Action observers. Collectible unload is requested, not forced-GC/unload proof.
+
+Separate SDK10.0.300 csc checks use all167 SHA-verified .NET10.0.8 reference DLLs/FrameworkList plus the
+actual built XML assembly: Func static/extension calls compile; Action rejects with expected CS1503.
+Those standalone libraries are NOT executed/package/compiler-host-matrix/ABI/trim/AOT proof. First focused299
+and full unfiltered1922 pass; separate Release build0 warnings/errors. Initial IDE xUnit2031 was corrected to
+an equivalent Assert.Single predicate overload before first .NET;17 generated-member IDE errors remain.
+See checkpoint35 and [evidence](evidence/resolver-modifier-summary.json). A7 typed-route/manual-root/factory
+and mutable metadata gates remain open. Newly mapped #12 required/ignore and #13 Entry-nil defects remain
+separate corrective priorities; this green bounded gate does not establish their acceptance.
 
 ## Runtime contract follow-up: resolver composition (#6, M25)
 
@@ -282,7 +334,8 @@ advanced contract parity ([evidence](evidence/resolver-combine-summary.json)):
   callback cycles/cross-thread initialization cycles remain unsupported; no cycle detector/deadlock guarantee.
 - Both overloads and first-hit ordering have bounded .NET10 native differential checks, separately from the
   mapper's .NET11-preview map. The 1086-row declared inventory remains NotAssessed; no ABI/parity reclassification.
-  WithAddedModifier/mutable metadata, options-chain mutation, packages/trim/AOT and advanced contracts remain open.
+  At M25 modifiers were deferred; the immutable Func replacement slice above is a later delivery, not mutable
+  metadata. Options-chain mutation, packages/trim/AOT and advanced contracts remain open.
   At M25 M23 was still held; that regression gate excluded exactly its known valid-sa-114 failure, not a green full suite.
   The subsequent M23 A3-P correction has an unfiltered1835-case gate and explicit standalone/PE restriction (checkpoint31).
 

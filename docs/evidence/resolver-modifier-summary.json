@@ -1,0 +1,381 @@
+{
+  "SchemaVersion": 1,
+  "Checkpoint": 35,
+  "Scope": "#6 A7-T1 compatible immutable replacement-modifier slice only",
+  "Parent": "f4be51ed6c6abd1f7be17ea93501c82d779f9051",
+  "Authority": [
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6598652137",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6598701131",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6598021239"
+  ],
+  "API": "IXmlTypeInfoResolver WithAddedModifier(this IXmlTypeInfoResolver resolver, Func<XmlTypeInfo,XmlTypeInfo> modifier)",
+  "Contract": [
+    "One production file adds34lines; registration validates resolver then modifier without user-code invocation; owned new delegate array per append; flatten only contiguous owned modifier wrappers, not Combine boundaries.",
+    "Null Type rejects before source; one source query; null skips modifiers; nonnull wrong-Type source rejects before callbacks (stricter direct behavior than raw Combine, cannot repair).",
+    "Ordered exact intermediate/final replacement identity; null/wrong-Type replacement throws before later callbacks/resolvers; exceptions unchanged/no retry/fallback/rollback. Correct untyped replacements accepted without unsafe cast.",
+    "No metadata rediscovery, reflection fallback, factory/accessor invocation, cache, lock, Type-cache overwrite or shared-definition mutation. Existing constructors do structural validation; runtime factory-result validation unchanged.",
+    "Direct queries repeat; existing options/type Lazy caches resolution successes/failures. Operation factory failures are not misclassified as resolution failures. Source/delegate captures shared, caller-owned/thread-safe; arbitrary callback cycles unsupported.",
+    "Repeated appends costO(n\u00b2) configuration work, documented ceiling/upgrade path; queries iterative. No allocation/throughput superiority claim."
+  ],
+  "Verification": {
+    "SDK": "10.0.300",
+    "Target": "net10.0 / .NET10.0.8 runtime profile, Linux x64",
+    "Focused": {
+      "Passed": 299,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0
+    },
+    "Full": {
+      "Unfiltered": true,
+      "CorpusOptIn": true,
+      "Passed": 1922,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0
+    },
+    "SeparateReleaseSolutionBuild": {
+      "Warnings": 0,
+      "Errors": 0,
+      "Exit": 0
+    },
+    "UnexpectedFailedDotnetAttempts": 0,
+    "GateTimeSourceCorrections": 0,
+    "StaticCorrection": "After independent acceptance review, IDE caught xUnit2031. Original reviewed3inputZIP/diagnostics unexecuted and retained; equivalent Single(predicate) correction independently reviewed, revisedIDE and freshgateZIP beforefirst.NET. No suppression/weakening.",
+    "IDE": "Initial3filequeries:17 CS0117 generated-member errors plus xUnit2031 in ResolverCompositionTests; other2filesinfo/hints. Revisedquery17CS0117, xUnit2031gone. No matched pre-edit/global-clean/causal claim; clean CLI does not erase diagnostics.",
+    "TestAccounting": {
+      "ParentCount": 1892,
+      "FinalCount": 1922,
+      "Retained": 1892,
+      "Added": 30,
+      "Retired": 0,
+      "PriorTestPaths": 39,
+      "ByteIdenticalPriorTests": 37,
+      "ChangedTestPaths": [
+        "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+        "tests/System.Text.Xml.Tests/ResolverCompositionTests.cs"
+      ],
+      "Pinned114SameBytesAndPassed": true,
+      "CandidateDtdCount": 1440
+    },
+    "CorpusByteEquality": [
+      {
+        "Current": "artifacts/candidate-name-corpus-20261103T085044549Z-afa6a2ada948480e9b54b1d671008209.json",
+        "Baseline": "artifacts/candidate-name-corpus-20261103T082638460Z-db6fa8d8f3414f1788d35814df7d268e.json",
+        "ByteEqual": true,
+        "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+      },
+      {
+        "Current": "artifacts/candidate-stream-corpus-20261103T085045115Z-1e416128b5a94467be535ac9c092b7b3.json",
+        "Baseline": "artifacts/candidate-stream-corpus-20261103T082639064Z-d612878d427c4b759aa85905a80e2bdb.json",
+        "ByteEqual": true,
+        "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+      }
+    ],
+    "NewCaseShape": "30 = 10 runtime facts+13 runtime theory rows+7 compiler rows,16 methods.",
+    "InnerWorkloads": "2048 own callbacks;64 Parallel.For iterations over cold entries then warm (no forced-contention proof); existing6securityrows24decorated/undecoratedStream/TextReadertrials;4positivecompilerrowsx2orders=8driver/emitted/executedconsumers(each8optionsroutes),3negativeAction/void-lambda rows. Not extra xUnit cases.",
+    "SourceEndpoints": "Three source hashes match focused/full before/after endpoints and gate ZIP; not continuous monitoring/whole-repository attestation.",
+    "ReferencePackCompiler": {
+      "SDK": "10.0.300",
+      "CompilerRuntime": "10.0.8",
+      "Pack": "10.0.8",
+      "PackPath": "/home/chase/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.8/ref/net10.0",
+      "All167PinnedDllHashesVerified": true,
+      "FrameworkListVerified": true,
+      "ReferencePinsSha256": "e7a4b7570575a565dce197a9bc066b912d80ad3e47fbeb1463e3633677cd7c3f",
+      "Results": [
+        {
+          "Kind": "positive",
+          "Command": [
+            "rtk",
+            "proxy",
+            "dotnet",
+            "exec",
+            "--fx-version",
+            "10.0.8",
+            "/home/chase/.dotnet/sdk/10.0.300/Roslyn/bincore/csc.dll",
+            "-noconfig",
+            "@artifacts/resolver-modifier-refpack-positive.rsp"
+          ],
+          "Exit": 0,
+          "ExpectedExit": 0,
+          "Before": {
+            "Source": "efe531533db7acfa44ab3cd22afdbf2656e4357ef8b70174f104fa2c1088e69a",
+            "OwnAssembly": "e97a2c398e418335c09e1afe57f32ed13a43bfcd18f0aaae45bf08c40d424315",
+            "Compiler": "cb8c8a97358c2052fdd3dc992ee359f2060a32cafe7c194e2c6396f491b95bfe"
+          },
+          "After": {
+            "Source": "efe531533db7acfa44ab3cd22afdbf2656e4357ef8b70174f104fa2c1088e69a",
+            "OwnAssembly": "e97a2c398e418335c09e1afe57f32ed13a43bfcd18f0aaae45bf08c40d424315",
+            "Compiler": "cb8c8a97358c2052fdd3dc992ee359f2060a32cafe7c194e2c6396f491b95bfe"
+          },
+          "ReferenceCount": 167,
+          "FrameworkListSha256": "ea0f100b49442f82548173510391aae9672f9cd6dbd40185f3d8f87c5f7209ba",
+          "Source": "artifacts/resolver-modifier-refpack-positive.cs",
+          "Response": "artifacts/resolver-modifier-refpack-positive.rsp",
+          "Log": "artifacts/resolver-modifier-refpack-positive.log",
+          "OutputExists": true,
+          "ExpectedRejectionDiagnostic": null,
+          "OutputSha256": "0882d3a2f003cb39f06786c8ab2e4199d713391ab007627851af161a1108dc28"
+        },
+        {
+          "Kind": "negative",
+          "Command": [
+            "rtk",
+            "proxy",
+            "dotnet",
+            "exec",
+            "--fx-version",
+            "10.0.8",
+            "/home/chase/.dotnet/sdk/10.0.300/Roslyn/bincore/csc.dll",
+            "-noconfig",
+            "@artifacts/resolver-modifier-refpack-negative.rsp"
+          ],
+          "Exit": 1,
+          "ExpectedExit": 1,
+          "Before": {
+            "Source": "c99a2a99e8e8cdf5181c863a6480bd5d5070bde7370220d82f469e5ea03fe017",
+            "OwnAssembly": "e97a2c398e418335c09e1afe57f32ed13a43bfcd18f0aaae45bf08c40d424315",
+            "Compiler": "cb8c8a97358c2052fdd3dc992ee359f2060a32cafe7c194e2c6396f491b95bfe"
+          },
+          "After": {
+            "Source": "c99a2a99e8e8cdf5181c863a6480bd5d5070bde7370220d82f469e5ea03fe017",
+            "OwnAssembly": "e97a2c398e418335c09e1afe57f32ed13a43bfcd18f0aaae45bf08c40d424315",
+            "Compiler": "cb8c8a97358c2052fdd3dc992ee359f2060a32cafe7c194e2c6396f491b95bfe"
+          },
+          "ReferenceCount": 167,
+          "FrameworkListSha256": "ea0f100b49442f82548173510391aae9672f9cd6dbd40185f3d8f87c5f7209ba",
+          "Source": "artifacts/resolver-modifier-refpack-negative.cs",
+          "Response": "artifacts/resolver-modifier-refpack-negative.rsp",
+          "Log": "artifacts/resolver-modifier-refpack-negative.log",
+          "OutputExists": false,
+          "ExpectedRejectionDiagnostic": "CS1503"
+        }
+      ],
+      "OutputExecuted": false,
+      "Boundary": "Standalone compiler/reference-pack admission checks, not package/compiler-host matrix or trim/AOT."
+    }
+  },
+  "Reviews": {
+    "Design": "Independent narrow API/ownership/security/concurrency review clear before production edit; modifier-only acceptance split does not admit T1 typed routes or mutable model.",
+    "FunctionalSecurity": "Independent actual34line production diff clear before test edits; actual baseline39prior testhashes verified.",
+    "Acceptance": "Independent actualfixtures clear before.NET; later IDE xUnit2031 miss acknowledged and independently corrected.",
+    "CompilerInputs": "Independent separate refpack input review clear, noconfig placed on actual command line not response.",
+    "FinalIntegrated": "Clear: independent read-only review verified all3 source/3 document/31 artifact byte records, all3 ZIPs, actual TRXs/build/ref-pack compiler records, retained IDs/prior sources/full corpus equality and bounded API/security/concurrency claims. Stored-byte/recorded-execution review, not independent execution witnessing."
+  },
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfoResolver.cs",
+      "Length": 3903,
+      "Sha256": "ac2dbd95f48d2d00aed71ef3b1505b4fd5a538c78cb8422606d7ba3b99da043c"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ResolverCompositionTests.cs",
+      "Length": 40379,
+      "Sha256": "18ebed2b30ba343729da442c32b1d2dfad8d3e1e69c22b15a267ae5fa1a01e05"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Length": 36096,
+      "Sha256": "0f0bb52cc1fb05fd14a51620a7ec753603909a137525b932d52933874d171b46"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 7636,
+      "Sha256": "734ec03510ba4c34f345298bd5adeb024e6e5fcd90531e3fa60e90defa750541"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 37656,
+      "Sha256": "84094a4dd7593eee0a839a314a0248f9af6067f32544b46557f977c20ee54d22"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 139593,
+      "Sha256": "3a9d89ae5fdd0e640a37d8f21b5570a54f80d04ed4ce8dc97a73444c91b308f1"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/resolver-modifier-issue-observation.json",
+      "Length": 676184,
+      "Sha256": "3b04607a88371439deb5c8d4db92cdafcc33cbf48f4293d5f250fc6c3c92ffc5"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-mapper-refresh.json",
+      "Length": 625339,
+      "Sha256": "66907ff41479fe84b0d6549a9f7b320453de25efa92306b8a7a4f89d9e4234c5"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-open-issue-observation.json",
+      "Length": 1806,
+      "Sha256": "905d2f8171ca204e4098648be7cadb988b47c6fbf71790920899a1c928c66cf1"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-baseline.zip",
+      "Length": 12507,
+      "Sha256": "24514b31df0c141035caf5de121daf85002942e2be2c73b7e881a6d4319d2aff"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-baseline.json",
+      "Length": 5771,
+      "Sha256": "e58e14fbfed3e74a5ada469d2e2ac6a740f9ba17f9beb60e2940027e88cbc4e9"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-reviewed-source.zip",
+      "Length": 17099,
+      "Sha256": "1eeeab07f58f60d189834f09dd66ae60b38dd6b0ab50cb8fd639e496358d3e12"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-reviewed-source.json",
+      "Length": 548,
+      "Sha256": "e5a49fed3e8ebf62ac56c426ca22b49dced67e401f582dc622632ba8fcacd2af"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-gate-source.zip",
+      "Length": 17096,
+      "Sha256": "a3ba5c24b88e991a8beb5d56d9a0385145f1d8921e8745ed20e663333d393482"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-gate-source.json",
+      "Length": 548,
+      "Sha256": "9c0281e17f731a72f3dbcdee3918eaaf3085de9f583253016fd752719f489ee9"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-ide-diagnostics.json",
+      "Length": 14138,
+      "Sha256": "8573e09557cb5ac1a77eb17b78e76153291b32927358f4f46de622ef89de9e19"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-revised-ide-diagnostics.json",
+      "Length": 10208,
+      "Sha256": "f2eba7fe2f5ba73dd18a4f26124d973fdf0b9031f3e066ae1351598f8cc1b4d5"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-affected-tests.log",
+      "Length": 1447,
+      "Sha256": "8894f14a223c108f49935d913de78bbe8bbe09ffba73b8e6fe7769829579af4f"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-focused-exit.json",
+      "Length": 1842,
+      "Sha256": "04931b074fb2ab4f6d5d0e44427367bffa4eb720d6e46b31b9c5fbd2058128bd"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-final-tests.log",
+      "Length": 1444,
+      "Sha256": "50c028b2ebf7f87d9f72d87314972d0628516434dec39c7de8ec1d8c94389441"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-full-exit.json",
+      "Length": 1879,
+      "Sha256": "cbd8e8643b118a61a0eabbc6fc65b3c512b589936cc2b11402bfdb631dfd84c0"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-build.log",
+      "Length": 1221,
+      "Sha256": "7115d1d5ec9d54197475b7a8819d7ab3c0e844d5fc418c240935255494e16659"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-build-exit.json",
+      "Length": 159,
+      "Sha256": "2c1eacb262aafead5753d121d33590e27f3888a0ccf54305539d13a2aa66bd5c"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-comparison.json",
+      "Length": 21786,
+      "Sha256": "85647afff23b740ac678d637773b280a9525438cb944de0b10df63e7bbff564f"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-positive.cs",
+      "Length": 718,
+      "Sha256": "efe531533db7acfa44ab3cd22afdbf2656e4357ef8b70174f104fa2c1088e69a"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-negative.cs",
+      "Length": 263,
+      "Sha256": "c99a2a99e8e8cdf5181c863a6480bd5d5070bde7370220d82f469e5ea03fe017"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-positive.rsp",
+      "Length": 19251,
+      "Sha256": "3438b5446bb89200a6bb291abe2708047e8dcd57fa59c32dc9ca3ef0edf7f5c0"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-negative.rsp",
+      "Length": 19251,
+      "Sha256": "8d09cc62b1d053465da8947fff6b223da5857f8cb10254259098bfe10aba8452"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-positive.log",
+      "Length": 161,
+      "Sha256": "704848cd929e9d3f1f62bbeaf6ae271ce0f53f3474adbcc0c3cdbb005ace9f88"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-negative.log",
+      "Length": 452,
+      "Sha256": "9f7886575c08e153d3d9e6349328f7741939e9f039d15367c75f84aa2c736ef6"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-positive.dll",
+      "Length": 5120,
+      "Sha256": "0882d3a2f003cb39f06786c8ab2e4199d713391ab007627851af161a1108dc28"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-refpack-exits.json",
+      "Length": 3275,
+      "Sha256": "5075cb39e6c5578a935f45a1407cbb2cbc9b61dd4731041354fc9fd75a0012c5"
+    },
+    {
+      "Path": "artifacts/resolver-modifier-runtime-assembly.dll",
+      "Length": 44032,
+      "Sha256": "e97a2c398e418335c09e1afe57f32ed13a43bfcd18f0aaae45bf08c40d424315"
+    },
+    {
+      "Path": "artifacts/test-results/resolver-modifier-affected.trx",
+      "Length": 462813,
+      "Sha256": "3dec2138d13fd3782de860fc04a7262a2ec593318feaf4ab8614f203b2149e05"
+    },
+    {
+      "Path": "artifacts/test-results/resolver-modifier-final.trx",
+      "Length": 3049605,
+      "Sha256": "1a28678b5fd78a0725604098b0f9026dbdf1d48f6ef9916346ccb78db5dd8d02"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T085044549Z-afa6a2ada948480e9b54b1d671008209.json",
+      "Length": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T085045115Z-1e416128b5a94467be535ac9c092b7b3.json",
+      "Length": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  ],
+  "NewlyObservedUnresolvedIssues": [
+    {
+      "Number": 12,
+      "Title": "XmlIgnore+XmlRequired filtered before contradiction validation",
+      "URL": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/12",
+      "Disposition": "New mapper source-derived corrective priority, not fixed/executed as a reproducer or accepted by this modifier gate."
+    },
+    {
+      "Number": 13,
+      "Title": "Structural Entry xsi:nil exempted without consumption",
+      "URL": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/13",
+      "Disposition": "New mapper source-derived corrective priority, not fixed/executed as a reproducer or accepted by this modifier gate."
+    }
+  ],
+  "Limitations": [
+    "A7 T1 explicit-options typed serializer/manual-root override/cache identity/ref-reader/factory and mutable metadata gates remain open; no Action observer/builder/options-aware resolver shim.",
+    "Wrapper interface/delegate calls alone require no RUC/RDC; this does not certify collaborators or engine as trim/AOT-safe.",
+    "Generated consumers use existing TPA/runtime-assembly driver; separate verified167-refpack standalone compiler checks provide bounded compilation evidence, not package/compiler-host matrix/comprehensive ABI or execution of those standalone DLLs. Negative compiler exit1/CS1503 is intended rejection, not a failed test/build.",
+    "ALC Unload requested, not forced-GC/collectible unload guarantee. Callback captures, models and user resolvers are not deep-frozen or synchronized.",
+    "Hashes/ZIPs establish stored-byte consistency under trusted stable-filesystem assumptions, not authentication/chronology/independently witnessed execution; selected inputs are not full-repository snapshots.",
+    "E13 mismatch, standalone/admitted-PE inclusion provenance restriction, unrestricted conformance and parser adoption unchanged; all1086 .NET10 API rows remain NotAssessed.",
+    "No production-corpus/seed/API CLI, benchmark, package/trim/AOT/physical hint-path/hosted-CI/adoption gate renewed.",
+    "Only local commit/existing-issue progress comment authorized; no push/body edit/closure/workflow/deployment/publication/spending."
+  ]
+}
