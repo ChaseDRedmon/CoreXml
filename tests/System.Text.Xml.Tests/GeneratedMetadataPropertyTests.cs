@@ -224,7 +224,7 @@ public sealed class GeneratedMetadataPropertyTests
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model),TypeInfoPropertyName=\"bad-name\")] public partial class Bad : XmlSerializerContext {}\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
         Assert.Contains(run.Diagnostics, d => d.Id == "STXG003");
-        Assert.Equal("Good.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
+        Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
     }
 
     [Theory]

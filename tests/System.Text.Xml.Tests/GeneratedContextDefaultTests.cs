@@ -188,7 +188,7 @@ public sealed class GeneratedContextDefaultTests
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] " + declaration + "\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
         Assert.Contains(run.Diagnostics, d => d.Id == code && d.Location.IsInSource);
-        Assert.Equal("Good.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
+        Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
     }
 
     [Fact]

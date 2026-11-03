@@ -343,6 +343,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static string GetMemberName(IPropertySymbol p) => Find(p, GetKind(p) == "Attribute" ? Attribute : Element)?.ConstructorArguments.FirstOrDefault().Value as string ?? p.Name;
     private static string GetNamespace(IPropertySymbol p) => Find(p, GetKind(p) == "Attribute" ? Attribute : Element)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, true);
-    private static string SafeHint(INamedTypeSymbol type) => string.Concat(type.ToDisplayString().Select(c => char.IsLetterOrDigit(c) ? c : '_'));
+    // ponytail: four hex digits per UTF16 unit; compact encoding if long on-disk generated paths are required.
+    private static string SafeHint(INamedTypeSymbol type) => string.Concat(type.ToDisplayString().Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
     private static string Escape(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 }
