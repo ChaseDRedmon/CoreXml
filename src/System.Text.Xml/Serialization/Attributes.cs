@@ -70,6 +70,14 @@ public sealed class XmlIgnoreAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlRequiredAttribute : Attribute;
 
+/// <summary>Orders supported properties within the attribute/content phases; ties retain definition order.</summary>
+/// <remarks>All signed values are valid. Does not impose input sequence validation or canonical XML.</remarks>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class XmlPropertyOrderAttribute(int order) : Attribute
+{
+    public int Order { get; } = order;
+}
+
 public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 {
     private Lazy<XmlSerializerOptions>? _options;

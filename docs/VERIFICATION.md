@@ -3,6 +3,67 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint46: property-only stable output order (#6 / #3, A8-P047/P048)
+
+- Started clean36873d4f3aa7ffa9363b097e01a8475995e6f69a, preserving19unpushed commits. Complete REST
+  open/#1/#3/#6/#7/#8/#9/#10 observation and late refresh retained; no issue-body changes. Full late
+  A17-H/K/index read: public request-wrapper/validator/trueasync/owner/outcome/lease/host/RDG gates remain
+  separate HOLDs. Mapper observed concurrent source modifications, not a clean-worktree/source approval.
+  Initial research used an incorrect art/ path and falsely reported the available A8 map absent; discarded.
+  Actual artifacts/ map/A7-P read and independent design review established the bounded scope.
+- Add sealed XmlPropertyOrderAttribute(int order):Attribute, getter-only int Order, PROPERTY-only
+  AttributeUsage (single/inherited). All signed ints valid; absent0. Fields and mutable metadata Order
+  remain deferred; not full A7-P111/upstream field support. Attribute maps are adaptation, not ABI approval.
+- Only3production files,16additions/6deletions/net10lines. Reflection captures order after existing
+  structural/ignore/required/mapping/init/member-definition checks and stably OrderBy sorts owned
+  definitions; generator sorts ONLY admitted AppendTypeInfo properties with existing Find override
+  lookup. Model discovery/registration/names/validation paths unchanged. Explicit override0 wins, hidden/
+  interface markers are not newly imported. Equal keys retain each definition's prior sequence, not
+  universal hidden/indexer reflection/generated admission parity. Ordinary all-zero order stays stable.
+- Shared writer/reader/XmlTypeInfo/options/collection source unchanged; all28 serializer declarations/
+  annotations unchanged. Existing attribute phase precedes content regardless of signed order. Getters
+  execute once in their phase; opted-in callback/getter/first-failure order may change, without rollback.
+  Annotated invalid contracts may change first cross-member metadata-constructor diagnostic. No input
+  sequence/XSD/C14N/signature promise, source scan of manual replacements, cache/owner change, field
+  admission or new engine. Caller-supplied definitions keep their own sequence; converters remain opaque.
+- Independent design/actual production/security/concurrency and fixtures reviews clear after fixes.
+  First fixture review found Graph metadata/discovery tested but not wire: three unexecuted inputs
+  retained, then actual per-owner A,Z wire + distinct child1/9 roundtrip added before first .NET.
+  Later standalone-consumer review found default property values could mask failed binding: two loose
+  consumer inputs retained unexecuted; defaults removed, values assigned only to serialized instance.
+  Corrections re-reviewed. FIVE fresh file-scoped diagnostics explicitly inspected0errors/warnings
+  before first .NET, info/hints retained. No failed .NET epoch. A wrong netstandard parent-generator
+  capture path asserted before creating files/.NET; corrected actual net10 path and failure recorded.
+- Added30cases/11methods:23runtime/9methods+7driver/2methods. Signed API shape; extrema/default-zero
+  ties; namespace/kind+phase wire/getter trace; reverse input; admission no constructor/getter; required
+  null/nil and IgnoreNullValues; duplicate/unmapped/required/nativeDTD+same-byte safe policy controls;
+  inherited/override0/hidden/interface; manual/replacement/converter authority;32parallel isolated model
+  traces/cached resolver1. Gen executes BOTH source orders, C/D contexts xexternal/supplied/lazy actual
+  owners x3metadata forms, text phase/Graph reached closure, factory identity/0->1, metadata discovery
+  ChildZ-before-ChildA despite A,Z wire. Five intentional compiler negatives retain ordinary errors.
+- FIRST419focused/FIRST2400full UNFILTERED corpus-opt-in PASS,0fail/skip; separate Release solution
+  build0warnings/errors; benchmark verify-only0/Trials=[]/no timing. All2370parentIDs retained+30/0retired;
+ 48old test files47byte-identical; removing exact Gen insertion restores parent; new fixture=>49.
+  Candidate/Dtd1440 and complete939name/7755stream report bytes unchanged; original96-byte114 hash/ID/
+  pass, E13/profile/provenance/1086NotAssessed unchanged. Four production reference files byte-identical.
+- ActualSDK10.0.300/167pinned refs/FrameworkList:15external csc compiles,4success/11intentional negative,
+ 0warnings. New API absent on parent; candidate signed API/wire/real binding run succeeds; five new-API
+  misuse cases reject. Parent-compiled consumer executes ALL28existing routes on BOTH real assemblies/
+  .NET10.0.8;28old invalid-root probes each unchanged. Finite checks, not blanket source/ABI/package/AOT.
+- Separate loose generator driver compiled once, then6emit/run rows per parent/current generator on
+  CURRENT Core (12rows, not xUnit/csc/performance counts). Four plain/zero comparisons byte-equal
+  generated source/hints/wire across binaries; two ordered comparisons preserve hints and change
+  C,B,A -> B,A,C as expected, both binding real nondefault values. Saved prior generator DLL was captured
+  after source edits before first .NET from previous-checkpoint Release output, not reconstructed proof
+  of chronology/authenticity. Collectible ALC Unload requests are not forced-GC/unload/package/AOT proof.
+- FiveZIPs96members=4baseline+3unexecuted fixtures+2unexecuted consumers+5actual gate+82finite outputs.
+  Raw artifacts local/ignored; hashes/CRC establish stored-byte consistency under stable trusted FS,
+  not authentication/chronology/independently witnessed execution/full repository snapshots. No new
+  performance timing/ranking; one-time contract sorting costs are not claimed free. Exact reviewed
+  local commit/progress comment only; no push/body edit/closure/workflow/deploy/publication/spending.
+  Whole goal remains open; M23 correction complete, all owner-bound/token/async/callback/DOM/schema/
+  host/package gates and A12-A17 HOLDs retained.
+
 ## Checkpoint45: runtime-Type root validation before preparation (#6, A7-T1)
 
 - Started cleanf9e6f5d9f69345e0122f56aac61d388e4aa32863, preserving18unpushed commits. Complete

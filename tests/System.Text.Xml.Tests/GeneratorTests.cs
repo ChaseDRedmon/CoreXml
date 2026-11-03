@@ -1384,6 +1384,105 @@ public sealed class GeneratorTests
         Assert.Equal("ok", EmitHintConsumer(output));
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Generated_property_order_preserves_discovery_and_actual_owner_semantics(bool reverse)
+    {
+        const string models = """
+            #nullable enable
+            using System;using System.Collections.Generic;using System.Text.Xml.Serialization;
+            [XmlRoot("model")] public class Model {
+                [XmlIgnore] public List<string> Trace {get;}=new();[XmlIgnore] public Dictionary<string,int> Seen {get;}=new();
+                int G(string key,int value){Trace.Add(key);return value;}
+                [XmlElement("last"),XmlPropertyOrder(int.MaxValue)] public int Last {get=>G("last",1);set=>Seen["last"]=value;}
+                [XmlAttribute("a-first"),XmlPropertyOrder(int.MinValue)] public int AFirst {get=>G("a-first",2);set=>Seen["a-first"]=value;}
+                [XmlElement("first"),XmlPropertyOrder(int.MinValue),XmlRequired] public int First {get=>G("first",3);set=>Seen["first"]=value;}
+                [XmlAttribute("a-last"),XmlPropertyOrder(int.MaxValue)] public int ALast {get=>G("a-last",4);set=>Seen["a-last"]=value;}
+                public int Zero1 {get=>G("zero1",5);set=>Seen["zero1"]=value;}
+                [XmlPropertyOrder(0)] public int Zero2 {get=>G("zero2",6);set=>Seen["zero2"]=value;}
+                [XmlIgnore,XmlPropertyOrder(int.MinValue)] public Dictionary<int,int> Ignored {get=>throw new Exception("ignored");set=>throw new Exception("ignored");}
+                [XmlPropertyOrder(int.MinValue)] public int this[int i] {get=>throw new Exception("indexer");set=>throw new Exception("indexer");}
+                [XmlPropertyOrder(int.MinValue)] public static int Static {get=>throw new Exception("static");set=>throw new Exception("static");}
+                [XmlPropertyOrder(int.MinValue)] public int SetterOnly {set=>throw new Exception("setter");}
+            }
+            public class ZeroModel {public int C {get;set;}[XmlPropertyOrder(0)] public int B {get;set;}public int A {get;set;}}
+            public class Base {[XmlPropertyOrder(-5)] public virtual int Late {get;set;}public int Middle {get;set;}}
+            public class Inherited : Base {public override int Late {get;set;}[XmlPropertyOrder(-10)] public int Extra {get;set;}}
+            public class OverrideZero : Base {[XmlPropertyOrder(0)] public override int Late {get;set;}[XmlPropertyOrder(-1)] public int Extra {get;set;}}
+            public class Hidden : Base {public new int Late {get;set;}[XmlPropertyOrder(-1)] public int Extra {get;set;}}
+            public interface IOrder {[XmlPropertyOrder(int.MinValue)] int Late {get;set;}}
+            public class InterfaceModel : IOrder {public int Middle {get;set;}public int Late {get;set;}}
+            [XmlRoot("text")] public class TextModel {[XmlText,XmlPropertyOrder(int.MinValue)] public string Text {get;set;}="body";[XmlAttribute("stamp"),XmlPropertyOrder(int.MaxValue)] public int Stamp {get;set;}=1;}
+            public class Graph {[XmlPropertyOrder(100)] public ChildZ Z {get;set;}=new();[XmlPropertyOrder(-100)] public ChildA A {get;set;}=new();}
+            public class ChildZ {public int Value {get;set;}}
+            public class ChildA {public int Value {get;set;}}
+            """;
+        const string context = """
+            #nullable enable
+            using System;using System.Linq;using System.Xml.Linq;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model)),XmlSerializable(typeof(ZeroModel)),XmlSerializable(typeof(Inherited)),XmlSerializable(typeof(OverrideZero)),XmlSerializable(typeof(Hidden)),XmlSerializable(typeof(InterfaceModel)),XmlSerializable(typeof(TextModel)),XmlSerializable(typeof(Graph))]
+            public partial class C : XmlSerializerContext {public int Factories;protected override XmlSerializerOptions? CreateGeneratedOptions(){Factories++;return new();}}
+            [XmlSerializable(typeof(Model)),XmlSerializable(typeof(ZeroModel)),XmlSerializable(typeof(Inherited)),XmlSerializable(typeof(OverrideZero)),XmlSerializable(typeof(Hidden)),XmlSerializable(typeof(InterfaceModel)),XmlSerializable(typeof(TextModel)),XmlSerializable(typeof(Graph))]
+            public partial class D : XmlSerializerContext {public int Factories;protected override XmlSerializerOptions? CreateGeneratedOptions(){Factories++;return new();}}
+            public static class Consumer {
+                static int Hooks(XmlSerializerContext c)=>c is C a?a.Factories:((D)c).Factories;
+                static void Check(XmlSerializerOptions options,XmlTypeInfo<Model> definition){
+                    string? reference=null;
+                    for(int route=0;route<3;route++){
+                        var value=new Model();string xml=route==0?S.Serialize(value,options):route==1?S.Serialize(value,options,definition):S.Serialize((object)value,options,(XmlTypeInfo)definition);
+                        if(reference!=null&&reference!=xml)throw new Exception("wire authority");reference=xml;
+                        if(!value.Trace.SequenceEqual(new[]{"a-first","a-last","first","zero1","zero2","last"}))throw new Exception("getter phases");
+                        var tree=XElement.Parse(xml);if(!tree.Elements().Select(e=>e.Name.LocalName).SequenceEqual(new[]{"first","Zero1","Zero2","last"})||!tree.Attributes().Select(a=>a.Name.LocalName).SequenceEqual(new[]{"a-first","a-last"}))throw new Exception("wire order");
+                        string input=new XElement(tree.Name,tree.Attributes().Reverse(),tree.Elements().Reverse()).ToString(SaveOptions.DisableFormatting);
+                        var copy=route==0?S.Deserialize<Model>(input,options):route==1?S.Deserialize(input,options,definition):(Model?)S.Deserialize(input,options,(XmlTypeInfo)definition);
+                        if(copy?.Seen.Count!=6||copy.Seen["first"]!=3||copy.Trace.Count!=0)throw new Exception("arbitrary input order");
+                    }
+                    if(S.Serialize(new TextModel(),options)!="<text stamp=\"1\">body</text>")throw new Exception("text phase");
+                    string graphXml=S.Serialize(new Graph{A=new ChildA{Value=1},Z=new ChildZ{Value=9}},options);
+                    if(!XElement.Parse(graphXml).Elements().Select(e=>e.Name.LocalName).SequenceEqual(new[]{"A","Z"}))throw new Exception("graph wire order");
+                    var graphCopy=S.Deserialize<Graph>(graphXml,options);if(graphCopy?.A.Value!=1||graphCopy.Z.Value!=9)throw new Exception("child contract closure");
+                }
+                public static string Run(){
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        var definition=(XmlTypeInfo<Model>)origin.GetTypeInfo(typeof(Model))!;
+                        if(Hooks(origin)!=0||!definition.Properties.Select(p=>p.Name).SequenceEqual(new[]{"a-first","first","Zero1","Zero2","last","a-last"}))throw new Exception("definition");
+                        foreach(Type type in new[]{typeof(ZeroModel),typeof(Inherited),typeof(OverrideZero),typeof(Hidden),typeof(InterfaceModel)}){
+                            var generated=origin.GetTypeInfo(type)!;var reflected=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!;
+                            if(!generated.Properties.Select(p=>p.Name).SequenceEqual(reflected.Properties.Select(p=>p.Name)))throw new Exception("inheritance/ties");
+                        }
+                        if(!origin.GetTypeInfo(typeof(Graph))!.Properties.Select(p=>p.Name).SequenceEqual(new[]{"A","Z"}))throw new Exception("graph sort");
+                        var external=new XmlSerializerOptions{TypeInfoResolver=origin};Check(external,definition);if(Hooks(origin)!=0)throw new Exception("external adopted factory");
+                        var suppliedOptions=new XmlSerializerOptions();XmlSerializerContext supplied=origin is C?new C(suppliedOptions):new D(suppliedOptions);
+                        if(!ReferenceEquals(supplied.Options,suppliedOptions)||!ReferenceEquals(supplied.GetTypeInfo(typeof(Model)),definition)||Hooks(supplied)!=0)throw new Exception("supplied owner");Check(suppliedOptions,definition);
+                        Check(origin.Options,definition);if(Hooks(origin)!=1)throw new Exception("lazy owner");
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? [context, models] : [models, context]); Assert.Empty(run.Diagnostics);
+        var generated = run.Results.SelectMany(r => r.GeneratedSources).Select(s => s.SourceText.ToString()).ToArray(); Assert.Equal(2, generated.Length);
+        foreach (string text in generated)
+        {
+            int z = text.IndexOf(" ChildZ =>", StringComparison.Ordinal), a = text.IndexOf(" ChildA =>", StringComparison.Ordinal);
+            Assert.True(z >= 0 && a > z); // property sorting must not reorder transitive discovery or metadata names
+        }
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("[XmlPropertyOrder(1)] public int Field;", "CS0592")]
+    [InlineData("[XmlPropertyOrder(1),XmlPropertyOrder(2)] public int Value {get;set;}", "CS0579")]
+    [InlineData("[XmlPropertyOrder(\"bad\")] public int Value {get;set;}", "CS1503")]
+    [InlineData("[XmlPropertyOrder] public int Value {get;set;}", "CS7036")]
+    [InlineData("public void M(){new XmlPropertyOrderAttribute(1).Order=2;}", "CS0200")]
+    public void Property_order_API_rejects_unsupported_usage_without_suppressing_compiler_errors(string member, string diagnostic)
+    {
+        var (output, run) = GenerateSources("using System.Text.Xml.Serialization;public class Model{" + member + "}"); Assert.Empty(run.Diagnostics);
+        Assert.Contains(output.GetDiagnostics(), d => d.Id == diagnostic);
+        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+    }
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {
