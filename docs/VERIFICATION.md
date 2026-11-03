@@ -3,6 +3,76 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint43: non-generic metadata.Type string routes (#3 / #6, A7-T)
+
+- Started clean7a8d073aea8ed407ec6139813b57d27ace351ca0; preserved16existing unpushed commits. Open
+  issues/full#1/#3/#6/#7/#8/#9/#10 refreshed; late#1/#3/#6/#8/#10 refresh shows no body/comment delta.
+  Actual pre-edit2-source ZIP,45test hashes, four production reference inputs and actual parent DLL retained.
+  Independent design and actual production security/ownership/concurrency reviews clear before tests.
+- Exactly TWO non-generic STRING APIs: Serialize(object?,XmlSerializerOptions,XmlTypeInfo) -> string;
+  Deserialize(string,XmlSerializerOptions,XmlTypeInfo) -> object?. Required actual options, metadata LAST.
+  Root Type is metadata.Type, not object/value.GetType, no redundant Type argument/metadata owner guess.
+  Direct shared WriteRoot/ReadRoot with supplied definition preserves exact-Type self authority/other
+  dependency resolution/cache isolation. Production39inserted lines only: two wrappers plus8-line helper;
+ 22previous public methods and ResolveTypeInfo->EOF byte-identical. Options/metadata/attributes/generator
+  unchanged. New methods retain conservative RUC/RDC; no AOT/profile/global annotation repair claim.
+- Nulls checked write typeInfo/options; read xml/typeInfo/options. Helper then rejects void/byref/pointer/
+  byreflike/functionpointer/ContainsGenericParameters roots with NotSupportedException BEFORE preparation,
+  options freeze/reader/writer resources/payload callbacks, even null/nil/malformed input. It does not
+  scan graphs, reject all object/interface/abstract/nonpublic types, mutate metadata constructors or
+  retrofit older runtime-Type/options unsupported-root gaps. Custom Type objects/collaborators trusted.
+  Existing value assignability/nonnullable-null/polymorphism checks stay AFTER options freeze/writer
+  start; no pre-output/rollback promise. Scalar/converter/assignable collection and derived read-factory
+  semantics unchanged; private string output is never returned on failure.
+- Important source migration: original S.Serialize(model,options,wrong) with Model + XmlTypeInfo<string>
+  now selects non-generic API and runtime ArgumentException, formerly compiler error. Exact original
+  expression/theory ID kept; branch asserts non-generic symbol/successful CompileOnly emit. New explicit
+  Serialize<Model> mismatch remains a compiler error, and runtime original-shaped mismatch is tested.
+  Other five original negative expressions preserved. Typed metadata/model pairs stay generic; boxed
+  values/base definitions can use runtime root type. Earlier null/default read ambiguities remain.
+- Bounded worker owned ONLYnew fixture; coordinator owned production/driver. Unexecuted worker source
+  ZIP/manifest retained. Coordinator found nonexistent options.Calls (compile defect), wrong derived
+  exception type, scalar-child positive that cannot succeed, cache probe declaring object rather than
+  Model, incomplete invalid-root/guard/converter/quota controls and unsupported11-test count; none
+  credited as execution. Coordinator rewrote fixture, independently reviewed before .NET. No worker
+  source epoch executed. New symbol checks use CLR type Name, not guessed nullable display spelling.
+- Added48cases/15methods:25runtime/11methods+23driver/4methods. Exact2API signatures/NRT/RUC/RDC/guards;
+ 6invalid root categories (null write/nil/malformed read) plus real unsafe function-pointer emitted
+  consumer, no project unsafe change; root/manual names/self through Foreign/list/dict/miss policy;
+  nullable boxing/assignability/polymorphism/collection interface; derived/wrong/null factories and
+  getter/setter/factory exception identity; exact converter options/nested public reentry/nil bypass/
+  incomplete consumption/derived converter; six native DTD/external/depth/document/entity policy rows,
+  four valid relaxed controls (NEVER external permission); required/unmapped/duplicate/malformed/trailing/
+  already-decoded string semantics;32parallel root operations for each cached normal success/failure.
+  Driver runs both source orders x3owners x3definitions x2new routes, offset converters/origin hook0.
+ 14positive symbol expressions are CompileOnly, six deliberate negatives, one unsafe consumer executes.
+  Iterations/drivers are not extra xUnit/performance cases or forced contention proof.
+- Independent actual fixture review clear. Fresh diagnostics for production/newfixture/GeneratorTests
+  explicitly inspected, zeroerrors/warnings BEFORE source ZIP/first .NET; info hints not global IDE
+  cleanliness/behavioral proof. FIRST551focused and FIRST2265full UNFILTERED all passed,0failed/skipped,
+  corpus opt-in/exits0. No failed .NET gate this slice; unexecuted defects remain separate. Separate
+  Release solution build0warnings/errors. Benchmark verify-only0/Trials=[], no new timing/performance.
+- All2217parent IDs retained+48/0retired;45old test paths44byte-identical; removing exact insertion and
+  reversing ONLYone assertion branch restores parent GeneratorTests. New fixture=>46. Candidate/Dtd1440;
+  complete7755stream/939name reports byte-identical checkpoint42;114same96bytes/hash/ID/pass. E13/profile/
+  provenance/production adoption/1086NotAssessed unchanged; native UTF8 quota bootstrap not worked around.
+- Actual pinned SDK10csc/167reference DLL hashes/FrameworkList verified:32expressions x real saved parent/
+  candidate=64compilations,33successes/31intentional negatives,0csc warnings. Original wrongtyped implicit
+  write changes rejection->emit, new runtime routes admitted, generic mismatch/legacy ambiguities finite
+  outcomes preserved. Actual parent-compiled consumer executes ALL22previous options/context/generic
+  metadata string/byte/stream/span routes against candidate/.NET10.0.8 exit0;199refpack files ZIP/manifest.
+  Not exhaustive source/binary/package/other-host/trim/AOT proof; execution not independently witnessed.
+- A15-K/I source handoff remains compatible actual-owner/no fallback/no secondengine; status factory
+  signatures/owner grids/object lanes/server lease/trueasync/host/metadata/RDG/package/trim/AOT admission
+  remains HOLD, A12 upload/cached-copy HOLD unchanged. No adapters/owner-bound/copy/query/chain migration
+  inferred from core string routes. Existing issue bodies preserved; local delivery not remote source.
+- Evidence: [untyped-root-string-summary.json](evidence/untyped-root-string-summary.json), four local
+  selected-source/refpack ZIPs (baseline/worker-unexecuted/gate/refpack), diagnostics/logs/TRXs/commands/
+  source endpoints/test migrations/IDs/complete corpus/refpack records. Hashes prove stored bytes under
+  trusted stable-filesystem assumptions, not authentication, chronology, continuous monitoring, whole-
+  repository attestation or independent execution. Other untyped I/O/ref-reader/richer metadata/handlers/
+  DOM/schema/async/token/packaging gates stay open. No push/body edit/closure/workflow/spending/publication.
+
 ## Checkpoint42: explicit-options typed-metadata byte/stream/span routes (#3 / #6, A7-T)
 
 - Started clean e249a69bbdb18d6913eab5edd2c0a32ae9c3d808; all15 existing unpushed commits preserved.

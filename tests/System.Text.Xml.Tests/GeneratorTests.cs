@@ -957,7 +957,16 @@ public sealed class GeneratorTests
     public void Typed_string_metadata_requires_correct_definition_and_explicit_options(string expression)
     {
         var (output, run) = GenerateSources(TypedStringProbe(expression));
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Empty(run.Diagnostics);
+        // Preserve the original call: base metadata now admits it, with value compatibility checked at runtime.
+        if (expression == "S.Serialize(model, options, wrong)") {
+            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+            var call = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+            var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol);
+            Assert.False(method.IsGenericMethod); Assert.Equal("XmlTypeInfo", method.Parameters[^1].Type.Name);
+            Assert.Equal("ok", EmitHintConsumer(output)); return;
+        }
+        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
         using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
     }
 
@@ -1125,6 +1134,107 @@ public sealed class GeneratorTests
         Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS8625");
         using var pe = new MemoryStream(); Assert.True(output.Emit(pe).Success);
     }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Generated_base_metadata_strings_keep_actual_owner_and_definition(bool reverse)
+    {
+        const string models = """
+            #nullable enable
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization;
+            [XmlRoot("generated")] public class Model {public int Value{get;set;}public Model? Next{get;set;}}
+            [XmlSerializable(typeof(Model),TypeInfoPropertyName="Entry")] public partial class Context:XmlSerializerContext{}
+            [XmlSerializable(typeof(Model),TypeInfoPropertyName="Entry")] public partial class Origin:XmlSerializerContext{
+                public static int Calls;protected override XmlSerializerOptions? CreateGeneratedOptions(){Calls++;throw new Exception("origin options");}
+            }
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            public class Offset:XmlConverter<int>{readonly int amount;public Offset(int a){amount=a;}public override int Read(System.Xml.XmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-amount;public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+amount);}
+            public static class Consumer{public static string Run(){
+                var supplied=new XmlSerializerOptions();supplied.Converters.Add(new Offset(10));var context=new Context(supplied);
+                var external=new XmlSerializerOptions{TypeInfoResolver=context};external.Converters.Add(new Offset(20));
+                var second=new Context(new XmlSerializerOptions());object value=new Model{Value=7,Next=new Model{Value=8}};
+                XmlTypeInfo original=context.Entry;XmlTypeInfo origin=Origin.Default.Entry;
+                XmlTypeInfo manual=new XmlTypeInfo(typeof(Model),"manual",()=>new Model(),original.Properties);
+                foreach(var options in new[]{context.Options,second.Options,external})foreach(var info in new[]{original,origin,manual}){
+                    string xml=S.Serialize(value,options,info);var copy=(Model?)S.Deserialize(xml,options,info);
+                    if(copy?.Value!=7||copy.Next?.Value!=8||!xml.StartsWith("<"+info.RootName.Name,StringComparison.Ordinal))throw new Exception("owner/root/self");
+                    if(info!=manual&&xml!=S.Serialize((Model)value,options,context.Entry))throw new Exception("generic discrepancy");
+                }
+                if(Origin.Calls!=0||!ReferenceEquals(original,context.GetTypeInfo(typeof(Model))))throw new Exception("metadata owner");return "ok";
+            }}
+            """;
+        var (output, run) = GenerateSources(reverse ? new[] { consumer, models } : new[] { models, consumer });
+        Assert.Empty(run.Diagnostics); Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("S.Serialize(boxed, options, info)", false, "String")]
+    [InlineData("S.Serialize(model, options, info)", false, "String")]
+    [InlineData("S.Deserialize(\"<m/>\", options, info)", false, "Object")]
+    [InlineData("S.Serialize(value:boxed, typeInfo:info, options:options)", false, "String")]
+    [InlineData("S.Deserialize(xml:\"<m/>\", typeInfo:info, options:options)", false, "Object")]
+    [InlineData("S.Serialize(model, options, typed)", true, "String")]
+    [InlineData("S.Deserialize(\"<m/>\", options, typed)", true, "Model")]
+    [InlineData("S.Serialize(boxed, options, typed)", false, "String")]
+    [InlineData("S.Serialize(model, options, (XmlTypeInfo)null)", false, "String")]
+    [InlineData("S.Deserialize(\"<m/>\", options, (XmlTypeInfo)null)", false, "Object")]
+    [InlineData("S.Serialize(model, options, (XmlTypeInfo<Model>)null)", true, "String")]
+    [InlineData("S.Deserialize(\"<m/>\", options, (XmlTypeInfo<Model>)null)", true, "Model")]
+    [InlineData("S.Serialize(model, options, null)", true, "String")]
+    [InlineData("S.Serialize(model, options, wrong)", false, "String")]
+    public void Base_metadata_compile_only_symbols_distinguish_generic_and_runtime_roots(string expression, bool generic, string result)
+    {
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
+        var call = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol);
+        Assert.Equal(generic, method.IsGenericMethod); Assert.Equal(result, method.ReturnType.Name);
+        Assert.Equal("options", method.Parameters[1].Name); Assert.Equal("typeInfo", method.Parameters[2].Name);
+        Assert.Equal("System.Text.Xml.XmlSerializerOptions", method.Parameters[1].Type.ToDisplayString());
+        Assert.Equal(generic, ((INamedTypeSymbol)method.Parameters[2].Type).IsGenericType); Assert.All(method.Parameters, p => Assert.False(p.IsOptional));
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("S.Serialize(boxed, info)")]
+    [InlineData("S.Deserialize(\"<m/>\", info)")]
+    [InlineData("S.Serialize(boxed, info, options)")]
+    [InlineData("S.Deserialize(\"<m/>\", info, options)")]
+    [InlineData("S.Serialize<Model>(model, options, wrong)")]
+    [InlineData("S.Deserialize<Model>(\"<m/>\", options, info)")]
+    public void Base_metadata_does_not_invent_owner_or_erase_explicit_generic_type_checks(string expression)
+    {
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
+        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+    }
+
+    [Fact]
+    public void Function_pointer_root_is_rejected_before_nil_or_preparation()
+    {
+        const string source = """
+            #nullable enable
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            public static class Consumer{public static unsafe string Run(){
+                var info=new XmlTypeInfo(typeof(delegate*<void>),"f",null,Array.Empty<XmlPropertyInfo>());var options=new XmlSerializerOptions();
+                foreach(bool write in new[]{true,false}){try{if(write)S.Serialize(null,options,info);else S.Deserialize("<f xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>",options,info);throw new Exception("accepted pointer");}catch(NotSupportedException ex){if(!ex.Message.Contains("XML metadata root",StringComparison.Ordinal)||options.IsReadOnly)throw;}}
+                return "ok";
+            }}
+            """;
+        var (output, run) = GenerateSources(source); Assert.Empty(run.Diagnostics);
+        output = output.WithOptions(((CSharpCompilationOptions)output.Options).WithAllowUnsafe(true));
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    private static string UntypedStringProbe(string expression) => """
+        #nullable disable
+        using System.Text.Xml;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+        public class Model{public int Value{get;set;}}
+        public static class Consumer{public static string Run()=>"ok";
+        public static void CompileOnly(object boxed,Model model,System.IO.Stream stream,XmlSerializerOptions options,XmlTypeInfo info,XmlTypeInfo<Model> typed,XmlTypeInfo<string> wrong){
+        """ + expression + ";}}";
 
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
