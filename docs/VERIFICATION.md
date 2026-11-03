@@ -3,6 +3,38 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## In-progress checkpoint27: M23 internal-subset EntityValue binding check (#7)
+
+Paused at the user's request to change the goal loop and commit current work. This is an **unverified
+work-in-progress checkpoint**, not a completed milestone or replacement for the earlier passing gates.
+Parent: ff0b94243de17f618f992ffd4aa90f40902b4628. Local commit authorized; no push or GitHub mutation requested.
+
+- Implemented the shared publication predicate `standalone || !_hasParameterEntityReferences` for missing
+  raw general references in EntityValue. Outside actual PE frames, non-predefined names now require a final
+  first GENERAL binding also in non-yes documents with no admitted PE references. Forward bindings still
+  work; parameter-only bindings do not. Existing standalone, unparsed-target and PE-origin checks remain.
+  Final whole-subset PE history includes later admitted references, not merely declarations. No added I/O,
+  permissions, expansion, rescan, charge, callback or fabricated expansion-occurrence record.
+- Independent functional-source review cleared that bounded change before test edits. The document caller
+  denies external DOCTYPEs and parses a complete internal subset. New comments explicitly avoid claiming
+  whole-document PE-history classification for externally preloaded ParserInput fragments.
+- Updated four existing test files toward the earlier declaration-failure phase, preserving their original
+  malformed XML inputs and adding separate forward-bound/CharRef controls for lexical, expansion and quota
+  coverage. Two fact names changed to describe their new assertions; test-ID reconciliation remains pending.
+  Coordinator source inspection corrected a duplicate terminal-state assertion after a helper had closed
+  the reader. These test migrations have not completed acceptance review or behavioral verification.
+- Preservation: prior M22 source ZIP passed SHA/CRC/65-unique-entry checks against pushed parent bytes.
+  Actual five-input pre-edit baseline: artifacts/internal-subset-entityvalue-baseline.zip,
+  SHA256c21a2e099b019a82d78366a5c1af324a403da7929cb4feba9f77d762d6e93932;
+  all five entries matched the parent before editing. Artifacts remain local/gitignored, not in the commit.
+- **No dotnet test/build, fresh IDE diagnostics or corpus/tool runs have run for M23.** Parent checkpoint26's
+  1676 passing cases and separate clean Release build apply only to the parent, not this work in progress.
+  Dedicated new matrix/edge coverage, integrated test/security review, focused/full opt-in tests, separate
+  Release build, fresh evidence/test-ID accounting and provenance/design-document updates remain pending.
+- Resume from this checkpoint rather than treating M23 as delivered. The candidate remains internal,
+  nonpackable, test-only and unwired from production. E13, unresolved content AND attributes/defaults,
+  expansion-time inclusion provenance, full DTD policy and the overall library goal remain incomplete.
+
 ## Checkpoint26: authorized aggregate commit and issue synchronization
 
 - User authorized committing the current work and updating/adding GitHub issues after local milestones3–22.

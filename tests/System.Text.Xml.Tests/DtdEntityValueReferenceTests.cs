@@ -56,6 +56,11 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new RecordingReader(subset, 1);
             int expanded = declarations.StartsWith("<!ENTITY % p", StringComparison.Ordinal) ? "<!ENTITY owner '&#38;u;'>".Length : 0;
             using var input = new ParserInput(source, documentLimit: subset.Length + expanded, entityLimit: 1_000, bufferSize: buffer);
+            if (declarations == "<!ENTITY owner '&missing;'>")
+            {
+                AssertUndeclared(Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()), "missing");
+                AssertTerminal(input, source); continue;
+            }
             var model = new InternalSubsetReader(input).ReadModel();
             Assert.Equal(expected, model.Entities[("owner", false)].Text);
             Assert.Equal(ParserInputState.EndOfInput, input.State);
@@ -92,7 +97,8 @@ public sealed class DtdEntityValueReferenceTests
     public void Parameter_only_target_is_not_a_general_binding()
     {
         using var input = new ParserInput(new StringReader("<!ENTITY owner '&u;'><!ENTITY % u SYSTEM 'separate'>"));
-        Assert.Equal("&u;", new InternalSubsetReader(input).ReadModel().Entities[("owner", false)].Text);
+        AssertUndeclared(Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()), "u");
+        Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(-1, input.Read());
     }
 
     [Fact]
@@ -122,7 +128,7 @@ public sealed class DtdEntityValueReferenceTests
     }
 
     [Fact]
-    public void Deferred_diagnostic_reports_first_offending_token_not_first_reference_or_EOF()
+    public void Deferred_diagnostic_reports_first_offending_recognized_token_at_its_opening()
     {
         const string subset = "<!ENTITY owner '&missing;\r\n &v;&u;'><!ENTITY u SYSTEM 'u' NDATA n><!ENTITY v SYSTEM 'v' NDATA n>";
         foreach (int buffer in new[] { 1, 7, 64 })
@@ -130,9 +136,10 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
             var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Contains("'v'", error.Message);
-            Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
-            Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
+            AssertUndeclared(error, "missing");
+            int column = subset.IndexOf("&missing;", StringComparison.Ordinal) + 1;
+            Assert.Equal(new SourceLocation("not a URI []", 1, column, 0), error.Location);
+            Assert.Equal(1, error.LineNumber); Assert.Equal(column, error.LinePosition);
             Assert.Equal(subset.Length, source.Supplied);
             Assert.Equal(subset.Length, input.Budget.DocumentCharacters);
             Assert.Equal(0, input.Budget.EntityCharacters);
@@ -191,6 +198,11 @@ public sealed class DtdEntityValueReferenceTests
     public void Publication_does_not_replace_later_expansion_guards(string subset, string code)
     {
         using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1);
+        if (subset == "<!ENTITY a '&missing;'>")
+        {
+            AssertUndeclared(Assert.Throws<ParserFailure>(() => reader.Read()), "missing");
+            Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read()); return;
+        }
         Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
         Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
         Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
@@ -280,6 +292,12 @@ public sealed class DtdEntityValueReferenceTests
             Assert.Equal(3, error.Location.Line); Assert.Equal(16, error.Location.Column);
             Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState);
         }
+    }
+
+    private static void AssertUndeclared(ParserFailure error, string name)
+    {
+        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+        Assert.Contains($"EntityValue references undeclared entity '{name}' in an internal subset without parameter entity references.", error.Message);
     }
 
     private static void AssertTerminal(ParserInput input, RecordingReader source)
