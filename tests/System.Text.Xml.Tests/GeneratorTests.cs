@@ -586,6 +586,112 @@ public sealed class GeneratorTests
         }
         """;
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Manual_default_factory_works_in_generated_partials_without_settings_and_with_mode_only(bool modeAttribute)
+    {
+        const string model = "#nullable enable\n[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class Model {public int Value{get;set;} public string? Label{get;set;}}";
+        const string declaration = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class Context:XmlSerializerContext {}";
+        string implementation = "#nullable enable\nusing System; using System.Text.Xml; using System.Text.Xml.Serialization; " + (modeAttribute ? "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)] " : "") + """
+            public partial class Context {
+                public static int Constructed, Factories;
+                public Context(){Constructed++;}
+                protected override XmlSerializerOptions? CreateGeneratedOptions(){
+                    System.Threading.Interlocked.Increment(ref Factories);
+                    var options=new XmlSerializerOptions {WriteIndented=true,IgnoreNullValues=true,MaxDepth=5}; options.Converters.Add(new Offset(100)); return options;
+                }
+            }
+            public sealed class Offset(int offset):XmlConverter<int> {
+                public override int Read(System.Xml.XmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-offset;
+                public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+offset);
+            }
+            """;
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [model, declaration, implementation, DefaultFactoryConsumer];
+            var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+            Assert.DoesNotContain("CreateGeneratedOptions", generated); Assert.DoesNotContain("ReflectionXmlTypeInfoResolver", generated);
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Factory_method_name_is_reserved_for_metadata_by_existing_inherited_member_checks(bool implicitName)
+    {
+        string name = implicitName ? "CreateGeneratedOptions" : "Model";
+        string model = "[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class " + name + " {}";
+        string bad = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(" + name + ")" + (implicitName ? "" : ",TypeInfoPropertyName=\"CreateGeneratedOptions\"") + ")] public partial class Bad:XmlSerializerContext {}";
+        string good = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(" + name + "),TypeInfoPropertyName=\"Entry\")] public partial class Good:XmlSerializerContext {} public static class Consumer {public static string Run()=>Good.Default.Entry.RootName.Name;}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [model, bad, good]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("STXG003", diagnostic.Id); Assert.True(diagnostic.Location.IsInSource);
+            Assert.Contains("CreateGeneratedOptions", diagnostic.GetMessage()); Assert.Single(Assert.Single(run.Results).GeneratedSources);
+            Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534" && d.Severity == DiagnosticSeverity.Error);
+            var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == bad));
+            Assert.Equal("wire", EmitHintConsumer(sibling));
+        }
+    }
+
+    [Theory]
+    [InlineData("")] [InlineData("new ")]
+    public void Existing_hidden_factory_method_needs_explicit_new_and_is_not_an_override(string modifier)
+    {
+        string context = "#nullable enable\nusing System.Text.Xml; using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model))] public partial class Context:XmlSerializerContext {protected " + modifier + "XmlSerializerOptions? CreateGeneratedOptions()=>throw new System.Exception(\"hidden must not run\");}";
+        const string model = "public class Model {} public static class Consumer {public static string Run()=>Context.Default.Options.WriteIndented?\"wrong\":\"ok\";}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [model, context]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Empty(run.Diagnostics);
+            if (modifier.Length != 0) Assert.Equal("ok", EmitHintConsumer(output));
+            else {
+                Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0114" && d.Severity == DiagnosticSeverity.Warning);
+                var strict = ((CSharpCompilation)output).WithOptions(((CSharpCompilationOptions)output.Options).WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+                using var bytes = new MemoryStream(); var emit = strict.Emit(bytes); Assert.False(emit.Success);
+                Assert.Contains(emit.Diagnostics, d => d.Id == "CS0114" && d.IsWarningAsError);
+            }
+        }
+    }
+
+    [Fact]
+    public void Context_named_factory_and_metadata_named_get_prefix_are_not_falsely_reserved()
+    {
+        const string context = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"get_CreateGeneratedOptions\")] public partial class CreateGeneratedOptions:XmlSerializerContext {}";
+        const string model = "[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class Model {} public static class Consumer {public static string Run(){var context=CreateGeneratedOptions.Default; if(!object.ReferenceEquals(context,context.Options.TypeInfoResolver)) throw new System.Exception();return context.get_CreateGeneratedOptions.RootName.Name;}}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [model, context]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Empty(run.Diagnostics); Assert.Equal("wire", EmitHintConsumer(output));
+        }
+    }
+
+    private const string DefaultFactoryConsumer = """
+        #nullable enable
+        using System; using System.IO; using System.Text; using System.Text.Xml; using System.Text.Xml.Serialization;
+        public static class Consumer {
+            public static string Run() {
+                var a=Context.Default;var b=new Context();var c=new Context((XmlSerializerOptions?)null);
+                var supplied=new XmlSerializerOptions();supplied.Converters.Add(new Offset(200));var d=new Context(supplied);
+                if(Context.Constructed!=2 || Context.Factories!=0 || !supplied.IsReadOnly || !object.ReferenceEquals(d,supplied.TypeInfoResolver))throw new Exception("construction");
+                var metadata=a.Entry;if(!object.ReferenceEquals(metadata,b.Entry)||!object.ReferenceEquals(metadata,c.Entry)||!object.ReferenceEquals(metadata,d.Entry)||Context.Factories!=0)throw new Exception("shared metadata");
+                var external=new XmlSerializerOptions {TypeInfoResolver=a}; string plain=XmlSerializer.Serialize(new Model{Value=7},external);
+                if(!plain.Contains("<Value>7</Value>")||!plain.Contains("nil=")||Context.Factories!=0)throw new Exception("external defaults");
+                foreach(var context in new[]{a,b,c,d}) {
+                    bool provided=object.ReferenceEquals(context,d); var value=new Model{Value=7};
+                    string xml=XmlSerializer.Serialize(value,context),runtime=XmlSerializer.Serialize(value,typeof(Model),context);byte[] bytes=XmlSerializer.SerializeToUtf8Bytes(value,context);
+                    if(runtime!=xml||Encoding.UTF8.GetString(bytes)!=xml||!xml.Contains(provided?"<Value>207</Value>":"<Value>107</Value>")||xml.Contains("nil=")!=provided||xml.Contains('\n')==provided)throw new Exception("defaults wire");
+                    using(var output=new MemoryStream()){XmlSerializer.Serialize(output,value,context);if(!output.CanWrite||Encoding.UTF8.GetString(output.ToArray())!=xml)throw new Exception("write ownership");}
+                    Check(XmlSerializer.Deserialize<Model>(xml,context));Check((Model?)XmlSerializer.Deserialize(xml,typeof(Model),context));
+                    using(var input=new MemoryStream(bytes)){Check(XmlSerializer.Deserialize<Model>(input,context));if(!input.CanRead)throw new Exception("read ownership");}
+                    Check(XmlSerializer.Deserialize<Model>(bytes.AsSpan(),context));
+                    if(!context.Options.IsReadOnly||!object.ReferenceEquals(context,context.Options.TypeInfoResolver)||!object.ReferenceEquals(metadata,context.Entry)||context.Options.MaxDepth!=(provided?64:5))throw new Exception("owner");
+                }
+                if(Context.Factories!=3 || !object.ReferenceEquals(supplied,d.Options) || object.ReferenceEquals(a.Options,b.Options) || !object.ReferenceEquals(a,Context.Default))throw new Exception("publication");
+                return "ok";
+            }
+            private static void Check(Model? model){if(model is null||model.Value!=7||model.Label is not null)throw new Exception("roundtrip");}
+        }
+        """;
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {

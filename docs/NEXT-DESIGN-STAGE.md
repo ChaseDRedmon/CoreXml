@@ -31,9 +31,9 @@ text and document-order rules remain XML-specific.
 | JSON pattern | XML target | Current state / design work |
 |---|---|---|
 | JsonSerializableAttribute(Type), multiple registrations | XmlSerializableAttribute(Type) | Exists, plus an XML Type getter; preserve compatibility and inventory deliberate surface differences. |
-| TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | TypeInfoPropertyName implemented in local M16, naming CLR metadata properties only; generation modes and fast-path semantics remain missing. |
-| JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | Missing; map applicable settings, generated defaults and per-type overrides; explicitly classify JSON-only options instead of inventing XML trailing-comma/number-handling semantics. |
-| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; generated default settings remain missing. |
+| TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | TypeInfoPropertyName names CLR metadata properties only; Default/Metadata modes implemented, optimized Serialization requests diagnose. |
+| JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | Mode-only attribute implemented; actual runtime settings/default emission/presets remain pending. No invented XML trailing-comma/number-handling semantics. |
+| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; optional CreateGeneratedOptions factory now supports manual defaults. Generated settings/emission remain missing. |
 | Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Typed properties implemented in local M16; lazy Default implemented in M17, with context-owned Options added in M18. Existing XmlTypeInfo is now nonsealed with unchanged constructor/nonvirtual getters; sealed XmlTypeInfo<T> binds typeof(T) and a typed constructor factory. |
 | Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Typed-metadata overloads remain missing. |
 
@@ -178,6 +178,54 @@ Design exit requirements:
 - Require an external analyzer-package consumer and real trimmed/NativeAOT publish/run evidence before
   advertising those capabilities. Current reflection-backed collections are still a limitation.
 
+## Lazy context defaults factory (#3, A5-P S1 runtime slice)
+
+The independently reviewed optional hook is an XML-specific **factory method**, not upstream's
+protected abstract GeneratedSerializerOptions prototype property:
+
+```csharp
+protected override XmlSerializerOptions? CreateGeneratedOptions() =>
+    new XmlSerializerOptions { WriteIndented = true };
+```
+
+- The base protected virtual nullable method returns null by default. Existing contexts need no new
+  override. Without an override, zero/null construction still uses General defaults. A manual override
+  is a separate explicit opt-in, with or without the mode-only settings attribute. The generator does
+  NOT yet emit overrides or any of the seven runtime settings/presets.
+- On first Options access without non-null supplied options, the factory may return null (General) or
+  fresh mutable options with no resolver. The exact returned instance is bound to this context and
+  frozen, **not cloned, overlaid or treated as a shared prototype**. Read-only/resolver-bearing returns
+  reject before binding mutation; their validation failure is cached. Sequential sharing rejects after
+  the first binding; concurrent configuration/binding of shared options is unsupported, not atomic.
+- Non-null constructor options bind/freeze eagerly by identity and bypass the hook completely, on all
+  later Options reads too. Neither base constructor calls virtual code. User Default/zero-constructor
+  bodies and generated options-constructor bypass rules remain unchanged. Later derived failure still
+  leaves supplied options bound/frozen; user effects are not rolled back.
+- One per-context Lazy is published before its factory executes. Safely published concurrent readers
+  share one factory attempt/result; losing wrappers may allocate. Uncaught factory/binding errors and
+  uncaught same-thread recursive Options access are cached. Standard Lazy semantics apply: an override
+  that catches a nested recursion exception can still return valid options. This is not parser-style
+  terminal poisoning or a solution to arbitrary cross-thread callback cycles/deadlocks. Collaborator
+  thread safety/deep freezing, use during construction and racing configuration are not guaranteed.
+- Metadata/GetTypeInfo and independent external options do not invoke/adopt the defaults factory.
+  Static generated definitions remain option-independent/shared. No bound metadata, resolver/key/cache
+  migration, typed-metadata routes or reflection discovery was added. Factory construction itself needs
+  no new RUC/RDC warning; this does not certify user callbacks/serialization as trim/AOT safe.
+- **Source migration:** existing methods hiding the new virtual name may now warn CS0114 and fail a
+  warnings-as-errors build. Explicit new preserves hiding (the hook stays base/null); override opts into
+  the factory contract. Metadata named CreateGeneratedOptions now reports STXG003 through the EXISTING
+  inherited-member check; use TypeInfoPropertyName="Entry". A context class named CreateGeneratedOptions
+  and metadata named get_CreateGeneratedOptions remain legal; a method has no phantom getter reservation.
+
+Runtime21 cases plus7 real-driver cases execute the new contract, including both partial orders,
+all8 routes×four context profiles, negative compiler/sibling boundaries, cached failures/recursion,
+synchronized cold entry and native reader security/encoding/ownership. Cold entry is not forced-monitor
+contention or single-allocation/performance evidence. VERIFICATION checkpoint39 and
+[evidence](evidence/context-default-factory-summary.json):359 focused/2044 full unfiltered passes,
+separate clean Release build. Only this runtime factory/publication gate is delivered; attribute settings
+and generated-default emission/collisions still need their own admission and acceptance. No exact STJ
+P019 signature/API-parity, package/compiler-host/trim/AOT or parser-adoption claim.
+
 ## Metadata-mode generation requests (#3, A5-P S2 slice)
 
 `XmlSourceGenerationMode` is a Flags enum: Default=0, Metadata=1, Serialization=2. The mode-only
@@ -197,10 +245,11 @@ types or generate an empty context. Runtime generated settings/defaults/presets 
   settings attributes and conflicting duplicate modes also diagnose. Invalid candidates emit no source;
   valid siblings continue. Ordinary malformed-expression/unknown-property compiler errors are not no-ops;
   Roslyn may omit malformed arguments, so a separate STXG004 is not always possible.
-- No new options hook/abstract member or runtime option mutation. Zero/null/Default/supplied-options
-  binding, converters, metadata identity, missing contracts, reader policies and ownership remain existing
-  behavior. S1 optional generated-default lifetime, all seven real settings, A4-C bound metadata, converter/
-  choice metadata, mixed modes and optimized handlers remain separate blocking review gates.
+- That S2 slice added no options hook/abstract member or runtime option mutation. The optional S1 runtime
+  factory is delivered separately above; there is still no generated settings override. All seven real
+  settings/default emission, A4-C bound metadata, converter/choice metadata, mixed modes and optimized
+  handlers remain separate review/acceptance gates. Metadata identity, missing contracts and native
+  reader/ownership policies are unchanged.
 
 Full UNFILTERED1877 tests and separate clean Release build: VERIFICATION.md checkpoint33 and
 [evidence](evidence/generation-mode-summary.json). Real emitted consumers exercise all8 routes, not
