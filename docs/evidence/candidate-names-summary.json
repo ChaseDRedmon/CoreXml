@@ -1,0 +1,253 @@
+{
+  "BaselineCommit": "5d590e8540b7a0c6a503020f2eb60566593f953e",
+  "Delivery": "Local uncommitted/unpushed goal-loop4 milestone6; no GitHub edits or issue closure.",
+  "Scope": "Experimental reader/DTD Fifth Edition NCName/QName/Nmtoken scalar support; no production or whole-library parity claim.",
+  "PreviousLocalCheckpoint": {
+    "Archive": "artifacts/candidate-document-source-checkpoint.zip",
+    "Sha256": "776121a688b094f3e2989ee0f15a6c292be9c907e4c31840ddcf506009b676ce",
+    "VerifiedSourceEntries": 18
+  },
+  "CurrentSourceCheckpoint": "artifacts/candidate-names-reviewed-source-checkpoint.zip",
+  "SupersededClaimsArchive": {
+    "Archive": "artifacts/candidate-names-source-checkpoint.zip",
+    "Sha256": "09d79e33082f2e2c358812dc78a2fcee99e931bbccc6acc7a1a28251122a520d",
+    "Reason": "Source files remain correct; archived summary predates final review correction of selected-case encoding declaration counts."
+  },
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "de57a0b94d1c2c29efbc474db9dfdb79ed78e97bcd1dbb15f96fb29b9e02f2c1"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "5683bcd5c81dc9c958f33af9d8b1352bf810b297155aeb6334bec7a0739c9090"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "02cd7da501db701a83f2e3765508380c49e49780e5a7b29e36799989ff2232bb"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "Sha256": "182ffa3996efe692dd8ff2a120d844e1b9b32135fb6e56a952c1b36d1397f9a3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+      "Sha256": "6e67deba5d36acb8e50e60c851988d08b16da61234726411284ec6a6c03c1452"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+      "Sha256": "98bd1d8489401ab54f6ad185cd7fe6b60ca2a6828b81dfa7d8e07acd4c4d7321"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "52130e5fb79716052d3c18284a8a7d5b20252265701397bb49dee8d0e103113e"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "Sha256": "4e124675026428483df4095329eb4dd16c722fd1a7cb8d58104e8a462a16eb07"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "981d12066b8c16c78b93d252b30ab6613ce3dbba3d5d418ef9f6aea18fd4fded"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "9ee8cd35bb1bac5424b1c3408fa95d69aea4c49bf6b36240f482dca0ace1f4d0"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdModelTests.cs",
+      "Sha256": "28d83b43adc3c0a4b8ded7a4b8091c713e57f68833f173a39b17680aaf43615d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdDeclarationTests.cs",
+      "Sha256": "0d4bdf64e7ea8f929fad0851144cda6fb09e871c6079f7f4a280b67b77e15af3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+      "Sha256": "1f5ae64e3eb82999edd4e2fe1f11c989113d04d9ffb0060b128177584c46708b"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+      "Sha256": "c7f5944d45b15c25ced2dfb7ea28a7ff9dbb040798e96ecb1d98e717cd860e61"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateDocumentTests.cs",
+      "Sha256": "d67738e81498ed6577eadf51b3aa1c963cf8b0926c783ff172745311aa66174e"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateXmlReaderNavigationTests.cs",
+      "Sha256": "e314fb84da5030d3c31efa6bad5613dac8107a716519404729d6434e1d191cb6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlNameCharacters.cs",
+      "Sha256": "74419d6a709d55649bc983e4b325da432c7f23b84202f359512efa8f93e48f42"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameTests.cs",
+      "Sha256": "80e2c43d76c99bb07541bf5b4cdd61424d814b692a700cefeb99397e5d326f70"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "Sha256": "689d5a439c684bfc40d710ea3faa7d6d9e9b7a1e182fc0eba7bbbb4c90fc6d9c"
+    }
+  ],
+  "Gate": {
+    "Passed": 832,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "NewDedicatedNameCases": 83,
+    "NewOptionalCorpusCase": 1,
+    "AddedTestIds": 96,
+    "RetiredTestIds": 12,
+    "NetIncrease": 84,
+    "RetainedPriorIds": 736,
+    "CombinedCandidateCases": 706,
+    "CandidateCasesByClass": {
+      "CandidateReaderTests": 150,
+      "DtdModelTests": 95,
+      "DtdDeclarationTests": 111,
+      "CandidateDocumentTests": 253,
+      "CandidateXmlReaderNavigationTests": 13,
+      "CandidateNameTests": 83,
+      "CandidateNameCorpusTests": 1
+    },
+    "RetiredNames": [
+      "SystemTextXml.Tests.CandidateDocumentTests.Dtd_is_prohibited_by_default_and_non_ascii_names_remain_explicitly_unsupported",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<!ENTITY a\u017f 'x'>\")",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<!ENTITY n '&\u00e9;'>\")",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<!ENTITY \u00e9 'x'>\")",
+      "SystemTextXml.Tests.CandidateReaderTests.Excluded_constructs_are_explicitly_unsupported(subset: \"<?\u00e9 data?>\")",
+      "SystemTextXml.Tests.DtdDeclarationTests.Broader_names_remain_explicitly_unsupported(subset: \"<!ELEMENT r (#PCDATA|\u00e9)*>\")",
+      "SystemTextXml.Tests.DtdDeclarationTests.Broader_names_remain_explicitly_unsupported(subset: \"<!ELEMENT r (\u00e9)>\")",
+      "SystemTextXml.Tests.DtdDeclarationTests.Broader_names_remain_explicitly_unsupported(subset: \"<!ELEMENT \u00e9 EMPTY>\")",
+      "SystemTextXml.Tests.DtdDeclarationTests.Broader_names_remain_explicitly_unsupported(subset: \"<!NOTATION \u00e9 SYSTEM 'id'>\")",
+      "SystemTextXml.Tests.DtdModelTests.Broader_names_remain_explicitly_unsupported(subset: \"<!ATTLIST r a (x\u00e9|x) #IMPLIED>\")",
+      "SystemTextXml.Tests.DtdModelTests.Broader_names_remain_explicitly_unsupported(subset: \"<!ATTLIST r a (\u00e9|x) #IMPLIED>\")",
+      "SystemTextXml.Tests.DtdModelTests.Broader_names_remain_explicitly_unsupported(subset: \"<!ATTLIST r \u00e9 CDATA #IMPLIED>\")"
+    ],
+    "ReasonRetired": "Same inputs changed from obsolete unsupported expectations to supported-name checks:4 reader/3model/4declaration/1document.",
+    "Trx": "artifacts/test-results/candidate-names.trx",
+    "Log": "artifacts/candidate-names-tests.log",
+    "CorpusEnvironment": "STX_XML5_CORPUS_ROOT=<repo>/corpus/w3c-20130923/xmlconf"
+  },
+  "SeparateReleaseBuild": {
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "Log": "artifacts/candidate-names-build.log"
+  },
+  "ClassifierCoverage": {
+    "Oracle": "Independent interval table from XML1.0 Fifth Edition [4]/[4a], not XmlConvert/Unicode categories.",
+    "TestedIntegerValues": "Every value -1..0x110000 plus int.MinValue/int.MaxValue, both predicates; includes surrogate/non-scalar values.",
+    "Lexical": "33 sampled start scalars/endpoints across4buffers; continuation-only, holes, Unicode normalization distinction, namespace/DTD/PI/reference contexts."
+  },
+  "TargetedCandidateCorpus": {
+    "Cases": 313,
+    "Valid": 301,
+    "InvalidValidityOnly": 12,
+    "Runs": 939,
+    "Buffers": [
+      1,
+      7,
+      64
+    ],
+    "Pass": 939,
+    "Reject": 0,
+    "PolicyQuota": 0,
+    "Unsupported": 0,
+    "Source": "Existing fifth-edition-names group in docs/evidence/conformance-step2-summary.json; expectations unchanged.",
+    "Profile": "Nonvalidating, decoded BOM-free strictUTF8 only; one xUnit case, not939tests/fullW3C/encoding certification.",
+    "InputEncodings": {
+      "NoDeclaration": 313,
+      "UTF8Declaration": 0,
+      "BOM": 0
+    },
+    "ManifestSha256": "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52",
+    "Report": "artifacts/candidate-name-corpus-20261102T223946508Z-19bab41bec5e4a5488b889c312d0e06a.json",
+    "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe",
+    "SortedIdSourceSha256MapHash": "65c640531e747d05293f1b2e49c27f2777d92497f2addea37439e3bc66aea6bc",
+    "ResourcePolicy": "Native parser loads only trusted catalog metadata through confined local resolver. Candidate cases have no native fallback. Manifest pin is not authentication of every include/case; stable trusted local files required."
+  },
+  "OptionalProbeBehavior": {
+    "Unset": {
+      "Passed": 0,
+      "Failed": 0,
+      "Skipped": 1,
+      "ExitCode": 0,
+      "Trx": "artifacts/test-results/candidate-names-unset.trx",
+      "Log": "artifacts/candidate-names-unset.log"
+    },
+    "SuppliedInvalidRoot": {
+      "Passed": 0,
+      "Failed": 1,
+      "Skipped": 0,
+      "ExitCode": 1,
+      "ExpectedFailure": true,
+      "Reason": "Missing pinned corpus manifest, not an unsupported-case pass.",
+      "Trx": "artifacts/test-results/candidate-names-invalid-root.trx",
+      "Log": "artifacts/candidate-names-invalid-root.log"
+    }
+  },
+  "CoordinatorFindingsResolvedBeforeExecution": [
+    "Corpus worker incorrectly expected invalid validity-only category to reject; corrected to existing nonvalidating accept semantics.",
+    "HashSet equality must use SetEquals rather than enumeration order.",
+    "BOM auto-detection can select permissive fallback; selected corpus verified BOM-free UTF8 and probe now strictly decodes exact original bytes.",
+    "Typed result record removes JSON serialize/reparse equality for anonymous object rows."
+  ],
+  "IndependentReview": "Source/security and pre-execution acceptance review approved with no material remaining finding. No functional gate failed; configuration-invalid-root failure is intentional.",
+  "ClaimsReviewCorrection": "Final review P3 corrected encoding inventory from312/1 to313/0 declarations. Prior filename-only glob inventory was not selected-case identity evidence. Reconciled every selected report source hash (312 unique contents for313 IDs); all have no XML declaration and strictly decode as BOM-free UTF8. Documentation/evidence only; runtime gates unchanged.",
+  "VerifiedBehavior": [
+    "Scalar-based shared name scanner handles supplementary pairs split across root refills and all document/DTD name call paths.",
+    "NCName excludescolon, QName has one NCName separator, Nmtoken permitscolon/continuation-only initially.",
+    "Invalid nonASCII holes/lone surrogates/aboveEFFFF name scalars reject structured, not unsupported.",
+    "Raw names preserved without normalization/casefold; Unicode prefixes and namespaced/defaulted attributes work.",
+    "Entity-frame high/low halves cannot join; low-refill source exception identity and swallowed reentry remain terminal.",
+    "UTF16 code units, not Unicode scalar counts, charge exact/excess document/entity budgets.",
+    "Above-name-ceiling XML characters remain legal in literal content."
+  ],
+  "ProductionCorpus": {
+    "Pass": 1398,
+    "Mismatch": 320,
+    "NotRun": 867,
+    "HarnessError": 0,
+    "ExitCode": 1,
+    "All2585ResultsUnchanged": true,
+    "JsonIdenticalToM5": true,
+    "Report": "artifacts/conformance-candidate-names.json"
+  },
+  "UnchangedSeedAudit": {
+    "EmitSuccess": false,
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "JsonIdenticalToOriginal": true,
+    "Report": "artifacts/parser-audit-candidate-names.json"
+  },
+  "Isolation": {
+    "PublicCandidateTypes": 0,
+    "Packable": false,
+    "ProductionWired": false,
+    "SrcToolsChanged": false,
+    "NewDependencies": []
+  },
+  "Limitations": [
+    "No Stream/BOM/encoding consistency/switching; decoded synchronous TextReader only.",
+    "Targeted name corpus is positive XML well-formedness profile; invalid means validity errors, not not-wf rejection coverage.",
+    "No full candidate W3C/canonical/diagnostic/differential-fuzz/performance/AOT gate.",
+    "Strict missing-PE/external declaration policy and standalone validity incomplete.",
+    "Native writer/DOM/helpers/contract/generator validation may reject names; candidate reader does not establish whole-library Fifth Edition support.",
+    "No full XmlReader/API/DOM/converter integration or production factory adoption; all remaining project work stays open."
+  ]
+}

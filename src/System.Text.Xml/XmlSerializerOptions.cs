@@ -83,7 +83,7 @@ public sealed class XmlSerializerOptions
         return null;
     }
 
-    /// <summary>Creates a namespace-aware, bounded document reader. Leaves input open; freezes these options.</summary>
+    /// <summary>Creates a bounded document reader implementing <see cref="IXmlNamespaceResolver"/>. Leaves input open; freezes these options.</summary>
     public XmlReader CreateReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -91,7 +91,7 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth);
     }
 
-    /// <summary>Creates a bounded reader over decoded text; encoding declarations cannot change a TextReader's decoding.</summary>
+    /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding.</summary>
     public XmlReader CreateReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);

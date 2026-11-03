@@ -1,0 +1,199 @@
+// Portions adapted from .NET runtime. Licensed under the MIT license.
+// See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
+
+using System.Xml;
+
+namespace System.Text.Xml.Experimental.Reader;
+
+internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader, IXmlLineInfo, IXmlNamespaceResolver
+{
+    private Node? _attributeValueNode;
+    private int _valueOffset;
+
+    public override XmlNodeType NodeType => _attributeValueNode?.Type ?? (_attributeIndex >= 0 ? XmlNodeType.Attribute : _node.Type);
+    public override string Name => _attributeValueNode?.Name ?? (_attributeIndex >= 0 ? CurrentAttribute.Name : _node.Name);
+    public override string LocalName => _attributeValueNode?.LocalName ?? (_attributeIndex >= 0 ? CurrentAttribute.LocalName : _node.LocalName);
+    public override string Prefix => _attributeValueNode?.Prefix ?? (_attributeIndex >= 0 ? CurrentAttribute.Prefix : _node.Prefix);
+    public override string NamespaceURI => _attributeValueNode?.NamespaceUri ?? (_attributeIndex >= 0 ? CurrentAttribute.NamespaceUri : _node.NamespaceUri);
+    private string CurrentValue => _attributeValueNode?.Value ?? (_attributeIndex >= 0 ? CurrentAttribute.Value : _node.Value);
+    public override string Value
+    {
+        get
+        {
+            string value = CurrentValue;
+            if (_valueOffset == 0) return value;
+            value = value[_valueOffset..];
+            if (_attributeValueNode is not null) _attributeValueNode = _attributeValueNode with { Value = value };
+            else if (_attributeIndex >= 0) _node.Attributes[_attributeIndex] = CurrentAttribute with { Value = value };
+            else _node = _node with { Value = value };
+            _valueOffset = 0;
+            return value;
+        }
+    }
+
+    public override bool CanReadValueChunk => true;
+    public override int ReadValueChunk(char[] buffer, int index, int count)
+    {
+        GuardNavigation();
+        if (!HasValue) throw new InvalidOperationException("The current node has no value to read in chunks.");
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
+        if (ReadState != ReadState.Interactive) return 0;
+        // ponytail: values are already materialized; incremental token scanning is needed to reduce peak memory.
+        string value = CurrentValue;
+        int read = Math.Min(count, value.Length - _valueOffset);
+        value.AsSpan(_valueOffset, read).CopyTo(buffer.AsSpan(index, read));
+        if (read > 0 && char.IsHighSurrogate(buffer[index + read - 1]))
+        {
+            read--;
+            if (read == 0)
+            {
+                var error = new ParserFailure(ParserErrorCode.ValueChunkCapacity,
+                    "Not enough space for a surrogate pair.", CurrentLocation);
+                FaultReader();
+                throw error;
+            }
+        }
+        _valueOffset += read;
+        return read;
+    }
+    public override int Depth => _attributeValueNode?.Depth ?? (_attributeIndex >= 0 ? _node.Depth + 1 : _node.Depth);
+    public override string BaseURI => CurrentLocation.BaseUri ?? string.Empty;
+    public override int AttributeCount => _node.Attributes.Count;
+    public override bool HasValue => NodeType is XmlNodeType.Attribute or XmlNodeType.Text or XmlNodeType.CDATA
+        or XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.XmlDeclaration
+        or XmlNodeType.DocumentType or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace;
+    public override bool IsEmptyElement => NodeType == XmlNodeType.Element && _node.Empty;
+    public override bool EOF => _state == ReadState.EndOfFile;
+    public override ReadState ReadState => _input.State == ParserInputState.Error && _state != ReadState.Closed ? ReadState.Error : _state;
+    public override XmlNameTable NameTable => _nameTable;
+    public override bool CanResolveEntity => false;
+    public override string XmlLang => _elements.Count == 0 ? string.Empty : _elements.Peek().Lang;
+    public override XmlSpace XmlSpace => _elements.Count == 0 ? XmlSpace.None : _elements.Peek().Space;
+    public override bool IsDefault => !_attributeValue && _attributeIndex >= 0 && CurrentAttribute.Default;
+    public override char QuoteChar => !_attributeValue && _attributeIndex >= 0 ? CurrentAttribute.Quote : '"';
+
+    public override string? GetAttribute(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        foreach (var attribute in _node.Attributes)
+            if (attribute.Name == name) return attribute.Value;
+        return null;
+    }
+
+    public override string? GetAttribute(string name, string? namespaceURI)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        foreach (var attribute in _node.Attributes)
+            if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return attribute.Value;
+        return null;
+    }
+
+    public override string GetAttribute(int i)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(i);
+        if (i >= _node.Attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
+        return _node.Attributes[i].Value;
+    }
+
+    public override bool MoveToAttribute(string name)
+    {
+        GuardNavigation();
+        ArgumentNullException.ThrowIfNull(name);
+        for (int i = 0; i < _node.Attributes.Count; i++)
+            if (_node.Attributes[i].Name == name) { SelectAttribute(i); return true; }
+        return false;
+    }
+
+    public override bool MoveToAttribute(string name, string? ns)
+    {
+        GuardNavigation();
+        ArgumentNullException.ThrowIfNull(name);
+        for (int i = 0; i < _node.Attributes.Count; i++)
+            if (_node.Attributes[i].LocalName == name && _node.Attributes[i].NamespaceUri == (ns ?? string.Empty)) { SelectAttribute(i); return true; }
+        return false;
+    }
+
+    public override void MoveToAttribute(int i)
+    {
+        GuardNavigation();
+        ArgumentOutOfRangeException.ThrowIfNegative(i);
+        if (i >= _node.Attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
+        SelectAttribute(i);
+    }
+
+    public override bool MoveToFirstAttribute()
+    {
+        GuardNavigation();
+        if (_node.Attributes.Count == 0) return false;
+        SelectAttribute(0);
+        return true;
+    }
+
+    public override bool MoveToNextAttribute()
+    {
+        GuardNavigation();
+        int next = _attributeIndex + 1;
+        if (next >= _node.Attributes.Count) return false;
+        SelectAttribute(next);
+        return true;
+    }
+
+    public override bool MoveToElement()
+    {
+        GuardNavigation();
+        if (_attributeIndex < 0 && !_attributeValue) return false;
+        _attributeIndex = -1;
+        _attributeValue = false;
+        _attributeValueNode = null;
+        _valueOffset = 0;
+        return true;
+    }
+
+    public override bool ReadAttributeValue()
+    {
+        GuardNavigation();
+        if (_attributeValue) return false;
+        if (_attributeIndex < 0) return false;
+        var attribute = CurrentAttribute;
+        _valueOffset = 0;
+        _attributeValueNode = new Node(XmlNodeType.Text, "", "", "", "", attribute.Value, _node.Depth + 2, false, attribute.Location);
+        _attributeValue = true;
+        return true;
+    }
+
+    public override string? LookupNamespace(string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+        if (prefix == "xml") return "http://www.w3.org/XML/1998/namespace";
+        if (prefix == "xmlns") return "http://www.w3.org/2000/xmlns/";
+        return _namespaces.LookupNamespace(prefix);
+    }
+
+    IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope) =>
+        _namespaces.GetNamespacesInScope(scope);
+
+    string? IXmlNamespaceResolver.LookupPrefix(string namespaceName) => _namespaces.LookupPrefix(namespaceName);
+
+    public override void ResolveEntity()
+    {
+        GuardNavigation();
+        throw new InvalidOperationException("No entity reference is exposed by this reader.");
+    }
+
+    public bool HasLineInfo() => CurrentLocation.Line > 0;
+    public int LineNumber => CurrentLocation.Line;
+    public int LinePosition => CurrentLocation.Column;
+
+    private AttributeNode CurrentAttribute => _node.Attributes[_attributeIndex];
+    private SourceLocation CurrentLocation => _attributeValueNode?.Location ?? (_attributeIndex >= 0 ? CurrentAttribute.Location : _node.Location);
+    private void SelectAttribute(int index)
+    {
+        _attributeIndex = index;
+        _attributeValue = false;
+        _attributeValueNode = null;
+        _valueOffset = 0;
+    }
+}

@@ -11,13 +11,17 @@ VERIFICATION.md for actual test/build evidence. Issues are authoritative:
 [hosting adapters #8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8),
 [UTF-8 token APIs #9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9).
 The [next design stage](NEXT-DESIGN-STAGE.md) defines the requested source-generation/hosting/token-API gates;
-these are planned work, not implemented support.
+named typed metadata, lazy Context.Default, context-owned frozen Options and context-taking serializer overloads are implemented; remaining gates are planned, not supported.
 
-This inventory is broad, not yet an API-by-API exhaustive extraction of STJ's ref assembly.
+The table below is a broad feature-area map, not an API-by-API parity assessment.
+A separate [pinned .NET10.0.8 declared API inventory](evidence/json-api-inventory-net10.json) now enumerates
+1086 public/protected declarations and one type forwarder under its [Roslyn metadata profile](RESEARCH.md).
+Every declaration remains **NotAssessed** for XML parity; inherited duplicates, custom attributes/raw ABI
+and private explicit-interface implementations are outside that profile. Issue#1 remains open.
 
 | STJ area | XML equivalent / decision | State | Acceptance |
 |---|---|---|---|
-| Serialize/Deserialize generic + runtime type | XmlSerializer, root contracts | Implemented | string and runtime-type round trips |
+| Serialize/Deserialize generic + runtime type | XmlSerializer, root contracts and eight context-taking entry points | Implemented subset | owned-options delegation; string/runtime-type/bytes/stream round trips; [source migration](NEXT-DESIGN-STAGE.md) |
 | UTF-8 byte/string/stream | UTF-8 writer, encoding-aware stream reader | Implemented | Unicode/BOM/declaration/ownership tests |
 | Async, cancellation, async enumerable | async XML streaming | Open #6 | partial-read and cancellation tests |
 | ReadOnlySpan / ReadOnlySequence / incremental state | byte span currently COPIES; no sequence reader | Partial #5 | segmentation/allocation tests |
@@ -40,8 +44,8 @@ This inventory is broad, not yet an API-by-API exhaustive extraction of STJ's re
 | Converter / factory / attributes | element converters only; no factory/attribute selection | Partial #6 | consumption, options, precedence |
 | TypeInfo resolver / modifiers / chain | single resolver + immutable metadata | Partial #6 | no silent fallback, composition |
 | Serialization callbacks | XML equivalents | Open #6 | callback lifecycle tests |
-| Source-generation attributes/context | XmlSerializable/XmlSerializerContext foundation exists; JSON-shaped modes/options/Default/typed metadata planned | Partial #3 | reviewed API parity, context/options isolation and real consumer tests |
-| Source generation metadata | incremental generator, typed delegates/construction | Implemented subset | generated consumer + diagnostics |
+| Source-generation attributes/context | TypeInfoPropertyName, typed metadata, lazy Default, frozen Options and context-taking serialization; generated options constructors/settings/modes and typed-metadata serializer overloads pending | Partial #3 | public consumers, ownership/rejection/collision diagnostics, options/metadata isolation and explicit-null/default/new overload migration; not full parity |
+| Source generation metadata | incremental generator, typed metadata association/factory binding and delegates | Implemented subset #3 | generated public consumer + STXG001/002/003 diagnostics; [scope/migration](NEXT-DESIGN-STAGE.md) |
 | Source-generation fast path | generated direct writer handlers | Open #5 | compatibility and benchmark gates |
 | Trimming / NativeAOT | reflection collections remain, no blanket guarantee | Open #5/#6 | publish/run real AOT consumer |
 | JsonDocument/Element / JsonNode | native XDocument/XElement today; own model absent | Open #6 | lossless mixed content/namespace tests |
@@ -49,7 +53,7 @@ This inventory is broad, not yet an API-by-API exhaustive extraction of STJ's re
 | JsonException paths | XmlException line info on binding errors; paths absent | Partial #6 | location/path tests |
 | Comments/trailing commas/quoted numbers | XML comments native; other JSON syntax not applicable | Mapped | XML lexical policy tests |
 | XML namespaces/attributes/text | no JSON equivalent | Implemented subset | expanded-name and default-reset tests |
-| DTD/entities/validation/encodings | no JSON equivalent | Partial #4 | corpus + policy-separated profiles |
+| DTD/entities/validation/encodings | no JSON equivalent | Partial #4/#7 | experimental declaration/default model, occurrence diagnostics and standalone raw-EntityValue missing/PE-origin checks; not full WFC enforcement, E13 acceptance or adoption ([scope](PARSER-FEASIBILITY.md)) |
 | XML1.1 and Namespaces1.1 | no JSON equivalent | Unsupported #4 | independent implementation and corpus |
 | Hosting integration | Opt-in ASP.NET Core and CoreWCF serializer/generated-context adapters | Planned #8 | host/negotiation/security/cancellation and external SOAP interop tests |
 | Cross-TFM/analyzer packaging/API compat | SDK10/net10 source-project use initially | Open #6 | package consumer + CI matrix |

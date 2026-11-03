@@ -1,5 +1,45 @@
 # Research baseline and design decisions
 
+## Pinned declared API inventory — local milestone15 (#1)
+
+The [full metadata inventory](evidence/json-api-inventory-net10.json) contains **1086 declared API rows**:
+84 types,670 methods,271 properties,61 fields, plus one separately recorded type forwarder
+(IsExternalInit to System.Runtime). It is derived offline from the pinned System.Text.Json reference DLL
+in the approved .NET10.0.8 pack, not from executing that DLL or claiming an exhaustive implementation-source
+review. All167 DLL hashes, FrameworkList.xml, the target reference pin and two installed Roslyn hashes
+are recorded. Metadata-derived names/signatures are comparison facts, not copied implementation code;
+upstream dotnet/runtime uses the MIT license, retained in experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt.
+
+Profile: declared public/protected/protected-internal Roslyn symbols whose containing types are visible;
+associated accessors are represented with accessibility on property/event owner rows. Inherited members
+are not duplicated; base/direct-interface references are recorded. Canonical documentation IDs are unique
+and ordinal-sorted. Signatures describe nullable type arguments, ref forms and generic constraints;
+constants preserve invariant values/nullness. This is **not** a lossless CLR/ABI/custom-attribute inventory:
+attributes/custom modifiers and private explicit-interface implementations are outside the profile.
+Every declaration is **NotAssessed** for XML parity; the forwarder is a metadata fact, not an XML mapping.
+The independent raw-PE cross-check covers all84 visible declared type IDs, not all member signatures.
+
+Reproduce with a fresh output path (the new mode never overwrites):
+
+```sh
+rtk dotnet run --project tools/XmlParserAudit -c Release --no-build -- \
+  --api-inventory /home/chase/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.8/ref/net10.0 \
+  artifacts/json-api-inventory-fresh.json
+```
+
+Output must be outside the entire reference pack. Validation and serialization precede creation; writes
+use CreateNew. Stable trusted local files/paths are required: lexical containment is not a symlink/race-proof
+sandbox, full-byte reference loading is not a bounded-memory service, and write failure can leave a partial
+fresh file (never overwritten/deleted by the tool). No downloading is enabled in this mode.
+
+[Evidence/gates](evidence/api-inventory-summary.json):14 focused tests,1366 full opt-in passes, separate
+Release build0warnings/errors. Two final fresh reports are byte-identical to the local evidence report.
+A real CLI defect found during negative verification—uncaught InvalidDataException/exit134—was fixed in
+the shared handler; new process-level regressions and five CLI negatives now return2 as designed. Initial
+failure log is preserved. This also corrects legacy invalid-source/reference exits; seed diagnostics are unchanged.
+Issue#1 remains OPEN: individual XML mapping/implementation and semantic assessment are still pending;
+this inventory does not upgrade the feature-area table to full parity. No GitHub mutation or publication.
+
 ## Upstream inspected
 
 The baseline is .NET 10, dotnet/runtime v10.0.8, commit

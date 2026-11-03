@@ -247,29 +247,30 @@ public sealed class CandidateReaderTests
     [InlineData("<!ENTITY n SYSTEM 'file:///never-open'>")]
     [InlineData("<!ENTITY n PUBLIC 'id' 'https://example.invalid/never-open'>")]
     [InlineData("<!ENTITY % n SYSTEM 'file:///never-open'>")]
-    public void External_declarations_are_policy_failures_not_empty_expansions(string subset)
+    public void Unused_external_declarations_publish_inert_metadata_not_empty_expansions(string subset)
     {
         using var source = new RecordingReader(subset);
         using var input = new ParserInput(source, bufferSize: 1);
-        var failure = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
-        Assert.Equal(ParserErrorCode.ExternalResource, failure.Code);
-        Assert.Contains("External XML entities and DTDs are not permitted.", failure.Message);
-        AssertFaulted(input, source);
+        var entity = Assert.Single(new InternalSubsetReader(input).ReadAll()).Value;
+        Assert.True(entity.IsExternal);
+        Assert.Empty(entity.Text);
+        Assert.NotNull(entity.SystemId);
+        Assert.Equal(ParserInputState.EndOfInput, input.State);
+        Assert.False(source.IsDisposed);
     }
 
     [Theory]
-    [InlineData("<!ELEMENT r EMPTY>")]
-    [InlineData("<!ATTLIST r a CDATA 'x'>")]
     [InlineData("<!ENTITY é 'x'>")]
     [InlineData("<!ENTITY aſ 'x'>")]
     [InlineData("<!ENTITY n '&é;'>")]
     [InlineData("<?é data?>")]
-    public void Excluded_constructs_are_explicitly_unsupported(string subset)
+    public void Fifth_edition_names_in_entity_declarations_references_and_PI_are_supported(string subset)
     {
         using var source = new RecordingReader(subset);
         using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Throws<NotSupportedException>(() => new InternalSubsetReader(input).ReadAll());
-        AssertFaulted(input, source);
+        new InternalSubsetReader(input).ReadAll();
+        Assert.Equal(ParserInputState.EndOfInput, input.State);
+        Assert.False(source.IsDisposed);
     }
 
     [Theory]
@@ -727,7 +728,7 @@ public sealed class CandidateReaderTests
         Assert.False(source.IsDisposed);
     }
 
-    private sealed class RecordingReader(string text, int maxChunk = int.MaxValue) : StringReader(text)
+    internal sealed class RecordingReader(string text, int maxChunk = int.MaxValue) : StringReader(text)
     {
         internal List<int> Requests { get; } = [];
         internal int Supplied { get; private set; }

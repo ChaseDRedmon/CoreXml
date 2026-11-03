@@ -1,0 +1,497 @@
+{
+  "BaselineCommit": "5d590e8540b7a0c6a503020f2eb60566593f953e",
+  "Delivery": "Local uncommitted/unpushed goal-loop4/10 milestone16, bounded issue#3 named typed-metadata dependency. Overall goal incomplete; no GitHub mutation or issue closure.",
+  "IssueObservation": {
+    "Number": 3,
+    "Title": "Source generation: JSON-shaped XML attributes/context parity and packaging",
+    "ReadOnlyStateObserved": "OPEN",
+    "ReadOnlyCommand": "gh issue view 3 --repo ChaseDRedmon/System.Text.Xml --json number,title,body,state",
+    "Limit": "Coordinator-observed read, no mutation."
+  },
+  "PreviousLocalCheckpoint": {
+    "Path": "artifacts/api-inventory-source-checkpoint.zip",
+    "Sha256": "59c349cf86c5318bfff6cdbd00560ac507629bacf3c7eaf498cbde8988fc9ab5",
+    "Entries": 47,
+    "SelectedSourcesPreserved": 45,
+    "AllArchivedBytesUnchanged": true
+  },
+  "ProductionBaseline": {
+    "Path": "artifacts/generated-metadata-production-baseline.zip",
+    "Sha256": "13a018e1d86aa2ee5da132f0658fc7595cf6d6b13a9f8a412e3144104cd1c057",
+    "Entries": 4,
+    "Meaning": "HEAD blobs of three changed production inputs and unchanged GeneratorTests. Reconstructed after implementation, not a pre-edit filesystem snapshot; original inputs were read before editing and independently source-reviewed as unchanged from HEAD before M16."
+  },
+  "CurrentSourceCheckpoint": "artifacts/generated-metadata-source-checkpoint.zip",
+  "CheckpointState": "Final integrated source/test/security/evidence/claims review clear; selected sources and byte-identical summary recorded at CurrentSourceCheckpoint.",
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "d64a0978ee6ebe16dc67ef08380285ec4fab6ea5d27fce98653fc83e15131b51"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "d2b3915233a1330186d1806da9bf5ea95d5f0eb723e0f1c64fdb25bc820ebe98"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "df0162b28f7e3b929032b7babbbbde35e7f049565039baca47c38a7bdadb1c24"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "Sha256": "182ffa3996efe692dd8ff2a120d844e1b9b32135fb6e56a952c1b36d1397f9a3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+      "Sha256": "6e67deba5d36acb8e50e60c851988d08b16da61234726411284ec6a6c03c1452"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+      "Sha256": "3bc4cf6eded1a1782068f6d25760fedcb70152cee921fac48305eecb7003f27d"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "52130e5fb79716052d3c18284a8a7d5b20252265701397bb49dee8d0e103113e"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "Sha256": "b2ecd730d5a5fe9c9536900211c2e44b4a037bb5cf1efb3de6f426ae07c56eb2"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "8f55e11c637ea9b0df053831e57030fa357e3fe2496a397b09a97ced8c9a9b97"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "6c8de09ba70cde07c81cfe634956b9a1832613ca95e822e6e8eb7a9a311e5946"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdModelTests.cs",
+      "Sha256": "28d83b43adc3c0a4b8ded7a4b8091c713e57f68833f173a39b17680aaf43615d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdDeclarationTests.cs",
+      "Sha256": "4349eed9db79c218b711629e067f3c45cc9422f1d9b31943d29fc989358b5e25"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+      "Sha256": "bcf372236a6570c52747cd32ff2a4b19f6137cf8dbf45de5301e924c01e346d8"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+      "Sha256": "67b3f5f528e13bb625f4b08161a419c143405df99ed24bde34b8d246d871656d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateDocumentTests.cs",
+      "Sha256": "32c42c021691cbfe1d84eebf478cdb36d97d3a8ca3aea45f5ce9f79dbaa7be7d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateXmlReaderNavigationTests.cs",
+      "Sha256": "e314fb84da5030d3c31efa6bad5613dac8107a716519404729d6434e1d191cb6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlNameCharacters.cs",
+      "Sha256": "74419d6a709d55649bc983e4b325da432c7f23b84202f359512efa8f93e48f42"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameTests.cs",
+      "Sha256": "80e2c43d76c99bb07541bf5b4cdd61424d814b692a700cefeb99397e5d326f70"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "Sha256": "689d5a439c684bfc40d710ea3faa7d6d9e9b7a1e182fc0eba7bbbb4c90fc6d9c"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+      "Sha256": "8c3fef5e96e0eefde6e253288a8cb7d7d9eed0888490922281f024b343e115ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamEncodingTests.cs",
+      "Sha256": "3afd5d8c4f95918f3fc675856152fe46b544b139fced7eb306d25cc350a876ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamInputTests.cs",
+      "Sha256": "2ea156b55ca339376d4cc6efec1792c006622e0d580f46a68934925a81442510"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+      "Sha256": "463f9ad4423595b69c6f2cb35afe7429031b0627440fe40f120119ac2ce7da65"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntityModelTests.cs",
+      "Sha256": "260dde97b84efb5377ba1352825e221707078bd08ded27b9396765c8666a11db"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntitySecurityTests.cs",
+      "Sha256": "decf22373c737af990f2b2325a681479ab42735d95a4c22ae656eeb26a694393"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs",
+      "Sha256": "1eb1818e8d999372dbe04e6672587099b330fdf0e9cd99b76d4055bf9bf1819b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateSubsetGrammarTests.cs",
+      "Sha256": "520e4af524527146a76b5fa928d655b631fa754afe8f1cd0397a7d44d8b3a4a6"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdEntityValueReferenceTests.cs",
+      "Sha256": "310cda0c68118ceb661b5a8579c00d17824572ac60fe1f46c675ed4fe63c0a4b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateValueChunkTests.cs",
+      "Sha256": "7f31c04bfac758bea4013fb82448427c491eaca9783ab66bcefa438abf004f0c"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateValueChunkSecurityTests.cs",
+      "Sha256": "f1c1b27212117431c2073bfd7325760a43e2de725376684c8a22f471f25a8dd2"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNamespaceResolverTests.cs",
+      "Sha256": "7e8fd442136863a3d798db5b770920521ee7b8b8eb47db32b61280218aefc102"
+    },
+    {
+      "Path": "src/System.Text.Xml/DepthLimitedXmlReader.cs",
+      "Sha256": "a52ee7ca3c3b84005371672d6fad876439d7698bbd4b3eb6beb70efe85028af2"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Sha256": "66c293b40e399ebc36406d32da0247999eccd0858d5f18dc8271bbfdfde2c79f"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Sha256": "3e108e6e9338aeccc6bb0c7a4fdde518bcb41ef1296d61a0662057301fb32a62"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/PublicReaderNamespaceTests.cs",
+      "Sha256": "62d108990b2b3700910da8fff763f55b8c9c8993828f5720e395d440c4c59a97"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdPolicyMetadataTests.cs",
+      "Sha256": "d519d3721fa38c917a6d3d8dd9b0122515e5cd17d782c992504ccab42134823a"
+    },
+    {
+      "Path": "tools/XmlParserAudit/Auditor.cs",
+      "Sha256": "119330bb0b1d85aebb9732b29b940ed0d5e1846018ccf8dc05e703d187ac4c8d"
+    },
+    {
+      "Path": "tools/XmlParserAudit/ApiInventory.cs",
+      "Sha256": "40ac7c8eb544f4a5b513fe2a1faace91b25ab15e1a570763facb9d75af610013"
+    },
+    {
+      "Path": "tools/XmlParserAudit/Program.cs",
+      "Sha256": "4545d7822c0c0cf9cee297e212c31bf0dc5c9b4d888a0b86e4b8bc5c0f24b0da"
+    },
+    {
+      "Path": "tools/XmlParserAudit/XmlParserAudit.csproj",
+      "Sha256": "3d1f11dd23993cc1826931f823a3340ed331c0fa0e2325c6d7f4475cf331ff53"
+    },
+    {
+      "Path": "tools/XmlParserAudit/reference-pins.json",
+      "Sha256": "e7a4b7570575a565dce197a9bc066b912d80ad3e47fbeb1463e3633677cd7c3f"
+    },
+    {
+      "Path": "tools/XmlParserAudit/source-pins.json",
+      "Sha256": "dd2aaad539c6027a1df82674f1c2b50341a9d35053ca5932403cf2722d5009ea"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ApiInventoryTests.cs",
+      "Sha256": "338039dad0716bffc16e02a2f3fbc00dff91bbafa919d03b74d45c8bc399cf27"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+      "Sha256": "d6b194d76c057b8f44218d29aea58129596fa3920b03db9a3d149bbb47432583"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+      "Sha256": "960789333c6dbe5a965b5e8a142b71a5b822f9be37fb6220cc029557853c51ac"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+      "Sha256": "d318f8c32225afa6f495b64667ab1338520306caa2e7d98a6b534222eec48a24"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs",
+      "Sha256": "6e66f8b04f8cf512b101ab52bd6708783c273bb761cf80d8b95d0b3fa59b7c80"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Sha256": "4b8579facdb2aeea0cbe8f1f3e0419d9215f5e5d3dfa91be63a82821c304dea8"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/Models.cs",
+      "Sha256": "710db934a05e81678b76406e43178e921d73dd01f9433e1b8e9ea665b4bef6d3"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
+      "Sha256": "62f4698ee4dfd8c0c452401f72e1d11a49da0628b41c0dd39c94d39761fda0cc"
+    },
+    {
+      "Path": "src/System.Text.Xml/System.Text.Xml.csproj",
+      "Sha256": "8c6583377b70539bc5520264d54161b94fb725cd555a7e5a6595bf439892fc8e"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+      "Sha256": "fd4ece002eeaf7c44282158c8d4e29c6d1066194993c1964377e3b0623221d5e"
+    },
+    {
+      "Path": "Directory.Build.props",
+      "Sha256": "08f40a1d4d1572765d62b084a101b80810ff4279dc980c309324224db3fb11de"
+    },
+    {
+      "Path": "global.json",
+      "Sha256": "11d846be81b07bbf45f443510fe1107add3a9a9afe08cf2b1f277a97ff4e5cff"
+    },
+    {
+      "Path": "benchmarks/System.Text.Xml.Benchmarks/Program.cs",
+      "Sha256": "f8e2e4ccb5fcb73ee05c20e4438ca4f0f9533a4d676d926048e4cb08c619fab1"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Sha256": "11d5148ea5cd5ca711d458e4a4cdffdc082bcedc5882f41b34f917c26ab11ceb"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Sha256": "0baf495d93a1287ee22fc9fc25f1abecde626953bdc465d6caf9722ebfb32bb4"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "c88234ad0bc3e831231046d152641b33a1040ad3eb9d0a1a7a7dc930b9f5bd25"
+    }
+  ],
+  "Implementation": {
+    "BehaviorFiles": [
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+      "src/System.Text.Xml/Serialization/Attributes.cs",
+      "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs"
+    ],
+    "NewTests": "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs",
+    "RuntimeAPI": "Preserve XmlSerializableAttribute(Type)/Type; add nullable get/set TypeInfoPropertyName. Unseal existing XmlTypeInfo retaining constructor and nonvirtual readonly public properties; add sealed XmlTypeInfo<T> with typeof(T) and Func<T> constructor binding. Inherited CreateObject remains Func<object> API; typed factory may return assignable derived values or null, not an exact/non-null guarantee.",
+    "Generator": "All supported root/transitive models get public XmlTypeInfo<T> getters using existing static Lazy caches, now typed. GetTypeInfo(Type) returns that same instance and null for misses. No new resolver fallback or options ownership.",
+    "Names": "Null/omitted defaults to model simple name. Raw C# keywords escaped on emission; logical spelling kept ordinal/case-sensitive. Empty/invalid identifiers, supplied @/backslash escapes and Unicode Format characters rejected. Names never become XML mapping names.",
+    "Precedence": "Build all explicit type/name decisions before final graph names. Explicit transitive-child names win regardless of registration/discovery order. Duplicate explicit registrations collapse only with identical effective names; differing names report STXG003.",
+    "Collisions": "STXG003 for names/get_ accessors conflicting with context/own/accessible inherited/generated members. Name-only reservation includes method overloads. Reserve Default/Options and their getters, GetTypeInfo, generated fields, and __xmlInfo property prefix. No generated source for an invalid context; unrelated valid contexts still emit.",
+    "Migration": "Additive runtime metadata API with potentially source-breaking generator diagnostics: colliding existing default model names require explicit custom names. No auto-suffix/silent property omission. No ABI compatibility or complete JsonTypeInfo<T> parity claim.",
+    "IdentityConcurrency": "Property/resolver and different instances of same context type share one metadata instance; different context types have separate caches. Metadata factories do not construct models or acquire child lazies. Options-local converters/null/unmapped handling not captured in static metadata."
+  },
+  "AffectedGate": {
+    "Trx": "artifacts/test-results/generated-metadata-affected.trx",
+    "Log": "artifacts/generated-metadata-affected-tests.log",
+    "Filter": "FullyQualifiedName~GeneratedMetadataPropertyTests|FullyQualifiedName~GeneratorTests",
+    "Passed": 74,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "NewFixtureCases": 55,
+    "ExistingGeneratorCases": 19
+  },
+  "Gate": {
+    "Trx": "artifacts/test-results/generated-metadata-final.trx",
+    "Log": "artifacts/generated-metadata-final-tests.log",
+    "Command": "dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-restore --logger trx;LogFileName=generated-metadata-final.trx --results-directory artifacts/test-results",
+    "Environment": {
+      "STX_XML5_CORPUS_ROOT": "<repository>/corpus/w3c-20130923/xmlconf"
+    },
+    "Passed": 1421,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "PreviousIdsRetained": 1366,
+    "Added": 55,
+    "Retired": 0,
+    "CandidateSideCases": 1197,
+    "Accounting": "TRX testId. Reversed registration order/driver iterations and corpus rows are not extra xUnit cases. No functional gate failed in M16."
+  },
+  "SeparateReleaseBuild": {
+    "Log": "artifacts/generated-metadata-build.log",
+    "Command": "dotnet build System.Text.Xml.slnx -c Release --no-restore",
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0
+  },
+  "IDEObservation": {
+    "Artifact": "artifacts/generated-metadata-ide-diagnostics.json",
+    "State": "Rider still reports CS0534/CS1061 unresolved generated members on new static fixtures before and after successful CLI gates. No stubs or no-op workarounds added. CLI project compilation and dynamic-driver execution succeed; IDE-clean state and independently diagnosed IDE root cause are not claimed."
+  },
+  "Coverage": {
+    "TypedAPI": "Old attribute/base construction, nullable name default, upcast/type/factory binding, value/null/derived factory results and readonly nonvirtual public shape.",
+    "Cache": "Static property/resolver equality, same-context sharing/different-context separation, concurrent first metadata publication, recursive metadata without model construction, root-only implicit transitive typed getter.",
+    "Naming": "Custom/default/null, reserved/contextual keywords, ordinary Greek identifier, case sensitivity, duplicated registrations in both orders, explicit-child precedence, same-simple-name models and explicit disambiguation.",
+    "SecurityDiagnostics": "Hostile/punctuation/newline/NUL/backslash/@/Format inputs; namespace/context/own/inherited/cache/method/getter/generated-getter collisions, including overload name-only policy and surviving Good context hint. Prior STXG001/STXG002 cases rerun unchanged.",
+    "Consumer": "Real static project-generated contexts plus emitted public Consumer.Run execution through public reflection in a collectible AssemblyLoadContext. Unload requested, not forced-collection/packaged-consumer proof.",
+    "WireOptions": "Reflection/generated equality, root namespace not metadata name, roundtrip recursive child, null ignore options, strict unmapped error, converter107/read7 vs plain7/read7 through same context, explicit resolver miss without fallback."
+  },
+  "CandidateStreamDiscovery": {
+    "Report": "artifacts/candidate-stream-corpus-20261103T022659889Z-6dbf44df6d8b40cf888ef1f5be661cc6.json",
+    "CasesAccounted": 2585,
+    "Buffers": [
+      1,
+      7,
+      64
+    ],
+    "Rows": 7755,
+    "PerBuffer": {
+      "Pass": 1706,
+      "Mismatch": 1,
+      "PolicyNotPass": 11,
+      "CatalogSkipNotPass": 867,
+      "Unsupported": 0,
+      "HarnessError": 0,
+      "UnexpectedError": 0
+    },
+    "Totals": {
+      "pass": 5118,
+      "catalog-skip": 2601,
+      "policy/quota": 33,
+      "mismatch": 3
+    },
+    "MismatchIds": [
+      "rmt-e3e-13"
+    ],
+    "Meaning": "One unchangedaccounting/discoveryxunit,NOTzero-mismatchconformance ornamespace/fullAPIcertification;no skip/policyconvertedtopass.",
+    "ByteIdenticalToM15": true
+  },
+  "NameEvidence": {
+    "StreamSubsetIds": 313,
+    "StreamSubsetAccepts": 939,
+    "DecodedProbeIds": 313,
+    "DecodedProbeAccepts": 939,
+    "DecodedReport": "artifacts/candidate-name-corpus-20261103T022659511Z-acf9ab2df63f4e7b8f95e8b80fe1667e.json",
+    "ByteIdenticalToM15": true
+  },
+  "ProductionCorpus": {
+    "Report": "artifacts/conformance-generated-metadata.json",
+    "Log": "artifacts/conformance-generated-metadata.log",
+    "Pass": 1398,
+    "Mismatch": 320,
+    "NotRun": 867,
+    "HarnessError": 0,
+    "ExitCode": 1,
+    "ByteIdenticalToM15": true
+  },
+  "UnchangedSeedAudit": {
+    "Report": "artifacts/parser-audit-generated-metadata.json",
+    "Log": "artifacts/parser-audit-generated-metadata.log",
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "ByteIdenticalToM15": true,
+    "Meaning": "Unchanged four-file seed failure, not adapted reader build."
+  },
+  "APIInventoryReverification": {
+    "Report": "artifacts/json-api-inventory-generated-metadata.json",
+    "Log": "artifacts/api-inventory-generated-metadata.log",
+    "ExitCode": 0,
+    "Declarations": 1086,
+    "AllDeclarationsNotAssessed": true,
+    "Forwarders": 1,
+    "ByteIdenticalToPinnedEvidence": true,
+    "Sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee"
+  },
+  "ProcessExits": {
+    "Artifact": "artifacts/generated-metadata-process-exits.json",
+    "Limit": "Coordinator-observed exit recording, not independent historical process witnessing."
+  },
+  "IndependentReview": {
+    "Design": "Read-only public API/migration/source/concurrency review accepted bounded design with required generated-accessor footprint correction; implemented before tests.",
+    "PreExecution": "Functional source review clear. Acceptance review required converter isolation, implicit child getter and exact Good surviving context assertions; all fixed before execution.",
+    "GapFix": "Narrow source/test/security review clear; independently reconciled stored focused74-case TRX, not a rerun.",
+    "Final": "Completed read-only integrated source/test/security/concurrency/evidence/claims review: no material findings. Independently verified57 source,3 documentation and16 artifact hashes,1421 tests/all1366 retained IDs/55 additions,1197 candidate cases, unchanged corpus/seed/API/name reports, migration rules and disclosed IDE diagnostics. Narrow source-checkpoint recording follows; not renewed runtime verification.",
+    "Limits": "Stored source/artifact reconciliation, not independent witnessing of process exits, edit chronology, network or absence of remote effects."
+  },
+  "PostGateDocumentationOnly": {
+    "Meaning": "Documentation/hash/link/CRC/byte recording does not renew runtime verification or source approval.",
+    "RecordingCorrection": "A preservation script treated CurrentSourceCheckpoint string as object and raised TypeError; corrected read-only SHA/CRC/47-entry equality check passed. No code/test/output changed due to this mistake."
+  },
+  "Isolation": {
+    "AllM15SelectedSourcesUnchanged": 45,
+    "NewDependenciesOrProjects": 0,
+    "CandidateProductionReaderAndToolChangesInM16": false,
+    "NoCommitPushGitHubMutationClosureDeploymentHostedExecutionOrSpending": true
+  },
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/test-results/generated-metadata-affected.trx",
+      "Sha256": "7b9171c0b6bc965ffed217d8553420636b076312416f59a486fda27f08adefde"
+    },
+    {
+      "Path": "artifacts/generated-metadata-affected-tests.log",
+      "Sha256": "aeb6decd419511e05920690144f0180d8faf197e08718326d72d228ed437ed53"
+    },
+    {
+      "Path": "artifacts/test-results/generated-metadata-final.trx",
+      "Sha256": "c3f7d59c1820056ec20311c6d9b430569cde536bf5e5a19adb6563d2b9885692"
+    },
+    {
+      "Path": "artifacts/generated-metadata-final-tests.log",
+      "Sha256": "4b8e0c5dcb371c4c5a0b7e837763a5c88caeb9c0ce49382cddb003ac8891e3ed"
+    },
+    {
+      "Path": "artifacts/generated-metadata-build.log",
+      "Sha256": "499f95e10751430cb1850b5e6ef1ea0de58572ea652d09f8cf9e81d5bc2bc76e"
+    },
+    {
+      "Path": "artifacts/conformance-generated-metadata.json",
+      "Sha256": "0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb"
+    },
+    {
+      "Path": "artifacts/conformance-generated-metadata.log",
+      "Sha256": "41aaca2972bf14e4d494f24dfd1ad917b12f72751e18ca7795771ae4eb6ee40f"
+    },
+    {
+      "Path": "artifacts/parser-audit-generated-metadata.json",
+      "Sha256": "acadaeb40193f113a8cd430c4356d4d6847321dc3d8e206aea44162dcee7df1a"
+    },
+    {
+      "Path": "artifacts/parser-audit-generated-metadata.log",
+      "Sha256": "251724f312bf12bb74d5857197201e62c23fa9d4073a27824f9c7e2cb53216c3"
+    },
+    {
+      "Path": "artifacts/json-api-inventory-generated-metadata.json",
+      "Sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee"
+    },
+    {
+      "Path": "artifacts/api-inventory-generated-metadata.log",
+      "Sha256": "91a945ce0e0f6dcbfbb50919eb7006a1fe908df63299f61ef14543b25f53bc12"
+    },
+    {
+      "Path": "artifacts/generated-metadata-process-exits.json",
+      "Sha256": "6bd273acbddac00317d1eac2239a9548955f6e839cc3a1b4ac82d3e17c34ed98"
+    },
+    {
+      "Path": "artifacts/generated-metadata-production-baseline.zip",
+      "Sha256": "13a018e1d86aa2ee5da132f0658fc7595cf6d6b13a9f8a412e3144104cd1c057"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T022659889Z-6dbf44df6d8b40cf888ef1f5be661cc6.json",
+      "Sha256": "759e99932c680106cc0bab89ced0cdb82392eac5423b542c3a4cc748fa50a461"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T022659511Z-acf9ab2df63f4e7b8f95e8b80fe1667e.json",
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    },
+    {
+      "Path": "artifacts/generated-metadata-ide-diagnostics.json",
+      "Sha256": "08642bb6de154e30370398a88bd5e3cf2dbc8382dc8d8d9716324b57570657bf"
+    }
+  ],
+  "Limitations": [
+    "No Default/context constructors or Options ownership/generated defaults, generation modes/options attribute, typed serializer overloads, analyzer-package consumer, trimmed/NativeAOT publish/run or optimized handlers.",
+    "Supported model/context restrictions unchanged; metadata root names still native System.Xml restrictions. No whole-library Fifth Edition or API/spec parity claim.",
+    "E13 remains unresolved across content AND attributes/defaults; PE/unread-PE/standalone policy, production adoption, canonical/diagnostic/trace/fuzz, adapters/tokens/writer/helper/names and performance gates remain open.",
+    "API inventory still1086 NotAssessed declarations. No individual member XML semantic assessment completed by this slice.",
+    "No new optional unset/bad-root, benchmark/performance, package consumer or unrestricted conformance run. Corpus accounting/policy/skip outcomes are not conformance passes.",
+    "IDE generated-member diagnostics remain reported despite successful CLI gates; no IDE-clean claim."
+  ]
+}

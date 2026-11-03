@@ -28,6 +28,8 @@ internal sealed class ParserInput : IDisposable
     private SourceLocation _lastLocation;
     private long _nextEntityId;
     private bool _inCallback;
+    private StringBuilder? _capture;
+    private long _captureEntityId;
 
     internal ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
         long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "")
@@ -47,6 +49,7 @@ internal sealed class ParserInput : IDisposable
     internal ParserInputState State { get; private set; }
     internal SourceLocation Location => _current?.Location ?? _lastLocation;
     internal bool InEntity => _current?.Entity is not null;
+    internal bool InParameterEntity => _current?.Entity?.IsParameter == true;
     internal int EntityDepth => _parents.Count;
     internal bool SourceExhausted => _current?.SourceExhausted ?? true;
     internal bool EolNormalized => _current?.EolNormalized ?? false;
@@ -101,6 +104,7 @@ internal sealed class ParserInput : IDisposable
             int line = location.Line, column = location.Column;
             if (ch == '\r' || (ch == '\n' && !frame.PreviousCr)) { line = checked(line + 1); column = 1; }
             else if (ch != '\n') column = checked(column + 1);
+            if (_capture is not null && location.EntityId == _captureEntityId) _capture.Append(ch);
             frame.Position++;
             frame.PreviousCr = ch == '\r';
             frame.Location = location with { Line = line, Column = column };
@@ -121,6 +125,8 @@ internal sealed class ParserInput : IDisposable
         ArgumentNullException.ThrowIfNull(entity.Text);
         ArgumentNullException.ThrowIfNull(entity.BaseUri);
         if (entity.Line <= 0 || entity.Column <= 0) throw new ArgumentOutOfRangeException(nameof(entity));
+        if (entity.IsUnparsed) Throw(ParserErrorCode.MalformedSubset, "Unparsed entities cannot be referenced as parsed XML.");
+        if (entity.IsExternal) RejectExternal();
         if (_activeEntities.Contains((entity.Name, entity.IsParameter)))
             Throw(ParserErrorCode.RecursiveEntity, $"Recursive entity '{entity.Name}'.");
         if (_parents.Count >= _entityDepthLimit)
@@ -171,18 +177,17 @@ internal sealed class ParserInput : IDisposable
     internal void RejectExternal() => Throw(ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
 
     [DoesNotReturn]
-    internal void Throw(ParserErrorCode code, string message, Exception? inner = null)
+    internal void Throw(ParserErrorCode code, string message, Exception? inner = null) =>
+        Throw(code, message, Location, inner);
+
+    // Deferred declaration checks may run at EOF; report the saved token, without more input access.
+    [DoesNotReturn]
+    internal void Throw(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
+        UnresolvedEntityReference? unresolvedReference = null)
     {
-        var error = new ParserFailure(code, message, Location, inner);
+        var error = new ParserFailure(code, message, location, inner, unresolvedReference);
         Fault();
         throw error;
-    }
-
-    [DoesNotReturn]
-    internal void Unsupported(string message)
-    {
-        Fault();
-        throw new NotSupportedException(message);
     }
 
     private void RejectReentrancy()
@@ -196,8 +201,26 @@ internal sealed class ParserInput : IDisposable
         if (State != ParserInputState.Active) throw new InvalidOperationException("Parser input is not active.");
     }
 
-    private void Fault()
+    // Captures consumed physical subset text only, never expanded entity frames or quota probes.
+    internal void BeginCapture()
     {
+        RequireActive();
+        if (_capture is not null) throw new InvalidOperationException("Input capture is already active.");
+        _captureEntityId = Location.EntityId;
+        _capture = new StringBuilder();
+    }
+
+    internal string EndCapture()
+    {
+        RequireActive();
+        var capture = _capture ?? throw new InvalidOperationException("No input capture is active.");
+        _capture = null;
+        return capture.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    }
+
+    internal void Fault()
+    {
+        _capture = null;
         _lastLocation = Location;
         _current = null;
         _parents.Clear();
@@ -208,6 +231,7 @@ internal sealed class ParserInput : IDisposable
     public void Dispose()
     {
         RejectReentrancy();
+        _capture = null;
         _lastLocation = Location;
         _current = null;
         _parents.Clear();

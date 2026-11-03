@@ -8,7 +8,7 @@ namespace System.Text.Xml.Experimental.Reader;
 // XML 1.0 [15]–[17]; lexical behavior follows the pinned DtdParser provenance above.
 internal sealed partial class InternalSubsetReader
 {
-    private void ReadComment(SourceLocation origin)
+    internal void ReadComment(SourceLocation origin)
     {
         Expect('-');
         Expect('-');
@@ -35,9 +35,9 @@ internal sealed partial class InternalSubsetReader
         }
     }
 
-    private void ReadProcessingInstruction(SourceLocation origin)
+    internal void ReadProcessingInstruction(SourceLocation origin, string? target = null)
     {
-        string target = ReadName();
+        target ??= ReadName();
         if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
             _input.Throw(ParserErrorCode.MalformedSubset, "Processing-instruction target cannot be 'xml'.");
 

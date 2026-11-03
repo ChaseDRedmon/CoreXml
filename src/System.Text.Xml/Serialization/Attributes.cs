@@ -4,6 +4,10 @@ namespace System.Text.Xml.Serialization;
 public sealed class XmlSerializableAttribute(Type type) : Attribute
 {
     public Type Type { get; } = type;
+    /// <summary>Logical C# metadata-property name; null uses the model name. Does not change XML names.</summary>
+    /// <remarks>Property and get_ accessor names must not match existing or reserved context members;
+    /// method signatures are not considered. Invalid names or conflicts produce generator diagnostics.</remarks>
+    public string? TypeInfoPropertyName { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
@@ -38,6 +42,37 @@ public sealed class XmlRequiredAttribute : Attribute;
 
 public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 {
+    private XmlSerializerOptions? _options;
+
+    protected XmlSerializerContext() { }
+
+    /// <summary>Binds and freezes the supplied options without cloning; null defers creation until Options is read.</summary>
+    /// <remarks>Options must be mutable with no resolver. Binding rejects invalid state without mutation.
+    /// A later derived-constructor failure leaves supplied options frozen and bound; no rollback is performed.
+    /// Configure before construction; concurrent configuration/binding or use during construction is unsupported.</remarks>
+    /// <exception cref="InvalidOperationException">Options are read-only or already have a resolver.</exception>
+    protected XmlSerializerContext(XmlSerializerOptions? options)
+    {
+        if (options is null) return;
+        if (options.IsReadOnly || options.TypeInfoResolver is not null)
+            throw new InvalidOperationException("Context options must be mutable and must not already specify a type-info resolver.");
+        options.TypeInfoResolver = this;
+        options.MakeReadOnly();
+        _options = options;
+    }
+
+    /// <summary>Gets this context's frozen options, created lazily if none were supplied; the resolver is this context.</summary>
+    /// <remarks>Concurrent reads are supported after safe publication. Custom converters and user context state
+    /// remain responsible for their own thread safety. Generated metadata remains option-independent.</remarks>
+    public XmlSerializerOptions Options => System.Threading.LazyInitializer.EnsureInitialized(ref _options, CreateOptions);
+
+    private XmlSerializerOptions CreateOptions()
+    {
+        var options = new XmlSerializerOptions { TypeInfoResolver = this };
+        options.MakeReadOnly();
+        return options;
+    }
+
     public abstract Metadata.XmlTypeInfo? GetTypeInfo(Type type);
 }
 

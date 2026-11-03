@@ -3,7 +3,937 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
-## Checkpoint5: EntityValue/PE rules and comment/PI callbacks
+## Checkpoint26: authorized aggregate commit and issue synchronization
+
+- User authorized committing the current work and updating/adding GitHub issues after local milestones3–22.
+  Base is5d590e8540b7a0c6a503020f2eb60566593f953e. This record prepares the local aggregate commit;
+  its resulting hash and completed issue actions are reported after commit. Push, issue closure, publication,
+  deployment and hosted execution are not part of this authorization/delivery. Historical milestone records
+  retain their original local/uncommitted/no-GitHub-mutation wording; those describe their earlier checkpoints.
+- Inspected76 explicit pending paths:19 modified/57 new, index initially empty. All match the recorded work;
+  no corpus/artifacts/bin/obj, symlinks or unexpected large/binary files selected. Limited private-key/GitHub/
+  AWS-token pattern checks found no actionable secret; this is not a comprehensive secret audit. Runtime,
+  generator and tool changes are included, not just the experimental reader. MIT notices remain; the candidate
+  is still internal/nonpackable/test-only and unwired from production. Configured SSH signing remains enabled.
+- Before this documentation addition, M22 ZIP SHA256aac057a061270d17ace8bc5d8c3da958e61d35b8daaa2bcf8fd98474ec233870
+  passed SHA/CRC/65unique-entry/all-byte checks;64 selected-input,4 doc and24 artifact hashes matched current
+  files. This new section intentionally changes VERIFICATION.md; historical doc hashes describe prior bytes.
+  No implementation/test/source-inventoried provenance or historical summary is changed by this commit task.
+- Independent bounded aggregate delivery/source-isolation/claims/security/tracking review cleared the final
+  verification/draft gate. Earlier functional/security/concurrency and failure/correction reviews remain in
+  per-milestone evidence; this is not a new exhaustive source audit or whole-library conformance approval.
+- Fresh opt-in full Release test run **1676passed/0failed/skipped**, exit0,SDK10.0.300:
+  artifacts/test-results/commit-delivery-final.trx and artifacts/commit-delivery-tests.log. All1676 M22 testIds
+  retained;1352 Candidate/Dtd-class cases. Source is unchanged from the reviewed M22 functional gate.
+  Fresh Stream7755/decoded-name939 inner-row reports are byte-identical M22, not extra xUnit cases or proof
+  of certification. Separate Release solution build **0warnings/errors**, exit0:
+  artifacts/commit-delivery-build.log. Process/equality records: artifacts/commit-delivery-exits.json and
+  artifacts/commit-delivery-verification.json. No fresh benchmark, CLI corpus/seed/API run, hosted CI,
+  NativeAOT/trimming, package-consumer, canonical/diagnostic certification or fuzz gate is claimed here.
+- Update existing issues1,3,4,5,6,7 with the actual local commit (plain hash, explicitly not pushed), fresh
+  gates, delivered bounded subsets and remaining work; preserve historical checkpoints and refine mixed
+  checklists without marking entire issues complete. Issue5's old timings remain historical, not current
+  performance proof. Issues8/9 remain planned;2 remains closed. No distinct untracked gap requiring a new
+  issue was found. Compare fresh issue bodies before writes to avoid overwriting concurrent edits.
+- Remaining gates include E13 and coherent unresolved content AND attribute/default representation;
+  non-yes/internal-only/no-PE raw WFC, PE/unread-PE/standalone/inclusion/declaration visibility and validity;
+  coordinated native writer/helper/DOM names and production adoption; classification of1086 NotAssessed API
+  inventory entries; generator settings/modes/public options constructors/typed-metadata overloads; advanced
+  contracts, async/hosting, token APIs, profiling/package/trim/AOT. Eight context overloads intentionally add
+  null/default/target-typed-new source ambiguity (documented migration), not exact System.Text.Json API parity.
+  Production1398/320/867/0, candidate perbuffer1706matches/1E13/11policy/867skips and unchanged seed736/12/9
+  remain the last explicit tool checkpoint, not renewed tool runs. No full-goal completion claim.
+
+## Historical local checkpoint25: standalone raw-EntityValue missing-binding check (#7)
+
+- Preserved M21 ZIP SHA2560db0f9db9089e64e5015694935126802ca3d2ece98bb54e24cda26c006cd23ac;
+  CRC/64 unique entries/all bytes verified before edits. Actual two-input baseline:
+  artifacts/standalone-missing-entityvalue-baseline.zip,
+  SHA256fc8fd359e841289e14f1dd018df3f06feb8acf6a7b25f8e79dc5616067b17864 (guard and M21 fixture).
+  The unforeseen M20 fixture was saved before editing, equal M20/M21/failing snapshot:
+  artifacts/standalone-missing-entityvalue-occurrence-baseline.zip,
+  SHA2563c9e46d23bce5a209a342b568d6dbd735eb5c78694dd9777c30017ee48a7e4db.
+- Only missing-target branch in InternalSubsetReader changes behavior. For standalone=yes, a raw recognized
+  non-predefined reference outside a PE needs a final first GENERAL binding, even in unused/losing/root
+  parameter owners. Known unparsed and M21 PE-origin checks remain unchanged. No expansion/rescan/read/
+  charge/callback/new state or permission. Saved '&' MalformedSubset has no false expansion-occurrence
+  record. Existing EOF/bracket plumbing uses committed standalone. ReadAll() default context unchanged.
+- Independent direct-spec design/source/security/acceptance reviews completed; initial acceptance missed six
+  older fixture interactions. Initial focused **334passed/6failed/0skipped**, exit1:
+  artifacts/test-results/standalone-missing-entityvalue-affected.trx and matching affected-tests.log under
+  artifacts/. Actual failed four-input snapshot artifacts/standalone-missing-entityvalue-initial-source.zip,
+  SHA256140ae59cf6f5cd15a47209c1e26c192faebc4fa90b693f852b25adb9dcbd5a8f. No initial full/build claimed.
+  All42 then-new cases passed. The six failures are M20 standalone=yes × Content/AttributeValue × three
+  PE orders: raw missing references now fail at declaration publication, before later body expansion.
+- Independent triage/correction review confirmed the required phase migration. Preserve all original27 XML
+  inputs/IDs; six now assert raw declaration message/root entityId0/null record/null DTD/zero entity charge
+  (the original PE replacement is empty); other21 occurrence expectations and shared checks stay. Together
+  with two M21 missing/parameter-only same-input acceptance-to-rejection changes, **eight prior expectations
+  change**. All other prior31/33 C# test sources unchanged. No behavior source fix after the failed gate.
+  Added four direct content/attribute × admitted-PE controls with published DTD and occurrence metadata;
+  review identified an exact-cursor gap, then a positive saved-column+9 assertion was added and rereviewed.
+- Corrected **31passed**, focused **344passed**, full opt-in **1676passed**, all0failed/skipped/exit0.
+  TRXs under artifacts/test-results/: standalone-missing-entityvalue-reviewed-correction,
+  standalone-missing-entityvalue-reviewed-affected, standalone-missing-entityvalue-reviewed-final;
+  matching *-tests.log files retained. All340 initial focused IDs retained plus4 controls. All1630 prior full
+  IDs retained,46 added/0 retired;1352 Candidate/Dtd-class cases. Separate Release build exit0,
+  **0warnings/errors**: artifacts/standalone-missing-entityvalue-reviewed-build.log.
+- New46 cases =44 rows across11 theories+2 facts.12 owner/PE-order rows ×6 source/parser configurations
+  (TextReader/UTF8 Stream, chunks/buffers1/7/64)=72 inner trials;4 direct-use rows ×6=24, not extra cases.
+  Tests cover no/omitted contexts explicitly as incomplete deferral, five undeclared predefined exemptions,
+  actual PE frames/losing owners, exact Unicode/case lookup, CharRef/non-EntityValue/unexpanded contexts,
+  first-offending token order, both publication exits with exact quotas, document/entity/depth limits, original
+  source exception identity and a swallowed real-comment-callback reentry before pending publication.
+- Production1398/320/867/0 and seed736errors/12warnings/9hidden remain expected exit1, byte-identical M21.
+  API exit0 retains1086 NotAssessed/one forwarder/pinned bytes. Stream7755/decoded939 inner rows remain
+  byte-identical M21; perbuffer1706matches/1E13/11policy/867skips is discovery, not conformance certification.
+  Fresh pre-reviewed-gate Rider queries of four touched C# files contain no errors in
+  artifacts/standalone-missing-entityvalue-ide-diagnostics.json; not solution-wide/historical IDE resolution.
+- [Scope](PARSER-FEASIBILITY.md); [evidence](evidence/standalone-missing-entityvalue-summary.json).
+  Old63 selected inputs:59 unchanged; changes=guard, two expectation fixtures and provenance; one new
+  test fixture. No production/generator/tool/project/dependency/pin change. Documentation/archive recording
+  does not renew runtime/source approval. No GitHub mutation/commit/push/closure/deployment/spending.
+  Non-yes internal-only/no-PE raw WFC, expansion-time standalone/content AND attribute/default representation,
+  E13/unread-PE/full validity/declaration-order, adoption/API/generation/hosting/tokens/performance/AOT and
+  overall goal remain incomplete. These unfinished gates do not establish a safe-continuation blocker.
+
+## Historical local checkpoint24: standalone raw-EntityValue declaration-origin check (#7)
+
+- Preserved M20 ZIP SHA2564017f8d6cef9d6914c0a36404857bce3a5abd560296f251cc3633fb0639aa6ec,
+  CRC/63 unique entries/all bytes before edits. Actual two pre-edit behavior inputs saved in
+  artifacts/standalone-entityvalue-baseline.zip (SHA256c3ea0470c9f34b88356d20421c413b53f3be150b4544493126bbed79fee08024),
+  both equal M20. Only InternalSubsetReader/CandidateXmlReader behavior and provenance change among old
+  selected inputs; other59 unchanged. All32 prior C# test files unchanged; one new fixture. No production,
+  generator/tool/project/pin/dependency change. Read-only issue#7 OPEN; no remote mutation/commit/push/spending.
+- For standalone=yes, check recognized raw EntityValue references outside a PE against final first GENERAL
+  bindings: reject PE-origin declarations, exempt five predefined names, preserve unparsed priority for the
+  same token. Applies to unused/losing/parameter owners and parsed external targets without resource access.
+  No expansion/rescan/charge/extra I/O. ReadModel operation-local flag passes both publication exits;
+  Candidate uses metadata committed after encoding validation. ReadAll() arity/default context unchanged.
+- Independent design/source/security/acceptance reviews completed. False normalization advice was withdrawn
+  after flow tracing. A current-frame expansion guard was not approved; uncertain nested inclusion context
+  is not inferred. Implemented declaration-time-only WFC scope avoids that ambiguity. No native parity claim.
+- Initial focused **274passed/24failed**, exit1: artifacts/test-results/standalone-entityvalue-affected.trx,
+  artifacts/standalone-entityvalue-affected-tests.log. Matrix fixtures overlooked CRLF whitespace after the
+  declaration. Actual failing three-file source retained in artifacts/standalone-entityvalue-initial-source.zip
+  (SHA2568946ff3f2a05d893b9a31e9056753e18af6c8d84fe8b61d9211d9f6357db1ace). No behavior source fix:
+  one added Read/Whitespace/LF assertion reaches DOCTYPE; all XML/expected failures/other assertions retained.
+  Independent correction review clear. Corrected matrix **24passed**, then focused **298passed**, full opt-in
+  **1630passed/0failed/skipped**, all exit0. TRXs: standalone-entityvalue-fixture-fix,
+  standalone-entityvalue-reviewed-affected, standalone-entityvalue-reviewed-final under artifacts/test-results/;
+  matching logs retained. All298 initial testIds survive; all1578 prior full IDs retained,52 added/0 retired;
+  1306 candidate cases. Separate Release build **0warnings/errors**, exit0: artifacts/standalone-entityvalue-reviewed-build.log.
+- New52 cases:50 rows across10 theories+2 facts.24 matrix rows each run TextReader/Stream with actual source
+  chunks/parser buffers1/7/64 (144 inner trials, not extra xUnit cases); saved UTF16 location/PE-only charges,
+  first bindings, owner/duplicate kinds, target storage, all five predefined names, actual PE-frame exemption,
+  CharRef/bypass/forward/missing/cycle controls, EOF/bracket exits and exact quotas. Source/syntax/encoding
+  failures keep precedence, original source exception identity, external actual-use denial, terminal ownership.
+  Direct swallowed-reentry injection at this new publication point is not added; existing coverage remains.
+- Production1398/320/867/0 and seed736errors/12warnings/9hidden remain expected exit1, reports byte-identical
+  M20. Fresh API exit0 remains1086 NotAssessed/one forwarder; Stream and decoded reports byte-identical M20.
+  Candidate perbuffer1706matches/1E13/11policy/867skips remains discovery; no new acceptance pass.
+  Post-gate diagnostics of three touched C# files saved in artifacts/standalone-entityvalue-ide-diagnostics.json;
+  no errors there, not a solution-wide IDE-clean or historical diagnostic-resolution claim.
+- [Scope](PARSER-FEASIBILITY.md); [source/test/failure evidence](evidence/standalone-entityvalue-summary.json).
+  Documentation/hash/link/CRC/archive recording is not renewed runtime verification. Missing raw targets and
+  expansion-time standalone checks in content AND attributes/defaults remain incomplete, as do E13/unread-PE,
+  full declaration-order/validity, names/API/generation/hosting/tokens/performance/AOT/adoption and overall goal.
+  No GitHub mutation/closure/deployment/hosted execution or spending.
+
+## Historical local checkpoint23: unresolved general-reference occurrence diagnostics (#7)
+
+- Preserved M19 selected-source ZIP SHA256ba2be9cb8913ed28dbc4d77ca135cae81e2d1a2ba5ce0342b0c8873ccc022590,
+  CRC/62 unique entries/all bytes before edits. Actual six pre-edit C# inputs saved in
+  artifacts/unresolved-reference-baseline.zip (SHA256c3d7f7b9afbaa212ce5c45b4bbc2afdd10ba27aa5c5c862722198f18c6365649),
+  each equal to M19. Five experimental behavior files, one existing message assertion and provenance change;
+  other54 M19 selected inputs stay unchanged. Production/generator/tool/project/dependency/pins untouched.
+  Read-only issue#7 remains OPEN; no commit/push/GitHub mutation/closure/deployment/hosted execution/spending.
+- Replace shared expansion boolean with EntityValue/Content/AttributeValue/AttributeDefault context.
+  ParserFailure retains one immutable unresolved-reference occurrence: name/context/opening location,
+  prior successful PE-admission flag/current-frame PE flag. Content's misleading human-message prefix is
+  corrected. Existing code remains MalformedSubset; input cursor/quotas/cleanup/external denial unchanged.
+  No WFC/validity classifier, empty replacement, unread-PE continuation or production adoption.
+- Independent design/source/security/acceptance reviews clear before gates. Review clarified actual PE
+  processing versus textual order and source chunks versus buffer capacities; tests reflect both.
+  A comment was qualified for EntityValue, and a draft malformed sibling '/ >' fixed to '/>' before review.
+  The existing three standalone theory IDs retain inputs/strict assertions with only corrected content wording.
+- Focused **246passed/0failed/skipped**, exit0: artifacts/test-results/unresolved-reference-affected.trx and
+  artifacts/unresolved-reference-affected-tests.log (57 new+189 prior cases). Full opt-in
+  **1578passed/0failed/skipped**, exit0: artifacts/test-results/unresolved-reference-final.trx and
+  artifacts/unresolved-reference-final-tests.log. All1521 previous testIds retained,57 added/0 retired;
+  1254 candidate cases. Separate Release build **0warnings/errors**, exit0: artifacts/unresolved-reference-build.log.
+  No functional gate failed. Inner162 matrix source/buffer trials are not additional xUnit cases.
+- New fixture:52 rows across7 theories+4 facts+1 CorpusFact =57 cases (56 non-corpus). Context/standalone/
+  PE order, direct/nested frames, fixed/tokenized defaults, consumed versus saved positions, first binding,
+  bypass/forward/CharRef passes, no fabricated record on syntax/external/unparsed/PE/quota/recursive/decoder/
+  source/reentry errors; terminal retention/no extra I/O or charging/ownership. Source-call baselines positive.
+  Snapshot E13 uses pinned252 bytes plus one EOF probe (consumption bound, not total memory bound).
+- Original E13 now reports **Content ent2 at7:6**, PE admission true/current-frame PE false. Its catalog
+  expectation remains accept; candidate still rejects. All7755 corpus rows retain expectations/outcomes/
+  source hashes; only30 Reason strings across10 IDs change. Perbuffer1706matches/1E13/11policy/867skips
+  remains discovery, not conformance. Decoded-name report byte-identical M19; separate Stream names939 accepts.
+- Production1398/320/867/0 and seed736errors/12warnings/9hidden remain expected exit1/byte-identical M19;
+  fresh API exit0 remains1086 NotAssessed/one forwarder, byte-identical pinned data. Saved file-scoped IDE
+  diagnostics: artifacts/unresolved-reference-ide-diagnostics.json; no errors in seven queried touched files,
+  not a solution-wide IDE-clean or historical generated-member-diagnostic resolution claim.
+- [Scope](PARSER-FEASIBILITY.md); [source/test/artifact evidence](evidence/unresolved-reference-summary.json).
+  Documentation/hash/link/CRC/archive recording is not renewed runtime approval. Locations in replacement
+  frames remain normalized-origin coordinates, not a full physical source map. E13 content AND attributes/
+  defaults representation, full PE/unread-PE/standalone/declaration-order policy, unrestricted/canonical/fuzz,
+  remaining API/generation/names/adapters/tokens/performance/AOT/adoption and overall goal stay open.
+
+## Historical local checkpoint22: context-taking serializer entry points (#3)
+
+- M18 selected-source ZIP is preserved: SHA2562a50cabd0e8402a66096e1e6d7e3a1cf10aee680f7b1cccabf60370ccc1d14d7,
+  CRC/60 unique entries verified. Its original XmlSerializer.cs equals the actual pre-edit input saved with
+  RuntimeTests.cs in artifacts/context-overloads-baseline.zip (SHA25677a97986ca3d60d1ca9b0568dfee085211470ae750ebe4e0b768bb5362ebf5b8).
+  Other58 M18 selected sources still match. Only XmlSerializer.cs runtime behavior changes; no generator,
+  candidate/reader/tool/project/dependency/pin changes. Read-only issue#3 remains OPEN; no remote mutation.
+- Eight required-context overloads delegate through context.Options to existing options engines. Generic
+  string calls route through runtime-type context overloads. Direct input null guards retain precedence.
+  Built-ins/collection roots are not preflighted; explicit resolver misses/wrong metadata still fail.
+- Literal null/default and target-typed new option arguments are source-breaking ambiguities (CS0121):
+  use typed options/casts or new XmlSerializerOptions to retain old defaults; a typed null context throws.
+  Four RuntimeTests depth calls only expand new() to new XmlSerializerOptions, preserving every assertion,
+  XML/type/limit. Existing optional options signatures remain unchanged and are exactly compiler-inventoried.
+- Independent design/functional-source/security/acceptance reviews completed. Acceptance caught missing
+  semicolons in unexecuted compiler fixtures; fixed and re-reviewed, with stronger null-omission/legacy-API/
+  concrete-consumer assertions. Pregate draft retained; rejected exact-edit attempts changed no files.
+- Focused **174passed/0failed/skipped**, exit0: artifacts/test-results/context-overloads-affected.trx and
+  artifacts/context-overloads-affected-tests.log (36 new+138 previous cases). Full opt-in
+  **1521passed/0failed/skipped**, exit0: artifacts/test-results/context-overloads-final.trx and
+  artifacts/context-overloads-final-tests.log. All1485 prior testIds retained;36 added/0 retired;1197
+  candidate cases unchanged. Separate Release build **0warnings/errors**, exit0: artifacts/context-overloads-build.log.
+  No functional gate failed. Compiler/input-route/parallel iterations are not additional xUnit cases.
+- Checks: all eight routes versus owned converter/indent/null options; built-ins/object collections;
+  missing root/member/reached-item contracts; wrong metadata, root/nil/polymorphism/converter-consumption
+  guards; encoding/BOMs, copied-span input, caller stream ownership and partial failed writes. Six policy
+  rows assert DTD/depth/document/entity/external denial across all four read routes. Denying resolver is
+  source-reviewed, not newly exhaustive I/O instrumentation. Parallel32 does not force overlap or prove throughput.
+  Eight compiler rows execute24 CS0121 and48 valid migration compilations. Public Consumer.Run executes
+  eight concrete-context and eight base-context calls; ALC unload requested, not forced collection/package proof.
+- Post-gate Rider still reports generated-member CS0117/0534/1061 and CS0619 diagnostics:
+  artifacts/context-overloads-ide-diagnostics.json. CLI compilation/execution passes; no IDE-clean/root-cause claim.
+- Fresh production1398/320/867/0 and unchanged seed736errors/12warnings/9hidden remain expected exit1;
+  API inventory exit0 remains1086 NotAssessed/one forwarder. All reports byte-identical M18/pinned data.
+  Stream/decoded reports also byte-identical M18; perbuffer1706matches/1E13/11policy/867skips remains discovery,
+  not zero-mismatch conformance. No new benchmark/package/AOT/optional-config probe claims.
+- [Scope/migration](NEXT-DESIGN-STAGE.md); [source/test/artifact evidence](evidence/context-overloads-summary.json).
+  Documentation/hash/link/CRC/archive recording is not renewed runtime verification. Typed-metadata serializer
+  overloads, generated settings/modes/constructors, E13 content AND attributes/defaults, full PE/standalone/API
+  mapping/names/adapters/tokens/performance/AOT/adoption and overall goal remain open. No commit/push/GitHub
+  mutation/closure/deployment/hosted execution/spending.
+
+## Historical local checkpoint21: context-owned frozen options (#3)
+
+- Preserved M17 ZIP SHA256497e12f7bb4892306dff54c16c8960e3caf0deb92a35bec41aacb692becb680d,
+  CRC/59 unique entries/all bytes before edits. Actual pre-edit Attributes.cs/generator inputs saved in
+  artifacts/context-options-baseline.zip (SHA256e8ec7eb36819e07a0e82a793bc86f85da22b2a07a63e9de65ce785b4ab0294d4).
+  Only those two prior selected sources change; other56 selected M17 sources and every prior C# test remain
+  unchanged. Read-only issue#3 is OPEN; no GitHub mutation/project/dependency/pin/candidate/reader/tool changes.
+- XmlSerializerContext preserves its protected zero constructor; adds protected nullable-options binding and
+  public getter-only/nonvirtual Options. Null/zero construction defers frozen self-resolving defaults;
+  supplied mutable/no-resolver options bind by identity and freeze. Invalid read-only/existing-resolver
+  inputs reject before mutation. Later derived-constructor failure leaves bound/frozen options: no rollback.
+  Own Options/get_Options members in registered contexts produce STXG003; a context named Options remains legal.
+- Independent design/source/security/concurrency/acceptance reviews clear. Acceptance found missing zero-query
+  supplied-binding and full rejected-setting assertions; fixed/re-reviewed before execution. Coordinator also
+  replaced an unexecuted draft's pre-base field-initializer throw with an actual post-base constructor-body throw.
+  No functional gate failed; existing test expectations/inputs were not changed.
+- Focused **138passed/0failed/skipped**, exit0: artifacts/test-results/context-options-affected.trx and
+  artifacts/context-options-affected-tests.log (26 new+112 previous generator/metadata/default cases).
+  Full opt-in **1485passed/0failed/skipped**, exit0: artifacts/test-results/context-options-final.trx and
+  artifacts/context-options-final-tests.log; all1459 previous testIds retained,26 added/0 retired,1197
+  candidate-side cases unchanged. Separate Release build **0warnings/errors**, exit0:
+  artifacts/context-options-build.log. Inner security input-path/parallel iterations are not extra xUnit cases.
+- Checks: public API and protected constructors via Roslyn metadata (not nonpublic reflection); parameterless/
+  null/default identity and settings, query-free option creation/binding, retained settings/converters, all
+  scalar/list mutation guards, three invalid-state rows without mutation, constructor-failure binding;
+  parallel option publication/roundtrips, distinct options/shared metadata, independent external options,
+  converter/null/unmapped behavior and explicit misses. Six reader security rows across both sources retain
+  DTD/depth/document/entity/external denial; source-reviewed no-I/O resolver, not new all-I/O instrumentation.
+  Registered hiding/overload/partial collisions, valid sibling and context named Options public consumer run.
+  Public ALC entry point execution/unload request is not packaged-consumer or forced-collection proof.
+- Parallel access does not force overlap or prove one allocation; default factory may discard candidates.
+  Laziness of mere base/Default/metadata access is source-reviewed, not measured via private hooks. Concurrent
+  configuration/binding/construction use is unsupported; freezing does not freeze custom converter/user state.
+- Saved post-gate Rider still reports CS0117/0534/1061 generated-member errors:
+  artifacts/context-options-ide-diagnostics.json. Actual CLI project/driver compilation and execution pass;
+  no IDE-clean, diagnosed-root-cause or stubs claim.
+- Production1398/320/867/0 and seed736errors/12warnings/9hidden remain expected exit1; reports byte-identical
+  M17. API inventory fresh exit0 remains byte-identical1086 NotAssessed+one forwarder. Stream/decoded reports
+  reran byte-identical M17, perbuffer1706matches/1E13/11policy/867skips; no promotion to conformance passes.
+- [Scope/migration](NEXT-DESIGN-STAGE.md); [source/test/artifact evidence](evidence/context-options-summary.json).
+  Post-gate documentation/archive/hash/link recording is not renewed runtime approval. Generated settings/
+  modes/public options constructors, typed serializer overloads/packaging, E13 content AND attributes/defaults,
+  full PE/standalone/API mapping/names/adapters/tokens/performance/AOT/adoption and the overall goal remain open.
+  No commit/push/GitHub mutation/closure/deployment/hosted execution/spending.
+
+## Historical local checkpoint20: generated lazy Context.Default (#3)
+
+- Verified/preserved M16 ZIP SHA25607d1a03be1ad6cb3352cb79116851634a4d68d5fd3cf2147a82749efa7636b6f,
+  CRC/58 unique entries/all bytes before edits. Saved actual pre-edit generator and M16 fixture in
+  artifacts/generated-default-baseline.zip (SHA256aa33068292e67cce27000dea992cffbcde4518e8446939214533721f71d3ba28).
+  Only those two prior selected files change; all other55 selected M16 sources remain unchanged. Read-only
+  issue#3 remains OPEN. No runtime/candidate/tool/project/dependency/pin or remote changes.
+- Generator emits an initializer-free nullable Lazy<Context> cache and public static getter-only Default.
+  LazyInitializer publishes a winning wrapper before its Value constructs the context; losing wrappers
+  do not construct contexts. Standard Lazy caches ordinary constructor failures and uncaught reentry.
+  Concreteness/actual zero-parameter construction/required-member and obsolete-error diagnostics are STXG001;
+  own Default/get_Default/cache/context-name conflicts are STXG003. See scope/migration below.
+- Independent design/source/security/concurrency/acceptance review: no production defect found. Review
+  identified a portability flaw in a new test (counter read before triggering a beforefieldinit context).
+  Fixed by reading Captured first; re-reviewed before execution. Semantic navigation's first path+symbol
+  query was rejected as mutually exclusive; corrected symbol-only query confirmed Generate's single caller.
+- Focused **112passed/0failed/skipped**, exit0: artifacts/test-results/generated-default-affected.trx and
+  artifacts/generated-default-affected-tests.log (38 new+55 M16 metadata+19 earlier generator cases).
+  Full opt-in **1459passed/0failed/skipped**, exit0: artifacts/test-results/generated-default-final.trx and
+  artifacts/generated-default-final-tests.log; all1421 prior testIds retained,38 added/0 retired,1197
+  candidate-side cases unchanged. Separate Release build **0warnings/errors**, exit0:
+  artifacts/generated-default-build.log. No functional gate failed in M17.
+- Checks: exact public Default shape, lazy type/manual/metadata access, shared identity and model-construction
+  absence;64 Parallel.For accesses and cached sentinel failures; uncaught recursive-constructor error;
+  implicit/nonpublic zero constructors, optional/params-only rejection and zero+optional overload acceptance;
+  duplicate constructor robustness, required fields/properties, SetsRequiredMembers body preservation and
+  obsolete-error rejection; generated footprints across partials, valid sibling isolation, both partial-tree
+  orders for early static capture, escaped namespace/context public consumer round trips, per-options null/
+  converter behavior and resolver misses. M16's one-property assertion intentionally becomes exactly two:
+  one typed metadata property plus Default; all55 IDs/inputs retained, not filtered away.
+  Parallel.For does not deterministically force overlapping first access; no stress/throughput claim.
+- Saved post-gate Rider diagnostics still report generated-member resolution errors (CS0103/0117/0534/1061):
+  artifacts/generated-default-ide-diagnostics.json. CLI project/driver compilation and execution pass;
+  no stubs, IDE-clean or independently established IDE-root-cause claim.
+- Production corpus1398/320/867/0 and seed736errors/12warnings/9hidden remain expected exit1, byte-identical
+  M16. Fresh API inventory exit0 is byte-identical1086 NotAssessed rows+one forwarder. Stream/decoded-name
+  reports reran byte-identical M16: perbuffer1706matches/1E13mismatch/11policy/867skips. No hidden promotion
+  of policy/skip outcomes; no optional-config/performance/canonical/fuzz/AOT/package gate newly run.
+- [Scope/migration](NEXT-DESIGN-STAGE.md); [source/test/artifact evidence](evidence/generated-default-summary.json).
+  Post-gate documentation/archive/hash/link recording is not renewed runtime verification. Options ownership,
+  generated options/modes, typed serializer overloads/packaging, E13 content AND attributes/defaults, full
+  PE/standalone/API mapping/names/adapters/tokens/optimization/AOT/adoption and the overall goal remain open.
+  No commit/push/GitHub mutation/closure/deployment/hosted execution/spending.
+
+## Historical local checkpoint19: named typed generated metadata (#3)
+
+- Preserved M15 ZIP SHA25659c349cf86c5318bfff6cdbd00560ac507629bacf3c7eaf498cbde8988fc9ab5:
+  CRC/47 unique entries/all45 selected sources+API data+summary remain byte-identical. A subsequent
+  recording script initially misread the checkpoint path string as an object (TypeError); corrected check
+  passed without file changes. Four HEAD baseline inputs are separately saved in
+  artifacts/generated-metadata-production-baseline.zip; independent source review confirmed the three
+  production inputs had no pre-M16 changes. Read-only issue#3 is OPEN; no issue mutation.
+- Three source files change: nullable XmlSerializableAttribute.TypeInfoPropertyName; nonsealed legacy
+  XmlTypeInfo with unchanged constructor/nonvirtual getters and sealed XmlTypeInfo<T> typed factory binding;
+  generator typed properties/static Lazy caches with STXG003 validation. All earlier selected45 files,
+  including production reader bridge, candidate and inventory tool, remain unchanged. No dependency/project changes.
+- Reviewed public API/migration, source-injection boundary, declaration precedence, accessor footprints and
+  shared immutable-cache concurrency before execution. Reviewer identified getter-signature collisions in
+  the proposed design; implementation reserves property/get_ names, including overloads. Acceptance review
+  caught three missing assertions (converter isolation, implicit transitive getter, surviving Good context);
+  added these before tests. No functional gate failed; no expectations were weakened after execution.
+- Focused **74passed/0failed/skipped**, exit0: artifacts/test-results/generated-metadata-affected.trx and
+  artifacts/generated-metadata-affected-tests.log (55 new cases+19 existing generator cases).
+  Full opt-in **1421passed/0failed/skipped**, exit0: artifacts/test-results/generated-metadata-final.trx and
+  artifacts/generated-metadata-final-tests.log; all1366 prior testIds retained,55 added/0 retired,1197
+  candidate-side cases unchanged. Reversed-order/driver iterations are not extra xUnit cases.
+  Separate Release solution build **0warnings/errors**, exit0: artifacts/generated-metadata-build.log.
+- Checks: typed/base/legacy factory behavior and readonly public shape; shared identity within one context
+  type, separation between context types, concurrent first metadata publication without constructing models;
+  recursive/transitive metadata, explicit child-name precedence, duplicates/default/null/keywords/Unicode/
+  case-sensitive identifiers, namespace-distinct models, hostile names, generated/user/inherited/context/cache/
+  getter conflicts, and invalid-context isolation. Public consumer code is emitted, loaded in a collectible
+  AssemblyLoadContext and its public Run executed; unload requested, not forced-collection or package proof.
+  Reflection/generated wire names, null options, explicit-resolver miss and converter/no-converter reads/
+  writes remain consistent. Metadata names do not become XML names. Unsupported-model restrictions unchanged.
+- Rider queries still report unresolved generated members on the new static fixtures (CS0534/CS1061), saved
+  in artifacts/generated-metadata-ide-diagnostics.json. Actual project and driver compilation/execution pass;
+  no stubs added, IDE-clean state or independently established IDE root cause is claimed.
+- Fresh production corpus **1398matches/320mismatches/867not-run/0harness**, expected exit1; unchanged seed
+  **736errors/12warnings/9hidden**, expected exit1. JSON reports byte-identical M15. API inventory fresh exit0,
+  byte-identical1086 NotAssessed rows+one forwarder. Stream discovery and decoded-name reports reran unchanged:
+  perbuffer1706matches/1E13mismatch/11policy/867skips; no policy/skip promoted to pass.
+- [Scope/migration](NEXT-DESIGN-STAGE.md); [source/test/artifact evidence](evidence/generated-metadata-summary.json).
+  Documentation/evidence recording is not renewed runtime verification. Default/context options/modes/typed
+  serializer overloads/package consumers, full API mapping, E13 in content AND attributes/defaults, full PE/
+  standalone, names/writer/adapters/tokens/optimization/AOT/adoption and the overall goal remain open.
+  No commit/push/GitHub mutation/closure/deployment/hosted execution/spending.
+
+## Historical local checkpoint18: pinned declared API inventory (#1)
+
+- Verified/preserved M14 ZIP SHA2566a2dc22b7680d51e56bb8697d35cb46e475ae12b1d9947c4d4aa7189ef8508d4,
+  CRC/38source hashes/embedded summary; all38 files remain unchanged, including local production bridge.
+  Read-only gh issue view1 confirmed OPEN and outstanding ref/API parity extraction; no GitHub mutation.
+- Reused existing XmlParserAudit/Auditor.LoadReferences and installed Roslyn, no new project/dependency.
+  New ApiInventory.cs and reserved --api-inventory CLI mode enumerate pinned reference metadata only:
+  **1086 declarations =84types+670methods+271properties+61fields**, plus one IsExternalInit forwarder to
+  System.Runtime. All declaration rows NotAssessed, unique ordinal documentation IDs. Raw PE metadata
+  independently checks all84 visible type IDs; fixture checks exact26 declaration IDs. No raw-ABI/attribute
+  completeness, private explicit-interface implementation mapping or XML semantic parity claim.
+- Independent read-only design/source/security/test acceptance reviews clear. First focused11passed,
+  first full1363passed, build0warnings/errors. CLI positive/repeat identical and overwrite/arity negatives
+  behaved correctly; runtime-pack negative unexpectedly exited134 from unhandled InvalidDataException.
+  Preserved artifacts/api-inventory-invalid-input.log. Real shared-handler defect, not fixture weakening:
+  added explicit InvalidDataException catch, plus UnauthorizedAccessException handling; legacy bad input
+  now returns2 too. No loader/pin/audit-emission change. Re-reviewed before rerunning all gates.
+- Affected post-fix **14passed/0failed/skipped**, exit0: artifacts/test-results/api-inventory-catch-fix.trx
+  and matching *-tests.log. Final full opt-in **1366passed/0failed/skipped**, exit0:
+  artifacts/test-results/api-inventory-final-reviewed.trx and matching *-tests.log. All1352 M14 IDs retained,
+  14 added/0 retired;1197 candidate-side cases unchanged. First11 new IDs retained,3 process regressions
+  added. Separate Release build **0warnings/errors**, exit0: artifacts/api-inventory-reviewed-build.log.
+- Tests: emitted metadata with exact public/protected/containing-type filtering, private accessor details,
+  generics/nullable/ref/constraints/operators/indexer/events, constants null/empty/nonconstant/invariant culture,
+  enum/delegate/implicit ctor, forwarder success/unresolved failure; pinned known APIs/all visible type IDs;
+  pack/ref/data containment, fresh deterministic outputs/no overwrite/write failure; invalid refs no output
+  directory, SDK10.0.300 rejection; three real CLI process regressions via public host, no private reflection.
+  Null/duplicate-ID defensive guards are source-reviewed, not injected executable coverage.
+- Final CLI twice emits byte-identical local evidence JSON (SHA256
+  fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee). Five negative checks return2:
+  existing output, malformed --fetch arity, runtime pack, contained output, legacy invalid runtime pack.
+  No output writes for rejected inputs, prior bytes preserved. See api-inventory-reviewed-*.log and
+  artifacts/api-inventory-reviewed-cli-exits.json (coordinator-observed recording, not independent witnessing).
+- Read-only metadata; no CLR reflection-loading/execution of reference DLLs, runtime/candidate/generator changes or
+  external fetching. Stable trusted files and lexical containment, not race-proof isolation/total-memory cap.
+  Validation/serialization precede CreateNew; no atomic/fsync recovery guarantee; partial new file possible
+  on write failure. Old parser-audit valid-invocation overwrite behavior is unchanged; use fresh paths there.
+- Existing Stream/decoded-name reports rerun byte-identical M14:7755 rows, perbuffer1706matches/1E13mismatch/
+  11policy/867skips. Production1398/320/867/0 and seed736errors/12warnings/9hidden remain expected exit1,
+  JSON unchanged M14. No new optional-config, performance/canonical/diagnostic/fuzz/AOT/full API-parity gate.
+- [API data](evidence/json-api-inventory-net10.json); [source/test/artifact evidence](evidence/api-inventory-summary.json).
+  Post-gate recording is not renewed runtime verification. Overall goal/issue#1 mapping, E13/content AND
+  attribute/default representation, full PE/standalone, API/generation/adapters/tokens/names/optimization/AOT/
+  adoption remain open. No commit/push/issue mutation/closure/deployment/hosted execution/spending.
+
+## Historical local checkpoint17: parsed PE/standalone metadata (#7)
+
+- Verified/preserved M13 ZIP SHA2562094d5f5204d15cade146f92e1e10c7c91ab630f7b2720e164b7b856398fafa3:
+  CRC/37 selected source hashes/embedded summary. Existing production bridge untouched; HEAD5d590e8.
+- Three internal candidate CS files change: readonly DtdModel.HasParameterEntityReferences required
+  constructor argument, scanner flag after successful PE admission and shared publication, no-subset false;
+  nullable CandidateXmlReader.Standalone assigned after full declaration/encoding checks. No list, trace,
+  rescan, namespace/parser/input/consuming policy change. Model data survives EOF/later error/Close like Dtd,
+  not a successful-document certificate; prior Dtd publication before DOCTYPE closing '>' is unchanged.
+- Read-only design/source/security/acceptance review approved. Before execution: reviewer corrected new
+  fixture's terminal Read expectation to -1 (not InvalidOperationException); Rider CS0051 exposed two
+  public-theory internal-enum signatures, corrected to constant names and local Enum.Parse. Re-reviewed;
+  no functional gate failed. Normative XML4.1/5.1 checked directly; inaccurate researcher paraphrases not used.
+- Focused53passed/0failed/skipped, exit0: artifacts/test-results/dtd-policy-metadata-affected.trx and
+  artifacts/dtd-policy-metadata-affected-tests.log. Final full opt-in gate **1352passed/0failed/skipped**,
+  exit0: artifacts/test-results/dtd-policy-metadata-final.trx and artifacts/dtd-policy-metadata-final-tests.log.
+  All1299 prior IDs retained,53 added/0 retired;1197 candidate-side cases. Inner source/buffer/context loops
+  are not extra xUnit cases. Separate Release solution build **0warnings/errors**, exit0:
+  artifacts/dtd-policy-metadata-build.log.
+- Checks: unused/external declarations vs admitted empty/repeated/nested PEs; percent-looking comments/PI/
+  IDs/defaults/replacement text; general expansion does not set flag; first binding and separate PE/general
+  keys; EOF and bracket publication, ReadAll projection (does not expose flag), failed publication null;
+  no-subset document fallback; both input paths, refills1/2/7/64, metadata-query source/budget/location/cursor
+  stability and ownership; normalized PE defaults; explicit standalone omitted/yes/no, quotes/encoding,
+  malformed/order/placement/truncation and encoding-failure atomicity; committed data retained after errors,
+  source exception identity, exact/one-short shared quotas. Existing external/recursion/depth/reentry gates reran.
+- Missing general entities in content AND explicit attributes/defaults remain strict for absent/yes/no
+  standalone; missing/external PEs still terminate. No unresolved-reference representation, default erasure,
+  unread-PE continuation, standalone validity enforcement or E13 fix. Explicit standalone is not inferred.
+- Stream/decoded-name reports reran byte-identical M13:7755rows/all2585 IDs×1/7/64; perbuffer1706matches/
+  1E13 mismatch/11external-policy/867skips,0unsupported/harness/unexpected;313 nameIDs retain939Stream and
+  939decoded accepts. E55 prior diagnostic case passes. Optional config probes not newly rerun.
+- Production1398pass/320mismatch/867notrun/0harness, seed736errors/12warnings/9hidden still expected exit1,
+  new JSON identical M13. No benchmark/canonical/diagnostic/fuzz/AOT or general API/DOM/adoption gate.
+- [Evidence/source/artifact hashes](evidence/dtd-policy-metadata-summary.json). Documentation/provenance/
+  evidence/archive recording after the behavioral gate is not renewed runtime verification. Overall goal
+  incomplete; no commit/push/GitHub mutation/closure/deployment/hosted execution/spending.
+
+## Historical local checkpoint16: public namespace/default metadata bridge (#7)
+
+- Verified/preserved M12 archive SHA256 d16dbd7a302e81dc3b4df2d408a0353a6bb86ad2fb58056dd4ed74bdb061bc55,
+  CRC/33 source hashes/embedded summary. Saved three production inputs before editing in
+  artifacts/reader-namespace-bridge-production-baseline.zip (manifest included). HEAD5d590e8 unchanged.
+- Production wrapper now forwards IXmlNamespaceResolver and IsDefault. Two factory XML summaries updated;
+  no factory/settings/consuming code, dependency, candidate source or tools change. Both constructor callers
+  remain native. No candidate adoption, external-resource authorization or new cache/shared state.
+- Independent design/source/security/acceptance reviews approved. Initial focused gate27passed/2failed:
+  document quota native initialization throws before wrapper creation. Preserved initial source, TRX/log.
+  Corrected only those two new fixtures to assert same XML/quota32/AllowDtd=true at the factory, compare
+  exact native error and check input ownership/options freezing. Affected quota-fix2passed, exit0.
+- First full gate1299passed/0failed/skipped and separate build0warnings/errors. Review subsequently flagged
+  no-read counters without positive baselines. Added those assertions and reran both gates under fresh names:
+  artifacts/test-results/reader-namespace-bridge-final-reviewed.trx, corresponding *-tests.log and
+  artifacts/reader-namespace-bridge-reviewed-build.log. **1299passed/0failed/skipped**, exit0; **0warnings/
+  errors**, exit0. All1270 M12 testIds retained,29 added/0 retired;1144 candidate-side cases unchanged.
+  Within new draft only:27 IDs retained, two failed rows replaced. Scope/lookup loops are not extra cases.
+- Tests exercise both factories; attribute/value/end/initial/EOF/close scopes; default undeclaration/aliases/
+  shadowing; detached mutable snapshots; normalized DTD namespace binding and default-flag true/value-text
+  false; QName conversion/unresolved prefix; native and wrapper error metadata; terminal reads/ownership;
+  depth/entity/document quotas, reserved xmlns and external denial. Array-read counters are established
+  positive and unchanged by queries, supporting that native synchronous path—not exhaustive I/O coverage.
+- Unsupported-inner fallback throws NotSupportedException; reviewed, not directly tested (not injectable
+  through current public factories). No friend assembly/private reflection/public constructor added for it.
+  Production post-error metadata intentionally forwards native context rather than candidate cleanup.
+  No same-reader concurrency/reentry/full API/DOM/unused-inherited-prefix converter parity claim.
+- Stream/decoded-name reports reran byte-identical M12.7755 rows/all2585 IDs×buffers1/7/64: perbuffer1706
+  matches/1E13 mismatch/11external-policy/867skips,0unsupported/harness/unexpected.313 nameIDs retain939
+  Stream/939decoded accepts; prior E55 case passed. Optional configuration probes not newly rerun.
+- Production1398pass/320mismatch/867notrun/0harness and seed736errors/12warnings/9hidden still expected
+  exit1; newly emitted JSON reports byte-identical M12. No performance/canonical/diagnostic/fuzz/AOT gate.
+- Remaining: E13 unresolved references in content AND attributes/defaults, PE/unread-PE/standalone semantics,
+  coordinated names/full API/DOM/converters/generation/adapters/UTF8-token/performance/AOT/adoption. Overall
+  goal incomplete; no commit/push/GitHub mutation/closure/deployment/hosted execution/spending.
+- [Evidence/source/artifact hashes](evidence/reader-namespace-bridge-summary.json). Final claims/archive
+  recording is documentation/evidence-only, not renewed runtime verification.
+
+## Historical local checkpoint15: namespace resolver API (#7)
+
+- Preserved/verified M11 ZIP's32 source/provenance hashes, embedded summary, CRC and SHA256
+  bccb89602a2ef4060de61b5e68f03e88e8d335c0a79073d1ecd3c011de94970e. HEAD5d590e8 unchanged.
+- Only CandidateXmlReader.Navigation.cs changed behavior: IXmlNamespaceResolver and two existing-
+  XmlNamespaceManager delegates. Existing LookupNamespace is the implicit forward member. No added
+  state/cache/parser/dependency/production wiring/resource resolution or change to external-access policy.
+- Source/security and pre-execution acceptance reviews found no source defect. Initial focused run:
+  **31 passed/1 failed/0 skipped**. Incorrect new subtree assertion expected unused inherited p on
+  root sub; the first candidate assertion prevented native comparison. Evidence preserved in
+  artifacts/test-results/candidate-namespace-resolver-affected.trx and matching *-tests.log.
+- Read-only framework inspection showed XmlSubtreeReader owns a reconstructed namespace manager.
+  Native-first and candidate-second traces then confirmed the same input yields root p=null/q=inner,
+  child p=outer/q=inner, and correct parent scope after disposal. Fixed the test, not the parser, with
+  both complete traces emitted BEFORE assertions and explicit drain+early-close paths. Affected fix
+  **2 passed/0 failed/skipped**, exit0: candidate-namespace-resolver-subtree-fix.trx/log. Saved TRX
+  includes reader types, all three scopes and both lookup directions at every stage.
+- Final full opt-in gate **1270 passed,0 failed/skipped**, all1237 prior testIds retained,33 added/0
+  retired;1144 candidate-side cases. New namespace class has33 passing cases. Within the first new
+  fixture draft,31 passing IDs retained and one failed fact replaced by two theory rows (not retiring
+  any M11 case). Separate Release build **0 warnings/errors**, exit0. artifacts/test-results/
+  candidate-namespace-resolver-final.trx, candidate-namespace-resolver-final-tests.log and
+  candidate-namespace-resolver-build.log. Inner buffers/scopes/transitions are not extra xUnit cases.
+- Coverage: native scope/alias/shadow/undeclaration traces at1/2/7/64 incl attributes/value Text and
+  empty/end nodes; fresh mutable snapshots immune to Clear/edit attacks and surviving navigation/close;
+  enum/reverse lookup edges including null through native manager delegation, existing forward null
+  guard; normalized DTD-default namespace binding on TextReader/Stream; cached xmlns-attribute trimming
+  without rebind/chunk cursor consumption; inherited QName conversion; framework subtree native trace;
+  four candidate-only Fifth Edition prefixes; no source/budget/location/held-entity-frame effects on
+  TextReader/one-byte Stream; intentional cleared fault/Close context and caller ownership.
+- Native post-fault/Close behavior is NOT the oracle for candidate cleanup. Delegate results use BCL
+  semantics; existing invalid-null forward lookup remains candidate validation. Unicode samples are
+  not whole-library/native DOM/helper name support. Source inspections are not behavioral proof.
+- During independent investigation, local ILSpy emitted an update-check notice; the reviewer could
+  not certify whether that invocation made a network request. No repeat invocation was made. Actual
+  native traces provide separate runtime evidence; no fetched framework code or parser retry was used.
+- Existing Stream and decoded-name reports reran byte-identical M11:7755 rows/all2585 IDs×1/7/64;
+  perbuffer1706match/1E13mismatch/11external-policy/867skip,0unsupported/harness/unexpected.313 triaged
+  nameIDs retain939Stream and939decoded accepts. E55's prior optional diagnostic also passes. No new
+  optional configuration behavior/probes; M10 configuration evidence remains historical, not rerun here.
+- Production1398/320/867/0 and original seed736errors/12warnings/9hidden still exit1, reports identical
+  M11/original as applicable: artifacts/conformance-candidate-namespace-resolver.* and parser-audit-
+  candidate-namespace-resolver.*. Corpus inputs/expectations, src/tools and dependency graph unchanged.
+- Overall goal remains incomplete: E13 unresolved references in content AND attributes/defaults;
+  full PE/unread-PE/standalone policy; remaining API/DOM/converter/generation/adapters/UTF8-token work,
+  coordinated names, canonical/diagnostic/fuzz/performance/AOT/production-adoption gates remain open.
+  Local evidence/source hashes: evidence/candidate-namespace-resolver-summary.json. No commits/pushes,
+  GitHub/issue mutations, deployment, hosted execution or spending.
+
+## Historical local checkpoint14: cached synchronous ReadValueChunk (#7)
+
+- Before edits, preserved/verified M10 ZIP's30 source/provenance hashes, embedded summary and CRC;
+  SHA2560bba31a12069876807556351e0e8aefa2bedf798e915e3242070e859c9874a0a. HEAD5d590e8 unchanged.
+- New synchronous ReadValueChunk and CanReadValueChunk in the internal nonpackable/test-only reader.
+  Values remain fully materialized; a source ponytail comment names incremental scanning as the upgrade
+  path for lower peak memory. No performance, zero-copy, async or segmented-input claim.
+- Cursor copies cached UTF16 without returning a trailing high surrogate. Value getter normalizes the
+  current backing record to its unread suffix; parent attribute remains independent of value Text.
+  Native argument precedence/bounds, failed/successful navigation, ReadAttributeValue false/true effects,
+  offset reset on Read/fault/close, and fixed capability behavior are covered. ValueChunkCapacity is a
+  distinct fatal API capacity code, not a claim that the otherwise valid XML is malformed. Common
+  FaultReader preserves the prior Read catch cleanup and caller ownership.
+- Read-only pinned-source contract research, correctness/security review and final pre-execution
+  acceptance review found no actionable source defect. Coordinator fixed worker fixture errors before
+  execution: DTD-enabled helper, initial Element selection for attributes, real xml:space whitespace,
+  non-value argument assertion before Text, derived XmlException assertion, whole cached attribute
+  after ReadAttributeValue success. Added the omitted cursor/argument/security cases before the gate.
+- Focused **52 passed,0 failed/skipped**; full opt-in suite **1237 passed,0 failed/skipped**, all1185
+  prior testIds retained,52 added/0 retired: CandidateValueChunkTests44, security8.1111 candidate-side
+  cases. Separate Release build **0 warnings/errors**, exit0. No functional gate failed this milestone.
+  artifacts/test-results/candidate-value-chunks-{affected,final}.trx; matching *-tests.log and
+  artifacts/candidate-value-chunks-build.log. Counts do not include inner buffer/matrix iterations.
+- Native-differential coverage: cached value-bearing node kinds incl declaration/DOCTYPE/default and
+  entity-expanded attributes; UTF16 pair backoff and temporary writes beyond RETURNED count (within
+  requested range), count0/destination sentinels, null/count/index/non-value precedence and overflow,
+  Value/GetAttribute normalization, same/other/failed attribute selection, false ReadAttributeValue,
+  read-abandonment/ReadString/ReadContentAsString/Skip and a bounded subtree wrapper. Explicit native
+  Value materialization where needed limits claims to cached values, not partial-text reader internals.
+- Security8 cases run TextReader/one-byte UTF8 Stream at1/7/64 where applicable: unchanged source-read
+  counters/budgets/location and held entity frame during chunks, fatal pair-capacity cleanup/no later
+  reads/no disposal, and source callback reentry even when swallowed. Source exceptions/quota behavior
+  also retain all prior passing IDs. No external resource access or quota reset was introduced.
+- Full opt-in gate reran existing E55 diagnostic, Stream discovery and decoded-name probes. Reports
+  are byte-identical M10:7755 Stream rows/all2585IDs×1/7/64, perbuffer1706match/1E13mismatch/11external
+  policy/867skip;0unsupported/harness/unexpected. Name subset939Stream accepts and939decoded accepts
+  unchanged. Discovery xUnit success does NOT certify zero mismatches or convert skips/policy to passes.
+- Production1398/320/867/0 and original seed736errors/12warnings/9hidden still exit1. New reports/logs
+  artifacts/conformance-candidate-value-chunks.* and parser-audit-candidate-value-chunks.* match M10/
+  original applicable baselines. No src/tools wiring, corpus rewrite/expectation change or new dependencies.
+- Remaining: E13 unresolved references in content AND attributes/defaults; full PE/unread-PE/standalone
+  policy; real incremental value scanning/binary/async/segmented/token APIs; broader API/DOM/converter,
+  canonical/diagnostic/fuzz, coordinated names, performance/AOT and production adoption. Overall goal
+  remains incomplete. Evidence/source hashes: evidence/candidate-value-chunks-summary.json.
+  Work stays local/uncommitted/unpushed; no GitHub/issue changes, deployment, hosted run or spending.
+
+## Historical local checkpoint13: deferred EntityValue unparsed-reference diagnostics (#7)
+
+- Verified/preserved M9's29-source/provenance ZIP plus embedded summary (CRC/SHA256
+  331d7ce26c16c57575bd30b02431ab5439ffe00bfebb9c06a07e75449a823c58). HEAD5d590e8 remains unchanged;
+  local/uncommitted/unpushed, no GitHub/issue mutations, deployment, hosted execution or spending.
+- Added a flat recognized-reference ledger in InternalSubsetReader, checked at both model exits using
+  first general binding including forward targets/ignored duplicates/unused PE owners. Saved-location
+  ParserInput.Throw works at EOF without RequireActive/Peek, preserving error identity and terminal
+  cleanup. No expansion/IO/additional charging during publication; existing PushEntity is unchanged.
+  This diagnoses XML §4.4.9's error, NOT new mandatory WFC/validity enforcement. No replacement-text
+  rescan or graph, false rejection of CharRef-produced syntax, or E13 permissive workaround.
+- Source/security design review and post-implementation/acceptance review found no material source
+  finding. Partial worker tests contained invalid declaration-internal PE fixtures; coordinator rewrote
+  them before any execution and corrected a PE exact-budget fixture and armed syntax precedence.
+  Review of the late optional E55 case found column15 should be16; independently counted/fixed before
+  that case ran. A reviewer mislabeled the M8 archive as M9; explicitly rechecked actual M9 hashes and
+  corrected the record. These are pre-execution/review corrections, not failed functional gates.
+- Relevant test gate before optional E55 addition: **40 passed,0 failed/skipped**. After adding the
+  E55 check: **41 passed,0 failed/skipped**, with corpus enabled. Full opt-in suite **1185 passed,
+  0 failed/skipped**; all1144 prior testIds retained,41 added/0 retired.1059 candidate-side cases.
+  Separate Release solution build **0 warnings/errors**, exit0. No functional gate failed this milestone.
+  Logs: artifacts/entity-value-references-{affected,affected-final,final}-tests.log and
+  entity-value-references-build.log; TRX: artifacts/test-results/entity-value-references-{affected,
+  affected-final,final}.trx. Counts are xUnit cases, not inner buffer/matrix/PE/reference iterations.
+- New DtdEntityValueReferenceTests covers both model paths/ReadAll projection, direct+forward+duplicate
+  references and owners,3x3 first target kinds, general/PE keys, CharRef/PE pass distinctions, untouched
+  non-EntityValue contexts and unused cycles, all predefined references/legal declarations, first bad
+  reference after a missing reference, CRLF saved location, first PE invocation after pop, TextReader/
+  one-byte Stream terminal ownership/no later reads/no Dtd/DOCTYPE publication, exact and one-under
+  physical+PE budgets, source IOException identity, syntax precedence and10,000 unexpanded references.
+- Original E55 is a distinct optional test, not a change to its TYPE=error catalog expectation or to
+  shared selection. Confined path, exactly174 pinned source bytes plus at most one excess-byte probe;
+  SHA25639d1a22f07a8cb4557b9687edcc71347f6aa1ad482bc2e11be2cd0c1d9ceed29. Original bytes parse via
+  Stream at1/7/64 and fail at3:16 before DTD publication. No vendored corpus byte copies.
+- Separate --no-build optional E55 probes: env unset=>one skip,exit0; supplied invalid root=>one
+  expected failure,exit1. artifacts/test-results/entity-value-references-{unset,invalid-root}.trx and
+  matching logs, not another full-suite pass/failure.
+- Existing Stream discovery reran unchanged7755 rows/all2585IDs at1/7/64: perbuffer1706matches/1E13
+  mismatch/11ExternalResource-policy/867catalogskip; totals5118/3/33/2601,0unsupported/harness/unexpected.
+  All source SHA/category/expectation/Actual/Status tuples unchanged from M9. E55 remains among skipped
+  error cases in this common profile. A successful discovery accounting xUnit is NOT zero-mismatch proof.
+  All313 triaged nameIDs/939Stream accepts remain; separate decoded probe939 accepts remains too.
+- Production1398/320/867/0 and original seed736errors/12warnings/9hidden still exit1, reports identical
+  to M9/original. Retained JSON/logs: artifacts/conformance-entity-value-references.* and
+  parser-audit-entity-value-references.*. No src/tools wiring or dependency changes.
+- Remaining: E13 unresolved-reference content/attribute/default representation, full PE/unread-PE/
+  standalone policy, unrestricted/canonical/diagnostic/fuzz/fullAPI/DOM/converter/adoption/performance/
+  AOT and coordinated writer/helper/contract/generator name work. The overall goal remains incomplete.
+  Evidence: evidence/entity-value-references-summary.json. Editor inspections are not behavioral proof.
+
+## Historical local checkpoint12: bounded Stream corpus discovery and structured DTD errors (#7)
+
+- Preserved HEAD5d590e8 and verified M8's27-source ZIP/embedded summary/CRC/hash before editing.
+  Work remains local/uncommitted/unpushed, without GitHub mutations, hosted runs, deployment or spending.
+- Full opt-in xUnit gate **1144 passed,0 failed,0 skipped**;1018 candidate-side cases. All1116 prior
+  testIds retained,28 added/none retired:20 CandidateSubsetGrammarTests and8 CandidateStreamCorpusTests
+  (seven always-on physical-boundary checks and one optional discovery/accounting case).
+- Initial targeted accounting run **8 passed**; it exposed real corpus outcomes, not a failed xUnit gate.
+  After the grammar fix, affected Probe+SubsetGrammar+Document run **281 passed**; full1144 passed;
+  separate Release solution build **0 warnings/errors**. Retained under artifacts/: test-results/
+  candidate-corpus-discovery.trx, candidate-corpus-affected.trx, candidate-corpus-final.trx,
+  corresponding *-tests.log files and candidate-corpus-build.log. No functional gate failed this milestone.
+- Final bounded Stream discovery:2585 IDs×buffers1/7/64=7755 rows.867 catalog skips per buffer are not
+  attempted;1718 selected originals are parsed per buffer. Per-buffer1706 matches/1 mismatch/11 policy/
+  867 skips, with0 unsupported/harness/unexpected errors; totals5118 matches/3 mismatch/33 policy/
+  2601 skips. This ONE xUnit discovery test checks accounting and buffer consistency, NOT zero mismatch.
+  Reports are unique CreateNew files, saved before final assertions and linked in the TRX/summary.
+- Matches:594 valid accepts,172 validity-only invalid accepts,940 not-wf rejects per buffer. Remaining
+  E13 invalid-case mismatch rejects an undeclared general entity after an internal PE reference.
+  No empty expansion, special-case expected failure list or permissive fallback was introduced.
+- Before fix:1689 matches/17 unsupported/one mismatch/11 policy/867 skips per buffer. Coordinator and
+  reviewer matched/read all17 source files. XML[28b]/[29] establish invalid tokens/keywords and forbidden
+  internal conditional sections, not missing grammar features. Changed three shared guards to
+  MalformedSubset and removed dead Unsupported method; preserved TruncatedToken for legal prefix EOF.
+  All51 changed runs now genuinely reject not-wf; source SHA/category/expectation tuples unchanged.
+- Added fresh minimal grammar fixtures, not vendored corpus bytes: standalone and direct/internal-PE
+  Stream document failures across buffers1/2/7/64; prefix-EOF no-parent-read and all legal dispatches.
+  Existing malformed document tests now require ParserFailure instead of tolerating NotSupportedException.
+- Independent pre-execution review found P2: File.ReadAllBytes loaded/hashed before checking16MiB.
+  Fixed with one opened bounded snapshot stream, including manifest hashing; ≤limit+1 bytes consumed.
+  Max accepted snapshot backing/copy can each reach16MiB plus scratch/parser memory, not a16MiB total cap.
+  Coordinator fixed worker classification/report settings before execution: explicit pass/mismatch,
+  separate metadata32m/16m versus candidate16m/1m quotas, true parser exceptions never harness/negative
+  passes, RecursiveEntity is a WFC reject, and TRX links the report. Source/acceptance re-reviews approved.
+- Probe reuses pinned manifest, confined catalog resolver, explicit path overlay and unchanged shared
+  Selection.SkipReason. Cases receive original-byte MemoryStreams, not predecoded/reparsed text or
+  production/native retry. Each accepted snapshot is SHA256 hashed once. Catalog/includes/case bytes
+  require trusted stable files; root hash is not whole-corpus authentication or a race-proof sandbox.
+- All313 pre-existing name-triage IDs accept through actual Stream input (939 inner parses) within
+  discovery. The separate unchanged decoded-name probe also passed939 parses. These are not939 or7755
+  additional separately counted xUnit cases, canonical-output or diagnostic-reason certification.
+- Optional new discovery configuration probes separately ran with --no-build: unset=>0pass/0fail/1skip,
+  exit0; invalid root=>0pass/1expectedfail/0skip,exit1. artifacts/test-results/candidate-corpus-unset.trx,
+  candidate-corpus-invalid-root.trx and matching logs. Not another full-suite pass/failure.
+- Production1398/320/867/0 and seed736 errors/12 warnings/9 hidden remain exit1, reports byte-identical
+  to M8/original: artifacts/conformance-candidate-corpus.json and parser-audit-candidate-corpus.json.
+  Candidate versus production IDs:319 native mismatches now match;11 native negative passes instead
+  hit candidate external policy. No policy/skips converted to passes or general superiority claim.
+- Limits: E13/unresolved-reference representation, full PE/standalone semantics, unrestricted profiles,
+  full API/DOM/converter adoption, canonical/diagnostic/fuzz/performance/AOT and coordinated writer/
+  helper/contract/generator names remain open. Production is unwired and src/tools unchanged.
+  Evidence/source hashes: evidence/candidate-corpus-summary.json; editor diagnostics are not runtime proof.
+
+## Historical local checkpoint11: inert external/unparsed ENTITY metadata (#7)
+
+- Preserved dirty HEAD5d590e8 and verified all24 M7 scoped files against the corrected reviewed ZIP,
+  embedded summary and CRC before edits. No commits/pushes/GitHub updates/closure, hosted runs or spending.
+- Final opt-in xUnit gate **1116 passed,0 failed,0 skipped**;990 candidate cases. Added83 dedicated cases
+  (15 DtdExternalEntityModelTests,68 DtdExternalEntitySecurityTests), plus six converted same-input
+  expectations. Unique testId comparison:1027 retained,89 added,6 retired,net+83. All six original fixture
+  strings were checked byte-identical in the preserved M7 ZIP and current files, not just Git history.
+- First full gate **1114 passed/2 failed/0 skipped**. Both failures were SYSTEM/PUBLIC model fixtures
+  asserting reference denial on the root start Read after DOCTYPE. Fixed the cursor expectation with
+  explicit Element/r assertions, keeping the actual-reference ExternalResource assertion unchanged.
+  Independent review confirmed the fix; affected rerun **2 passed**, then full gate **1116 passed**.
+  Failed artifacts retained: artifacts/test-results/dtd-external.trx and dtd-external-tests.log.
+  Fix/final artifacts: test-results/dtd-external-cursor-fix.trx, dtd-external-cursor-fix-tests.log,
+  test-results/dtd-external-final.trx and dtd-external-final-tests.log, all under artifacts/.
+- Separate Release solution build **0 warnings/errors** after the passing full gate;
+  artifacts/dtd-external-build.log. Editor diagnostics were consulted, not behavioral proof.
+- Independent design/source/security/acceptance review approved declaration/authorization separation,
+  complete ignored-duplicate parsing, nullness guards, all predefined generals, and no new unread-PE
+  state. Fixed worker fixtures before execution: literal fragments cannot be positive IDs, attribute
+  assertions must precede EOF, and raw percent in a PE EntityValue must be CharRef-produced. Removed
+  fixture Replace calls; valid input is explicit. Independent focused review approved the PE quota fix.
+- SYSTEM/PUBLIC/general NDATA grammar, required whitespace, invalid public/XML characters, fragments,
+  malformed ignored duplicates and parent-frame token separation are checked. Literal reference text,
+  percent escapes/public spacing, source versus PE CharRef CR/CRLF and exact/excess quotas are preserved.
+- First-wins3×3 kind matrix, general/PE keys, nested/reused first-invocation origin, empty IDs and
+  read-only model are checked. A canonical native XmlDocument unparsed PUBLIC/notation fixture inspects
+  metadata only with zero GetEntity calls; no InnerText/ChildNodes expansion or candidate parser retry.
+- Twelve denial rows exercise content, explicit attributes, defaults, indirect entities and PE references
+  across decoded TextReader and one-byte UTF8 Stream input at buffers1/7/64. Unparsed=>MalformedSubset,
+  parsed external=>ExternalResource; terminal node/frame clearing, no further source reads, repeated
+  close and caller ownership are asserted. Direct synthetic definitions with nonempty Text and empty
+  IDs prove policy precedence over exhausted quotas/depth/recursion without frame/charge/invocation changes.
+- Default DTD prohibition/external-DOCTYPE denial regressions remain. Missing PE and standalone policies
+  are unchanged; accepting UNUSED external declarations does not grant resource access or skip a PE.
+- Existing optional decoded name corpus reran313 cases/939 accepts, with STX_XML5_CORPUS_ROOT set.
+  This is one xUnit case with939 inner parses, not Stream/full-corpus coverage. Final report linked in
+  evidence/dtd-external-summary.json. Production corpus1398/320/867/0 and original seed736 errors/
+  12 warnings/9 hidden remain exit1, reports byte-identical to M7/original; retained as
+  artifacts/conformance-dtd-external.json and parser-audit-dtd-external.json.
+- Research correction: coordinator located E13.xml via errata3e.xml, and directly checked XML§5.1.
+  A delegate's inaccurate normative paraphrases/search failure were not adopted. Unread-PE continuation
+  and E13 undeclared-general nonvalidating semantics remain future work, not completed by this slice.
+- Limits: EntityValue unparsed references are not diagnosed at declaration time; missing notation/
+  ENTITY-type membership/standalone validity are not validated. No external I/O, full API/DOM adoption,
+  candidate Stream/full W3C/canonical/diagnostic/fuzz, performance or AOT proof. No src/tools changes.
+  Source/provenance hashes and review evidence: evidence/dtd-external-summary.json.
+
+## Historical local checkpoint10: strict encoding-aware Stream input (#7)
+
+- Preserved the prior dirty worktree at5d590e8; verified M6's corrected21-source ZIP, every source hash,
+  embedded summary and CRC. No commits/pushes/GitHub mutations/closure, hosted runs, deployment or spending.
+- Full opt-in xUnit gate **1033 passed,0 failed,0 skipped**;907 candidate cases. Unique testId comparison:
+  all832 prior IDs retained,201 added,none retired (127 CandidateStreamEncodingTests,74 CandidateStreamInputTests).
+  Corpus environment STX_XML5_CORPUS_ROOT explicitly set; existing decoded-name probe passed313 cases/
+  939 inner parses again. It remains one xUnit test, not Stream-corpus coverage or939 separate tests.
+- Separate Release solution build **0 warnings/errors**, after the full passing behavioral gate.
+  Artifacts: artifacts/test-results/candidate-stream.trx, candidate-stream-tests.log, candidate-stream-build.log.
+- Independent preimplementation design review found that two preselection characters could straddle
+  '?>'; implemented one-scalar output/one-byte conversion before selection, even from the probe queue.
+  Source/security review approved strict decoding, callback checks and ownership. Corrected worker
+  expectations (undeclared UTF-8 is valid; traces include XML declarations). Acceptance review approved
+  early no-declaration selection before first text/non-PI markup/non-XML PI bodies. Editor xUnit2013
+  caught a collection-size assertion; corrected before execution. No behavioral gate failed.
+- Encoding matrix: fixed case-insensitive UTF8/UTF16LEBE/UTF32LEBE/Latin1/ASCII profile, generic UTF16
+  BOM requirement, explicit endian declarations, UTF32/UCS4 detected order and mandatory declaration,
+  BOM/signature contradictions and unsupported names/orders. Illegal/truncated UTF8, UTF16 and UTF32,
+  strict ASCII high bytes, partial signatures and one-time BOM removal are checked.
+- Header boundary test checks exact source-byte consumption through '?>' over12 alignments and byte
+  chunks1/2/7/4096 with character buffers1/2/64, followed by a Latin1 name. No payload is decoded/read
+  before encoding selection. Four first-node paths prove bulk decoding before large comment, DOCTYPE,
+  whitespace and non-XML PI bodies. Seven canonical ASCII-name profiles compare native event traces.
+- One-character requests preserve supplementary names/content. BOM bytes are excluded from UTF16
+  character accounting. Exact/excess document/entity quotas share source+PE+default+general expansion
+  accounting across five Unicode codecs; declaration origins remain intact. No quota reset/reparse.
+- Source failures retain identity, including a source-thrown DecoderFallbackException. Swallowed
+  read/navigation/close/ResolveEntity/input-dispose reentry on each probe read1–4 stops further source
+  I/O; header and normal-bulk callback paths are also checked. Terminal reads, node/frame clearing,
+  repeated close, no constructor I/O/properties/seek and caller ownership are checked.
+- Later test refinements strengthened the review's first-node coverage gap and added ASCII high-byte
+  and post-probe reentry checks before execution; final source/test/evidence review is recorded in
+  evidence/candidate-stream-summary.json. Editor diagnostics are not behavioral proof.
+- Production corpus **1398/320/867/0**,exit1; all2585 results JSON-identical to M6. Unchanged seed audit
+  **736 errors/12 warnings/9 hidden**,exit1; report JSON-identical to M6/original. Retained separately:
+  artifacts/conformance-candidate-stream.json and parser-audit-candidate-stream.json.
+- Limits: fixed codecs/aliases only, no transport-supplied encoding override, async/segmented/chunk/binary
+  APIs, byte quota/byte-offset diagnostics, full candidate Stream/W3C/canonical/diagnostic/fuzz profile,
+  general DOM/converter/production adoption or performance/AOT proof. Preselection's byte-at-a-time I/O
+  is an explicit performance ceiling; normal decoded payload uses bounded bulk reads. Remaining DTD
+  policy/standalone and coordinated writer/helper/contract/generator names are still open.
+
+## Historical local checkpoint9: Fifth Edition candidate names and targeted corpus (#7)
+
+- M5's18 current sources matched the preserved checkpoint before editing; all work remains local,
+  uncommitted/unpushed. No GitHub mutations/closure, hosted runs, deployment or spending.
+- Full opt-in xUnit gate **832 passed,0 failed,0 skipped**,706 candidate cases. Added83 name cases and
+  one corpus test;12 obsolete unsupported cases replaced/renamed with the same input bytes/strings.
+  TestId comparison:96 added,12 retired,net+84;736 prior IDs retained.
+- Separate Release solution build **0 warnings/errors** after the full passing test gate.
+- Independent source/security review approved scalar ranges and shared name lexer; acceptance review
+  approved boundaries, frame/error handling, UTF16 budgets, updated feature expectations and corpus
+  isolation. No functional gate failed and editor diagnostics had no errors.
+- Fixed coordinator findings in corpus-worker code before execution: nonvalidating invalid documents
+  must accept; set equality cannot depend on HashSet enumeration order; BOM auto-detection can select
+  permissive decoder fallback. Probe now uses explicit strict UTF8 over the observed BOM-free corpus.
+  A typed result record replaces serialize/reparse comparison of anonymous object rows.
+- Classifier oracle: all integers-1..0x110000 plus int.Min/Max, both predicates; table from exact XML
+  [4]/[4a], not XmlConvert or category tables. Sampled lexical starts/endpoints, continuation-only
+  characters and holes exercise refills1/2/7/64, including U+10000/U+EFFFF and allowed plane noncharacters.
+- Document/DTD coverage includes NCName/QName/Nmtoken colon distinctions, entities/general+PE references,
+  PIs, notations, ELEMENT/content model names, ATTLIST/default/namespace attributes. No normalization/
+  case folding; decomposed/composed names stay distinct. General literal XML character legality is
+  separate from name membership above U+EFFFF.
+- Runtime-built invalid UTF16 avoids theory payload corruption. High/low pair cannot join a parent
+  frame; low-surrogate refill source identity/swallowed callback reentry terminal state and exact/
+  excess UTF16 document/entity accounting are tested.
+- Targeted decoded W3C profile:313 unique triage IDs,301 valid+12 invalid;939 runs at buffers1/7/64,
+  all accept under unchanged nonvalidating expectations. This is ONE xUnit case with939 inner parses,
+  not939 separately counted tests. Selected file bytes are strict BOM-free UTF8;all313 have no XML
+  declaration. Candidate has no Stream/encoding support from this probe.
+- Catalog manifest SHA a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52 checked;
+  native reader is used only for trusted catalog metadata with confined local resolver. Case parsing
+  uses candidate exclusively. Root manifest does not authenticate all includes/case bytes; trusted stable
+  corpus required. Per-case SHA256 and outcomes retained in unique CreateNew report (summary links it).
+- Optional probe paths tested separately with --no-build: unset env=>0pass/0fail/1skip,exit0;
+  explicitly invalid root=>0pass/1expectedfail/0skip,exit1. These are NOT full-suite failures or passes.
+- Final independent claims review found P3: encoding inventory used filename-only globbing, not selected
+  case identity. Corrected312/1 to313/0 against every report source hash (312 unique contents/313 IDs).
+  Code/tests were unchanged; retained pre-correction archive and created a corrected reviewed checkpoint.
+  artifacts/test-results/candidate-names-unset.trx and candidate-names-invalid-root.trx plus matching logs.
+- Full gate artifacts: artifacts/test-results/candidate-names.trx, candidate-names-tests.log,
+  candidate-names-build.log; evidence/source hashes: evidence/candidate-names-summary.json.
+  Reproduce from repo: set STX_XML5_CORPUS_ROOT to corpus/w3c-20130923/xmlconf before dotnet test.
+- Production overlaid corpus **1398/320/867/0**,exit1,all2585 results JSON-identical to M5.
+  Unchanged seed audit **736 errors/12 warnings/9 hidden**,exit1,report identical to original.
+  artifacts/conformance-candidate-names.json and parser-audit-candidate-names.json.
+- Limits: targeted positive-name profile only (invalid means validity errors, not not-wf cases);
+  no full candidate W3C/canonical/diagnostic/differential-fuzz/performance/AOT gate. Strict DTD policy,
+  decoded synchronous input, native writer/DOM/helper/contract/generator name limitations and production
+  integration remain open. No src/tools changes. No whole-library Fifth Edition/API parity claim.
+
+## Historical local checkpoint8: shared-input decoded document reader (#7)
+
+- Preserved M4's14-source checkpoint/summary before extending; all current work remains local,
+  uncommitted/unpushed. No GitHub edits/closures, hosted runs, deployment or spending.
+- Final full xUnit gate **748 passed,0 failed,0 skipped**;266 new cases (253 document,13 navigation),
+  622 combined candidate cases. All482 prior M4 test IDs remain and pass.
+- Separate Release solution build **0 warnings/errors**, after the passing test gate.
+- Independent source/security review found/fixed whitespace references classified as Text, untrimmed
+  xml:space interpretation and trailing whitespace in declaration Value. Full1.digits version policy
+  intentionally follows XML Fifth Edition rather than native legacy prefix checks.
+- Acceptance review caught/fixed four new worker-test expectations before execution: attribute-value
+  depth, declaration trailing space, empty-element content cursor, Skip from root attribute. Editor
+  caught a test-model Record name collision; qualified Xunit.Record.Exception before execution.
+- First behavioral gate: **730 passed/15 failed**. Twelve native trace failures exposed default attribute
+  QuoteChar double quote instead of NUL: fixed source, unchanged trace expectations. Three invalid-
+  surrogate MemberData rows arrived as replacement characters; precise corruption boundary unproven.
+  Runtime-constructed integer-driven fixtures now reject high/low surrogates, FFFE/FFFF/control in both
+  text and attributes over buffers1/7/64. No replacement/fallback added to parser.
+- Re-review approved source/default quote and fixture-boundary fixes plus ResolveEntity reentry guard.
+  Failed evidence retained: artifacts/test-results/candidate-document.trx and candidate-document-tests.log.
+- Final evidence: artifacts/test-results/candidate-document-final.trx, candidate-document-final-tests.log,
+  candidate-document-build.log. Result-row comparison uses unique testId: two external-identifier
+  display names truncate identically. Initial name-keyed evidence script failed its count assertion;
+  corrected to testId, reconciled all748 rows/IDs instead of treating display names as unique.
+- Seventeen bounded native event/attribute fixtures×buffers1/2/7/64 cover DOCTYPE raw syntax/PE exclusion,
+  reference/markup entity expansion, literal delimiters, declaration quote/spacing, namespaces/defaults,
+  typed explicit values, whitespace/CDATA/comments/PI and CRLF versus CharRef CR handling.
+- Intentionally native-divergent literal/comment lone-CR DTD capture follows XML§2.11 normalization;
+  a separate test checks both captured subset and parsed value. Not a native parity claim.
+- Exact/excess cumulative source+PE+default+document entity budgets share one ParserInput without reset/
+  candidate-side reparse. Separate element/entity/model depths, recursion, incomplete-token/element
+  entity boundaries, one-character incremental refill, terminal read/ownership and swallowed reader/
+  navigation/Close/ResolveEntity callbacks are checked. Malformed/strict cases reject only structured
+  ParserFailure or explicit NotSupportedException, not arbitrary exceptions.
+- Navigation checks attribute/text/default/quote, atomization, XML context inheritance, namespace lookup,
+  inherited Skip/ReadSubtree/element-content helpers. Two bounded XDocument/XmlDocument load fixtures
+  pass; general DOM semantics are not established (native DOM may parse its own DTD).
+- Production overlaid W3C rerun **1398/320/867/0**, exit1, all2585 results JSON-identical to M4.
+  Unchanged seed audit **736 errors/12 warnings/9 hidden**, exit1, report JSON-identical to original.
+  artifacts/conformance-candidate-document.json and parser-audit-candidate-document.json.
+- Current hashes/summary: evidence/candidate-document-summary.json. No src/ or tools/ changes.
+- Limits: ASCII names, decoded synchronous TextReader only, strict missing-PE/external declaration policy,
+  no standalone validity, namespace-aware document reader not full API/diagnostic-position equivalence,
+  no Stream/BOM/encoding consistency, async/chunk/binary APIs, candidate W3C/fuzz/performance/AOT,
+  general converter/DOM integration or production wiring. All open project issues remain incomplete.
+
+## Historical local checkpoint7: ELEMENT/content models and NOTATION declarations (#7)
+
+- Existing local milestone3 work preserved; no commits/pushes/GitHub edits/closure performed or authorized.
+  Prior11 source hashes and milestone3 summary archived locally before editing them
+  (artifacts/dtd-model-source-checkpoint.zip).
+- Full xUnit gate: **482 passed,0 failed,0 skipped**;111 new DtdDeclarationTests and356 combined candidate
+  cases. Retired one obsolete ELEMENT-unsupported expectation; net+110 from checkpoint6.
+- Separate Release solution build: **0 warnings,0 errors** after tests.
+- Independent source/security review found invalid public-ID double quote acceptance. Removed the
+  exception and re-reviewed. Editor caught CS0165 (optional system-ID definite assignment); initialized
+  nullable metadata without introducing a success fallback. No behavioral gate failed this milestone.
+- Grammar coverage: all content kinds, token strings, nested/independent separators, occurrences,
+  valid zero-name starred PCDATA, malformed/ambiguous-prefix/name/quantifier cases, source/PE EOF.
+  Duplicate mixed names/nondeterminism/duplicate declaration validity are NOT validated.
+- Independent bounded content-group stack tests depth1/64/1024 exact/excess, default64 and invalid
+  configuration. Wide10,000-particle model tested without an AST. No performance benchmark claim.
+- NOTATION coverage: SYSTEM/PUBLIC-only/PUBLIC-plus-system, literal/no-expanded references, full
+  PubidChar punctuation, invalid TAB/double quote/non-ASCII/control values, source/PE EOL handling,
+  supplementary/split-surrogate boundaries, fragments, optional-ID whitespace, duplicate syntax.
+- Root/nested/reused PE origins, first-stored declaration metadata, read-only maps, terminal faults,
+  caller ownership and no parent-text completion are checked.
+- Added document exact/excess and eager PE entity-admission limits across root buffers1/2/7/64;
+  failed batches/replacements cannot produce a completed model.
+- Three native notation-metadata fixtures match nullable IDs and observe zero resolver calls;
+  seven native nonvalidating ELEMENT syntax fixtures pass. These are not whole-parser equivalence.
+- Production overlaid W3C rerun: **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1,
+  full report JSON-identical to checkpoint6. Original seed audit remains736 errors/12 warnings/9 hidden,
+  emission unsuccessful/exit1, report JSON-identical to original.
+- Artifacts: test-results/dtd-declarations.trx, dtd-declarations-tests.log, dtd-declarations-build.log,
+  conformance-dtd-declarations.json, parser-audit-dtd-declarations.json (under gitignored artifacts/).
+  Summary/source hashes: evidence/dtd-declarations-summary.json.
+- Limits: lexical ASCII names, token-form rather than validating AST, missing-PE strict profile,
+  unparsed/external entity declarations denied, no PUBLIC matching/collapse/resolution, full DTD policy,
+  DOCTYPE/document events/default injection/namespace binding/Stream decoding or production integration.
+  No candidate W3C/fuzz/performance/AOT certification. All open issues remain incomplete.
+
+## Historical local checkpoint6: DTD model/origin metadata/ATTLIST defaults (#7)
+
+- Uncommitted local work after5d590e8; no commit/push/issue edits/closure or hosted workflow authorized/performed.
+- Final full xUnit gate: **372 passed,0 failed,0 skipped**;95 new DtdModelTests and246 combined candidate
+  cases. One retired ATTLIST-unsupported expectation; net+94 cases.
+- Separate Release solution build: **0 warnings,0 errors**, after the passing test gate.
+- Independent source/security review found two material defects (unknown attribute type accepted as
+  enumeration, mutable enumerated-value lists). Both fixed and re-reviewed before acceptance tests.
+  Tokenized normalization uses linear GetChunks traversal, not indexed cross-chunk compaction.
+- Source/test review passed; initial behavioral gate then found **368 pass /1 fail**: a PE ending at
+  partial type CDA returned MalformedSubset instead of TruncatedToken. Fixed type/default keyword EOF
+  guards and added NOTA/#REQ/#FIX cases. Focused independent review found no remaining material defect;
+  final full rerun passed. Failed artifacts retained, not overwritten or counted as success.
+- Acceptance covers all attribute types/default kinds, nonvalidating validity-boundary behavior,
+  first declaration wins, immutable model/lists, ASCII QName/Nmtoken profile, root/nested/reused PE
+  provenance, source versus CharRef whitespace, large chunks and U+0020-only collapse.
+- Default expansion checks empty/nested/reused general entities, quotes, no cross-frame references/
+  surrogate completion, predefined declaration rules, literal versus reference-produced '<',
+  cycles, eager entity/document rejection, exact document/entity limits and entity-depth limits.
+- Four native default-attribute fixtures agree with model values. Native IsDefault is verified;
+  the candidate does not yet expose/inject defaults through document reader events.
+- Editor diagnostics consulted for changed core/attribute code and new tests: hints/info only,
+  not behavioral proof. No production source/tools changes.
+- Production overlaid corpus rerun: **1398 pass /320 mismatch /867 not-run /0 harness-error**, exit1,
+  full report JSON-identical to checkpoint5. Original unchanged seed still736 errors/12 warnings/9 hidden,
+  exit1, report JSON-identical to original. These expected failures remain unresolved.
+- Artifacts (gitignored): test-results/dtd-model.trx (first failed gate), dtd-model-tests.log,
+  test-results/dtd-model-final.trx, dtd-model-final-tests.log, dtd-model-build.log,
+  conformance-dtd-model.json and parser-audit-dtd-model.json.
+  Summary/source hashes: evidence/dtd-model-summary.json.
+- Limits: no ELEMENT/content-model or notation declarations, complete nonvalidating DTD policy,
+  standalone validity enforcement, document default injection/explicit-attribute normalization,
+  namespace binding, full reader/Stream decoder or production integration. No fuzz/performance/AOT claim.
+
+## Historical checkpoint5: EntityValue/PE rules and comment/PI callbacks
 
 - Full xUnit gate: **278 passed,0 failed,0 skipped**;152 candidate cases.
   Compared with checkpoint4,94 added cases and four obsolete unsupported expectations retired (net+90).

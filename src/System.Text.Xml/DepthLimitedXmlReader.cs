@@ -4,7 +4,7 @@ using System.Net;
 namespace System.Text.Xml;
 
 /// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
-internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : XmlReader, IXmlLineInfo
+internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
     private bool _failed;
 
@@ -44,6 +44,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
     public override bool EOF => inner.EOF;
     public override bool HasValue => inner.HasValue;
     public override bool IsEmptyElement => inner.IsEmptyElement;
+    public override bool IsDefault => inner.IsDefault;
     public override string LocalName => inner.LocalName;
     public override string NamespaceURI => inner.NamespaceURI;
     public override XmlNameTable NameTable => inner.NameTable;
@@ -59,6 +60,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
     public override string? GetAttribute(string name, string? namespaceURI) => inner.GetAttribute(name, namespaceURI);
     public override string GetAttribute(int i) => inner.GetAttribute(i);
     public override string? LookupNamespace(string prefix) => inner.LookupNamespace(prefix);
+    private IXmlNamespaceResolver NamespaceResolver => inner as IXmlNamespaceResolver
+        ?? throw new NotSupportedException("The underlying reader does not expose namespace scope information.");
+    IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope) => NamespaceResolver.GetNamespacesInScope(scope);
+    string? IXmlNamespaceResolver.LookupPrefix(string namespaceName) => NamespaceResolver.LookupPrefix(namespaceName);
     public override bool MoveToAttribute(string name) => inner.MoveToAttribute(name);
     public override bool MoveToAttribute(string name, string? ns) => inner.MoveToAttribute(name, ns);
     public override bool MoveToElement() => inner.MoveToElement();

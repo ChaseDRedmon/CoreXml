@@ -1,0 +1,236 @@
+using System.Text;
+using System.Text.Xml.Experimental.Reader;
+using System.Xml;
+using Xunit;
+using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
+
+namespace SystemTextXml.Tests;
+
+public sealed class DtdPolicyMetadataTests
+{
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("<!ENTITY % p ''>", false)]
+    [InlineData("<!ENTITY % p SYSTEM 'file:///never-open'>", false)]
+    [InlineData("<!ENTITY % p ''>%p;", true)]
+    [InlineData("<!ENTITY % p ' '>%p;%p;", true)]
+    [InlineData("<!ENTITY % p ''><!ENTITY % q '&#37;p;'>%q;", true)]
+    [InlineData("<!ENTITY % p ''><!ENTITY % q '&#37;p;'>", false)]
+    [InlineData("<!ENTITY % p ''><!ENTITY % q '&#38;#37;p;'>", false)]
+    [InlineData("<!ENTITY % p ''><!--%p;--><?pi %p;?>", false)]
+    [InlineData("<!NOTATION n SYSTEM '%missing;'><!NOTATION m PUBLIC '%missing;'>", false)]
+    [InlineData("<!ENTITY e SYSTEM '%missing;'><!ENTITY f PUBLIC '%missing;' '%other;'>", false)]
+    [InlineData("<!ATTLIST r a CDATA '%missing;'>", false)]
+    [InlineData("<!ENTITY e '&#37;missing;'><!ATTLIST r a CDATA '&e;'>", false)]
+    [InlineData("<!ENTITY % p ''><!ENTITY % p SYSTEM 'file:///never-open'>%p;", true)]
+    [InlineData("<!ENTITY p 'general'><!ENTITY % p ''>%p;", true)]
+    public void Only_admitted_subset_PE_references_set_the_model_flag(string subset, bool expected)
+    {
+        foreach (int buffer in new[] { 1, 2, 7, 64 })
+        {
+            using var source = new RecordingReader(subset, 1);
+            using var input = new ParserInput(source, bufferSize: buffer);
+            var model = new InternalSubsetReader(input).ReadModel();
+            Assert.Equal(expected, model.HasParameterEntityReferences);
+            Assert.Equal(ParserInputState.EndOfInput, input.State);
+            input.Dispose(); Assert.False(source.IsDisposed);
+        }
+    }
+
+    [Fact]
+    public void Matching_bracket_publication_and_ReadAll_projection_keep_existing_boundaries()
+    {
+        const string subset = "<!ENTITY % p '<!ENTITY e \"ok\">'>%p;";
+        using var source = new StringReader(subset + "]tail");
+        using var input = new ParserInput(source, bufferSize: 1);
+        var scanner = new InternalSubsetReader(input);
+        var model = scanner.ReadModel(stopAtEndBracket: true);
+        Assert.True(model.HasParameterEntityReferences); Assert.Equal(']', input.Peek());
+        Assert.Equal("ok", model.Entities[("e", false)].Text);
+        Assert.True(model.Entities[("e", false)].Origin!.Value.IsFromParameterEntity);
+        Assert.Throws<InvalidOperationException>(() => scanner.ReadModel());
+        using var other = new ParserInput(new StringReader(subset), bufferSize: 1);
+        var projected = new InternalSubsetReader(other).ReadAll();
+        Assert.Equal("ok", projected[("e", false)].Text);
+        Assert.Equal(ParserInputState.EndOfInput, other.State);
+    }
+
+    [Theory]
+    [InlineData("%missing;", nameof(ParserErrorCode.MalformedSubset))]
+    [InlineData("<!ENTITY % p SYSTEM ''>%p;", nameof(ParserErrorCode.ExternalResource))]
+    [InlineData("<!ENTITY % p SYSTEM ''><!ENTITY % p ''>%p;", nameof(ParserErrorCode.ExternalResource))]
+    [InlineData("<!ENTITY % p '&#37;p;'>%p;", nameof(ParserErrorCode.RecursiveEntity))]
+    [InlineData("<!ENTITY % p '  '>%p;", nameof(ParserErrorCode.EntityLimit))]
+    [InlineData("<!ENTITY % p ''>%p;<!ENTITY e '&u;'><!ENTITY u SYSTEM '' NDATA n>", nameof(ParserErrorCode.MalformedSubset))]
+    public void Failed_reference_or_publication_never_returns_a_partial_model(string subset, string codeName)
+    {
+        var code = Enum.Parse<ParserErrorCode>(codeName);
+        using var source = new RecordingReader(subset, 1);
+        using var input = new ParserInput(source, entityLimit: code == ParserErrorCode.EntityLimit ? 1 : 1024, bufferSize: 1);
+        DtdModel? model = null;
+        var error = Assert.Throws<ParserFailure>(() => model = new InternalSubsetReader(input).ReadModel());
+        Assert.Equal(code, error.Code); Assert.Null(model); Assert.Equal(ParserInputState.Error, input.State);
+        int calls = source.Requests.Count;
+        Assert.Equal(-1, input.Read());
+        Assert.Equal(calls, source.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Published_metadata_is_a_read_only_snapshot_with_no_budget_or_cursor_effects(bool bytes)
+    {
+        const string xml = "<?xml version='1.0' standalone='no'?><!DOCTYPE r [<!ENTITY % p '<!ATTLIST r a NMTOKENS \" x  y \">'>%p;]><r/>";
+        using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
+        using var reader = bytes ? new CandidateXmlReader(stream, allowDtd: true, bufferSize: 1) : new CandidateXmlReader(text, allowDtd: true, bufferSize: 1);
+        Assert.Null(reader.Standalone); Assert.Null(reader.Dtd);
+        Assert.True(reader.Read()); Assert.False(reader.Standalone);
+        Assert.True(reader.Read()); var model = Assert.IsType<DtdModel>(reader.Dtd); Assert.True(model.HasParameterEntityReferences);
+        var before = (reader.Input.Location, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters, reader.NodeType, reader.Value);
+        int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
+        for (int i = 0; i < 10; i++) { Assert.False(reader.Standalone); Assert.True(reader.Dtd!.HasParameterEntityReferences); }
+        Assert.Equal(before, (reader.Input.Location, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters, reader.NodeType, reader.Value));
+        Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
+        Assert.True(reader.Read()); Assert.Equal("x y", reader.GetAttribute("a"));
+        Assert.False(reader.Read()); Assert.Same(model, reader.Dtd);
+        reader.Close(); reader.Close(); Assert.Same(model, reader.Dtd); Assert.True(model.HasParameterEntityReferences); Assert.False(reader.Standalone);
+        Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
+    }
+
+    [Theory]
+    [InlineData("<r/>", null)]
+    [InlineData("<?xml version='1.0'?><r/>", null)]
+    [InlineData("<?xml version='1.0' encoding='utf-8'?><r/>", null)]
+    [InlineData("<?xml version='1.0' standalone='yes'?><r/>", true)]
+    [InlineData("<?xml version=\"1.0\" standalone=\"no\"?><r/>", false)]
+    [InlineData("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><r/>", true)]
+    public void Explicit_standalone_is_committed_once_and_retained_after_EOF_and_close(string xml, bool? expected)
+    {
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 2, 7, 64 })
+        {
+            using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
+            using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: buffer) : new CandidateXmlReader(text, bufferSize: buffer);
+            Assert.Null(reader.Standalone);
+            Assert.True(reader.Read()); Assert.Equal(expected, reader.Standalone);
+            while (reader.Read()) Assert.Equal(expected, reader.Standalone);
+            Assert.Equal(expected, reader.Standalone); Assert.Null(reader.Dtd);
+            reader.Close(); reader.Close(); Assert.Equal(expected, reader.Standalone);
+            Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Theory]
+    [InlineData("<?xml version='1.0' standalone='yes'")]
+    [InlineData("<?xml version='1.0' standalone='maybe'?><r/>")]
+    [InlineData("<?xml version='1.0' standalone='YES'?><r/>")]
+    [InlineData("<?xml version='1.0' standalone='yes' standalone='no'?><r/>")]
+    [InlineData("<?xml version='1.0' standalone='yes' encoding='utf-8'?><r/>")]
+    [InlineData("<?xml standalone='yes' version='1.0'?><r/>")]
+    [InlineData(" <?xml version='1.0' standalone='yes'?><r/>")]
+    [InlineData("<?xml version='2.0' standalone='yes'?><r/>")]
+    [InlineData("<?xml version='1.0' encoding='1bad' standalone='yes'?><r/>")]
+    public void Malformed_or_misplaced_declaration_does_not_commit_standalone(string xml)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
+            using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1) : new CandidateXmlReader(text, bufferSize: 1);
+            Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Null(reader.Standalone);
+            Assert.Equal(ReadState.Error, reader.ReadState); int calls = bytes ? stream.Calls : text.Requests.Count;
+            Assert.False(reader.Read()); Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
+            reader.Close(); Assert.Null(reader.Standalone); Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Theory]
+    [InlineData("x-not-supported", false, nameof(ParserErrorCode.UnsupportedEncoding))]
+    [InlineData("utf-16", false, nameof(ParserErrorCode.InvalidEncoding))]
+    [InlineData("iso-8859-1", true, nameof(ParserErrorCode.InvalidEncoding))]
+    public void Stream_encoding_selection_must_succeed_before_standalone_commit(string encoding, bool bom, string codeName)
+    {
+        var code = Enum.Parse<ParserErrorCode>(codeName);
+        string xml = "<?xml version='1.0' encoding='" + encoding + "' standalone='yes'?><r/>";
+        byte[] data = Encoding.UTF8.GetBytes(xml);
+        if (bom) data = Encoding.UTF8.Preamble.ToArray().Concat(data).ToArray();
+        using var stream = new OneByteStream(data); using var reader = new CandidateXmlReader(stream, bufferSize: 1);
+        var error = Assert.Throws<ParserFailure>(() => reader.Read()); Assert.Equal(code, error.Code); Assert.Null(reader.Standalone);
+        Assert.Equal(ReadState.Error, reader.ReadState); int calls = stream.Calls; Assert.False(reader.Read()); Assert.Equal(calls, stream.Calls);
+        reader.Close(); Assert.False(stream.IsDisposed);
+        using var text = new StringReader(xml); using var decoded = new CandidateXmlReader(text, bufferSize: 1);
+        Assert.True(decoded.Read()); Assert.True(decoded.Standalone); // TextReader encoding metadata is syntax-only.
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Committed_metadata_describes_parsed_parts_not_a_successful_document(bool completeDoctype)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p ''>%p;]" + (completeDoctype ? "><r></wrong>" : "");
+        using var text = new RecordingReader(xml, 1); using var reader = new CandidateXmlReader(text, allowDtd: true, bufferSize: 1);
+        Assert.True(reader.Read()); Assert.True(reader.Standalone);
+        Assert.Throws<ParserFailure>(() => Drain(reader));
+        Assert.True(reader.Standalone); var model = Assert.IsType<DtdModel>(reader.Dtd); Assert.True(model.HasParameterEntityReferences);
+        Assert.Equal(ReadState.Error, reader.ReadState); reader.Close(); Assert.Same(model, reader.Dtd); Assert.True(reader.Standalone);
+    }
+
+    [Theory]
+    [InlineData("<!DOCTYPE r><r/>", false)]
+    [InlineData("<!DOCTYPE r []><r/>", false)]
+    [InlineData("<!DOCTYPE r [<!ENTITY % p ''>]><r/>", false)]
+    [InlineData("<!DOCTYPE r [<!ENTITY % p ''>%p;]><r>%p;</r>", true)]
+    public void Document_reader_propagates_the_subset_flag_including_no_subset_fallback(string xml, bool expected)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new StringReader(xml); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
+            using var reader = bytes ? new CandidateXmlReader(stream, allowDtd: true, bufferSize: 1) : new CandidateXmlReader(text, allowDtd: true, bufferSize: 1);
+            Drain(reader); Assert.Equal(expected, reader.Dtd!.HasParameterEntityReferences);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)] [InlineData("yes")] [InlineData("no")]
+    public void Metadata_does_not_relax_missing_entities_in_content_attributes_or_defaults(string? standalone)
+    {
+        string declaration = standalone is null ? "" : "<?xml version='1.0' standalone='" + standalone + "'?>";
+        foreach (string context in new[] { "content", "attribute", "default" })
+        {
+            string xml = declaration + "<!DOCTYPE r [<!ENTITY % p ''>%p;" + (context == "default" ? "<!ATTLIST r a CDATA '&missing;'>" : "") + "]>" +
+                (context == "attribute" ? "<r a='&missing;'/>" : context == "content" ? "<r>&missing;</r>" : "<r/>");
+            using var source = new StringReader(xml); using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1);
+            var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+            Assert.Contains(context == "content" ? "Undefined content entity 'missing'" : "Undefined attribute-value entity 'missing'", error.Message);
+            Assert.Equal(standalone is null ? (bool?)null : standalone == "yes", reader.Standalone);
+            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        }
+    }
+
+    [Fact]
+    public void Exact_shared_document_and_PE_quotas_are_unchanged()
+    {
+        const string replacement = " "; const string subset = "<!ENTITY % p ' '>%p;";
+        using var source = new StringReader(subset); using var exact = new ParserInput(source, documentLimit: subset.Length + replacement.Length, entityLimit: 1, bufferSize: 1);
+        Assert.True(new InternalSubsetReader(exact).ReadModel().HasParameterEntityReferences);
+        Assert.Equal(subset.Length + 1, exact.Budget.DocumentCharacters); Assert.Equal(1, exact.Budget.EntityCharacters);
+        using var shortSource = new StringReader(subset); using var shortInput = new ParserInput(shortSource, documentLimit: subset.Length, entityLimit: 1, bufferSize: 1);
+        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(shortInput).ReadModel()); Assert.Equal(ParserErrorCode.DocumentLimit, error.Code);
+    }
+
+    [Fact]
+    public void Later_source_exception_identity_does_not_erase_committed_standalone()
+    {
+        using var source = new RecordingReader("<?xml version='1.0' standalone='yes'?><r/>", 1);
+        using var reader = new CandidateXmlReader(source, bufferSize: 1);
+        Assert.True(reader.Read()); var expected = new IOException("source failure"); source.BeforeRead = () => throw expected;
+        Assert.Same(expected, Assert.Throws<IOException>(() => reader.Read())); Assert.True(reader.Standalone);
+        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read()); reader.Close(); Assert.False(source.IsDisposed);
+    }
+
+    private static void Drain(CandidateXmlReader reader) { while (reader.Read()) { } }
+    private sealed class OneByteStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        internal int Calls { get; private set; }
+        internal bool IsDisposed { get; private set; }
+        public override int Read(byte[] buffer, int offset, int count) { Calls++; return base.Read(buffer, offset, Math.Min(count, 1)); }
+        protected override void Dispose(bool disposing) { IsDisposed = true; base.Dispose(disposing); }
+    }
+}

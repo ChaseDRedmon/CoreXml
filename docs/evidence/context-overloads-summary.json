@@ -1,0 +1,683 @@
+{
+  "BaselineCommit": "5d590e8540b7a0c6a503020f2eb60566593f953e",
+  "Delivery": "Local uncommitted/unpushed goal-loop7/10 milestone19, bounded issue#3 context-taking serializer entry points. Overall goal incomplete; no GitHub mutation or issue closure. No DTD/E13 semantics advanced.",
+  "IssueObservation": {
+    "Number": 3,
+    "Title": "Source generation: JSON-shaped XML attributes/context parity and packaging",
+    "ReadOnlyStateObserved": "OPEN",
+    "ReadOnlyCommand": "gh issue view 3 --repo ChaseDRedmon/System.Text.Xml --json number,title,state",
+    "Limit": "Coordinator-observed read, no mutation."
+  },
+  "PreviousLocalCheckpoint": {
+    "Path": "artifacts/context-options-source-checkpoint.zip",
+    "Sha256": "2a50cabd0e8402a66096e1e6d7e3a1cf10aee680f7b1cccabf60370ccc1d14d7",
+    "Entries": 60,
+    "SelectedSources": 59,
+    "Preservation": "SHA/CRC/60 unique entries verified. Original archived XmlSerializer.cs equals actual pre-edit M19 baseline. Remaining58 selected sources and archived M18 summary equal current worktree at preservation check; original archive untouched.",
+    "CurrentlyUnchangedSelectedSources": 58,
+    "ChangedSelectedSources": [
+      "src/System.Text.Xml/XmlSerializer.cs"
+    ]
+  },
+  "PreEditBaseline": {
+    "Path": "artifacts/context-overloads-baseline.zip",
+    "Sha256": "77a97986ca3d60d1ca9b0568dfee085211470ae750ebe4e0b768bb5362ebf5b8",
+    "Entries": 2,
+    "Meaning": "Actual XmlSerializer.cs/RuntimeTests.cs bytes captured before M19 edits. Serializer equals M18 archive; RuntimeTests git diff was empty at capture. Not a full repository snapshot."
+  },
+  "PregateTests": {
+    "Path": "artifacts/context-overloads-pregate-tests.zip",
+    "Sha256": "ddcf299250d770f057b016db040ebffeda0e813966537809d0dfa95602059f57",
+    "Entries": 1,
+    "Meaning": "Unexecuted draft retained before acceptance fixes; compiler calls lacked semicolons. Not passing source."
+  },
+  "CurrentSourceCheckpoint": "artifacts/context-overloads-source-checkpoint.zip",
+  "CheckpointState": "Final integrated source/test/security/concurrency/evidence/claims review clear. Selected-source archive records these inputs and byte-identical summary; archival integrity recording is separate from runtime verification.",
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "d64a0978ee6ebe16dc67ef08380285ec4fab6ea5d27fce98653fc83e15131b51"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "d2b3915233a1330186d1806da9bf5ea95d5f0eb723e0f1c64fdb25bc820ebe98"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "df0162b28f7e3b929032b7babbbbde35e7f049565039baca47c38a7bdadb1c24"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "Sha256": "182ffa3996efe692dd8ff2a120d844e1b9b32135fb6e56a952c1b36d1397f9a3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+      "Sha256": "6e67deba5d36acb8e50e60c851988d08b16da61234726411284ec6a6c03c1452"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+      "Sha256": "3bc4cf6eded1a1782068f6d25760fedcb70152cee921fac48305eecb7003f27d"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "52130e5fb79716052d3c18284a8a7d5b20252265701397bb49dee8d0e103113e"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "Sha256": "b2ecd730d5a5fe9c9536900211c2e44b4a037bb5cf1efb3de6f426ae07c56eb2"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "8f55e11c637ea9b0df053831e57030fa357e3fe2496a397b09a97ced8c9a9b97"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "6c8de09ba70cde07c81cfe634956b9a1832613ca95e822e6e8eb7a9a311e5946"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdModelTests.cs",
+      "Sha256": "28d83b43adc3c0a4b8ded7a4b8091c713e57f68833f173a39b17680aaf43615d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdDeclarationTests.cs",
+      "Sha256": "4349eed9db79c218b711629e067f3c45cc9422f1d9b31943d29fc989358b5e25"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+      "Sha256": "bcf372236a6570c52747cd32ff2a4b19f6137cf8dbf45de5301e924c01e346d8"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+      "Sha256": "67b3f5f528e13bb625f4b08161a419c143405df99ed24bde34b8d246d871656d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateDocumentTests.cs",
+      "Sha256": "32c42c021691cbfe1d84eebf478cdb36d97d3a8ca3aea45f5ce9f79dbaa7be7d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateXmlReaderNavigationTests.cs",
+      "Sha256": "e314fb84da5030d3c31efa6bad5613dac8107a716519404729d6434e1d191cb6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlNameCharacters.cs",
+      "Sha256": "74419d6a709d55649bc983e4b325da432c7f23b84202f359512efa8f93e48f42"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameTests.cs",
+      "Sha256": "80e2c43d76c99bb07541bf5b4cdd61424d814b692a700cefeb99397e5d326f70"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "Sha256": "689d5a439c684bfc40d710ea3faa7d6d9e9b7a1e182fc0eba7bbbb4c90fc6d9c"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+      "Sha256": "8c3fef5e96e0eefde6e253288a8cb7d7d9eed0888490922281f024b343e115ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamEncodingTests.cs",
+      "Sha256": "3afd5d8c4f95918f3fc675856152fe46b544b139fced7eb306d25cc350a876ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamInputTests.cs",
+      "Sha256": "2ea156b55ca339376d4cc6efec1792c006622e0d580f46a68934925a81442510"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+      "Sha256": "463f9ad4423595b69c6f2cb35afe7429031b0627440fe40f120119ac2ce7da65"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntityModelTests.cs",
+      "Sha256": "260dde97b84efb5377ba1352825e221707078bd08ded27b9396765c8666a11db"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntitySecurityTests.cs",
+      "Sha256": "decf22373c737af990f2b2325a681479ab42735d95a4c22ae656eeb26a694393"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs",
+      "Sha256": "1eb1818e8d999372dbe04e6672587099b330fdf0e9cd99b76d4055bf9bf1819b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateSubsetGrammarTests.cs",
+      "Sha256": "520e4af524527146a76b5fa928d655b631fa754afe8f1cd0397a7d44d8b3a4a6"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdEntityValueReferenceTests.cs",
+      "Sha256": "310cda0c68118ceb661b5a8579c00d17824572ac60fe1f46c675ed4fe63c0a4b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateValueChunkTests.cs",
+      "Sha256": "7f31c04bfac758bea4013fb82448427c491eaca9783ab66bcefa438abf004f0c"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateValueChunkSecurityTests.cs",
+      "Sha256": "f1c1b27212117431c2073bfd7325760a43e2de725376684c8a22f471f25a8dd2"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNamespaceResolverTests.cs",
+      "Sha256": "7e8fd442136863a3d798db5b770920521ee7b8b8eb47db32b61280218aefc102"
+    },
+    {
+      "Path": "src/System.Text.Xml/DepthLimitedXmlReader.cs",
+      "Sha256": "a52ee7ca3c3b84005371672d6fad876439d7698bbd4b3eb6beb70efe85028af2"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Sha256": "66c293b40e399ebc36406d32da0247999eccd0858d5f18dc8271bbfdfde2c79f"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Sha256": "07ac78fbf0cb2d1a5c9a7f788b09f0009b15f759b5b9c422721a592cae363b10"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/PublicReaderNamespaceTests.cs",
+      "Sha256": "62d108990b2b3700910da8fff763f55b8c9c8993828f5720e395d440c4c59a97"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdPolicyMetadataTests.cs",
+      "Sha256": "d519d3721fa38c917a6d3d8dd9b0122515e5cd17d782c992504ccab42134823a"
+    },
+    {
+      "Path": "tools/XmlParserAudit/Auditor.cs",
+      "Sha256": "119330bb0b1d85aebb9732b29b940ed0d5e1846018ccf8dc05e703d187ac4c8d"
+    },
+    {
+      "Path": "tools/XmlParserAudit/ApiInventory.cs",
+      "Sha256": "40ac7c8eb544f4a5b513fe2a1faace91b25ab15e1a570763facb9d75af610013"
+    },
+    {
+      "Path": "tools/XmlParserAudit/Program.cs",
+      "Sha256": "4545d7822c0c0cf9cee297e212c31bf0dc5c9b4d888a0b86e4b8bc5c0f24b0da"
+    },
+    {
+      "Path": "tools/XmlParserAudit/XmlParserAudit.csproj",
+      "Sha256": "3d1f11dd23993cc1826931f823a3340ed331c0fa0e2325c6d7f4475cf331ff53"
+    },
+    {
+      "Path": "tools/XmlParserAudit/reference-pins.json",
+      "Sha256": "e7a4b7570575a565dce197a9bc066b912d80ad3e47fbeb1463e3633677cd7c3f"
+    },
+    {
+      "Path": "tools/XmlParserAudit/source-pins.json",
+      "Sha256": "dd2aaad539c6027a1df82674f1c2b50341a9d35053ca5932403cf2722d5009ea"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ApiInventoryTests.cs",
+      "Sha256": "338039dad0716bffc16e02a2f3fbc00dff91bbafa919d03b74d45c8bc399cf27"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+      "Sha256": "096c926d1e11e173a363953f2f3a07341d2705a5d40fa7115e58433ea963ee84"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+      "Sha256": "e10d6ce9be8c888448bb21daf58f678db14ff57af8d8986e0f28d307b053eb6c"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+      "Sha256": "d318f8c32225afa6f495b64667ab1338520306caa2e7d98a6b534222eec48a24"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs",
+      "Sha256": "fd6d2f13240c746b3762975875091897fe54eade7c1c30b6139cf15d2367969d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Sha256": "4b8579facdb2aeea0cbe8f1f3e0419d9215f5e5d3dfa91be63a82821c304dea8"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/Models.cs",
+      "Sha256": "710db934a05e81678b76406e43178e921d73dd01f9433e1b8e9ea665b4bef6d3"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
+      "Sha256": "62f4698ee4dfd8c0c452401f72e1d11a49da0628b41c0dd39c94d39761fda0cc"
+    },
+    {
+      "Path": "src/System.Text.Xml/System.Text.Xml.csproj",
+      "Sha256": "8c6583377b70539bc5520264d54161b94fb725cd555a7e5a6595bf439892fc8e"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+      "Sha256": "fd4ece002eeaf7c44282158c8d4e29c6d1066194993c1964377e3b0623221d5e"
+    },
+    {
+      "Path": "Directory.Build.props",
+      "Sha256": "08f40a1d4d1572765d62b084a101b80810ff4279dc980c309324224db3fb11de"
+    },
+    {
+      "Path": "global.json",
+      "Sha256": "11d846be81b07bbf45f443510fe1107add3a9a9afe08cf2b1f277a97ff4e5cff"
+    },
+    {
+      "Path": "benchmarks/System.Text.Xml.Benchmarks/Program.cs",
+      "Sha256": "f8e2e4ccb5fcb73ee05c20e4438ca4f0f9533a4d676d926048e4cb08c619fab1"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratedContextDefaultTests.cs",
+      "Sha256": "9bc944081dcae0f84b3983335c3f19f5cb023095a10f8a6b6396ec1aa992d9df"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ContextOptionsTests.cs",
+      "Sha256": "0c56e4bfd334cd098c0ccb435ecc0368e2cf9f6de5bf87447e858e66a5f6dbc0"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/RuntimeTests.cs",
+      "Sha256": "a30101900689adb3fd7f5e3235c961c21257d0100912551d785af26c28824579"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ContextSerializerOverloadsTests.cs",
+      "Sha256": "270fc65ea64d1dabd4c66b4c7114c1bfdde10c7f14d97dbcc65cfafd74c6c9b6"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Sha256": "bf29a9abb9cf7e29c9cda86e1118b3f1ad236772e3666b012a043476fc9fa484"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Sha256": "94590205ab9d36def5957b3a70d6f3c70b6ea38ab0da8f55fe260f3ca4a455be"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "449d57962a8b421181589d2b13da2f4cc9952151d30d3acd6957a4d346778deb"
+    }
+  ],
+  "Implementation": {
+    "BehaviorFiles": [
+      "src/System.Text.Xml/XmlSerializer.cs"
+    ],
+    "ExistingTestMigration": "RuntimeTests.cs four depth calls expand new() to new XmlSerializerOptions. Original XML, model types, limits and assertions unchanged; compiler source migration only.",
+    "NewTests": "tests/System.Text.Xml.Tests/ContextSerializerOverloadsTests.cs",
+    "API": [
+      "Serialize<T>(T value, XmlSerializerContext context)",
+      "Serialize(object? value, Type inputType, XmlSerializerContext context)",
+      "SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)",
+      "Serialize<T>(Stream utf8Xml, T value, XmlSerializerContext context)",
+      "Deserialize<T>(string xml, XmlSerializerContext context)",
+      "Deserialize(string xml, Type returnType, XmlSerializerContext context)",
+      "Deserialize<T>(Stream xml, XmlSerializerContext context)",
+      "Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)"
+    ],
+    "Delegation": "Required nonnullable context is checked before Options access; all eight use the context-owned frozen self-resolving options through corresponding existing engines. Generic string routes pass typeof(T) through the new runtime-type context overloads. No eager context GetTypeInfo preflight, parallel engine, implicit reflection fallback or changes to prior signatures/bodies.",
+    "Validation": "Runtime serialize inputType then context; Stream serialize utf8Xml then context; runtime deserialize xml then returnType then context; Stream deserialize xml then context. Other input-valid paths reject null context with ArgumentNullException ParamName=context.",
+    "Migration": "Explicit null/default and initialized target-typed new options arguments now produce CS0121 on all eight shapes. Typed options variables, (XmlSerializerOptions?)null and new XmlSerializerOptions preserve options semantics; omitted optional arguments still select old defaults. Typed null contexts select the new overload and throw. This is acknowledged source breakage, not a hidden signature replacement.",
+    "EngineSemantics": "Built-ins/scalar/converter/collection roots remain permitted even when container types lack context registration. Missing object/member/reached-item contracts and wrong metadata types still fail; empty containers may avoid item resolution. Existing names/nil/polymorphism/type/converter-consumption checks remain.",
+    "OwnershipAndSecurity": "Native reader settings and external resolver remain unchanged. Four read entry shapes preserve DTD/depth/document/entity/external denial. Caller streams remain open on success/failure; failed writes may leave partial bytes. Span still reaches the existing ToArray copy. Character reader quotas are not universal output or total-memory bounds.",
+    "Scope": "Generic context conveniences are XML-specific, not exact STJ signature parity. No typed-metadata serialization API, runtime-type Stream variants, generated public options constructor/settings/modes, new dependency/project, token API, candidate integration or DTD/E13 change."
+  },
+  "AffectedGate": {
+    "Trx": "artifacts/test-results/context-overloads-affected.trx",
+    "Log": "artifacts/context-overloads-affected-tests.log",
+    "Filter": "FullyQualifiedName~ContextSerializerOverloadsTests|FullyQualifiedName~ContextOptionsTests|FullyQualifiedName~GeneratedContextDefaultTests|FullyQualifiedName~GeneratedMetadataPropertyTests|FullyQualifiedName~GeneratorTests",
+    "Passed": 174,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "NewFixtureCases": 36,
+    "PreviousCases": 138
+  },
+  "Gate": {
+    "Trx": "artifacts/test-results/context-overloads-final.trx",
+    "Log": "artifacts/context-overloads-final-tests.log",
+    "Command": "dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-restore --logger trx;LogFileName=context-overloads-final.trx --results-directory artifacts/test-results",
+    "Environment": {
+      "STX_XML5_CORPUS_ROOT": "<repository>/corpus/w3c-20130923/xmlconf"
+    },
+    "Passed": 1521,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "PreviousIdsRetained": 1485,
+    "Added": 36,
+    "Retired": 0,
+    "CandidateSideCases": 1197,
+    "Accounting": "TRX testId; all additions belong to ContextSerializerOverloadsTests (9 facts+27 theory rows). Compiler/input-path/parallel/corpus iterations are not extra xUnit cases. No functional gate failed in M19."
+  },
+  "SeparateReleaseBuild": {
+    "Log": "artifacts/context-overloads-build.log",
+    "Command": "dotnet build System.Text.Xml.slnx -c Release --no-restore",
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0
+  },
+  "IDEObservation": {
+    "Artifact": "artifacts/context-overloads-ide-diagnostics.json",
+    "State": "Post-gate Rider still reports CS0117/CS0534/CS1061 generated-member and CS0619 diagnostics. Actual CLI project/driver compilation and execution pass; no stubs, IDE-clean or independently established root-cause claim."
+  },
+  "Coverage": {
+    "Routes": "All eight outputs/results match the same owned options, supplied offset converter107/read7, indentation and Unicode; null-member omission contrasts default nil. Public generated/base context cases, bytes without BOM, copied span unchanged and stream ownership asserted.",
+    "Engine": "Unregistered built-ins/containers and registered object list/dictionary items; explicit root/member/reached-item misses (manual context explicitly selects reflection metadata only for allowed envelope); empty unsupported-item container remains accepted. Two wrong-metadata rows; invalid value/type, implicit polymorphism, wrong root, reference nil/nonnullable nil and converter nonconsumption safeguards.",
+    "Policy": "Six rows across generic/runtime string, Stream and span =24 policy-message rejection assertions. URNs avoid real resources; no-I/O denying resolver source-reviewed, not new exhaustive/instrumented resource proof. UTF8 BOM/UTF16LE/BE Stream/span fixtures retain native decoding; writer partial failure and input failure leave streams open.",
+    "APIAndMigration": "Exact independent8 required context documentation IDs and8 legacy optional annotated-options IDs with static/type/optional facts. Eight null-context rows and explicit direct-null precedence. Eight compiler rows each have3 CS0121 markers (null/default/initialized new()) and6 valid migrations (omitted, base context, typed options, options-null cast, context-null cast, explicit options construction):24 negatives+48 positives, not72 xUnit cases.",
+    "Consumer": "Emitted public Consumer.Run executes8 generated-concrete and8 base-context calls, resetting private fixture streams between sets. Collectible ALC Unload requested; not forced collection, external package, trim or AOT proof.",
+    "Concurrency": "32 Parallel.For roundtrips using shared frozen Default.Options and generated metadata; no deterministic forced first-access overlap, single-allocation, stress or throughput proof. Existing configure-before-use/thread-safe collaborator restrictions remain."
+  },
+  "CandidateStreamDiscovery": {
+    "Report": "artifacts/candidate-stream-corpus-20261103T033022769Z-896b1f62eaa141a6818f8447664a7f0a.json",
+    "CasesAccounted": 2585,
+    "Buffers": [
+      1,
+      7,
+      64
+    ],
+    "Rows": 7755,
+    "PerBuffer": {
+      "Pass": 1706,
+      "Mismatch": 1,
+      "PolicyNotPass": 11,
+      "CatalogSkipNotPass": 867,
+      "Unsupported": 0,
+      "HarnessError": 0,
+      "UnexpectedError": 0
+    },
+    "Totals": {
+      "pass": 5118,
+      "catalog-skip": 2601,
+      "policy/quota": 33,
+      "mismatch": 3
+    },
+    "MismatchIds": [
+      "rmt-e3e-13"
+    ],
+    "Meaning": "One unchangedaccounting/discoveryxunit,NOTzero-mismatchconformance ornamespace/fullAPIcertification;no skip/policyconvertedtopass.",
+    "ByteIdenticalToM18": true
+  },
+  "NameEvidence": {
+    "StreamSubsetIds": 313,
+    "StreamSubsetAccepts": 939,
+    "DecodedProbeIds": 313,
+    "DecodedProbeAccepts": 939,
+    "DecodedReport": "artifacts/candidate-name-corpus-20261103T033022244Z-7a868e2cb57a4d7a859e8ff078809955.json",
+    "ByteIdenticalToM18": true
+  },
+  "ProductionCorpus": {
+    "Report": "artifacts/conformance-context-overloads.json",
+    "Log": "artifacts/conformance-context-overloads.log",
+    "Pass": 1398,
+    "Mismatch": 320,
+    "NotRun": 867,
+    "HarnessError": 0,
+    "ExitCode": 1,
+    "ByteIdenticalToM18": true
+  },
+  "UnchangedSeedAudit": {
+    "Report": "artifacts/parser-audit-context-overloads.json",
+    "Log": "artifacts/parser-audit-context-overloads.log",
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "Meaning": "Unchanged four-file seed failure, not adapted reader build.",
+    "ByteIdenticalToM18": true
+  },
+  "APIInventoryReverification": {
+    "Report": "artifacts/json-api-inventory-context-overloads.json",
+    "Log": "artifacts/api-inventory-context-overloads.log",
+    "ExitCode": 0,
+    "Declarations": 1086,
+    "AllDeclarationsNotAssessed": true,
+    "Forwarders": 1,
+    "ByteIdenticalToPinnedEvidence": true,
+    "Sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee"
+  },
+  "ProcessExits": {
+    "GateArtifact": "artifacts/context-overloads-process-exits.json",
+    "ToolArtifact": "artifacts/context-overloads-tool-exits.json",
+    "Limit": "Coordinator-observed exit recording, not independent historical process witnessing."
+  },
+  "IndependentReview": {
+    "Design": "Initial read-only preimplementation API/migration review was requested; its conclusions are not relied on here. Subsequent independent source/acceptance reviews approved the bounded design and explicit migration before execution.",
+    "FunctionalSource": "Read-only eight-wrapper review clear before test writing; same generic types/options, direct-null precedence, span copy, no preflight/new engine. Two-input baseline and only4 RuntimeTests source substitutions independently checked.",
+    "AcceptanceFindings": "P1 missing semicolons in both compiler loops caught before execution. Added null-label omission contrast, exact legacy API IDs/type/static facts, and all8 concrete plus8 base consumer calls. Pregate draft retained; narrow rereview clear before gates.",
+    "EditFailures": "Two exact-edit calls rejected without writes: incorrect RuntimeTests old block; nonunique two-loop draft pattern. Reread actual targets and applied unique replacements. These were tooling failures, not failed runtime gates; reviewer does not witness edit chronology.",
+    "Final": "Completed read-only integrated review: no actionable findings. Independently reconciled61 source/3 documentation/18 artifact hashes,26 local links,174 focused/1521 full results,1485 retained IDs/36 additions,1197 candidate cases, unchanged corpus/seed/API/name reports, explicit source-breaking migration and disclosed IDE diagnostics. Narrow archive integrity review follows; not renewed runtime approval.",
+    "Limits": "Stored source/artifact reconciliation, not independent witnessing of process exits, edit chronology, network or absence of remote effects."
+  },
+  "PostGateDocumentationOnly": {
+    "Meaning": "Documentation/hash/link/CRC/byte recording does not renew runtime verification or source approval.",
+    "LocalLinks": [
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "evidence/json-api-inventory-net10.json",
+        "Target": "docs/evidence/json-api-inventory-net10.json"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "RESEARCH.md",
+        "Target": "docs/RESEARCH.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "evidence/generated-metadata-summary.json",
+        "Target": "docs/evidence/generated-metadata-summary.json"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "evidence/generated-default-summary.json",
+        "Target": "docs/evidence/generated-default-summary.json"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "evidence/context-options-summary.json",
+        "Target": "docs/evidence/context-options-summary.json"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "evidence/context-overloads-summary.json",
+        "Target": "docs/evidence/context-overloads-summary.json"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "PARSER-FEASIBILITY.md",
+        "Target": "docs/PARSER-FEASIBILITY.md"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "../src/System.Text.Xml/Serialization/Attributes.cs",
+        "Target": "src/System.Text.Xml/Serialization/Attributes.cs"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "../src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+        "Target": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "../src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+        "Target": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs"
+      },
+      {
+        "Document": "docs/NEXT-DESIGN-STAGE.md",
+        "Link": "implementation-contract.md",
+        "Target": "docs/implementation-contract.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/context-overloads-summary.json",
+        "Target": "docs/evidence/context-overloads-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/context-options-summary.json",
+        "Target": "docs/evidence/context-options-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/generated-default-summary.json",
+        "Target": "docs/evidence/generated-default-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/generated-metadata-summary.json",
+        "Target": "docs/evidence/generated-metadata-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/json-api-inventory-net10.json",
+        "Target": "docs/evidence/json-api-inventory-net10.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/api-inventory-summary.json",
+        "Target": "docs/evidence/api-inventory-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/dtd-policy-metadata-summary.json",
+        "Target": "docs/evidence/dtd-policy-metadata-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/reader-namespace-bridge-summary.json",
+        "Target": "docs/evidence/reader-namespace-bridge-summary.json"
+      }
+    ]
+  },
+  "Isolation": {
+    "M18SelectedSourcesUnchanged": 58,
+    "M18SelectedSourcesChanged": [
+      "src/System.Text.Xml/XmlSerializer.cs"
+    ],
+    "NewSelectedInputs": [
+      "tests/System.Text.Xml.Tests/RuntimeTests.cs",
+      "tests/System.Text.Xml.Tests/ContextSerializerOverloadsTests.cs"
+    ],
+    "NewSelectedInputsMeaning": "RuntimeTests is existing source newly included in this selected-source inventory; only the overload fixture is a new file.",
+    "NewDependenciesOrProjects": 0,
+    "GeneratorReaderCandidateAndToolsUnchangedInM19": true,
+    "ExistingTestEditsInM19": [
+      "RuntimeTests.cs four explicit options-type migrations only"
+    ],
+    "NoCommitPushGitHubMutationClosureDeploymentHostedExecutionOrSpending": true
+  },
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/test-results/context-overloads-affected.trx",
+      "Sha256": "32f2e0b3d26498fbfa3a9eee0d642140c104df1ef3f6bb59ebba341ddd900e2f"
+    },
+    {
+      "Path": "artifacts/context-overloads-affected-tests.log",
+      "Sha256": "ab33e2a9efecbe939c39ea728d0378be5b4f4748e1eae16651a82249d47d53c8"
+    },
+    {
+      "Path": "artifacts/test-results/context-overloads-final.trx",
+      "Sha256": "890f28626344d2675b5050fdd64fe7feb32c2cd82c637efcd8e20c5c8566b392"
+    },
+    {
+      "Path": "artifacts/context-overloads-final-tests.log",
+      "Sha256": "992889ff5a35ecd117b85800a166b242701fa8e0ba6010adcdb816b8c1cd0c17"
+    },
+    {
+      "Path": "artifacts/context-overloads-build.log",
+      "Sha256": "a3e16d196feb7ec4720f60f9ad2adc2bd635ab2c494b5610207a112af43d494a"
+    },
+    {
+      "Path": "artifacts/conformance-context-overloads.json",
+      "Sha256": "0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb"
+    },
+    {
+      "Path": "artifacts/conformance-context-overloads.log",
+      "Sha256": "a8f664a3dd87cc805c731a53a7ab28fd99363b9ac33fd2076b96057d09fa31d9"
+    },
+    {
+      "Path": "artifacts/parser-audit-context-overloads.json",
+      "Sha256": "acadaeb40193f113a8cd430c4356d4d6847321dc3d8e206aea44162dcee7df1a"
+    },
+    {
+      "Path": "artifacts/parser-audit-context-overloads.log",
+      "Sha256": "9865b08727e5b009513b7572e7b1998c70d3044a58f88199d72517ee45be246e"
+    },
+    {
+      "Path": "artifacts/json-api-inventory-context-overloads.json",
+      "Sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee"
+    },
+    {
+      "Path": "artifacts/api-inventory-context-overloads.log",
+      "Sha256": "944b5c30827db8dfee0572a81e2bca893e312201f5c1052e6c47853ff10354c9"
+    },
+    {
+      "Path": "artifacts/context-overloads-process-exits.json",
+      "Sha256": "b7d946d1d6547e178188c308bb77059eff0b8c10f13f020a724d04353fc8158c"
+    },
+    {
+      "Path": "artifacts/context-overloads-tool-exits.json",
+      "Sha256": "d748077e91f5107507aa7caf4c170a92fb3db86d683dacaa3f75570361b50d51"
+    },
+    {
+      "Path": "artifacts/context-overloads-baseline.zip",
+      "Sha256": "77a97986ca3d60d1ca9b0568dfee085211470ae750ebe4e0b768bb5362ebf5b8"
+    },
+    {
+      "Path": "artifacts/context-overloads-pregate-tests.zip",
+      "Sha256": "ddcf299250d770f057b016db040ebffeda0e813966537809d0dfa95602059f57"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T033022769Z-896b1f62eaa141a6818f8447664a7f0a.json",
+      "Sha256": "759e99932c680106cc0bab89ced0cdb82392eac5423b542c3a4cc748fa50a461"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T033022244Z-7a868e2cb57a4d7a859e8ff078809955.json",
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    },
+    {
+      "Path": "artifacts/context-overloads-ide-diagnostics.json",
+      "Sha256": "c58335ee06c70d2b1dd41aa510b0df062dee6b63ac46a15787bf7f798af76242"
+    }
+  ],
+  "Limitations": [
+    "Source-breaking overload ambiguity for literal null/default/target-typed new is explicit; typed options/context forms have different null semantics. This is not a lossless STJ API migration/profile assessment.",
+    "No typed-metadata serializer overloads, generated public options constructors/settings/options attribute/modes, analyzer-package consumer, trimming/NativeAOT or optimized handlers. All1086 API inventory rows remain NotAssessed.",
+    "M18 ownership restrictions persist: supplied options mutate/freeze by identity, later derived failure can retain partial owner, no concurrent configuration/binding/construction-use safety or freezing of custom state.",
+    "E13 remains unresolved across content AND attributes/defaults; full PE/unread-PE/standalone, XML/API/name/writer/helper/DOM/hosting/token/performance/adoption and overall goal remain open. M19 adds no DTD semantics.",
+    "No new optional-config probes, benchmarks, package/trim/AOT, canonical/diagnostic/fuzz or unrestricted conformance run. Discovery/policy/skip outcomes are not passes; no memory/zero-copy/performance superiority claim.",
+    "IDE diagnostics persist despite clean CLI gates; no IDE-clean or diagnosed-root-cause claim. Selected-source archive is not full-repository preservation."
+  ]
+}
