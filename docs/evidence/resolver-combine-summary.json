@@ -1,0 +1,250 @@
+{
+  "Milestone": "M25: issue6 bounded ordered resolver-composition slice",
+  "Parent": "ff0d352964c787eea95c595b39489bbaa8d39d03",
+  "Status": "Scoped Combine implementation and filtered regression verified. M23 held; no whole-project/full-issue acceptance.",
+  "Authority": "Local task/subtask commits and progress comments authorized; no push, issue-body edit, closure, hosted CI or publication authorized/performed.",
+  "Mapper": {
+    "TypeMapping": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6596309168",
+    "Architecture": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6596307462",
+    "Scope": "XmlTypeInfoResolver Combine overloads only. WithAddedModifier and mutable-metadata compatibility design remain deferred; no no-op modifier.",
+    "M23Decision": "New mapper A3-P response https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580 captured: do not accept eager policy; separately reviewed context-aware deferral/M21-M22 reassessment, with explicit unsupported-profile gate if needed provenance unavailable. Queued next isolated follow-up; no parser change or normative/conformance ruling here. Existing pinned valid114 failure unchanged."
+  },
+  "Implementation": {
+    "OnlyBehaviorFile": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfoResolver.cs",
+    "ArrayOverload": "Combine(params IXmlTypeInfoResolver?[] resolvers), null array throws ArgumentNullException(resolvers).",
+    "SpanOverload": "Combine(params ReadOnlySpan<IXmlTypeInfoResolver?> resolvers), accepts default/empty span.",
+    "Registrations": "Snapshot immediately; ignore nulls, preserve order/duplicates, flatten only own private immutable-registration wrapper, no child callbacks while composing. Caller storage concurrent mutation unsupported.",
+    "Resolution": "Validate nonnull type; exact first nonnull metadata or exact child exception stops chain. All miss returnsnull. No cache, implicit reflection fallback, I/O, cloning/freezing/synchronization of children.",
+    "SharedEngine": "Existing Type-only interface, metadata immutability/options affinity, metadata type/factory validation, converter routing, secure reader/ownership and per-options/type Lazy caches unchanged. Success and failure caching belong to existing options, not composition.",
+    "Usage": "Install combined contexts on separate external options. Context.Options already binds itself and freezes; context-taking overloads still use those options. Explicit reflection last if wanted; its exceptions are not misses.",
+    "Limits": "No general callback-cycle/deadlock guard, thread safety for mutable collaborators, reflection-free collection engine or AOT/performance claim. Same-options/type reentry fails through existing Lazy; direct arbitrary cycles unsupported."
+  },
+  "NativeComparison": {
+    "ReferenceCommit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "Path": "src/libraries/System.Text.Json/src/System/Text/Json/Serialization/Metadata/JsonTypeInfoResolver.cs",
+    "SourceSha256": "c7cbadf0f9ddd2006cca5019e95aa846b2da8406e68bd2be4e71be2102d2ef4e",
+    "Origin": "Read-only GitHub API contents request at pinned .NET10 runtime commit; original MIT source retained only as ignored reference. Independently implemented XML-interface adapter, not framework shadows or private reflection.",
+    "Difference": "Legacy XML interface takes Type only, not options. Always wraps rather than native single-child identity optimization; null-type boundary not promised identical to arbitrary/native single-child resolver.",
+    "Profile": "Both declared Combine signatures verified in stored .NET10 inventory; bounded native differential uses actual installed .NET10 runtime. Separate from mapper .NET11-preview reference. All1086 inventory rows remain NotAssessed."
+  },
+  "IndependentReview": {
+    "Design": "Read-only bounded design clear; cached failures, context-owned/external options, snapshot/callback limits and explicit reflection exceptions documented/tested.",
+    "FunctionalSource": "Read-only source/security/concurrency clear before tests; no existing engine file modification needed.",
+    "Acceptance": "Source/tests review found only second-type parallel coverage gap; added both model types in each iteration. No behavioral finding.",
+    "PreGateSyntax": "Parallel correction retained an extra closing parenthesis. IDE caught CS1002/cascades; prior narrow review missed it. Preserved actual two-source ZIP/IDE. One-character fix reviewed against ZIP, no input/assertion weakening; no .NET command had run.",
+    "FinalIntegrated": "Independent read-only integrated correctness/security/concurrency/source/claims review clear for bounded M25 local commit. All6source/3doc/17artifact hashes/lengths and3ZIPs checked;173focused,1797filtered results,1761retained+36new IDs with exact known M23 exclusion,36oldtest sources unchanged and7755/939 reports byte-identical M24/M23 verified. Not whole-project green, M23 acceptance, full issue6 parity, global IDE cleanliness, or independent witnessing of historical execution. Actual commit/comment verified separately after actions."
+  },
+  "Tests": {
+    "NewCases": 36,
+    "Facts": 13,
+    "TheoryRows": 23,
+    "TheoryMethods": 6,
+    "InnerTrials": "4native rows x2overloads=8;6security rows xStreamDeserialize/TextReaderCreateReader=12;20kcompositioniterations/32paralleliterations not extra cases.",
+    "Coverage": "Null/empty/default/params/slice, native order/null-skipping/exact first-hit identity, caller storage mutations, flattening/duplicates/exception identity, direct no-cache and options-cached success/miss/throw/wrong-type repairs, two-type shared frozen use, all8serializer routes with2realgeneratedcontexts and converter isolation, different-provider nested objects, nofallback/explicitreflection, acyclic and Lazy-recursive callbacks, bad factory,6security policies/nonowning sources.",
+    "FocusedPassed": 173,
+    "FocusedFailed": 0,
+    "FocusedSkipped": 0,
+    "FocusedExit": 0,
+    "FirstDotnetAttempt": "Passed; initial syntax problem was found and fixed by IDE before first gate."
+  },
+  "RegressionGate": {
+    "Filtered": true,
+    "Passed": 1797,
+    "Failed": 0,
+    "Skipped": 0,
+    "Exit": 0,
+    "ExactExclusion": "SystemTextXml.Tests.DtdInternalSubsetEntityValueTests.Original_valid_sa_114_accepts_entity_supplied_CDATA_without_resolving_its_text",
+    "ExcludedTestID": "c057f43d-e758-0f72-14be-6ab7ce28e176",
+    "PreservedRedEvidence": [
+      "artifacts/test-results/internal-subset-entityvalue-regression.trx",
+      "artifacts/test-results/generated-options-constructor-final.trx"
+    ],
+    "Meaning": "No new failure among all other tests. Not full-suite green/M23 acceptance; known red case not rerun without corrective design, not edited/skipped/reclassified/retired."
+  },
+  "SeparateReleaseBuild": {
+    "Exit": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "SDK": "10.0.300",
+    "Runtime": "Microsoft.NETCore.App10.0.8"
+  },
+  "Comparison": {
+    "ParentTotalIDs": 1762,
+    "FilteredTotalIDs": 1797,
+    "RetainedParentIDs": 1761,
+    "AddedIDs": 36,
+    "ExcludedParentIDs": [
+      {
+        "executionId": "9ab3a07c-f2f0-4563-80f8-772070bb63da",
+        "testId": "c057f43d-e758-0f72-14be-6ab7ce28e176",
+        "testName": "SystemTextXml.Tests.DtdInternalSubsetEntityValueTests.Original_valid_sa_114_accepts_entity_supplied_CDATA_without_resolving_its_text",
+        "computerName": "cachyos",
+        "duration": "00:00:00.0065273",
+        "startTime": "2026-11-03T01:01:35.5488551-05:00",
+        "endTime": "2026-11-03T01:01:35.5817351-05:00",
+        "testType": "13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b",
+        "outcome": "Failed",
+        "testListId": "8c84fa94-04c1-424b-9868-57a2d4851a1d",
+        "relativeResultsDirectory": "9ab3a07c-f2f0-4563-80f8-772070bb63da"
+      }
+    ],
+    "NoRetiredIDsExceptExactKnownM23Filter": true,
+    "NewClassCountInFocused": 36,
+    "OldTestSourceFilesByteIdentical": 36,
+    "CorpusComparisons": [
+      {
+        "Kind": "name",
+        "Prior": "artifacts/candidate-name-corpus-20261103T060135072Z-fee55587efd043fd9a4df84a3916c56b.json",
+        "Current": "artifacts/candidate-name-corpus-20261103T062923833Z-039b113e48a644d2981784da2a1aec20.json",
+        "ByteIdentical": true
+      },
+      {
+        "Kind": "stream",
+        "Prior": "artifacts/candidate-stream-corpus-20261103T060135589Z-a70d5a775ac340f78f3a12a6e37882f3.json",
+        "Current": "artifacts/candidate-stream-corpus-20261103T062924353Z-9f1b4c9eef2d48b9b7606de20f812163.json",
+        "ByteIdentical": true
+      }
+    ]
+  },
+  "BeforeAfterSourceHashesMatch": true,
+  "TimingLimit": "Before/after hashes, not continuous monitoring.",
+  "IDE": "Production file informational IDE0305 only; initial syntax error/cascades saved, corrected file retains9 CS0117 generated-member errors before gates. No global/editor-clean claim from CLI success.",
+  "ScopeIsolation": "All36 prior C# test sources and all existing runtime/generator/parser/tool/project/pin files byte-identical parent. Only new runtimehelper/newfixture and3docs/newsummary to commit. Fresh corpus reports byte-identical M24/M23; existing mismatches not zero-conformance proof.",
+  "NotRun": "Full unfiltered suite/M23 red gate; fresh production corpus/seed/API CLI; benchmark; packed consumer; trim/NativeAOT; hosted CI. No publication/push.",
+  "SourceFiles": [
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfoResolver.cs",
+      "Bytes": 1865,
+      "Sha256": "163bb9a24318095ba4a3f03963da24b572d27facf4aefb5926b7c6926b6e25b5"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ResolverCompositionTests.cs",
+      "Bytes": 21139,
+      "Sha256": "52511b45182cc421359d2c19763d3f7ddf516bbfaa01c37f9e82e551767b6b12"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+      "Bytes": 4295,
+      "Sha256": "d318f8c32225afa6f495b64667ab1338520306caa2e7d98a6b534222eec48a24"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Bytes": 6065,
+      "Sha256": "66c293b40e399ebc36406d32da0247999eccd0858d5f18dc8271bbfdfde2c79f"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Bytes": 19937,
+      "Sha256": "07ac78fbf0cb2d1a5c9a7f788b09f0009b15f759b5b9c422721a592cae363b10"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+      "Bytes": 4461,
+      "Sha256": "e10d6ce9be8c888448bb21daf58f678db14ff57af8d8986e0f28d307b053eb6c"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Bytes": 7234,
+      "Sha256": "0ded1455f2ed906d5b71f43ee84a9e6f2dec14efc06e69a3662ef5913147df33"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Bytes": 26530,
+      "Sha256": "7daf1aab5cba10132ef0cbd2c2c11d2a815a6ceeff4f9b05a083b1b00473428e"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Bytes": 117190,
+      "Sha256": "02d1155f81221586fbc11319798e2adb231ec70692dfc5483c9fdaaf0cf9b161"
+    }
+  ],
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/resolver-combine-baseline.zip",
+      "Bytes": 4947,
+      "Sha256": "21d6366b226884be6e6e14a765df4e553a331b189833fe10aab1f4be50bebdf5"
+    },
+    {
+      "Path": "artifacts/resolver-combine-native-net10.cs",
+      "Bytes": 5959,
+      "Sha256": "c7cbadf0f9ddd2006cca5019e95aa846b2da8406e68bd2be4e71be2102d2ef4e"
+    },
+    {
+      "Path": "artifacts/resolver-combine-ide-initial-source.zip",
+      "Bytes": 5559,
+      "Sha256": "a86e0fe786b0d176255662da6543851957407359437a74fee07dd461e340610c"
+    },
+    {
+      "Path": "artifacts/resolver-combine-reviewed-source.zip",
+      "Bytes": 5559,
+      "Sha256": "a2327039f2d5db75d592d5cc3834d8c680db6a2802692ce0e9e435f902759718"
+    },
+    {
+      "Path": "artifacts/resolver-combine-ide-diagnostics.json",
+      "Bytes": 29558,
+      "Sha256": "9690223e34c50e6dbc4907bc6d741d9637da1728eb56648c888e639ce3c86295"
+    },
+    {
+      "Path": "artifacts/resolver-combine-reviewed-test-ide-diagnostics.json",
+      "Bytes": 5613,
+      "Sha256": "d15389708f31c3da48891693f4e14cead7007824d8e12ae1905b5abf1258b5fb"
+    },
+    {
+      "Path": "artifacts/test-results/resolver-combine-affected.trx",
+      "Bytes": 267904,
+      "Sha256": "8bd6e5765c0ec8cd5ac653a3c61b61e90b9803fe95a5a77cb97a71e734a92d62"
+    },
+    {
+      "Path": "artifacts/resolver-combine-affected-tests.log",
+      "Bytes": 1449,
+      "Sha256": "2beb1f31bae70b76b778d54e50acef723ea88a3f5dd55a2aaa6c9e573424f8b4"
+    },
+    {
+      "Path": "artifacts/resolver-combine-focused-exit.json",
+      "Bytes": 1480,
+      "Sha256": "1ca0591e88847580b10ddd8107788704ee3a30cfd7c27cd624c3f32e057594ac"
+    },
+    {
+      "Path": "artifacts/test-results/resolver-combine-regression-filtered.trx",
+      "Bytes": 2855330,
+      "Sha256": "639c8f719ffde5ae154986ec9f1f0f366f8d257c47fc4a04c70d5a2f69f2a397"
+    },
+    {
+      "Path": "artifacts/resolver-combine-regression-filtered-tests.log",
+      "Bytes": 1457,
+      "Sha256": "a59fc66bf50e54222150ac882dd0f19e0489a1b38276bf540754946f191711d8"
+    },
+    {
+      "Path": "artifacts/resolver-combine-build.log",
+      "Bytes": 1221,
+      "Sha256": "1b666d86e4140d6173ab0f302ca5d6da0e4442953af10472fe181ee51bd76c40"
+    },
+    {
+      "Path": "artifacts/resolver-combine-process-exits.json",
+      "Bytes": 3252,
+      "Sha256": "72a11dca8864e904956babb450d03035615bb10cd2d63a375dac5afc37e51dd8"
+    },
+    {
+      "Path": "artifacts/resolver-combine-comparison.json",
+      "Bytes": 6365,
+      "Sha256": "f59cfbd945fcb723cf7588e4b7aa5aa88ee8ee78b4037ee7adce2d9f834f92b3"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T062923833Z-039b113e48a644d2981784da2a1aec20.json",
+      "Bytes": 251420,
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T062924353Z-9f1b4c9eef2d48b9b7606de20f812163.json",
+      "Bytes": 2381524,
+      "Sha256": "ecff4a69000eb44633af10436a8f998ba76ec45a9a05e632807dcbf29a166b28"
+    },
+    {
+      "Path": "artifacts/resolver-combine-issue-observation.json",
+      "Bytes": 32572,
+      "Sha256": "fa86d85eb489fc3df86b2afb6a25955b5b8362af257bda7d814457786bf6eda7"
+    }
+  ]
+}

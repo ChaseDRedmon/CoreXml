@@ -3,6 +3,54 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint30: ordered resolver-composition subtask (#6, M25)
+
+- Began while the M23 mapper decision was pending; latest #7 response A3-P now selects separately reviewed
+  context-aware deferral/reassessment of eager policies, with an unsupported-profile gate if provenance is
+  not ready. Captured issuecomment-6596755580 for the next isolated change; NOT a normative ruling or M23
+  acceptance. No repeated known-red execution/parser-policy change here. Continued mapper #1/#6 A1's scoped
+  resolver-composition task from parentff0d352964c787eea95c595b39489bbaa8d39d03.
+  Local subtask commit/progress comments authorized; no push, issue-body edit/closure or publication authorized.
+- Only behavior source is new Metadata/XmlTypeInfoResolver.cs: params nullable-element array and ReadOnlySpan
+  Combine overloads, ordered snapshotted registrations, null-entry skipping, own-chain flattening, exact first
+  non-null result/exception and explicit all-miss null. Array-null/type-null boundaries validated. No new cache,
+  implicit reflection, modifier shim or engine change. Existing options validation/cache stays authoritative.
+- Independent design review identified cached-failure, external-options/context ownership, shallow snapshot,
+  callback-cycle and reflection-first-throws distinctions; documented and covered. Functional source review
+  clear before tests. Acceptance/security review found only a missing concurrent second-type case; corrected
+  by putting both types inside Parallel.For. That correction accidentally retained an extra closing parenthesis
+  on Assert.NotNull. Pre-gate IDE caught CS1002 and cascades; actual two-source ZIP and original diagnostics
+  preserved. Removed one ')' only, independently reviewed against ZIP before the first .NET gate. Prior review
+  missed that syntax error; its clearance is not compiler evidence. No failed .NET attempt or assertion weakening.
+- New36 cases=13facts+23rows across6theories. Four native order/hit rows each exercise both overloads (8trials);
+  six security rows use Stream deserialization and TextReader CreateReader (12trials). Inner trials are not cases.
+  Additional coverage: null/default/empty/slice calls, post-return array mutation, duplicates/exception identity,
+  20000 nested compositions without leaf callbacks, direct no-cache versus per-options cached success/failure,
+  repaired children/separate options, shared frozen two-type parallel use, two actual generated contexts/all8
+  serializer routes and converter isolation, cross-provider nested objects, explicit reflection-only fallback,
+  acyclic/cyclic Lazy reentry and bad factory results. No deterministic first-access contention/allocation claim.
+- **173 focused passed/0failed/skipped**, including all36 new cases; first .NET attempt passed. Then **1797
+  filtered regression passed/0failed/skipped**, exit0. Exact exclusion is ONLY
+  SystemTextXml.Tests.DtdInternalSubsetEntityValueTests.Original_valid_sa_114_accepts_entity_supplied_CDATA_without_resolving_its_text.
+  Parent's1761 passing IDs retained+36 added; its one known-red ID excluded, not retired/reclassified/passed.
+  All36 prior C# test files remain byte-identical. **Not a green full suite or M23 acceptance.** Preserved M24
+  full1761pass/1fail and M23 red TRX remain authoritative for that unresolved case. Separate Release solution
+  build **0warnings/errors**, exit0,SDK10.0.300/runtime10.0.8. Before/after source hashes match, not continuous monitoring.
+- Fresh Stream7755/name939 reports byte-identical to M24/M23; still1705matches/2mismatches/11policy/867skips
+  perbuffer, not zero mismatches/conformance passes. Native sample compares .NET10 public behavior; pinned
+  implementation reference b82454cad0aaaae3db2cf18fbf2cccc36e201ccc, JsonTypeInfoResolver.cs SHA256
+  c7cbadf0f9ddd2006cca5019e95aa846b2da8406e68bd2be4e71be2102d2ef4e. Mapper preview map is separate;
+  all1086 declared-inventory rows remain NotAssessed. Original reference retained locally, not vendored source.
+- Revised pre-gate file diagnostics remove syntax cascades but retain9 generated-member CS0117 errors; production
+  file has only an informational simplification. CLI success does not resolve/override global IDE discrepancies.
+  Raw IDE/source ZIPs, focused/regression TRXs, logs, exits and accounting are ignored artifacts/resolver-combine-*.
+  Baseline ZIP records3 unchanged integration inputs, not pre-existing new files or a full repository snapshot.
+  Tracked [resolver-combine-summary.json](evidence/resolver-combine-summary.json) links hashes and limits;
+  NEXT-DESIGN-STAGE.md records caller ownership/cache/miss/callback contracts and the context usage pattern.
+- Runtime/generator/parser/tools/pins unchanged except the new runtime helper. WithAddedModifier/mutable metadata,
+  generated settings/modes/typed-metadata serializers, packages/trim/AOT and broader #6 remain pending. No new
+  benchmark, production CLI corpus/seed/API, package/trim/AOT or hosted CI gate. No whole-goal completion claim.
+
 ## Checkpoint29: generated public options-constructor subtask (#3, M24)
 
 - Continued safely on mapper #3's A1 constructor/settings/metadata work while M23 awaits the #7 decision.
