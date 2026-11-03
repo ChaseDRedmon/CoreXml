@@ -195,6 +195,210 @@ public sealed class GeneratorTests
     }
 
     [Fact]
+    public void Mode_API_is_additive_and_does_not_expose_unimplemented_runtime_settings()
+    {
+        Assert.Equal(new[] { 0, 1, 2 }, Enum.GetValues<XmlSourceGenerationMode>().Select(v => (int)v));
+        Assert.NotNull(Attribute.GetCustomAttribute(typeof(XmlSourceGenerationMode), typeof(FlagsAttribute)));
+        Assert.Equal(XmlSourceGenerationMode.Default, new XmlSerializableAttribute(typeof(object)).GenerationMode);
+        Assert.Equal(XmlSourceGenerationMode.Default, new XmlSourceGenerationOptionsAttribute().GenerationMode);
+        var usage = Assert.IsType<AttributeUsageAttribute>(Attribute.GetCustomAttribute(typeof(XmlSourceGenerationOptionsAttribute), typeof(AttributeUsageAttribute)));
+        Assert.Equal(AttributeTargets.Class, usage.ValidOn); Assert.False(usage.AllowMultiple); Assert.False(usage.Inherited);
+        Assert.True(typeof(XmlSourceGenerationOptionsAttribute).IsSealed);
+        Assert.Empty(Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetConstructors()).GetParameters());
+        Assert.Equal("GenerationMode", Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)).Name);
+        Assert.Empty(typeof(ModeDerived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute), inherit: true));
+    }
+
+    [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+    private class ModeBase;
+    private sealed class ModeDerived : ModeBase;
+
+    [Theory]
+    [InlineData(null, null)] [InlineData(null, "0")] [InlineData(null, "1")]
+    [InlineData("0", null)] [InlineData("0", "0")] [InlineData("0", "1")]
+    [InlineData("1", null)] [InlineData("1", "0")] [InlineData("1", "1")]
+    public void Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(string? classMode, string? registrationMode)
+    {
+        var (_, baseline) = GenerateSources(ModeModels, ModeRegistration(null), ModeSettings(null));
+        string expected = Assert.Single(Assert.Single(baseline.Results).GeneratedSources).SourceText.ToString();
+        string[] sources = [ModeModels, ModeRegistration(registrationMode), ModeSettings(classMode), ModeConsumer];
+        foreach (bool reverse in new[] { false, true })
+        {
+            var (output, run) = GenerateSources(reverse ? sources.Reverse().ToArray() : sources);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            Assert.Equal(expected, Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Theory]
+    [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    [InlineData(-1)] [InlineData(int.MinValue)] [InlineData(int.MaxValue)]
+    public void Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(int mode)
+    {
+        string value = mode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (bool atClass in new[] { false, true })
+        {
+            string[] sources = [ModeModels, ModeRegistration(atClass ? "1" : value), ModeSettings(atClass ? value : "1"), ModeGood];
+            var (_, run) = GenerateSources(sources); AssertModeErrors(run, 1);
+            Assert.Contains("partial class Good", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+        }
+        // A class without roots still validates its own mode; the good sibling can emit and execute.
+        var (output, alone) = GenerateSources(ModeModels, ModeSettings(value, "Plain"), ModeGood,
+            "public static class Consumer { public static string Run() => Good.Default.Entry.RootName.Name; }");
+        AssertModeErrors(alone, 1); Assert.Equal("wire", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData(null, null, null, true)] [InlineData(null, null, "0", true)]
+    [InlineData(null, "0", "1", false)] [InlineData("0", null, "1", false)]
+    [InlineData("1", null, "1", true)] [InlineData("1", "0", "1", true)]
+    [InlineData("1", "1", "1", true)] [InlineData(null, "1", "1", true)] [InlineData("1", "0", "0", true)]
+    public void Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(string? classMode, string? first, string? second, bool accepted)
+    {
+        string[] roots = [ModeRegistration(first), ModeRegistration(second, declaration: false)];
+        foreach (bool reverse in new[] { false, true })
+        {
+            var (_, run) = GenerateSources(ModeModels, ModeSettings(classMode), roots[reverse ? 1 : 0], roots[reverse ? 0 : 1]);
+            if (accepted) { Assert.Empty(run.Diagnostics); Assert.Single(Assert.Single(run.Results).GeneratedSources); }
+            else { AssertModeErrors(run, 1); Assert.Empty(Assert.Single(run.Results).GeneratedSources); }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Three_registration_mode_conflicts_cannot_be_cleared_by_later_dictionary_overwrite(bool metadataContext)
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] registrations = [ModeRegistration("0"), ModeRegistration("1", false), ModeRegistration("0", false)];
+            var (_, run) = GenerateSources(new[] { ModeModels, ModeSettings(metadataContext ? "1" : null) }.Concat(reverse ? registrations.Reverse() : registrations).ToArray());
+            if (metadataContext) { Assert.Empty(run.Diagnostics); Assert.Single(Assert.Single(run.Results).GeneratedSources); }
+            else { AssertModeErrors(run, 2); Assert.Empty(Assert.Single(run.Results).GeneratedSources); }
+        }
+    }
+
+    [Fact]
+    public void All_bad_requests_and_duplicate_settings_are_reported_before_structural_validation()
+    {
+        var (_, run) = GenerateSources(ModeModels, "using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(GenerationMode=(XmlSourceGenerationMode)2)] [XmlSerializable(typeof(Model),GenerationMode=(XmlSourceGenerationMode)3)] public class Broken {}",
+            "using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(GenerationMode=(XmlSourceGenerationMode)4)] public partial class Broken {}");
+        AssertModeErrors(run, 4); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        var (_, equal) = GenerateSources(ModeModels, ModeRegistration("1"), ModeSettings("1"), ModeSettings("1"));
+        AssertModeErrors(equal, 1); Assert.Empty(Assert.Single(equal.Results).GeneratedSources);
+    }
+
+    [Theory]
+    [InlineData("Missing")] [InlineData("null")] [InlineData("1.5")] [InlineData("\"Metadata\"")] [InlineData("Compute()")]
+    public void Invalid_mode_expressions_and_unknown_settings_never_crash_or_successfully_compile(string expression)
+    {
+        foreach (bool atClass in new[] { false, true })
+        {
+            string cast = "(System.Text.Xml.Serialization.XmlSourceGenerationMode)(" + expression + ")";
+            var (output, run) = GenerateSources(ModeModels, ModeRegistration(atClass ? "1" : expression).Replace(cast, expression, StringComparison.Ordinal), ModeSettings(atClass ? expression : "1").Replace(cast, expression, StringComparison.Ordinal));
+            Assert.Null(Assert.Single(run.Results).Exception);
+            Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        }
+        var (unknown, result) = GenerateSources(ModeModels, ModeRegistration("1"), "using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(WriteIndented=true)] public partial class Context {}");
+        Assert.Null(Assert.Single(result.Results).Exception); Assert.Contains(unknown.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void Settings_alone_do_not_register_or_inherit_or_create_an_empty_context()
+    {
+        var (output, run) = GenerateSources("using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)] public class Base {} public class Derived:Base {} public static class Consumer {public static string Run()=>typeof(Derived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute),true).Length.ToString();}");
+        Assert.Empty(run.Diagnostics); Assert.Empty(Assert.Single(run.Results).GeneratedSources); Assert.Equal("0", EmitHintConsumer(output));
+    }
+
+    [Fact]
+    public void Mode_validation_preserves_registration_shape_naming_and_explicit_transitive_names()
+    {
+        var (_, wrong) = GenerateSources(ModeModels, ModeRegistration("1").Replace("typeof(Model)", "typeof(Model[])", StringComparison.Ordinal));
+        Assert.Contains(wrong.Diagnostics, d => d.Id == "STXG001"); Assert.Null(Assert.Single(wrong.Results).Exception);
+        var (_, conflicting) = GenerateSources(ModeModels, ModeSettings("1"), ModeRegistration("0"), ModeRegistration("1", false).Replace("Entry", "Other", StringComparison.Ordinal));
+        Assert.Contains(conflicting.Diagnostics, d => d.Id == "STXG003"); Assert.Empty(Assert.Single(conflicting.Results).GeneratedSources);
+        string child = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Leaf),GenerationMode=XmlSourceGenerationMode.Default,TypeInfoPropertyName=\"ChildInfo\")] public partial class Context {}";
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] roots = [ModeRegistration("1"), child];
+            string consumer = ModeConsumer.Replace("var info=a.Entry;", "var info=a.Entry; if(!object.ReferenceEquals(a.ChildInfo,a.GetTypeInfo(typeof(Leaf)))) throw new Exception(\"child metadata\");", StringComparison.Ordinal);
+            var (output, run) = GenerateSources(ModeModels, ModeSettings("1"), roots[reverse ? 1 : 0], roots[reverse ? 0 : 1], consumer);
+            Assert.Empty(run.Diagnostics); Assert.Single(output.GetTypeByMetadataName("Context")!.GetMembers("ChildInfo"));
+            Assert.DoesNotContain(output.GetTypeByMetadataName("Context")!.GetMembers(), m => m.Name == "Leaf");
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    private static void AssertModeErrors(GeneratorDriverRunResult run, int count)
+    {
+        Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(count, run.Diagnostics.Length);
+        Assert.All(run.Diagnostics, d => {
+            Assert.Equal("STXG004", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.True(d.Location.IsInSource);
+            var attribute = d.Location.SourceTree!.GetRoot().FindNode(d.Location.SourceSpan);
+            Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>(attribute);
+            Assert.Contains("Xml", attribute.ToString());
+        });
+    }
+    private static string ModeValue(string? mode) => mode is null ? "" : ",GenerationMode=(System.Text.Xml.Serialization.XmlSourceGenerationMode)(" + mode + ")";
+    private static string ModeRegistration(string? mode, bool declaration = true) => "[System.Text.Xml.Serialization.XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\"" + ModeValue(mode) + ")] public partial class Context" + (declaration ? ":System.Text.Xml.Serialization.XmlSerializerContext { public static int Calls; public Context(){Calls++;} }" : "{}");
+    private static string ModeSettings(string? mode, string name = "Context") => (mode is null ? "" : "[System.Text.Xml.Serialization.XmlSourceGenerationOptions(GenerationMode=(System.Text.Xml.Serialization.XmlSourceGenerationMode)(" + mode + "))]") + " public partial class " + name + " {}";
+    private const string ModeGood = "[System.Text.Xml.Serialization.XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class Good:System.Text.Xml.Serialization.XmlSerializerContext {}";
+    private const string ModeModels = """
+        #nullable enable
+        using System.Collections.Generic;
+        using System.Text.Xml.Serialization;
+        [XmlRoot("wire",Namespace="urn:wire")] public class Model {
+            public static int Calls; public Model(){System.Threading.Interlocked.Increment(ref Calls);}
+            [XmlElement("n")] public int Value {get;set;}
+            public Leaf? First {get;set;} public List<Leaf> Items {get;set;} = new(); public Model? Next {get;set;}
+        }
+        public class Leaf {public int Value{get;set;} public Leaf? Next{get;set;}}
+        public class Missing {}
+        """;
+    private const string ModeConsumer = """
+        #nullable enable
+        using System;
+        using System.IO;
+        using System.Text.Xml;
+        using System.Text.Xml.Serialization;
+        public sealed class Offset : XmlConverter<int> {
+            public override int Read(System.Xml.XmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-100;
+            public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+100);
+        }
+        public static class Consumer {
+            public static string Run() {
+                if(Context.Calls!=0 || Model.Calls!=0) throw new Exception("eager user code");
+                var a=Context.Default; var info=a.Entry;
+                if(Context.Calls!=1 || Model.Calls!=0 || !object.ReferenceEquals(info,a.GetTypeInfo(typeof(Model))) || a.GetTypeInfo(typeof(Leaf))==null) throw new Exception("metadata");
+                var zero=new Context(); var empty=new Context((XmlSerializerOptions?)null);
+                if(Context.Calls!=2 || !object.ReferenceEquals(zero.Entry,info) || !object.ReferenceEquals(empty.Entry,info)) throw new Exception("constructors");
+                if(a.Options.MaxDepth!=64 || a.Options.MaxCharactersInDocument!=16*1024*1024 || a.Options.MaxCharactersFromEntities!=1024*1024 || a.Options.AllowDtd || a.Options.WriteIndented || a.Options.IgnoreNullValues || !a.Options.IsReadOnly) throw new Exception("default runtime settings");
+                var options=new XmlSerializerOptions {IgnoreNullValues=true,WriteIndented=true,MaxDepth=20}; options.Converters.Add(new Offset());
+                var custom=new Context(options);
+                if(!object.ReferenceEquals(custom.Options,options) || !object.ReferenceEquals(options.TypeInfoResolver,custom) || !options.IsReadOnly || !object.ReferenceEquals(custom.Entry,info)) throw new Exception("provided options");
+                var leaf=new Leaf {Value=8,Next=new Leaf{Value=9}};
+                var value=new Model {Value=7,First=leaf,Items=new(){leaf},Next=new Model{Value=10}};
+                foreach(XmlSerializerContext context in new XmlSerializerContext[]{a,zero,empty,custom}) {
+                    string xml=XmlSerializer.Serialize(value,context);
+                    if(System.Xml.Linq.XDocument.Parse(xml).Root!.Name!=System.Xml.Linq.XName.Get("wire","urn:wire")) throw new Exception("wire name");
+                    Check(XmlSerializer.Deserialize<Model>(xml,context));
+                    Check((Model?)XmlSerializer.Deserialize(XmlSerializer.Serialize(value,typeof(Model),context),typeof(Model),context));
+                    Check(XmlSerializer.Deserialize<Model>(new ReadOnlySpan<byte>(XmlSerializer.SerializeToUtf8Bytes(value,context)),context));
+                    using var stream=new MemoryStream(); XmlSerializer.Serialize(stream,value,context); stream.Position=0;
+                    Check(XmlSerializer.Deserialize<Model>(stream,context)); if(!stream.CanRead) throw new Exception("ownership");
+                }
+                if(!XmlSerializer.Serialize(value,custom).Contains(">107<")) throw new Exception("converter");
+                if(a.GetTypeInfo(typeof(Missing))!=null) throw new Exception("missing metadata");
+                try {XmlSerializer.Serialize(new Missing(),a);throw new Exception("reflection fallback");}catch(NotSupportedException){}
+                try {using var reader=a.Options.CreateReader(new StringReader("<!DOCTYPE wire [<!ENTITY e 'bad'>]><wire/>"));while(reader.Read()){}throw new Exception("DTD default");}catch(System.Xml.XmlException){}
+                System.Threading.Tasks.Parallel.For(0,16,_=>{Check(XmlSerializer.Deserialize<Model>(XmlSerializer.Serialize(value,a),a));});
+                return "ok";
+            }
+            private static void Check(Model? value) {if(value is null || value.Value!=7 || value.First is null || value.First.Value!=8 || value.First.Next?.Value!=9 || value.Items.Count!=1 || value.Items[0].Value!=8 || value.Items[0].Next?.Value!=9 || value.Next?.Value!=10) throw new Exception("roundtrip");}
+        }
+        """;
+
+    [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {
         var (output, run) = Generate("""

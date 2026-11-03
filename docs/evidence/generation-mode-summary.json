@@ -1,0 +1,291 @@
+{
+  "Task": "#3 A5-P S2 metadata-mode-only admission",
+  "Issue": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3",
+  "MappedDirection": [
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6597489880",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6597494094",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6598045270"
+  ],
+  "ParentCommit": "baa12da015531a1aaa46f812c998009a8316f98f",
+  "Scope": {
+    "BehaviorFiles": [
+      "src/System.Text.Xml/Serialization/Attributes.cs",
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+    ],
+    "API": [
+      "Flags XmlSourceGenerationMode: Default0,Metadata1,Serialization2; Serialization bit explicitly unsupported.",
+      "XmlSerializableAttribute.GenerationMode; omitted/explicitDefault inherit context mode.",
+      "Sealed parameterless class-only/noninherited XmlSourceGenerationOptionsAttribute with ONLY GenerationMode; controls registrations, no empty context or registered types by itself."
+    ],
+    "NotImplemented": "S1 optional defaults hook/lifetime and seven real runtime settings, presets, converter/classifier lists, mutable/bound metadata ownership, direct handlers and mixed-mode closure. No no-op settings.",
+    "Rules": [
+      "Every represented context/registration mode validates before structural/no-roots exits and AddModel.2/3/unknown/negative errors at their attribute even if masked.",
+      "Only own settings are considered. Duplicate settings reject; accepted attribute-only classes emit nothing without structural requirements.",
+      "Logical contextDefault0 is not normalized toMetadata1. Duplicate0/1 underclass0 conflicts; underclass1 agrees. All accepted modes currently emit metadata for both read AND write.",
+      "Normalize/compare duplicate explicit intents before graph traversal; same metadata name rules STXG003 retained.",
+      "STXG004 for invalid/unsupported modes, duplicate settings and conflicting duplicate intents. Invalid candidate emits no source; good siblings continue.",
+      "Malformed represented TypedConstantKind.Error/null/wrong shapes cannot crash; Roslyn can omit malformed args, leaving ordinary compiler errors rather than fabricated SG diagnostics. Unknown settings are absent API/compiler errors."
+    ],
+    "ProtectedPathsUnchanged": [
+      "src/System.Text.Xml/XmlSerializer.cs",
+      "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "src/System.Text.Xml/Serialization/Metadata",
+      "experiments",
+      "tools",
+      "benchmarks",
+      "Directory.Build.props",
+      "global.json",
+      "System.Text.Xml.slnx",
+      ".github/workflows/ci.yml",
+      "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj"
+    ]
+  },
+  "ImplementationReview": {
+    "Design": "Independent read-only API/security/concurrency design approval before edits, mode-only boundaries explicit.",
+    "Functional": "Independent source review before writing tests, no remaining must-fix.",
+    "AcceptanceFindings": "Before execution reviewer found transitive name case lacked compile/run and shared DAG lacked two value checks. Coordinator strengthened both and made constructor counter atomic before first gate.",
+    "ResearchLimit": "Initial research agent incorrectly claimed full snapshot lacked comment bodies. Coordinator/reviewer read actual complete mapped contracts; initial report is not contract-verification evidence.",
+    "PostGate": "Independent read-only semantic/evidence review checked current source, tests, actual TRXs/logs, baseline/ZIPs, identity accounting and corpus equality, found no actionable defect in bounded scope."
+  },
+  "Tests": {
+    "NewCases": 36,
+    "TheoryRows": 32,
+    "Theories": 5,
+    "Facts": 4,
+    "GeneratorInvocations": 92,
+    "EmittedConsumerExecutions": 28,
+    "FullRouteConsumers": 20,
+    "RoutesPerFullConsumer": 8,
+    "ContextConstructionsPerFullConsumer": 4,
+    "WarmParallelIterations": 320,
+    "Coverage": [
+      "API numerics/Flags/attribute shape/noninheritance and omission defaults; no runtime settings exposed.",
+      "9 context/pertype omitted/0/1 combinations in forward/reverse source order; emitted source equals current no-mode baseline.",
+      "Real finite recursive/shared-child/list graph, namespace/root/member names, all8 context routes overDefault/zero/explicitnull/providedoptions paths.",
+      "No eager user constructors, converter/options identity/freezing, shared immutable metadata, absent contracts/no reflection fallback, native default DTD denial and caller stream ownership.",
+      "Mode2/3/4/5/-1/min/max atclass/reg, masked overrides, unsupported no-root classes with good sibling emission/execution; exact STXG004 AttributeSyntax locations.",
+      "Duplicate intent9rows/2orders, sticky3-registration conflicts2rows/2orders, multiple bad attrs and duplicate settings.",
+      "Raw malformed/null/nonconstant/wrong constants require compiler errors/no generator crash; unknown WriteIndented compiler errors.",
+      "Wrong array registrationSTXG001, existing name conflictSTXG003, explicit transitive metadata name precedence plus actual compilation/execution in both orders."
+    ],
+    "DiagnosticBoundary": "For rejected attribute-only class, output Compilation can emit good sibling while Run.Diagnostics still asserts generator error. This is NOT a successful ordinary build with generator errors.",
+    "ALCBoundary": "Existing collectible ALC helper requests unload, not forced-GC/package/trim/AOT proof.",
+    "ParallelBoundary": "Warm shared use, not cold initialization contention, arbitrary collaborator safety or performance evidence."
+  },
+  "Gates": {
+    "Focused": {
+      "Passed": 287,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0,
+      "FirstAttempt": true
+    },
+    "FullUnfiltered": {
+      "Passed": 1877,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0,
+      "CorpusOptIn": true,
+      "RetainedIds": 1841,
+      "AddedIds": 36,
+      "RetiredIds": 0
+    },
+    "SeparateReleaseSolutionBuild": {
+      "Warnings": 0,
+      "Errors": 0,
+      "Exit": 0
+    },
+    "Environment": "Repository root SDK10.0.300/runtime10.0.8/Linux x64, global.json unchanged.",
+    "SourceObservations": "All3 input hashes equal at focused/full before-after endpoints, not continuous monitoring.",
+    "IDE": "Three pre-gate file-scoped queries contain no errors/warnings; informational/hint findings retained. No global cleanliness or claim to resolve checkpoint32 errors in other files.",
+    "Failures": "No .NET gate failed in this task; pre-gate assertion gaps were found statically, not execution failures."
+  },
+  "Comparison": {
+    "PriorIds": 1841,
+    "RetainedIds": 1841,
+    "AddedIds": 36,
+    "RetiredIds": 0,
+    "AddedNames": [
+      "SystemTextXml.Tests.GeneratorTests.All_bad_requests_and_duplicate_settings_are_reported_before_structural_validation",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: \"0\", first: null, second: \"1\", accepted: False)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: \"1\", first: \"0\", second: \"0\", accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: \"1\", first: \"0\", second: \"1\", accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: \"1\", first: \"1\", second: \"1\", accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: \"1\", first: null, second: \"1\", accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: null, first: \"0\", second: \"1\", accepted: False)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: null, first: \"1\", second: \"1\", accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: null, first: null, second: \"0\", accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Duplicate_registrations_compare_inherited_logical_intent_not_just_current_output(classMode: null, first: null, second: null, accepted: True)",
+      "SystemTextXml.Tests.GeneratorTests.Invalid_mode_expressions_and_unknown_settings_never_crash_or_successfully_compile(expression: \"1.5\")",
+      "SystemTextXml.Tests.GeneratorTests.Invalid_mode_expressions_and_unknown_settings_never_crash_or_successfully_compile(expression: \"Compute()\")",
+      "SystemTextXml.Tests.GeneratorTests.Invalid_mode_expressions_and_unknown_settings_never_crash_or_successfully_compile(expression: \"Missing\")",
+      "SystemTextXml.Tests.GeneratorTests.Invalid_mode_expressions_and_unknown_settings_never_crash_or_successfully_compile(expression: \"\\\"Metadata\\\"\")",
+      "SystemTextXml.Tests.GeneratorTests.Invalid_mode_expressions_and_unknown_settings_never_crash_or_successfully_compile(expression: \"null\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: \"0\", registrationMode: \"0\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: \"0\", registrationMode: \"1\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: \"0\", registrationMode: null)",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: \"1\", registrationMode: \"0\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: \"1\", registrationMode: \"1\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: \"1\", registrationMode: null)",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: null, registrationMode: \"0\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: null, registrationMode: \"1\")",
+      "SystemTextXml.Tests.GeneratorTests.Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(classMode: null, registrationMode: null)",
+      "SystemTextXml.Tests.GeneratorTests.Mode_API_is_additive_and_does_not_expose_unimplemented_runtime_settings",
+      "SystemTextXml.Tests.GeneratorTests.Mode_validation_preserves_registration_shape_naming_and_explicit_transitive_names",
+      "SystemTextXml.Tests.GeneratorTests.Settings_alone_do_not_register_or_inherit_or_create_an_empty_context",
+      "SystemTextXml.Tests.GeneratorTests.Three_registration_mode_conflicts_cannot_be_cleared_by_later_dictionary_overwrite(metadataContext: False)",
+      "SystemTextXml.Tests.GeneratorTests.Three_registration_mode_conflicts_cannot_be_cleared_by_later_dictionary_overwrite(metadataContext: True)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: -1)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: -2147483648)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: 2)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: 2147483647)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: 3)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: 4)",
+      "SystemTextXml.Tests.GeneratorTests.Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(mode: 5)"
+    ],
+    "Reports": [
+      {
+        "Before": "artifacts/candidate-name-corpus-20261103T073356055Z-d394cc54e921468fb25b00bc0a9f6243.json",
+        "After": "artifacts/candidate-name-corpus-20261103T075438072Z-63a9c885c1c14c32ada268f803c20b14.json",
+        "ByteIdentical": true
+      },
+      {
+        "Before": "artifacts/candidate-stream-corpus-20261103T073356620Z-1887b049424c441d94ff37a813a59083.json",
+        "After": "artifacts/candidate-stream-corpus-20261103T075438654Z-6e5a125d78fd45819e72150f594d1190.json",
+        "ByteIdentical": true
+      }
+    ],
+    "Known114Outcome": "Passed",
+    "PriorAndCurrentCSharpTestSources": 38,
+    "ModifiedSources": [
+      "tests/System.Text.Xml.Tests/GeneratorTests.cs"
+    ],
+    "UnchangedSources": 37
+  },
+  "Preservation": {
+    "Baselines": "Actual2behavior-source ZIP and later1existing-test ZIP saved before their edits; each equals parent. Reviewed3input ZIP is actual gate state.",
+    "Tests": "All38 prior C# paths retained;37 byte-identical, onlyGeneratorTests.cs modified; no prior case retired.",
+    "Corpus": "All7755 Stream/all939 decoded-name report bytes identical to source-hint checkpoint; original valid114 passes, E13/profile limits unchanged."
+  },
+  "Remaining": [
+    "S1 optional defaults hook/API and failure/publication lifetime review is still a blocking pre-implementation gate for generated runtime settings.",
+    "No Serialization/optimized handlers, mixed-mode/transitive write-only closure, metadata ownership/modifiers/converter/choice contracts delivered.",
+    "E13/unread-PE semantics, inclusion provenance, unrestricted standalone/PE processing, full conformance and production adoption remain incomplete.",
+    "1086 .NET10 declarations remain NotAssessed; mapper preview source basis separate.",
+    "Production-corpus/seed/API CLI, benchmarks, physical hint emission, package/compiler-host/trim/AOT/hosted-CI checks not renewed."
+  ],
+  "EvidenceLimits": [
+    "Hashes/ZIPs are stored-byte consistency under trusted stable filesystem assumptions, not authentication or historical execution witnesses.",
+    "Before/after hashes are endpoint observations, not continuous monitoring or whole-repository attestation.",
+    "Source snapshot ZIPs contain selected inputs, not whole repository.",
+    "Raw artifacts/corpus are ignored/local; tracked summary does not publish them."
+  ],
+  "FinalIntegrated": {
+    "Verdict": "Clear for bounded Mode-only S2 local commit and existing issue3 progress only.",
+    "Verified": "Independent read-only review checked 3 source/3 document/17 artifact hashes/lengths, actual parent baselines and ZIP CRCs, current gate inputs, actual TRXs/logs, 1841 retained IDs/36 added, all corpus bytes, source semantics and claim limits.",
+    "Limits": "Retained evidence inspection is not independently witnessed execution or continuous monitoring. No full issue3, defaults-hook, optimized-handler, package/AOT, global IDE or full XML conformance acceptance. Source/docs unchanged after review; no self-hash."
+  },
+  "Delivery": {
+    "Authorized": "Local completed-subtask commit and verified progress comment on existing issue3 after integrated review.",
+    "NotAuthorizedOrPerformed": "Push, issue-body edit/closure, workflow, deployment, publication or spending.",
+    "GoalStatus": "Incomplete; not goal_completion."
+  },
+  "SourceFiles": {
+    "src/System.Text.Xml/Serialization/Attributes.cs": {
+      "Bytes": 5443,
+      "Sha256": "f214b49266586a713cb8f8f81cebe4bb9e297c458727c8d2e310562694c6ec76"
+    },
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": {
+      "Bytes": 28588,
+      "Sha256": "260ca8ec723cc1c80449bcccee6f2288556a57a9bc4656c6bbda763c295cca8b"
+    },
+    "tests/System.Text.Xml.Tests/GeneratorTests.cs": {
+      "Bytes": 29884,
+      "Sha256": "24232c25a041259c09c7c02f46ccda585418a0adcea4e23e46f76dfc6427c4b7"
+    }
+  },
+  "DocumentFiles": {
+    "docs/FEATURES.md": {
+      "Bytes": 7345,
+      "Sha256": "0bcc1f724246f2007627f4ef090f75d3a7d461bcb40db800f73d318d92f9472e"
+    },
+    "docs/NEXT-DESIGN-STAGE.md": {
+      "Bytes": 30427,
+      "Sha256": "05998c3034480acc854eb547f9c0a493db94ed6bda2045fb076b58343430dd64"
+    },
+    "docs/VERIFICATION.md": {
+      "Bytes": 130438,
+      "Sha256": "ad607ab3145c4e64d8bed2efe5c6456c21fe0d31aac743de6e442ac18d163d2e"
+    }
+  },
+  "LocalArtifacts": {
+    "artifacts/generation-mode-baseline.zip": {
+      "Bytes": 7777,
+      "Sha256": "3689a87e694708de282794c5c4a08924ebd4192fdacfcf4b79f9b3425b148e67"
+    },
+    "artifacts/generation-mode-baseline.json": {
+      "Bytes": 428,
+      "Sha256": "ba91c87ed4a57e1274e6e9dc04724cf11cd8cc11a30ea3991e1ffa00db65caab"
+    },
+    "artifacts/generation-mode-test-baseline.zip": {
+      "Bytes": 3638,
+      "Sha256": "33e4194b8e982bc8d37455df0da3d245b32671e2de2b40636697cf72f380ef35"
+    },
+    "artifacts/generation-mode-test-baseline.json": {
+      "Bytes": 162,
+      "Sha256": "d87945f4b84a68fa49771525481ccb9b41d7b0e4ea04ccee52d22b8b4edce1a1"
+    },
+    "artifacts/generation-mode-reviewed-source.zip": {
+      "Bytes": 15563,
+      "Sha256": "968a63c84d515baed7b33566cd1b5c3eba3db7c7078c1fdc7825843fb2ca7e2f"
+    },
+    "artifacts/generation-mode-ide-diagnostics.json": {
+      "Bytes": 7654,
+      "Sha256": "d2c137a55b26793e56aae25184d8d2ead5faacd20c6d12ee11ed0c75226d52c9"
+    },
+    "artifacts/test-results/generation-mode-affected.trx": {
+      "Bytes": 453041,
+      "Sha256": "f04f5d1f3e4848019ebc3ec20e0d579496e898b20be249189744c0a1fa8a441f"
+    },
+    "artifacts/generation-mode-affected-tests.log": {
+      "Bytes": 1445,
+      "Sha256": "bc5b9220656d875b11445402ae5128ecf75fcdc87b332f6045dfb5f9974b997d"
+    },
+    "artifacts/generation-mode-focused-exit.json": {
+      "Bytes": 1609,
+      "Sha256": "a9e62621a3b1f348c56787637f040048ff586498094989d985fb37e8518d9b2f"
+    },
+    "artifacts/test-results/generation-mode-final.trx": {
+      "Bytes": 2980367,
+      "Sha256": "4d30d2f92a875148109c6e897b2358a82ab82011adc01e0ae264984e99b6c847"
+    },
+    "artifacts/generation-mode-final-tests.log": {
+      "Bytes": 1442,
+      "Sha256": "50925f80e7e5ed7cfab935055ed82914a2996adedbe45b187f3af179ecc458a3"
+    },
+    "artifacts/generation-mode-build.log": {
+      "Bytes": 1221,
+      "Sha256": "04dfecd8753aee5054e29e4668571a843158b18458d212498954163f9b30c966"
+    },
+    "artifacts/generation-mode-process-exits.json": {
+      "Bytes": 2957,
+      "Sha256": "2969ece02c84c26b6789bf439f663db88b85c7fb892eb65925d00784ca77a095"
+    },
+    "artifacts/generation-mode-comparison.json": {
+      "Bytes": 6424,
+      "Sha256": "ae4171f0ab64cb5ed6a6a319c5f5d67e06c99e81e067561f5fc919ee5007db64"
+    },
+    "artifacts/generation-settings-issue-observation.json": {
+      "Bytes": 475600,
+      "Sha256": "508b7f28147bb0e5112441ef1518980de65ff01e6831a98f335a541594cb273a"
+    },
+    "artifacts/candidate-name-corpus-20261103T075438072Z-63a9c885c1c14c32ada268f803c20b14.json": {
+      "Bytes": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    "artifacts/candidate-stream-corpus-20261103T075438654Z-6e5a125d78fd45819e72150f594d1190.json": {
+      "Bytes": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  }
+}

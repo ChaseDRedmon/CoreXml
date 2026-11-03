@@ -133,7 +133,8 @@ Local M24 generated options-constructor scope and migration ([evidence](evidence
 - All eight existing context serializer routes are checked through an actually generated options constructor;
   converter/null/wire behavior, freeze/identity/rejection, metadata/options isolation, concurrent use and
   native reader security policies are covered. Emitted public consumers are not package/trim/AOT proof.
-  Settings/options attribute, generation modes, typed-metadata overloads and optimized handlers remain open.
+  At M24 settings/options attributes, generation modes, typed-metadata overloads and optimized handlers remained open.
+  The later mode-only S2 slice below supports Default/Metadata; runtime generated defaults/settings remain open.
   At M24 the full opt-in suite still failed the separate M23 corpus acceptance case; M24 was not a whole-project green gate.
   The subsequent M23 A3-P correction passes it within an explicitly restricted candidate profile (VERIFICATION.md checkpoint31).
 
@@ -147,8 +148,8 @@ Order? copy = XmlSerializer.Deserialize<Order>(xml, OrderContext.Default);
 var configured = new OrderContext(new XmlSerializerOptions { IgnoreNullValues = true });
 ```
 
-Full proposed usage shape below — **still not compilable** (modes/options attribute and typed-metadata
-serializer overloads remain missing; Order is an application model):
+Full proposed usage shape below — **still not compilable** (typed-metadata
+serializer overloads remain missing; the mode-only attributes now compile; Order is an application model):
 
 ```csharp
 [XmlSerializable(typeof(Order), TypeInfoPropertyName = "Order")]
@@ -176,6 +177,34 @@ Design exit requirements:
   missing registrations, concurrency, collisions and reflection/generated equivalence.
 - Require an external analyzer-package consumer and real trimmed/NativeAOT publish/run evidence before
   advertising those capabilities. Current reflection-backed collections are still a limitation.
+
+## Metadata-mode generation requests (#3, A5-P S2 slice)
+
+`XmlSourceGenerationMode` is a Flags enum: Default=0, Metadata=1, Serialization=2. The mode-only
+`XmlSourceGenerationOptionsAttribute` is sealed, parameterless, class-only/noninherited and exposes only
+GenerationMode. It controls own-class registrations, including partial declarations; it does not register
+types or generate an empty context. Runtime generated settings/defaults/presets are NOT implemented.
+
+- Both accepted modes currently emit the same immutable metadata used by the shared read AND write
+  engine. Default retains intent for opportunistic compatible direct writing when implemented, not a
+  current fast-path claim. No generated deserialization path is implied.
+- Omitted/explicit registration Default inherits class mode. A class Default remains logical0; Metadata1.
+  Duplicate registrations must agree on effective logical intent and metadata name. Thus registration0/1
+  conflicts under class0 despite identical present output, but agrees under class1. Normalize before graph
+  traversal; existing supported recursive/shared-child/container metadata remains.
+- Every explicit Serialization(2), combination3, unknown or negative request produces STXG004 at its
+  attribute, even when a per-registration override would mask it or there are no registrations. Multiple
+  settings attributes and conflicting duplicate modes also diagnose. Invalid candidates emit no source;
+  valid siblings continue. Ordinary malformed-expression/unknown-property compiler errors are not no-ops;
+  Roslyn may omit malformed arguments, so a separate STXG004 is not always possible.
+- No new options hook/abstract member or runtime option mutation. Zero/null/Default/supplied-options
+  binding, converters, metadata identity, missing contracts, reader policies and ownership remain existing
+  behavior. S1 optional generated-default lifetime, all seven real settings, A4-C bound metadata, converter/
+  choice metadata, mixed modes and optimized handlers remain separate blocking review gates.
+
+Full UNFILTERED1877 tests and separate clean Release build: VERIFICATION.md checkpoint33 and
+[evidence](evidence/generation-mode-summary.json). Real emitted consumers exercise all8 routes, not
+package/trim/AOT/other compiler-host proof. No .NET10 NotAssessed API inventory reclassification.
 
 ## Generated-source hint identity (#11)
 

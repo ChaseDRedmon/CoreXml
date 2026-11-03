@@ -3,6 +3,55 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint33: metadata-mode admission and generation diagnostics (#3, A5-P S2 slice)
+
+- Refreshed existing #1/#3/#6/#7/#11 threads from clean parentbaa12da015531a1aaa46f812c998009a8316f98f.
+  A6-H preserves the A5 optional-defaults/ownership gates. Took the independent mode-only slice after
+  coordinator and independent design review; no generated-defaults hook, seven runtime settings, presets,
+  converter declarations, metadata ownership migration, direct handlers or mixed-mode closure were added.
+  An initial researcher incorrectly called the snapshot incomplete; coordinator/reviewer read the actual
+  complete mapped comment bodies, and that research report is not credited as contract verification.
+- Additive API in Attributes.cs: Flags XmlSourceGenerationMode(Default0,Metadata1,Serialization2),
+  XmlSerializableAttribute.GenerationMode, sealed parameterless class-only/noninherited
+  XmlSourceGenerationOptionsAttribute exposing ONLY GenerationMode. It controls own-class registrations;
+  accepted attribute-only classes register nothing/create no empty context. No new abstract context member.
+- Generator validates every represented own settings/registration mode before no-roots/structural exits
+  and before graph traversal. STXG004 at the offending attribute rejects2/3/unknown/negative modes, duplicate
+  settings and conflicting duplicate effective intents. Bad contexts emit nothing; valid siblings continue.
+  Malformed constants cannot crash; Roslyn may omit an invalid argument, so ordinary compiler errors—not a
+  fabricated STXG004—remain authoritative. Unknown runtime settings are absent API/compiler errors, not no-ops.
+- Omitted/explicit registration Default inherits class mode. Class Default remains logical0, Metadata1;
+  both currently emit the existing read AND write metadata graph. Duplicate0/1 conflicts under class0,
+  agrees under class1. Intent is NOT collapsed merely because current emitted text matches. Existing
+  STXG001 model-shape/STXG003 naming diagnostics and explicit-over-transitive names remain.
+- Independent functional/source/security review preceded tests. Reused GeneratorTests driver/ALC helpers,
+  preserving its actual pre-edit source separately from the two-file behavior baseline. Acceptance review
+  found two assertion gaps before execution: transitive ChildInfo lacked compilation/execution, and the
+  shared DAG lacked two value checks. Both strengthened before the first gate; model constructor counter
+  made atomic for warm parallel checks. No failed .NET attempt or gate-time source correction.
+- First focused **287 passed**; full **UNFILTERED1877 passed**,0 failed/skipped, corpus opt-in. Separate
+  Release solution build0 warnings/errors; exits0, SDK10.0.300/runtime10.0.8. All1841 prior IDs retained,
+ 36 added/0 retired;38 C# test paths retained,37 byte-identical, only GeneratorTests modified.
+  New36=32 rows/5 theories+4 facts;92 driver invocations and28 emitted-consumer executions. Twenty consumers
+  exercise all8 context routes over4 construction paths, finite recursive/shared-child/collection graphs,
+  converters/metadata/options identity, default/native DTD policy, namespaces and caller stream ownership.
+  Their320 warm Parallel.For iterations are not cold-publication, arbitrary collaborator or performance proof.
+  Other consumers cover good-sibling output and noninheritance. Inner trials are not extra xUnit cases.
+- A rejected attribute-only class's good sibling is compiled/executed using the ordinary output Compilation;
+  generator errors remain asserted in Run.Diagnostics. Output.Emit does not integrate those diagnostics,
+  and these tests do NOT establish that an ordinary build with rejected modes succeeds.
+- Three stored pre-gate file diagnostics contain no errors/warnings, with informational/hint findings retained;
+  not global IDE cleanliness or resolution of checkpoint32's other-file generated-member errors.
+  Three input hashes match at focused/full endpoints, not continuous monitoring/whole-repository attestation.
+- Fresh7755 Stream/939 decoded-name report bytes identical checkpoint32, pinned valid114 still passes.
+  Production payload/options/parser/stream/graph/naming code, experiments/tools/projects/pins unchanged.
+  E13/profile/inclusion-provenance/adoption and full XML/API parity remain open;1086 .NET10 APIs still
+  NotAssessed. Mapper .NET11-preview source basis is separate from installed runtime execution.
+- [Evidence](evidence/generation-mode-summary.json). No production-corpus/seed/API CLI, benchmarks,
+  physical generated-file emission, package/compiler-host/trim/AOT/hosted-CI gate renewed. No push, issue-body
+  edit/closure, workflow, deployment, spending or publication. S1 optional hook/defaults still needs its
+  separate pre-implementation lifetime/API review; mode-only delivery does not open that gate.
+
 ## Checkpoint32: generated-source hint collision fix (#11)
 
 - Took newly mapped #11 from clean parent7ee1d1a6da8a45890ea1e51af67f49959ca484da. Traced the sole
