@@ -85,7 +85,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var model in roots) AddModel(model, models);
             var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var model in models)
-                if (!Validate(model, context, validated)) invalid = true;
+            {
+                if (!Validate(model, context, validated)) { invalid = true; continue; }
+                if (UnmappedAttribute(model, type.BaseType!.ContainingAssembly) is not { } unmapped) continue;
+                if (unmapped.ConstructorArguments.Length == 1 &&
+                    unmapped.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int policy } && policy is 0 or 1 &&
+                    !IsScalar(model) && !TryCollection(model, out _, out var unsupported) && !unsupported) continue;
+                context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel,
+                    unmapped.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? model.Locations.FirstOrDefault(),
+                    model.ToDisplayString(), "XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class."));
+                invalid = true;
+            }
             if (invalid) continue;
             var names = PropertyNames(type, models, registrations, defaults.Length != 0, context);
             if (names is null) continue;
@@ -419,6 +429,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 .Append((Find(p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
         }
         b.Append("}, ").Append(Literal(GetRootNamespace(model)));
+        var unmapped = UnmappedAttribute(model, coreAssembly);
         if (!IsScalar(model) && !TryCollection(model, out _, out var unsupported) && !unsupported)
         {
             var callbacks = new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" }.Select(name =>
@@ -426,11 +437,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name);
                 return (Name: name, Implemented: model.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract)));
             }).ToArray();
-            if (callbacks.Any(c => c.Implemented))
+            if (callbacks.Any(c => c.Implemented) || unmapped is not null)
                 foreach (var callback in callbacks)
                     b.Append(", ").Append(callback.Implemented ? "static o => ((global::System.Text.Xml.Serialization.IXmlOn" + callback.Name + ")o).On" + callback.Name + "()" : "null");
         }
+        if (unmapped is not null)
+            b.Append(", global::System.Text.Xml.XmlUnmappedMemberHandling.").Append((int)unmapped.ConstructorArguments[0].Value! == 0 ? "Skip" : "Disallow");
         b.Append(")");
+    }
+
+    private static AttributeData? UnmappedAttribute(INamedTypeSymbol model, IAssemblySymbol coreAssembly)
+    {
+        var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute");
+        return contract is null ? null : model.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract));
     }
 
     private static string? GetKind(IPropertySymbol p)

@@ -1607,6 +1607,127 @@ public sealed class GeneratorTests
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
+    public void Declared_unmapped_attributes_bind_actual_owners_children_callbacks_and_replacements(bool reverse)
+    {
+        const string models = """
+            #nullable enable
+            using System.Collections.Generic;using System.Text.Xml;using System.Text.Xml.Serialization;
+            [XmlRoot("m")]public class Plain{private int a,v;public Plain(){Trace.Add("factory");}[XmlIgnore]public List<string> Trace{get;}=new();[XmlAttribute("a"),XmlPropertyOrder(-3)]public int A{get{Trace.Add("get-a");return a;}set{Trace.Add("set-a");a=value;Assignments++;}}[XmlPropertyOrder(7)]public int V{get{Trace.Add("get-v");return v;}set{Trace.Add("set-v");v=value;Assignments++;}}[XmlIgnore]public int Assignments{get;private set;}}
+            [XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Disallow)]public class Strict:Plain{}
+            [XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public class Loose:Plain,IXmlOnSerializing,IXmlOnSerialized,IXmlOnDeserializing,IXmlOnDeserialized{public int BeforeWrite,AfterWrite,BeforeRead,AfterRead;public object? Receiver;public void OnSerializing(){Trace.Add("before-write");BeforeWrite++;Receiver=this;}public void OnSerialized(){Trace.Add("after-write");AfterWrite++;Receiver=this;}public void OnDeserializing(){if(Assignments!=0)throw new System.Exception("read hook must precede setters");Trace.Add("before-read");BeforeRead++;Receiver=this;}public void OnDeserialized(){if(Assignments!=2)throw new System.Exception("read hook must follow setters");Trace.Add("after-read");AfterRead++;Receiver=this;}}
+            public class DerivedStrict:Strict{}public class DerivedLoose:Loose{}
+            [XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public class Own:Strict{}
+            [XmlRoot("g"),XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public class Graph{public Strict? Strict{get;set;}public Loose? Loose{get;set;}public Plain? Plain{get;set;}}
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Linq;using System.Xml;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Graph))][XmlSerializable(typeof(DerivedStrict))][XmlSerializable(typeof(DerivedLoose))][XmlSerializable(typeof(Own))]public partial class C:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            [XmlSerializable(typeof(Graph))][XmlSerializable(typeof(DerivedStrict))][XmlSerializable(typeof(DerivedLoose))][XmlSerializable(typeof(Own))]public partial class D:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            public static class Consumer{
+                const string Input="<m a='11' extra='x'><V>17</V><Noise/></m>";
+                static void Bound(Plain p){if(!p.Trace.SequenceEqual(p is Loose?new[]{"factory","before-read","set-a","set-v","after-read"}:new[]{"factory","set-a","set-v"}))throw new Exception("read event order");if(p.A!=11||p.V!=17||p.Assignments!=2)throw new Exception("real setters");if(p is Loose l&&(l.BeforeRead!=1||l.AfterRead!=1||l.BeforeWrite!=0||l.AfterWrite!=0||!ReferenceEquals(l.Receiver,l)))throw new Exception("callback receiver/order");}
+                static void Check(XmlSerializerOptions options,XmlSerializerContext source){
+                    foreach(var type in new[]{typeof(Plain),typeof(Strict),typeof(Loose),typeof(DerivedStrict),typeof(DerivedLoose),typeof(Own)}){
+                        var info=source.GetTypeInfo(type)!;XmlUnmappedMemberHandling? expected=type==typeof(Strict)?XmlUnmappedMemberHandling.Disallow:(type==typeof(Loose)||type==typeof(Own)?XmlUnmappedMemberHandling.Skip:null);
+                        if(info.UnmappedMemberHandling!=expected||!info.Properties.Select(p=>p.Order).SequenceEqual(new[]{-3,7}))throw new Exception("declaration/order");
+                        bool rejected=false;Plain? copy=null;try{copy=(Plain?)S.Deserialize(Input,type,options);}catch(XmlException){rejected=true;}
+                        if(rejected!=((expected??options.UnmappedMemberHandling)==XmlUnmappedMemberHandling.Disallow))throw new Exception("actual options/declaration");if(!rejected)Bound(copy!);
+                    }
+                    var loose=(XmlTypeInfo<Loose>)source.GetTypeInfo(typeof(Loose))!;int factories=0;Loose? created=null;
+                    foreach(var policy in new XmlUnmappedMemberHandling?[]{null,XmlUnmappedMemberHandling.Skip,XmlUnmappedMemberHandling.Disallow}){
+                        var replacement=new XmlTypeInfo<Loose>("m",()=>{factories++;return created=(Loose)loose.CreateObject!();},loose.Properties,"",loose.OnSerializing,loose.OnSerialized,loose.OnDeserializing,loose.OnDeserialized,policy);
+                        if(!ReferenceEquals(replacement.OnDeserialized,loose.OnDeserialized))throw new Exception("action identity");
+                        for(int form=0;form<2;form++){int before=factories;bool rejected=false;Loose? copy=null;try{copy=form==0?S.Deserialize(Input,options,replacement):(Loose?)S.Deserialize(Input,options,(XmlTypeInfo)replacement);}catch(XmlException){rejected=true;}
+                            if(factories!=before+1||rejected!=((policy??options.UnmappedMemberHandling)==XmlUnmappedMemberHandling.Disallow))throw new Exception("replacement/factory");if(!rejected){if(!ReferenceEquals(copy,created))throw new Exception("factory receiver");Bound(copy!);}}
+                    }
+                    var value=new Loose{A=11,V=17};value.Trace.Clear();string wire=S.Serialize(value,options);if(!value.Trace.SequenceEqual(new[]{"before-write","get-a","get-v","after-write"}))throw new Exception("write event order");if(!wire.Contains("a=\"11\"")||!wire.Contains("<V>17</V>")||value.BeforeWrite!=1||value.AfterWrite!=1||value.BeforeRead!=0||value.AfterRead!=0||!ReferenceEquals(value.Receiver,value))throw new Exception("normal write callbacks");
+                    var graph=S.Deserialize<Graph>("<g><Noise/><Loose a='11' extra='x'><V>17</V></Loose></g>",options)!;Bound(graph.Loose!);
+                    bool strictRejected=false;try{S.Deserialize<Graph>("<g><Strict><Noise/></Strict></g>",options);}catch(XmlException){strictRejected=true;}if(!strictRejected)throw new Exception("child policy");
+                    if(loose.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Skip)throw new Exception("source contamination");
+                }
+                public static string Run(){
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        var definition=origin.GetTypeInfo(typeof(Loose))!;
+                        foreach(var global in new[]{XmlUnmappedMemberHandling.Skip,XmlUnmappedMemberHandling.Disallow})Check(new XmlSerializerOptions{TypeInfoResolver=origin,UnmappedMemberHandling=global},origin);
+                        if((origin is C c?c.Hooks:((D)origin).Hooks)!=0)throw new Exception("external owner hook");
+                        var suppliedOptions=new XmlSerializerOptions{UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow};XmlSerializerContext supplied=origin is C?new C(suppliedOptions):new D(suppliedOptions);
+                        if(!ReferenceEquals(supplied.Options,suppliedOptions)||!ReferenceEquals(supplied.GetTypeInfo(typeof(Loose)),definition))throw new Exception("supplied identity");Check(suppliedOptions,supplied);Check(origin.Options,origin);
+                        if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
+                        int modifiers=0;var modified=new XmlSerializerOptions{TypeInfoResolver=origin.WithAddedModifier(i=>{modifiers++;return new XmlTypeInfo(i.Type,i.RootName.Name,i.CreateObject,i.Properties,i.RootName.Namespace,i.OnSerializing,i.OnSerialized,i.OnDeserializing,i.OnDeserialized,null);})};
+                        for(int n=0;n<2;n++)Bound(S.Deserialize<Strict>("<m a='11'><V>17</V><Noise/></m>",modified)!);
+                        if(modifiers!=1||definition.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Skip)throw new Exception("cache isolation");
+                    }return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? [consumer, models] : [models, consumer]); Assert.Empty(run.Diagnostics);
+        var created = output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Select(n => (Tree: t, Node: n)))
+            .Where(p => p.Node.Type.ToString().StartsWith("global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(14, created.Length); int fours = 0, eights = 0, nines = 0;
+        foreach (var (tree, node) in created) {
+            var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol);
+            var type = Assert.Single(symbol.ContainingType.TypeArguments).Name; int count = type is "Plain" or "DerivedStrict" ? 4 : type == "DerivedLoose" ? 8 : 9;
+            Assert.Equal(count, symbol.Parameters.Length); if (count == 4) fours++; else if (count == 8) eights++; else nines++;
+            if (count == 9) { Assert.Equal("unmappedMemberHandling", symbol.Parameters[^1].Name); var nullable = Assert.IsAssignableFrom<INamedTypeSymbol>(symbol.Parameters[^1].Type); Assert.Equal(SpecialType.System_Nullable_T, nullable.OriginalDefinition.SpecialType); Assert.Equal("XmlUnmappedMemberHandling", Assert.Single(nullable.TypeArguments).Name); }
+        }
+        Assert.Equal(4, fours); Assert.Equal(2, eights); Assert.Equal(8, nines); Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData(-1)] [InlineData(2)] [InlineData(int.MinValue)]
+    public void Invalid_declared_unmapped_policy_diagnoses_reachable_model_without_poisoning_sibling(int value)
+    {
+        string bad = "using System.Text.Xml;using System.Text.Xml.Serialization;[XmlUnmappedMemberHandling((XmlUnmappedMemberHandling)" + value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")]public class Bad{public int V{get;set;}}public class Graph{public Bad Child{get;set;}=new();}[XmlSerializable(typeof(Graph))]public partial class Broken:XmlSerializerContext{}";
+        const string good = "using System.Text.Xml.Serialization;public class Good{public int V{get;set;}}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}public static class Consumer{public static string Run()=>Healthy.Default.Good.Type==typeof(Good)?\"ok\":\"bad\";}";
+        foreach (bool reverse in new[] { false, true }) {
+            var (output, run) = GenerateSources(reverse ? [good, bad] : [bad, good]); var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("STXG002", diagnostic.Id); Assert.Contains("XmlUnmappedMemberHandling requires Skip (0) or Disallow (1)", diagnostic.GetMessage());
+            Assert.Single(run.Results.SelectMany(r => r.GeneratedSources));
+            Assert.Equal(value < 0 ? new[] { "CS0075", "CS0534" } : new[] { "CS0534" }, output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).OrderBy(id => id, StringComparer.Ordinal));
+            // Preserve the original erroneous spelling above; separately test a legal negative constant.
+            string legal = bad.Replace("(XmlUnmappedMemberHandling)" + value.ToString(System.Globalization.CultureInfo.InvariantCulture), "(XmlUnmappedMemberHandling)(" + value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")", StringComparison.Ordinal);
+            var (legalOutput, legalRun) = GenerateSources(reverse ? [good, legal] : [legal, good]);
+            Assert.Equal("STXG002", Assert.Single(legalRun.Diagnostics).Id); Assert.Single(legalRun.Results.SelectMany(r => r.GeneratedSources));
+            Assert.Equal("CS0534", Assert.Single(legalOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error).Id);
+        }
+        var (alone, sibling) = GenerateSources(good); Assert.Empty(sibling.Diagnostics); Assert.Equal("ok", EmitHintConsumer(alone));
+    }
+
+    [Fact]
+    public void Registered_annotated_collection_is_not_an_object_metadata_policy()
+    {
+        const string source = "using System.Collections.Generic;using System.Text.Xml;using System.Text.Xml.Serialization;[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public class Bag:List<int>{}[XmlSerializable(typeof(Bag))]public partial class Context:XmlSerializerContext{}";
+        var (output, run) = GenerateSources(source); Assert.Equal("STXG002", Assert.Single(run.Diagnostics).Id); Assert.Empty(run.Results.SelectMany(r => r.GeneratedSources)); Assert.Equal("CS0534", Assert.Single(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Source_owned_unmapped_attribute_lookalike_is_not_the_actual_core_contract(bool reverse)
+    {
+        const string fake = "using System;namespace System.Text.Xml.Serialization{[AttributeUsage(AttributeTargets.Class)]public sealed class XmlUnmappedMemberHandlingAttribute:Attribute{public XmlUnmappedMemberHandlingAttribute(global::System.Text.Xml.XmlUnmappedMemberHandling value){throw new Exception(\"must not construct fake metadata\");}}}";
+        const string model = "using System;using System.Text.Xml;using System.Text.Xml.Serialization;[XmlRoot(\"m\"),XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Disallow)]public class Model{public int V{get;set;}}[XmlSerializable(typeof(Model))]public partial class Context:XmlSerializerContext{}public static class Consumer{public static string Run(){var c=new Context();if(c.Model.UnmappedMemberHandling!=null)throw new Exception(\"fake mapped\");var copy=global::System.Text.Xml.XmlSerializer.Deserialize<Model>(\"<m><V>17</V><Noise/></m>\",c.Options);if(copy?.V!=17)throw new Exception(\"read\");if(global::System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!.UnmappedMemberHandling!=null)throw new Exception(\"reflection fake\");return \"ok\";}}";
+        var (output, run) = GenerateSources(reverse ? [model, fake] : [fake, model]); Assert.Empty(run.Diagnostics);
+        var node = Assert.Single(output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>()), n => n.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::Model>");
+        var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(node.SyntaxTree).GetSymbolInfo(node).Symbol); Assert.Equal(4, symbol.Parameters.Length);
+        Assert.Equal("ok", EmitHintConsumer(output, expectedWarning: "CS0436"));
+    }
+
+    [Theory]
+    [InlineData("[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public struct Model{}", "CS0592")]
+    [InlineData("[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public interface Model{}", "CS0592")]
+    [InlineData("public class Model{[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public int V{get;set;}}", "CS0592")]
+    [InlineData("[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip),XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Disallow)]public class Model{}", "CS0579")]
+    [InlineData("[XmlUnmappedMemberHandling(\"bad\")]public class Model{}", "CS1503")]
+    [InlineData("[XmlUnmappedMemberHandling]public class Model{}", "CS7036")]
+    [InlineData("public class Model{public void M(){new XmlUnmappedMemberHandlingAttribute(XmlUnmappedMemberHandling.Skip).UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow;}}", "CS0200")]
+    public void Unmapped_attribute_misuse_keeps_ordinary_compiler_errors(string declaration, string diagnostic)
+    {
+        var (output, run) = GenerateSources("using System.Text.Xml;using System.Text.Xml.Serialization;" + declaration); Assert.Empty(run.Diagnostics);
+        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id == diagnostic);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
     public void Generated_definitions_accept_unmapped_metadata_replacements_under_actual_owners(bool reverse)
     {
         const string model = """

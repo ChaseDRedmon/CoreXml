@@ -3,6 +3,61 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint52: declared class unmapped attribute discovery (#6 / #3, A8-P054/P055/A4)
+
+- Started clean45b0f437c998d90e052889c56731b40846dc88aa preserving26unpushed commits. Initial
+  complete thread refresh: no mapped direction change. Independent design admitted class-only/
+  declared-only discovery into51metadata; direct collection metadata rejects while normal collection
+  strategy bypasses metadata and may execute despite annotation. No engine/metadata/options edits.
+- Three production files38insertions/3deletions: sealed class-only, non-inherited immutable attribute,
+  strict existing root-enum constructor; reflection actual-type inherit:false after callback discovery;
+  generator actual-Core symbol identity/own attributes/STXG002/old4+8 unchanged/new9 preserves four slots.
+  No implicit inheritance/interface policy, source inspection of replacements or forced nil/converter/
+  collection metadata. This is not whole-type/all-host/struct/capture parity.
+- Actual initial production-review result unavailable after compaction and NOT credited. Fresh actual
+  independent production/API/security/concurrency review recaptured CLEAR before publication, tracing
+  engine/metadata/options/cache/producers. No independently witnessed.NET execution claimed.
+- Original unexecuted fixtures retained: coordinator removed two invalid field XmlIgnore attributes;
+  independent P2 found callbackcounts/receiver insufficient, added exact event traces and callback-time
+  assignment checks. Fresh IDE xUnit2031 STOPbefore.NET; same node predicate passed to Assert.Single
+  overload. Original7inputs retained; narrow reviews CLEAR. All five corrected file diagnostics inspected
+  with0errors/warnings; later focused assertion correction also five fresh checks0errors/warnings.
+- FIRSTfocus825=823pass/2fail/0skip, retained log/TRX/exit/nineinputs. Original negative enum-cast
+  inputs/values/IDs retained; expected ordinary errors acknowledge CS0075+CS0534, with separate legal
+  parenthesized-source probes in both orders proving STXG002 and exactly CS0534/noCS0075.
+  Production/runtime fixture unchanged. Narrow review CLEAR.
+- Corrected825focused/2664full UNFILTERED corpus-opt-in,0failed/skipped; all2617parent IDs retained+
+  47(32runtime/15driver),0retired.54prior sources53byte-identical; exactGenfragment removal restores parent,
+  now55sources. Runtime12methods=3Facts+29rows/nineTheories. Gen5methods/15cases/27GenerateSources
+  calls (not extra tests): both orders/two contexts/three owners,14constructor symbols4old4/2old8/8new9,
+  nondefault11/17/two assignments, preserved callbacks/exact ordering, nullable immutable replacements/
+  owner/cache isolation, defined/invalid/inert-base/fake identity/collection boundary/nil/converter/security.
+- Separate Release solution build0warnings/errors; verify-only0/Trials=[]/no timing. Actual SDK10.0.300/
+  runtime10.0.8 from repository root; benchmark launcher host caveat unchanged.
+- External static review corrected fresh matrix independent exact-wire assertion; archived original script.
+  FIRSTexecuted external script stopped after2csc/2binary runs: parent API expectedCS0246 but actual
+  twoCS0616 because short attribute binds existing root enum when suffix class absent. All17partial
+  inputs/outputs retained; static review's wrong clearance not credited. Same API input, only expected
+  diagnostic/fresh output directory corrected; independent narrow review CLEAR.
+- Final11actual pinned167-ref csc invocations=6success/5intentionalnegative/0warnings; parent API CS0616,
+  parent readonly/requiredCS0246 and candidateCS0200/CS7036, no unintended DLLs.21externalprocesses
+  TOTAL INCLUDING12saved47generated-DLLruns and4matrixdriverprocesses with24INTERNAL runtime-TPA
+  emit/run rows. Parentcompiled28-route and exact legacy51metadata consumers both actual Cores; both
+  options owners mutable/zerohook/resolver/factory effects for28invalid-root observations/Core.
+  Six no-attribute profiles/orders acrossPP/PC/CP/CC retain source bytes/hints/explicit expected wires.
+  Missing actual attribute symbol branch runs on parentCore; NEWattribute+OLDgenerator is not admitted.
+- Five gate sources byte-unchanged. Full name939/stream7755report bytes unchanged,1440CandidateDtd,
+  original114threepasses/E13threeactualmismatches/profile/1086NotAssessed unchanged. Unexecuted comparison
+  helper with redundant overwritten mistyped pin retained; corrected before first helper execution.
+- Complete late REST/A22 saved; H/K/index full reads, P/G/D saved not all fully read. OpenAPI native seams/
+  prior JSON preparation/actual XML owner+direction/OAS-version/dependency/public startup/host/trimAOT
+  plus A12–A21 holds persist; mapper source maps are not implementation/ABI/host admission.
+- Source/stored-evidence consistency only; registry/archive counts and final integrated result in
+  [summary](evidence/unmapped-attribute-summary.json). Hashes/CRC are not authentication, chronology,
+  execution witnesses, full-repository attestation or continuous monitoring. No performance/conformance/
+  package/trim/AOT approval. Push/status updates require explicit authorization (subsequently provided
+  on resume); issue/milestone closure, workflow/package/deployment/spending are not part of this task.
+
 ## Checkpoint51: immutable ordinary-object unmapped policy (#6 / #3, A7-P153/T1/P4)
 
 - Started cleana333bf1f334d15a915e262a9e82e112be68696e6 preserving24unpushed commits. Complete initial
