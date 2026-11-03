@@ -104,6 +104,12 @@ var document = System.Xml.Linq.XDocument.Load(reader, System.Xml.Linq.LoadOption
 
 Both serializer and public reader share the same depth/character/DTD policy. Readers/writers leave
 caller streams open. Options freeze on first use; configure first and reuse across concurrent operations.
+
+`new XmlSerializerOptions(existing)` copies configuration into mutable options with fresh caches and a
+separate converter list, even from frozen/default options. Resolver and converter instances remain shared.
+Copying a context's options retains that context resolver; it does not rebind the context's `Options`.
+Concurrent mutation of the source while copying is unsupported. See the [copy contract](docs/NEXT-DESIGN-STAGE.md#mutable-configuration-copies-6-a4-o03).
+
 DTD processing defaults to prohibited. Opt-in AllowDtd supports internal entities only; external
 resolution always throws without I/O. This is not a validating parser or XSD validator.
 Read converters consume exactly one element; write converters are trusted and responsible for their own depth.
