@@ -3,6 +3,58 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 53: local runtime/analyzer package consumption (#3 / #6)
+
+- Started from clean `9622be18e3314c8cba0f278e061c97c54cb48132`. The refreshed issue bodies and
+  A23 handoff preserve all owner, host, conformance, and AOT holds. This task admits only local
+  package consumption on SDK 10.0.300 / .NET 10.0.8 / Linux x64, not publication or a host matrix.
+- Production changes are three additions in the generator project: explicit packability, suppressed
+  package dependencies, and the built DLL at `analyzers/dotnet/cs/`. Runtime and generator C# logic
+  are unchanged. The existing runtime package remains separate; consumers explicitly reference both.
+- Independent production/MSBuild/security review was clear. Initial fixture review found four gaps:
+  generic XML-error acceptance, missing exact resolver identity, assumed external temporary location,
+  and lost timeout evidence. All were fixed and independently re-reviewed before execution. The
+  original unexecuted fixture is archived; no initial weak-fixture coverage is credited.
+- Fresh diagnostics for seven selected files had zero errors or warnings; existing informational
+  suggestions remain. Two Python failure-path tests passed. They mock .NET and do not prove a real
+  process timeout/termination. They check retained partial output and rejection before .NET when the
+  temporary directory would be inside the repository.
+- Actual focused suite: **825 passed**. Actual full unfiltered, corpus-opt-in suite: **2,664 passed**,
+  with zero failures or skips. All 2,664 parent test IDs and all 55 C# test source files are retained
+  unchanged; no xUnit tests were added or retired. Candidate/DTD count remains 1,440. Fresh name and
+  Stream corpus reports match the previous stored bytes, including the unresolved E13 mismatches.
+- Separate Release solution build: **zero warnings and errors**. Benchmark `--verify-only` succeeded
+  with `Trials=[]`; no new timing or performance acceptance.
+- First package epoch stopped after two successful packs and one successful restore, before any
+  consumer compilation: the strict single-feed assertion found the SDK's implicit `library-packs`
+  source. The failed epoch is preserved. The actual SDK target was read; its public
+  `DisableImplicitLibraryPacksFolder` and `DisableImplicitNuGetFallbackFolder` switches remove those
+  implicit sources. The exact-one-feed assertion was not relaxed. An initial search also included a
+  nonexistent SDK props directory and exited 2; the subsequent complete target-file read is the evidence.
+- The narrow fix was independently reviewed; fresh helper diagnostics were clear and both Python
+  tests passed again. Runtime, generator C#, project metadata, and all C# fixtures stayed unchanged;
+  the earlier focused/full/build gates were not falsely claimed as new executions after this helper fix.
+- Corrected integration used a fresh feed/cache and a consumer outside the checkout. Nine .NET
+  commands comprised two packs, three restores, three builds, and one application run. The positive
+  build/run succeeded with zero compiler warnings/errors. Missing analyzer produced intentional
+  CS0534; invalid settings produced intentional STXG005 plus CS0534. These are not failed solution
+  gates or extra xUnit cases. The helper checks expected diagnostic membership, not an exact multiset.
+- Both package DLLs match the selected built bytes. The generator has no library/compile payload,
+  Roslyn DLL, or package dependency; it is not copied into application output. Restored assets contain
+  only the intended packages and one explicit local source, with no project references. Actual values
+  11/17, exact ordered Unicode wire, reflection equivalence, metadata/resolver identity, factory once,
+  lifecycle order/values, stream ownership, policy rejection, allowed internal entities, default DTD
+  prohibition, and the owned external-resolution denial message passed. Pack printed missing-readme
+  informational notices; release/package metadata completion is not claimed.
+- The [summary](evidence/package-consumer-summary.json) records selected hashes, stored evidence,
+  review findings and limits. Before/after binary hashes are recorded, not claimed identical; the
+  package payload comparison is against the actual tested Release outputs. Hashes and archives are
+  not authentication, chronology, independent execution witnesses, or full-repository attestation.
+- Broader compiler/IDE/TFM/package distribution, trimming/NativeAOT, direct handlers, profiles,
+  owner/copy/query/chain, true async, token/DOM/schema/host, all 1,086 `NotAssessed` declarations,
+  candidate isolation and XML conformance remain open. No push, issue closure, workflow dispatch,
+  package publication, deployment, or spending belongs to this task.
+
 ## Checkpoint52: declared class unmapped attribute discovery (#6 / #3, A8-P054/P055/A4)
 
 - Started clean45b0f437c998d90e052889c56731b40846dc88aa preserving26unpushed commits. Initial

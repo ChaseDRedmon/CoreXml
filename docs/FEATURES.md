@@ -57,4 +57,4 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | DTD/entities/validation/encodings | no JSON equivalent | Partial #4/#7 | experimental declaration/default model and context-aware references; standalone=yes with admitted PEs explicitly unsupported pending inclusion provenance; not full WFC enforcement, E13 acceptance or adoption ([scope](PARSER-FEASIBILITY.md)) |
 | XML1.1 and Namespaces1.1 | no JSON equivalent | Unsupported #4 | independent implementation and corpus |
 | Hosting integration | Opt-in ASP.NET Core and CoreWCF serializer/generated-context adapters | Planned #8 | host/negotiation/security/cancellation and external SOAP interop tests |
-| Cross-TFM/analyzer packaging/API compat | SDK10/net10 source-project use initially | Open #6 | package consumer + CI matrix |
+| Cross-TFM/analyzer packaging/API compat | SDK10/net10 source-project use plus separate local runtime/analyzer packages; broader host/TFM/API acceptance remains open | Partial #3/#6 | runnable offline local package consumer (`tools/verify-packages.py`); compiler/IDE/TFM/CI/trim/AOT matrix still required |
