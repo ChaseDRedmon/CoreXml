@@ -3,6 +3,55 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint36: host-specific nil admission for structural dictionary Entry (#13)
+
+- Started clean at05712a4a0013b934dd44f2d98824802fd6fb2381, preserving nine unpushed commits. Refreshed
+  full #3/#6/#12/#13 threads; selected #13's recommended reserved-control profile. Actual one-source
+  pre-edit baseline ZIP/length/hash matches parent; all39 prior C# test-source hashes retained.
+  Independent design and actual production/security review preceded new tests; independent acceptance
+  review checked the complete fixtures before execution. No actionable must-fix finding or source fix.
+- One production file: private ValidateAttributes now requires independent explicit allowKey/allowNil
+  arguments at all4 callers. Three value-host callers admit nil only after ReadElement interprets it;
+  structural Entry forbids exact XSI-namespace/lowercase nil in both Skip and Disallow, regardless of
+  lexical value/content. Namespace declarations, keys and unknown policy retain their separate checks.
+  Intentional compatibility correction: formerly ignored Entry nil, even false/0, is now unsupported.
+- Value-host true/false/1/0, malformed-Boolean FormatException, nullability/content/required-presence
+  behavior unchanged. ReadObject's manual attribute loop and converter handling are unchanged. No
+  blanket xsi:* exemption/prohibition, global scan of unknown subtrees or converter-owned content,
+  schema validation, public API, metadata ownership, cache/retry, parser adoption or I/O permission.
+  Entry guard precedes its Value processing/Add, not containing object/collection construction or
+  previous-entry effects; missing key/earlier unknown attributes/native parser failures may win first.
+- New65 discovered cases =4facts+61theory rows/8methods in ProtocolAttributeTests. Twenty Entry rows
+  (5lexicals x4contents) x2modes x3profiles x4routes xroot/nested Record.Map =960 inner rejections.
+  Thirty-five value rows (7hosts x5lexicals) x24 mode/profile/route combinations =840 inner exercises.
+  Existing TestContext/Record/Child/RequiredRecord reused: reflection options, generated-resolver
+  external options, and configured-context overloads; generic string/runtime-Type string/Stream/span.
+  No TextReader serializer-overload claim. Inner loops are not extra xUnit cases or a performance gate.
+- Wrong namespace/case/unqualified nil/xsi:type ordinary unknown policy, namespace declarations/key
+  scope/qualified missing key/duplicate keys, required presence, nullable/nonnullable/whitespace/text/
+  child-content rules, public native IXmlLineInfo attribute-location oracle, missing-key precedence,
+  duplicate expanded nil parser rejection and skipped-unknown subtree boundaries are covered. Local
+  resolver/factory/setter/converter counters show zero value effects at first bad Entry versus one
+  retained prior success and zero fallback/retry; not whole-document rollback. Stream CanRead checked
+  in finally on successful and failed routes. Existing Runtime/ResolverComposition security tests ran
+  in the focused gate; reader policy/quota/external-denial code is unchanged.
+- First focused270 passed; full UNFILTERED1987 passed,0 failed/skipped with corpus opt-in; separate
+  Release solution build0 warnings/errors, exits0. No failed .NET attempt or gate-time correction.
+  All1922 parent IDs retained+65/0 retired; all39 prior test paths byte-identical, one new file.
+  Candidate/Dtd1440 unchanged. Fresh7755 Stream/939 decoded-name report bytes identical checkpoint35;
+  original114 remains96 bytes/same hash/ID and passes. E13/profile/provenance/adoption limits unchanged;
+  all1086 API declarations remain NotAssessed. No production-corpus/seed/API CLI, ref-pack compiler,
+  benchmark, package/compiler-host/trim/AOT, physical hint-path or hosted-CI gate renewed.
+- Two pre-gate file-scoped IDE queries: production info only; new test retains2 generated-member errors
+  (TestContext.Default CS0117, options constructor CS1729), plus info including two xUnit1042 untyped
+  data-provider suggestions. Existing repository IEnumerable<object[]> pattern retained; not a warning
+  suppression. No matched pre-edit/global IDE-cleanliness or causal claim; CLI success doesn't erase
+  diagnostics. Two source hashes match focused/full/build endpoints, not continuous monitoring or
+  whole-repository execution attestation. Stored-byte review is not independent execution witnessing.
+- [Evidence](evidence/entry-nil-summary.json). #12 required/ignore remains independent and unresolved;
+  no #3/#6/overall completion claim. No push, issue-body edit/closure, workflow, deployment, spending
+  or publication. Selected M23 correction remains complete; broader conformance remains open.
+
 ## Checkpoint35: immutable resolver replacement modifiers (#6, A7-T1)
 
 - Started clean at f4be51ed6c6abd1f7be17ea93501c82d779f9051. Refreshed full #1/#3/#6/#7/#11 threads,

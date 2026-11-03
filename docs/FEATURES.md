@@ -37,7 +37,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | Nullable annotations/required constructor params | unsupported; C# required rejected | Open #6 | static/runtime enforcement |
 | Scalar built-ins | XML lexical values via XmlConvert; dates, enums, bytes | Implemented subset | invariant lexical boundary tests |
 | Collections | arrays, List-compatible IList and common interfaces | Implemented subset | empty/null/nested objects |
-| Dictionaries | string keys in Entry key/Value, not element names | Implemented subset | escaped/duplicate keys |
+| Dictionaries | string keys in Entry key/Value, not element names; structural Entry rejects xsi:nil in both modes | Implemented subset | escaped/duplicate keys and host-specific protocol attributes ([scope](NEXT-DESIGN-STAGE.md#host-specific-protocol-attributes-13)) |
 | Object/unknown-type handling | no weakly typed object inference | Open #6 | explicit safe type contracts |
 | Polymorphism | explicit converter only, implicit truncation rejected | Open #6 | allowlisted discriminators |
 | Reference preservation / IgnoreCycles | cycles rejected; no identity preservation | Open #6 | graph security and identity tests |
