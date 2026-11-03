@@ -3,6 +3,74 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint41: explicit-options typed-metadata string routes (#3 / #6, A7-T)
+
+- Started clean84b71aef48aecc18fecd7fba2a8fe367447cc3b1, preserving14 unpushed commits. Full#1/#3/#6/#10
+  and open issues refreshed; A5-P presets deferred rather than scaffolding a General-only enum. A7-T/H
+  explicitly supports required actual options with reusable definitions; A4-C owner-bound two-argument
+  migration is not silently adopted. Actual pre-edit ZIP2sources,43 test hashes,4 reference-input hashes
+  and saved real parent DLL retained. Passenger semantic usages (five each including declaration) and
+  full textual/private flow traced before editing; semantic output alone is not whole-reference proof.
+- Independent preimplementation API/security/sourcecompat review required METADATA LAST: Serialize<T>
+  (T,XmlSerializerOptions,XmlTypeInfo<T>) / Deserialize<T>(string,XmlSerializerOptions,XmlTypeInfo<T>).
+  Exactly two required-options generic string methods, not illustrative metadata-middle/owner-bound
+  signatures. New methods carry conservative RUC/RDC. Null argument order is typeInfo/options for write,
+  xml/typeInfo/options for read, before freeze/callbacks. Independent actual production review cleared.
+- Only production file XmlSerializer.cs changes. Nullable root definition is threaded through existing
+  root/object/list/dictionary engine edges; exact declared-Type self recursion uses it, other types use
+  existing options resolution. Root expanded name is supplied even for builtins/converters/collections;
+  payload dispatch/capabilities/child host names remain. No supplied definition enters the normal Type
+  cache; prior failures remain failures. Existing nested/shape caches still work. Options/metadata/
+  attributes/generator byte-identical. No new metadata owner, callback synchronization, global state,
+  cache, copy/merge, reflection fallback after explicit miss or second serializer.
+- A bounded test worker owned only the new fixture; coordinator owned GeneratorTests. Both initial and
+  revised worker source epochs are UNEXECUTED archives. Coordinator found substantive generic-reflection,
+  null-order, namespace, cache-count, factory-effect and coverage errors, took over correction/completion;
+  unsupported worker14/24 case claims are not credited. Original inherited-namespace XML stays as an
+  unknown-member negative paired with a namespace-reset positive, not input rewriting to hide a defect.
+- Added48 cases across25 methods:25 runtime/23 driver (21 runtime methods plus4 driver methods). Covers
+  public contract, null guards, root/property/factory authority, self via foreign objects/list/dictionary,
+  same-Type definitions/shared options, cached failure identity, contexts with different settings,
+  external actual owner/unused originating hook, converters/reentry/nil, required/unmapped/duplicate,
+  depth/cycles/native DTD/external/document/entity limits and parallel32 write/read iterations.
+  Driver consumer runs both source orders;10 positive symbol probes are CompileOnly (Run returns ok),
+  six negative compiler rows and five nullable-warning successful emits are separate expectations.
+  Existing driver/collectible context reused; unload requested, not forced-GC/package proof.
+- First .NET gate exit1 at COMPILATION, no TRX/no actual tests: two CS1503 (generic helper inferred
+  DerivedModel rather than Model), CS0121 (untyped triple-null serialize), CS8604 (nullable writer boxing).
+  Initial IDE reported these SAME FOUR. The coordinator batch still ran .NET instead of stopping:
+  explicit verification mistake, retained. Prior fixture review missed all four; source clearance was
+  not compiler proof. Failed three-source ZIP/manifest/log/exits preserved, no full/build for that epoch.
+- Only three fixture lines fixed: explicit Info<Model> still returns DerivedModel; all named null-call
+  arguments select the intended new overload; nullable converter writes a non-null int or throws.
+  Production/GeneratorTests byte-identical to failed epoch; no XML/data/assertion changes in this fix.
+  Independent narrow review clear. Fresh diagnostics explicitly inspected and clear BEFORE corrected
+  source ZIP/rerun. Initial production/GeneratorTests file queries clear too, info hints; no global/
+  older-IDE discrepancy resolution or linker claim.
+- Corrected464 focused and first2163 full UNFILTERED passed,0failed/skipped, corpus opt-in enabled,
+  exits0. Separate Release solution build0warnings/errors. Benchmark --verify-only0/Trials=[]; no new
+  timings/performance baseline. Actual2115 parent IDs retained+48/0retired;43 prior paths remain,
+ 42 byte-identical; removing only GeneratorTests insertion restores exact parent, new fixture=>44.
+  Candidate/Dtd1440; complete7755 stream rows/939 name results byte-identical to checkpoint40;
+  original114 same96bytes/hash/ID/pass. E13/profile/provenance/adoption/1086NotAssessed unchanged.
+- Actual pinned SDK10csc/refpack gate:167 verified DLL hashes+FrameworkList,20 expressions×actual saved
+  parent/current assemblies=40 compilations.18 successes/22 deliberate negatives, no warnings; finite
+  legacy outcomes preserved including existing null/default/new ambiguities, four new positive forms.
+  New methods are metadata-last; no universal source-compatibility claim. Parent-compiled real consumer
+  executes16 old routes against exact candidate DLL, .NET10.0.8 exit0, exercising old options/context
+  signatures/streams/bytes/span.124 source/response/output/log/config files retained in refpack ZIP/
+  manifest; not exhaustive ABI, older-host, package/linker/AOT or independent execution witnessing.
+- Watched new A13-K/I in full: ASP.NET helper/options/DI mapping is separate, actual-owner/no fallback/
+  no Web preset guidance compatible. Strict-host DTD rejection, true async/borrowed body prerequisites
+  and independent A12 client write-helper hold remain; no host APIs/profile/fork/admission added.
+  Mapper attributes earlier seven-setting delivery without source/evidence approval; not this review.
+- Evidence: [typed-root-string-summary.json](evidence/typed-root-string-summary.json), all six ZIPs
+  (parent/two unexecuted/failed/corrected/refpack), IDE/command/TRX/log/ID/source/corpus records and live
+  issue observations. Hashes verify stored bytes under stable-filesystem assumptions, not authentication,
+  chronology, continuous execution or whole-repository snapshots. Raw artifacts local/ignored.
+  Other typed routes and owner-bound/copy/query/chain/handler/schema/adapter/package/AOT gates remain;
+  no push/body edit/closure/workflow/publication/spending/production access.
+
 ## Checkpoint40: seven generated runtime settings (#3, S1 follow-on)
 
 - Started clean6940957f547b813ce3aa0bb80226573fb975996f, preserving13 unpushed commits. Full#1/#3/#6/#10

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Xml;
 using System.Text.Xml.Serialization;
@@ -29,6 +30,21 @@ public static class XmlSerializer
 
     public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
 
+    /// <summary>Serializes with explicit options and an authoritative, operation-local root definition.</summary>
+    /// <remarks>Metadata is last to reduce conflicts with existing overloads. Self-recursive object contracts use the same definition; other types use options. No metadata is inserted into the options cache.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static string Serialize<T>(T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        options = Prepare(options);
+        var buffer = new StringBuilder();
+        using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
+        using (var writer = XmlWriter.Create(text, options.WriterSettings())) WriteRoot(writer, value, typeof(T), options, typeInfo);
+        return buffer.ToString();
+    }
+
     public static string Serialize(object? value, Type inputType, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(inputType);
@@ -56,6 +72,21 @@ public static class XmlSerializer
     }
 
     public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) => (T?)Deserialize(xml, typeof(T), options);
+
+    /// <summary>Deserializes with explicit options and an authoritative, operation-local root definition.</summary>
+    /// <remarks>Requires non-null options; metadata does not imply an options owner. Native reader policies and reached dependency resolution remain in force.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>(string xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        options = Prepare(options);
+        using var text = new StringReader(xml);
+        using var reader = options.CreateReader(text);
+        return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
+    }
 
     public static object? Deserialize(string xml, Type returnType, XmlSerializerOptions? options = null)
     {
@@ -132,8 +163,12 @@ public static class XmlSerializer
         return Deserialize<T>(utf8Xml, context.Options);
     }
 
-    private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options)
+    private static XmlTypeInfo ResolveTypeInfo(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo) =>
+        rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfo(type);
+
+    private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
+        if (rootInfo is not null) return rootInfo.RootName;
         if (Scalar.IsSupported(type) || options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
         {
             var name = (Nullable.GetUnderlyingType(type) ?? type).Name;
@@ -145,24 +180,24 @@ public static class XmlSerializer
         return options.GetTypeInfo(type).RootName;
     }
 
-    private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options)
+    private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
-        var name = RootName(type, options);
-        WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0);
+        var name = RootName(type, options, rootInfo);
+        WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo);
     }
 
-    private static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options)
+    private static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
-        var root = RootName(type, options);
+        var root = RootName(type, options, rootInfo);
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
-        object? result = ReadElement(reader, type, options);
+        object? result = ReadElement(reader, type, options, rootInfo);
         if (reader.MoveToContent() != XmlNodeType.None) throw Error(reader, "Content after the root element.");
         return result;
     }
 
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
-        XmlSerializerOptions options, HashSet<object> active, int depth)
+        XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
         writer.WriteStartElement(name, ns);
@@ -194,17 +229,17 @@ public static class XmlSerializer
                             if (depth + 1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
                             writer.WriteStartElement("Entry", "");
                             writer.WriteAttributeString("key", (string)item.Key);
-                            WriteElement(writer, "Value", "", item.Value, shape.ItemType, options, active, depth + 2);
+                            WriteElement(writer, "Value", "", item.Value, shape.ItemType, options, active, depth + 2, rootInfo);
                             writer.WriteEndElement();
                         }
                     }
                     else foreach (var item in (IEnumerable)value)
-                        WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1);
+                        WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1, rootInfo);
                 }
                 else
                 {
                     if (value.GetType() != type) throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
-                    var info = options.GetTypeInfo(type);
+                    var info = ResolveTypeInfo(type, options, rootInfo);
                     // Attributes must precede content regardless of CLR declaration order.
                     foreach (var p in info.Properties)
                     {
@@ -230,7 +265,7 @@ public static class XmlSerializer
                         else
                         {
                             if (member is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1);
+                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo);
                         }
                     }
                 }
@@ -240,7 +275,7 @@ public static class XmlSerializer
         writer.WriteEndElement();
     }
 
-    private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options)
+    private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && XmlConvert.ToBoolean(nil))
@@ -269,12 +304,12 @@ public static class XmlSerializer
             return Scalar.Parse(reader.ReadElementContentAsString(), type);
         }
         var shape = options.GetCollection(type);
-        return shape.ItemType is null ? ReadObject(reader, type, options) : ReadCollection(reader, shape, options);
+        return shape.ItemType is null ? ReadObject(reader, type, options, rootInfo) : ReadCollection(reader, shape, options, rootInfo);
     }
 
-    private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options)
+    private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
-        var info = options.GetTypeInfo(type);
+        var info = ResolveTypeInfo(type, options, rootInfo);
         var value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
         if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
         var seen = new bool[info.Properties.Count];
@@ -303,7 +338,7 @@ public static class XmlSerializer
                     {
                         if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
-                        Assign(value, p, ReadElement(reader, p.PropertyType, options), reader, seen, index);
+                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index);
                     }
                     else { Unknown(reader, options); reader.Skip(); }
                 }
@@ -340,7 +375,7 @@ public static class XmlSerializer
         seen[index] = true;
     }
 
-    private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options)
+    private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         var target = shape.IsArray ? new ArrayList() : shape.Create!();
@@ -365,14 +400,14 @@ public static class XmlSerializer
                     reader.ReadStartElement();
                     if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
                         throw Error(reader, "A dictionary entry needs one Value element.");
-                    object? item = ReadElement(reader, shape.ItemType!, options);
+                    object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
                     if (reader.MoveToContent() != XmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
                     reader.ReadEndElement();
                     var dictionary = (IDictionary)target;
                     if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
                     dictionary.Add(key, item);
                 }
-                else ((IList)target).Add(ReadElement(reader, shape.ItemType!, options));
+                else ((IList)target).Add(ReadElement(reader, shape.ItemType!, options, rootInfo));
             }
             reader.ReadEndElement();
         }
