@@ -32,8 +32,8 @@ text and document-order rules remain XML-specific.
 |---|---|---|
 | JsonSerializableAttribute(Type), multiple registrations | XmlSerializableAttribute(Type) | Exists, plus an XML Type getter; preserve compatibility and inventory deliberate surface differences. |
 | TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | TypeInfoPropertyName names CLR metadata properties only; Default/Metadata modes implemented, optimized Serialization requests diagnose. |
-| JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | Mode-only attribute implemented; actual runtime settings/default emission/presets remain pending. No invented XML trailing-comma/number-handling semantics. |
-| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; optional CreateGeneratedOptions factory now supports manual defaults. Generated settings/emission remain missing. |
+| JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | GenerationMode plus seven runtime settings and fresh-default emission implemented; presets remain pending. No invented XML trailing-comma/number-handling semantics. |
+| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; optional CreateGeneratedOptions factory supports manual defaults and generated explicit runtime settings. Presets remain missing. |
 | Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Typed properties implemented in local M16; lazy Default implemented in M17, with context-owned Options added in M18. Existing XmlTypeInfo is now nonsealed with unchanged constructor/nonvirtual getters; sealed XmlTypeInfo<T> binds typeof(T) and a typed constructor factory. |
 | Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Typed-metadata overloads remain missing. |
 
@@ -190,8 +190,9 @@ protected override XmlSerializerOptions? CreateGeneratedOptions() =>
 
 - The base protected virtual nullable method returns null by default. Existing contexts need no new
   override. Without an override, zero/null construction still uses General defaults. A manual override
-  is a separate explicit opt-in, with or without the mode-only settings attribute. The generator does
-  NOT yet emit overrides or any of the seven runtime settings/presets.
+  is a separate explicit opt-in when no generated runtime-settings override is needed. At checkpoint39
+  the generator emitted no overrides; checkpoint40 below now emits the seven explicit runtime settings,
+  not presets. A manual factory and explicit runtime settings conflict rather than silently merging.
 - On first Options access without non-null supplied options, the factory may return null (General) or
   fresh mutable options with no resolver. The exact returned instance is bound to this context and
   frozen, **not cloned, overlaid or treated as a shared prototype**. Read-only/resolver-bearing returns
@@ -215,23 +216,78 @@ protected override XmlSerializerOptions? CreateGeneratedOptions() =>
   warnings-as-errors build. Explicit new preserves hiding (the hook stays base/null); override opts into
   the factory contract. Metadata named CreateGeneratedOptions now reports STXG003 through the EXISTING
   inherited-member check; use TypeInfoPropertyName="Entry". A context class named CreateGeneratedOptions
-  and metadata named get_CreateGeneratedOptions remain legal; a method has no phantom getter reservation.
+  remains legal when no runtime-settings override is needed; metadata named get_CreateGeneratedOptions
+  remains legal. A method has no phantom getter reservation.
 
 Runtime21 cases plus7 real-driver cases execute the new contract, including both partial orders,
 all8 routes×four context profiles, negative compiler/sibling boundaries, cached failures/recursion,
 synchronized cold entry and native reader security/encoding/ownership. Cold entry is not forced-monitor
 contention or single-allocation/performance evidence. VERIFICATION checkpoint39 and
 [evidence](evidence/context-default-factory-summary.json):359 focused/2044 full unfiltered passes,
-separate clean Release build. Only this runtime factory/publication gate is delivered; attribute settings
-and generated-default emission/collisions still need their own admission and acceptance. No exact STJ
+separate clean Release build. That checkpoint delivered only the runtime factory/publication gate;
+checkpoint40 below separately delivers attribute settings and generated-default emission/collisions. No exact STJ
 P019 signature/API-parity, package/compiler-host/trim/AOT or parser-adoption claim.
+
+## Generated runtime settings (#3, A5-P S1 follow-on)
+
+Eligible registered contexts now emit the optional fresh-options factory for explicitly present runtime
+settings on XmlSourceGenerationOptionsAttribute:
+
+| Property | General default | Accepted explicit values |
+|---|---|---|
+| WriteIndented | false | false/true |
+| IgnoreNullValues | false | false/true |
+| AllowDtd | false | false/true; never authorizes external resources |
+| MaxDepth | 64 | 1–1024 |
+| MaxCharactersInDocument | 16777216 | 1–long.MaxValue |
+| MaxCharactersFromEntities | 1048576 | 1–long.MaxValue |
+| UnmappedMemberHandling | Skip | Skip/Disallow |
+
+- The sealed class-only/noninherited attribute now has these seven DTO properties plus GenerationMode.
+  Its ordinary getters expose General defaults; setters do not perform runtime validation. The generator
+  validates explicitly represented named arguments. STXG005 rejects bad numeric bounds/enum constants
+  at the named argument, alongside independent STXG004 mode/duplicate diagnostics. Validation occurs
+  before no-root/structural early exits. Unknown/malformed arguments retain compiler errors; Roslyn may
+  omit them, so not every erroneous expression can have a separate generator diagnostic.
+- Presence matters: explicit false, Skip and values equal to General still emit an assignment and
+  require the generated override. Omitted properties are not emitted; fresh options supply General
+  defaults. Fixed property ordering, invariant integer/long literals and qualified enum members avoid
+  source-order/culture drift. There are no presets, converter lists, naming policies or ignored settings.
+- No runtime settings (including empty/mode-only attributes) means no generated factory. Valid settings
+  alone do not register types or generate an empty context. Base runtime code does not reflect over the
+  attribute. Manual factories remain authoritative when no generated override is needed. If an override
+  is needed, any own CreateGeneratedOptions member/overload/override or a context class with that name
+  reports STXG003; it is not silently merged/overwritten. There is no phantom get_CreateGeneratedOptions
+  reservation. Noninherited settings, ordinary user constructor authority and legacy primary-context
+  constructor behavior remain.
+- Each generated hook call creates fresh mutable options; the existing per-context lazy publication,
+  validation, self-binding and freezing are unchanged. Non-null supplied options completely bypass the
+  hook/settings, with no copying or merging. Metadata definitions remain shared/option-independent;
+  external options do not adopt generated settings. Required/nil/converter behavior and all eight
+  context routes still use the existing engine. WriteIndented/IgnoreNullValues affect writing, not
+  reader-only quotas; writing keeps existing depth checks.
+- Character quotas configure the native reader, not an output/UTF8-byte quota or total-memory bound.
+  A preserved boundary failure exposed native UTF8 bootstrap accounting: for BOM-less UTF8 <r>😀</r>,
+  the final document has9 UTF16 units but native provisional SafeAscii decoding can exceed quota9/10
+  before re-decoding. On the tested .NET10.0.8 runtime it needs11; TextReader and BOM UTF16 need9.
+  The original XML, generated quota9, supplied quota8 and encodings remain in the corrected runnable
+  fact, alongside an independent supplied11 counterpart and one native/own read per fresh source.
+  This is a recorded native limitation, not quota inflation, retry, permissive decoding or a new byte
+  contract. Both text/stream ownership checks run outside captured reader failures.
+
+Checkpoint40 / [evidence](evidence/generated-settings-summary.json):71 added cases (49 driver/22 runtime),
+all2044 parent IDs retained,421 corrected focused/2115 full unfiltered passes, separate clean Release
+build and benchmark verify-only with no timing. The first focused gate was420pass/1fail; its source,
+TRX/log and the24-row native control (including CS2023 compiler warning) are retained. These settings
+and emission are delivered; presets, optimized/mixed handlers, bound/typed metadata routes, broader
+compiler-host/package/trim/AOT and independent API-parity admission remain open.
 
 ## Metadata-mode generation requests (#3, A5-P S2 slice)
 
-`XmlSourceGenerationMode` is a Flags enum: Default=0, Metadata=1, Serialization=2. The mode-only
-`XmlSourceGenerationOptionsAttribute` is sealed, parameterless, class-only/noninherited and exposes only
-GenerationMode. It controls own-class registrations, including partial declarations; it does not register
-types or generate an empty context. Runtime generated settings/defaults/presets are NOT implemented.
+`XmlSourceGenerationMode` is a Flags enum: Default=0, Metadata=1, Serialization=2. Checkpoint33 introduced
+the then mode-only XmlSourceGenerationOptionsAttribute; checkpoint40 adds seven real runtime settings
+above. It remains sealed, parameterless, class-only/noninherited. Modes control own-class registrations,
+including partial declarations; the attribute does not register types or generate an empty context.
 
 - Both accepted modes currently emit the same immutable metadata used by the shared read AND write
   engine. Default retains intent for opportunistic compatible direct writing when implemented, not a
@@ -246,9 +302,9 @@ types or generate an empty context. Runtime generated settings/defaults/presets 
   valid siblings continue. Ordinary malformed-expression/unknown-property compiler errors are not no-ops;
   Roslyn may omit malformed arguments, so a separate STXG004 is not always possible.
 - That S2 slice added no options hook/abstract member or runtime option mutation. The optional S1 runtime
-  factory is delivered separately above; there is still no generated settings override. All seven real
-  settings/default emission, A4-C bound metadata, converter/choice metadata, mixed modes and optimized
-  handlers remain separate review/acceptance gates. Metadata identity, missing contracts and native
+  factory and the seven runtime settings/default emission are delivered by their separate gates above.
+  Presets, A4-C bound metadata, converter/choice metadata, mixed modes and optimized handlers remain
+  separate review/acceptance gates. Metadata identity, missing contracts and native
   reader/ownership policies are unchanged.
 
 Full UNFILTERED1877 tests and separate clean Release build: VERIFICATION.md checkpoint33 and

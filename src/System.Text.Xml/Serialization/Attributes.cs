@@ -23,11 +23,21 @@ public enum XmlSourceGenerationMode
 }
 
 /// <summary>Controls registrations on this class; does not register types or create an empty context.</summary>
-/// <remarks>Only mode selection is supported. Runtime generated defaults/settings are not implemented.</remarks>
+/// <remarks>Explicit runtime settings configure lazy defaults for zero/null context construction, not non-null supplied options.
+/// Omitted settings retain General defaults; values are validated by the generator. Does not enable external XML resources.</remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class XmlSourceGenerationOptionsAttribute : Attribute
 {
     public XmlSourceGenerationMode GenerationMode { get; set; }
+    public bool WriteIndented { get; set; }
+    public bool IgnoreNullValues { get; set; }
+    public bool AllowDtd { get; set; }
+    public int MaxDepth { get; set; } = 64;
+    /// <summary>Positive reader quota in UTF16 character units, not bytes or an output limit.</summary>
+    public long MaxCharactersInDocument { get; set; } = 16 * 1024 * 1024;
+    /// <summary>Positive reader quota for expanded entity characters; external resources remain prohibited.</summary>
+    public long MaxCharactersFromEntities { get; set; } = 1024 * 1024;
+    public XmlUnmappedMemberHandling UnmappedMemberHandling { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

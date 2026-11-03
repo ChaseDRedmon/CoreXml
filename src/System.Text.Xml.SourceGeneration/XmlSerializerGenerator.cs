@@ -20,6 +20,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("STXG003", "Invalid generated XML metadata member", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidGenerationMode = new("STXG004", "Invalid XML generation mode", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor InvalidRuntimeSetting = new("STXG005", "Invalid XML generated runtime setting", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -37,8 +38,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             var attributes = type.GetAttributes();
             var registrations = attributes.Where(a => a.AttributeClass?.ToDisplayString() == Serializable).ToArray();
-            var modes = GenerationModes(attributes.Where(a => a.AttributeClass?.ToDisplayString() == GenerationOptions).ToArray(), registrations, context);
-            if (modes is null || registrations.Length == 0) continue;
+            var settings = attributes.Where(a => a.AttributeClass?.ToDisplayString() == GenerationOptions).ToArray();
+            var modes = GenerationModes(settings, registrations, context);
+            var defaults = RuntimeSettings(settings, context);
+            if (modes is null || defaults is null || registrations.Length == 0) continue;
             if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
                 type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
                 !HasBase(type, "System.Text.Xml.Serialization.XmlSerializerContext") || type.IsAbstract ||
@@ -83,9 +86,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var model in models)
                 if (!Validate(model, context, validated)) invalid = true;
             if (invalid) continue;
-            var names = PropertyNames(type, models, registrations, context);
+            var names = PropertyNames(type, models, registrations, defaults.Length != 0, context);
             if (names is null) continue;
-            var source = Generate(type, models, names);
+            var source = Generate(type, models, names, defaults);
             context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
         }
     }
@@ -126,7 +129,41 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static void ReportModeError(AttributeData attribute, SourceProductionContext context, string message) =>
         context.ReportDiagnostic(Diagnostic.Create(InvalidGenerationMode, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(), message));
 
-    private static string[]? PropertyNames(INamedTypeSymbol type, List<INamedTypeSymbol> models, AttributeData[] registrations, SourceProductionContext context)
+    private static string? RuntimeSettings(AttributeData[] settings, SourceProductionContext context)
+    {
+        var assignments = new List<string>();
+        bool invalid = false;
+        foreach (var attribute in settings)
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling" })
+            {
+                var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
+                if (argument.Key is null) continue;
+                object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
+                string? literal = name switch
+                {
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" => value is bool flag ? flag ? "true" : "false" : null,
+                    "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+                    "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
+                    "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
+                    _ => null
+                };
+                if (literal is not null) { assignments.Add(name + " = " + literal); continue; }
+                string expected = name switch
+                {
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" => "a Boolean constant",
+                    "MaxDepth" => "an integer constant from 1 through 1024",
+                    "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
+                    _ => "an integer constant from 1 through 9223372036854775807"
+                };
+                var syntax = attribute.ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax;
+                var location = syntax?.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == name)?.GetLocation() ?? syntax?.GetLocation();
+                context.ReportDiagnostic(Diagnostic.Create(InvalidRuntimeSetting, location, $"'{name}' must be {expected}."));
+                invalid = true;
+            }
+        return invalid ? null : string.Join(", ", assignments);
+    }
+
+    private static string[]? PropertyNames(INamedTypeSymbol type, List<INamedTypeSymbol> models, AttributeData[] registrations, bool emitsDefaults, SourceProductionContext context)
     {
         var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
         bool invalid = false;
@@ -138,6 +175,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 Error($"Type '{model}' has conflicting generated property names '{previous}' and '{name}'.", registration);
             else explicitNames[model] = name;
         }
+        if (emitsDefaults && (type.Name == "CreateGeneratedOptions" || type.GetMembers("CreateGeneratedOptions").Length != 0))
+            Error($"Context '{type}' cannot emit generated runtime settings because 'CreateGeneratedOptions' conflicts with the context name or an existing member. Remove the runtime settings or rename the conflicting declaration.");
         var occupied = new HashSet<string>(StringComparer.Ordinal) { type.Name, "Default", "Options", "get_Default", "get_Options" };
         for (var current = type; current is not null; current = current.BaseType)
             foreach (var member in current.GetMembers())
@@ -322,7 +361,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return type.ToDisplayString() is "System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Byte[]" or "System.Uri" or "System.DateOnly" or "System.TimeOnly";
     }
 
-    private static string Generate(INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names)
+    private static string Generate(INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names, string defaults)
     {
         var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
         var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
@@ -340,6 +379,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine("/// <summary>Binds and freezes supplied options; null uses lazy defaults. Does not call a user zero-argument constructor.</summary>");
             b.Append("public ").Append(Escape(contextType.Name)).AppendLine("(global::System.Text.Xml.XmlSerializerOptions? options) : base(options) { }");
         }
+        if (defaults.Length != 0)
+            b.Append("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { ").Append(defaults).AppendLine(" };");
         string fullContext = contextType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.AppendLine("// No initializer: a user partial static initializer may access Default first.");
         b.Append("private static global::System.Lazy<").Append(fullContext).AppendLine(">? __xmlInfoDefault;");

@@ -205,7 +205,8 @@ public sealed class GeneratorTests
         Assert.Equal(AttributeTargets.Class, usage.ValidOn); Assert.False(usage.AllowMultiple); Assert.False(usage.Inherited);
         Assert.True(typeof(XmlSourceGenerationOptionsAttribute).IsSealed);
         Assert.Empty(Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetConstructors()).GetParameters());
-        Assert.Equal("GenerationMode", Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)).Name);
+        Assert.Equal(new[] { "AllowDtd", "GenerationMode", "IgnoreNullValues", "MaxCharactersFromEntities", "MaxCharactersInDocument", "MaxDepth", "UnmappedMemberHandling", "WriteIndented" },
+            typeof(XmlSourceGenerationOptionsAttribute).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly).Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         Assert.Empty(typeof(ModeDerived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute), inherit: true));
     }
 
@@ -300,7 +301,12 @@ public sealed class GeneratorTests
             Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
         }
         var (unknown, result) = GenerateSources(ModeModels, ModeRegistration("1"), "using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(WriteIndented=true)] public partial class Context {}");
-        Assert.Null(Assert.Single(result.Results).Exception); Assert.Contains(unknown.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        // The original WriteIndented fixture is now admitted; keep its input and all five theory IDs.
+        Assert.Null(Assert.Single(result.Results).Exception); Assert.Empty(result.Diagnostics);
+        Assert.DoesNotContain(unknown.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains("WriteIndented = true", Assert.Single(Assert.Single(result.Results).GeneratedSources).SourceText.ToString());
+        var (stillUnknown, rejected) = GenerateSources(ModeModels, ModeRegistration("1"), "using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(DefinitelyUnknown=true)] public partial class Context {}");
+        Assert.Null(Assert.Single(rejected.Results).Exception); Assert.Contains(stillUnknown.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
     }
 
     [Fact]
@@ -689,6 +695,198 @@ public sealed class GeneratorTests
                 return "ok";
             }
             private static void Check(Model? model){if(model is null||model.Value!=7||model.Label is not null)throw new Exception("roundtrip");}
+        }
+        """;
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("GenerationMode=XmlSourceGenerationMode.Metadata", "")]
+    [InlineData("WriteIndented=true", "WriteIndented = true")]
+    [InlineData("WriteIndented=false", "WriteIndented = false")]
+    [InlineData("IgnoreNullValues=true", "IgnoreNullValues = true")]
+    [InlineData("IgnoreNullValues=false", "IgnoreNullValues = false")]
+    [InlineData("AllowDtd=true", "AllowDtd = true")]
+    [InlineData("AllowDtd=false", "AllowDtd = false")]
+    [InlineData("MaxDepth=1", "MaxDepth = 1")]
+    [InlineData("MaxDepth=64", "MaxDepth = 64")]
+    [InlineData("MaxDepth=1024", "MaxDepth = 1024")]
+    [InlineData("MaxCharactersInDocument=1", "MaxCharactersInDocument = 1L")]
+    [InlineData("MaxCharactersInDocument=16777216", "MaxCharactersInDocument = 16777216L")]
+    [InlineData("MaxCharactersInDocument=long.MaxValue", "MaxCharactersInDocument = 9223372036854775807L")]
+    [InlineData("MaxCharactersFromEntities=1", "MaxCharactersFromEntities = 1L")]
+    [InlineData("MaxCharactersFromEntities=1048576", "MaxCharactersFromEntities = 1048576L")]
+    [InlineData("MaxCharactersFromEntities=long.MaxValue", "MaxCharactersFromEntities = 9223372036854775807L")]
+    [InlineData("UnmappedMemberHandling=XmlUnmappedMemberHandling.Skip", "UnmappedMemberHandling = global::System.Text.Xml.XmlUnmappedMemberHandling.Skip")]
+    [InlineData("UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow", "UnmappedMemberHandling = global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow")]
+    [InlineData("WriteIndented=true,IgnoreNullValues=true,AllowDtd=true,MaxDepth=8,MaxCharactersInDocument=4096,MaxCharactersFromEntities=64,UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow", "WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096L, MaxCharactersFromEntities = 64L, UnmappedMemberHandling = global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow")]
+    public void Explicit_runtime_settings_are_present_only_canonical_invariant_fresh_and_bypassed_by_supplied_options(string arguments, string assignments)
+    {
+        string? baseline = null; var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try {
+            foreach (bool reverse in new[] { false, true }) {
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(reverse ? "ar-SA" : "en-US");
+                string requested = reverse ? string.Join(",", arguments.Split(',').Reverse()) : arguments;
+                const string body = "public static int Constructors; public Context(){Constructors++;} public XmlSerializerOptions? ProbeFactory()=>CreateGeneratedOptions();";
+                string runtime = string.Join(",", arguments.Split(',').Where(a => !a.StartsWith("GenerationMode", StringComparison.Ordinal)));
+                string consumer = SettingsValuesConsumer.Replace("__EXPECTED__", runtime, StringComparison.Ordinal).Replace("__HAS__", assignments.Length != 0 ? "true" : "false", StringComparison.Ordinal);
+                string[] inputs = [SettingsModel, SettingsContext(requested, members: body), consumer];
+                var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+                Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+                string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+                if (baseline is null) baseline = generated; else Assert.Equal(baseline, generated);
+                if (assignments.Length == 0) Assert.DoesNotContain("CreateGeneratedOptions", generated);
+                else Assert.Contains("CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { " + assignments + " };", generated);
+                Assert.Equal("ok", EmitHintConsumer(output));
+            }
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+    }
+
+    [Theory]
+    [InlineData("MaxDepth=0")] [InlineData("MaxDepth=-1")] [InlineData("MaxDepth=1025")] [InlineData("MaxDepth=int.MinValue")] [InlineData("MaxDepth=int.MaxValue")]
+    [InlineData("MaxCharactersInDocument=0")] [InlineData("MaxCharactersInDocument=-1")] [InlineData("MaxCharactersInDocument=long.MinValue")]
+    [InlineData("MaxCharactersFromEntities=0")] [InlineData("MaxCharactersFromEntities=-1")] [InlineData("MaxCharactersFromEntities=long.MinValue")]
+    [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)(-1)")] [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)2")] [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)int.MinValue")]
+    public void Invalid_runtime_settings_diagnose_the_argument_with_or_without_roots_and_preserve_a_valid_sibling(string setting)
+    {
+        foreach (bool reverse in new[] { false, true }) {
+            string bad = SettingsContext(setting, "Bad"), plain = SettingsContext(setting, "Plain", roots: false);
+            string[] inputs = [SettingsModel, bad, plain, SettingsGood];
+            var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(2, run.Diagnostics.Length);
+            Assert.All(run.Diagnostics, d => { Assert.Equal("STXG005", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.True(d.Location.IsInSource); Assert.Equal(setting, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)); });
+            Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534");
+            var rejected = output.SyntaxTrees.Where(t => t.ToString() == bad || t.ToString() == plain).ToArray();
+            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(rejected)));
+        }
+    }
+
+    [Fact]
+    public void Duplicate_settings_and_bad_modes_do_not_mask_any_runtime_errors_before_structural_checks()
+    {
+        const string bad = "using System.Text.Xml; using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model),GenerationMode=(XmlSourceGenerationMode)3)] [XmlSourceGenerationOptions(GenerationMode=(XmlSourceGenerationMode)2,MaxDepth=0,MaxCharactersInDocument=0,MaxCharactersFromEntities=0,UnmappedMemberHandling=(XmlUnmappedMemberHandling)2)] public class Broken {}";
+        const string later = "using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata,MaxDepth=64)] public partial class Broken {}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [SettingsModel, bad, later, SettingsGood]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(7, run.Diagnostics.Length);
+            Assert.Equal(3, run.Diagnostics.Count(d => d.Id == "STXG004")); Assert.Equal(4, run.Diagnostics.Count(d => d.Id == "STXG005"));
+            Assert.Single(Assert.Single(run.Results).GeneratedSources);
+            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => t.ToString() == bad || t.ToString() == later).ToArray())));
+        }
+    }
+
+    [Theory]
+    [InlineData("null")] [InlineData("new int[]{1}")] [InlineData("typeof(string)")] [InlineData("Missing")]
+    public void Malformed_runtime_values_and_unknown_properties_never_crash_or_successfully_emit(string expression)
+    {
+        foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling" }) {
+            var (output, run) = GenerateSources(SettingsModel, SettingsContext(name + "=" + expression));
+            Assert.Null(Assert.Single(run.Results).Exception); Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS0534");
+            using var bytes = new MemoryStream(); Assert.False(output.Emit(bytes).Success);
+        }
+        var (unknown, result) = GenerateSources(SettingsModel, SettingsContext("WriteIndented=true,DefinitelyUnknown=true"));
+        Assert.Null(Assert.Single(result.Results).Exception); Assert.Contains(unknown.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS0534");
+        using var pe = new MemoryStream(); Assert.False(unknown.Emit(pe).Success);
+    }
+
+    [Theory]
+    [InlineData("protected override XmlSerializerOptions? CreateGeneratedOptions()=>null;")]
+    [InlineData("protected new XmlSerializerOptions? CreateGeneratedOptions()=>null;")]
+    [InlineData("private int CreateGeneratedOptions;")]
+    [InlineData("public object CreateGeneratedOptions(int value)=>new();")]
+    [InlineData("public new object CreateGeneratedOptions=>new();")]
+    [InlineData("public new class CreateGeneratedOptions {}")]
+    public void Runtime_settings_reject_own_factory_members_across_partials_instead_of_ignoring_requests(string member)
+    {
+        string declaration = SettingsContext("WriteIndented=false", "Bad");
+        string implementation = "#nullable enable\nusing System.Text.Xml; public partial class Bad {" + member + "}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [SettingsModel, declaration, implementation, SettingsGood]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("STXG003", diagnostic.Id); Assert.Contains("CreateGeneratedOptions", diagnostic.GetMessage());
+            Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534"); Assert.Single(Assert.Single(run.Results).GeneratedSources);
+            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => t.ToString() == declaration || t.ToString() == implementation).ToArray())));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Factory_context_name_is_rejected_only_when_an_override_would_be_emitted(bool explicitSetting)
+    {
+        string declaration = SettingsContext(explicitSetting ? "WriteIndented=false" : "", "CreateGeneratedOptions");
+        string consumer = "public static class Consumer {public static string Run()=>CreateGeneratedOptions.Default.Entry.RootName.Name;}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [SettingsModel, declaration, consumer]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            if (explicitSetting) { Assert.Equal("STXG003", Assert.Single(run.Diagnostics).Id); Assert.Empty(Assert.Single(run.Results).GeneratedSources); }
+            else { Assert.Empty(run.Diagnostics); Assert.Equal("wire", EmitHintConsumer(output)); }
+        }
+    }
+
+    [Fact]
+    public void Generated_factory_has_no_getter_reservation_and_settings_alone_do_not_register_types()
+    {
+        string declaration = SettingsContext("WriteIndented=true", members: "public int get_CreateGeneratedOptions()=>42;");
+        const string consumer = "public static class Consumer {public static string Run(){var c=Context.Default;if(!c.Options.WriteIndented||c.get_CreateGeneratedOptions()!=42)throw new System.Exception();return c.Entry.RootName.Name;}}";
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [SettingsModel, declaration, consumer, SettingsContext("AllowDtd=true", "Plain", roots: false)];
+            var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Empty(run.Diagnostics); Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Equal("wire", EmitHintConsumer(output));
+        }
+        var (inherited, result) = GenerateSources("using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(WriteIndented=true)] public class Base {} public class Derived:Base {} public static class Consumer {public static string Run()=>typeof(Derived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute),true).Length.ToString();}");
+        Assert.Empty(result.Diagnostics); Assert.Empty(Assert.Single(result.Results).GeneratedSources); Assert.Equal("0", EmitHintConsumer(inherited));
+    }
+
+    [Fact]
+    public void Generated_settings_preserve_primary_and_user_owned_constructor_authority()
+    {
+        const string contexts = """
+            #nullable enable
+            using System.Text.Xml; using System.Text.Xml.Serialization;
+            [XmlSourceGenerationOptions(WriteIndented=true)] [XmlSerializable(typeof(Model),TypeInfoPropertyName="Entry")]
+            public partial class Primary(XmlSerializerOptions? options):XmlSerializerContext(options) {public Primary():this(null){}}
+            [XmlSourceGenerationOptions(WriteIndented=true)] [XmlSerializable(typeof(Model),TypeInfoPropertyName="Entry")]
+            public partial class User:XmlSerializerContext {
+                public User():base(new XmlSerializerOptions {WriteIndented=false}){}
+                public User(XmlSerializerOptions? options):this(){}
+            }
+            public static class Consumer {public static string Run(){
+                var supplied=new XmlSerializerOptions();var primary=new Primary(supplied);
+                if(!Primary.Default.Options.WriteIndented||!new Primary(null).Options.WriteIndented||primary.Options.WriteIndented||!object.ReferenceEquals(supplied,primary.Options))throw new System.Exception("primary");
+                var ignored=new XmlSerializerOptions {WriteIndented=true};var user=new User(ignored);
+                if(User.Default.Options.WriteIndented||new User(null).Options.WriteIndented||user.Options.WriteIndented||ignored.IsReadOnly||ignored.TypeInfoResolver is not null)throw new System.Exception("user authority");
+                return "ok";
+            }}
+            """;
+        foreach (bool reverse in new[] { false, true }) {
+            string[] inputs = [SettingsModel, contexts]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length); Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    private const string SettingsModel = "#nullable enable\n[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class Model {public static int Created;public Model(){Created++;}public int Value{get;set;}public string? Label{get;set;}}";
+    private const string SettingsGood = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class Good:XmlSerializerContext {} public static class Consumer {public static string Run()=>Good.Default.Entry.RootName.Name;}";
+    private static string SettingsContext(string arguments, string name = "Context", string members = "", bool roots = true) =>
+        "#nullable enable\nusing System; using System.Text.Xml; using System.Text.Xml.Serialization; [XmlSourceGenerationOptions(" + arguments + ")] " +
+        (roots ? "[XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class " + name + ":XmlSerializerContext" : "public class " + name) + " {" + members + "}";
+    private const string SettingsValuesConsumer = """
+        #nullable enable
+        using System; using System.Text.Xml;
+        public static class Consumer {
+            public static string Run() {
+                var expected=new XmlSerializerOptions {__EXPECTED__};var a=Context.Default;var b=new Context();var c=new Context((XmlSerializerOptions?)null);
+                var supplied=new XmlSerializerOptions {WriteIndented=!expected.WriteIndented,IgnoreNullValues=!expected.IgnoreNullValues,AllowDtd=!expected.AllowDtd,
+                    MaxDepth=expected.MaxDepth==1?2:1,MaxCharactersInDocument=expected.MaxCharactersInDocument==1?2:1,MaxCharactersFromEntities=expected.MaxCharactersFromEntities==1?2:1,
+                    UnmappedMemberHandling=expected.UnmappedMemberHandling==XmlUnmappedMemberHandling.Skip?XmlUnmappedMemberHandling.Disallow:XmlUnmappedMemberHandling.Skip};
+                var d=new Context(supplied);var metadata=a.Entry;
+                if(Model.Created!=0||Context.Constructors!=2||!object.ReferenceEquals(metadata,b.Entry)||!object.ReferenceEquals(metadata,c.Entry)||!object.ReferenceEquals(metadata,d.Entry))throw new Exception("construction/metadata");
+                var raw1=a.ProbeFactory();var raw2=a.ProbeFactory();
+                bool has=__HAS__;if(has){if(raw1 is null||raw2 is null||object.ReferenceEquals(raw1,raw2)||raw1.IsReadOnly||raw2.IsReadOnly||raw1.TypeInfoResolver is not null||raw2.TypeInfoResolver is not null)throw new Exception("fresh factory");Check(expected,raw1);Check(expected,raw2);}
+                else if(raw1 is not null||raw2 is not null)throw new Exception("unexpected override");
+                foreach(var context in new[]{a,b,c}) {var actual=context.Options;Check(expected,actual);if(!actual.IsReadOnly||!object.ReferenceEquals(context,actual.TypeInfoResolver)||!object.ReferenceEquals(actual,context.Options))throw new Exception("owner");}
+                Check(supplied,d.Options);if(!object.ReferenceEquals(supplied,d.Options)||!supplied.IsReadOnly||!object.ReferenceEquals(d,supplied.TypeInfoResolver)||object.ReferenceEquals(a.Options,b.Options)||Model.Created!=0)throw new Exception("supplied/isolation");
+                if(supplied.WriteIndented==expected.WriteIndented||supplied.IgnoreNullValues==expected.IgnoreNullValues||supplied.AllowDtd==expected.AllowDtd||supplied.MaxDepth==expected.MaxDepth||supplied.MaxCharactersInDocument==expected.MaxCharactersInDocument||supplied.MaxCharactersFromEntities==expected.MaxCharactersFromEntities||supplied.UnmappedMemberHandling==expected.UnmappedMemberHandling)throw new Exception("supplied settings merged");
+                return "ok";
+            }
+            private static void Check(XmlSerializerOptions e,XmlSerializerOptions a){if(e.WriteIndented!=a.WriteIndented||e.IgnoreNullValues!=a.IgnoreNullValues||e.AllowDtd!=a.AllowDtd||e.MaxDepth!=a.MaxDepth||e.MaxCharactersInDocument!=a.MaxCharactersInDocument||e.MaxCharactersFromEntities!=a.MaxCharactersFromEntities||e.UnmappedMemberHandling!=a.UnmappedMemberHandling||a.Converters.Count!=0)throw new Exception("settings");}
         }
         """;
 
