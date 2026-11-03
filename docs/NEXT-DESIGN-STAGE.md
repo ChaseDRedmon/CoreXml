@@ -241,7 +241,8 @@ var fromSpan = XmlSerializer.Deserialize(bytes.AsSpan(), options, context.Entry)
 All four generic synchronous routes require actual non-null options and typed metadata LAST, with no
 optional arguments. They reuse the operation-local authority described above; no private payload engine,
 old public method, options, metadata, attribute or generator implementation changes. The four methods
-carry the same conservative RUC/RDC annotations. Runtime-Type and ref-reader metadata APIs remain open.
+carry the same conservative RUC/RDC annotations. Non-generic metadata routes were still open at
+checkpoint42; checkpoint43 below now delivers the two string routes. Other transports/ref-reader remain open.
 
 - Stream guards run stream/typeInfo/options before freezing options or touching the stream. Byte/span
   wrappers guard typeInfo/options before allocating/copying. Serialization writes UTF8 without BOM;
@@ -278,6 +279,58 @@ three original typed-string null/default forms change success to CS0121. Parent-
 all18 previous routes against the candidate on .NET10.0.8. These are finite probes, not full ABI/source,
 package/other-host/trim/AOT proof. A14 mapping was reread: no server APIs, async lease/host acceptance or
 A12 client upload-hold resolution follows from these synchronous Core routes.
+
+## Non-generic metadata string routes (#3 / #6, A7-T metadata.Type slice)
+
+```csharp
+XmlTypeInfo definition = context.Entry; // shared definition, not an options owner
+object? value = GetValue();
+string xml = XmlSerializer.Serialize(value, options, definition);
+object? copy = XmlSerializer.Deserialize(xml, options, definition);
+```
+
+Exactly two NON-GENERIC string methods require value/xml, non-null options, base XmlTypeInfo, in that
+order. The declared root is **definition.Type**, not object or value.GetType(); no redundant Type argument,
+owner-bound overload or implicit root rediscovery. Both carry conservative RUC/RDC and reuse the same
+operation-local root/self override and other-Type lookup described above. No new engine/cache/owner.
+
+- Null guard order stays typeInfo/options for write, xml/typeInfo/options for read. A shared boundary
+  helper then rejects void, by-ref, pointer, byref-like, function-pointer and types containing generic
+  parameters with NotSupportedException BEFORE Prepare/freeze/resources/payload callbacks. This rejects
+  invalid roots even with null/nil input. It does not reject representable object/interface/abstract/
+  nonpublic roots generally or scan member graphs. Metadata constructors and OLDER runtime-Type/options
+  routes are unchanged; their unsupported-root gaps are NOT claimed fixed. Caller-supplied Type objects
+  and collaborators remain trusted, not deeply validated/frozen.
+- Compatible values retain scalar/converter/collection/object dispatch. Wrong values fail assignability;
+  null cannot represent a nonnullable value root. These checks still occur AFTER options freeze/writer
+  start, before payload converter/member callbacks—not a new pre-output or rollback guarantee. String
+  output is privately owned and not returned on failure. Nullable boxing, converter-supported derived
+  values, assignable interface collections and assignable derived read-factory results remain valid;
+  ordinary derived/base or Model/object-root writes do not silently truncate/promote types.
+- **Compiler migration:** the original `Serialize(model, options, wrong)` where wrong is
+  XmlTypeInfo<string> formerly failed generic inference; it now selects the non-generic method and
+  rejects the Model at runtime. The exact original row/input/ID is preserved with symbol/emit assertions
+  and a runtime counterpart. Use `Serialize<Model>(model, options, wrong)` when a compile-time requested
+  type relationship is intended; that still fails compilation. Typed metadata/model pairs still select
+  the generic routes; boxed values/base definitions can select the runtime route. No blanket source/
+  overload/ABI compatibility claim. Prior typed-read null/default ambiguities remain.
+
+Checkpoint43 / [evidence](evidence/untyped-root-string-summary.json): first551focused/2265full UNFILTERED
+passes, separate clean Release build, benchmark verify-only0/no timings. All2217parent IDs retained+48,
+0retired:25runtime/23driver,45old sources44byte-identical, one exact assertion migration/insertion, new
+fixture=>46. Generated consumers execute both source orders with3actual owners/3definitions;14 symbol
+probes are CompileOnly, six expected negatives and one actual unsafe function-pointer consumer are
+separate expectations. New root guards/payload compatibility/recursion/factories/native policy controls/
+converter reentry+nil+consumption/32parallel cached-success-and-failure profiles are tested; no arbitrary
+collaborator safety or forced-contention claim. Worker fixture defects were caught before execution and
+retained as an unexecuted archive; no failed .NET gate is hidden or invented.
+
+Actual pinned167reference hashes/FrameworkList:32expressions x real parent/candidate=64compilations,
+33success/31deliberate negatives,0csc warnings. Parent-compiled consumer executes all22prior routes on
+candidate/.NET10.0.8;199refpack files archived. Finite evidence, not package/other-host/trim/AOT approval.
+Complete candidate corpus bytes/114/E13/standalone profile/1086NotAssessed unchanged. Other untyped
+transports/ref-reader/owner-bound/copy/query/chain/member dependencies/handlers/DOM/schema/adapters stay
+separate gates; A12 upload and A13–A15 host/async/lease/DI/package/metadata factory HOLDs are not resolved.
 
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 

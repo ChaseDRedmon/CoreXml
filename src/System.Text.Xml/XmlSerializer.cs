@@ -45,6 +45,22 @@ public static class XmlSerializer
         return buffer.ToString();
     }
 
+    /// <summary>Serializes using metadata.Type as the declared root, with explicit options and operation-local metadata.</summary>
+    /// <remarks>Metadata does not imply an options owner. Incompatible values retain existing converter/polymorphism checks; failure does not roll back options or user effects.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static string Serialize(object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = MetadataRootType(typeInfo);
+        options = Prepare(options);
+        var buffer = new StringBuilder();
+        using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
+        using (var writer = XmlWriter.Create(text, options.WriterSettings())) WriteRoot(writer, value, type, options, typeInfo);
+        return buffer.ToString();
+    }
+
     public static string Serialize(object? value, Type inputType, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(inputType);
@@ -111,6 +127,21 @@ public static class XmlSerializer
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
+    }
+
+    /// <summary>Deserializes using metadata.Type as the declared root, with explicit options and native XML reader policies.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(string xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = MetadataRootType(typeInfo);
+        options = Prepare(options);
+        using var text = new StringReader(xml);
+        using var reader = options.CreateReader(text);
+        return ReadRoot(reader, type, options, typeInfo);
     }
 
     public static object? Deserialize(string xml, Type returnType, XmlSerializerOptions? options = null)
@@ -210,6 +241,14 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(context);
         return Deserialize<T>(utf8Xml, context.Options);
+    }
+
+    private static Type MetadataRootType(XmlTypeInfo typeInfo)
+    {
+        var type = typeInfo.Type;
+        if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)
+            throw new NotSupportedException($"'{type}' cannot be used as an XML metadata root.");
+        return type;
     }
 
     private static XmlTypeInfo ResolveTypeInfo(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo) =>
