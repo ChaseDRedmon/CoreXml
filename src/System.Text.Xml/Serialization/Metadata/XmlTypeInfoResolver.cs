@@ -23,6 +23,40 @@ public static class XmlTypeInfoResolver
         return new CombinedResolver(chain.ToArray());
     }
 
+    /// <summary>Transforms each resolved contract into a complete immutable replacement, in registration order.</summary>
+    /// <remarks>Null results from the source skip modifiers. Null or wrong-type replacements throw, not miss.
+    /// Direct queries repeat transformations; serializer resolution retains its per-options success/failure cache.
+    /// Sources and delegate captures are not cloned or synchronized. Callback cycles remain unsupported.</remarks>
+    public static IXmlTypeInfoResolver WithAddedModifier(this IXmlTypeInfoResolver resolver, Func<XmlTypeInfo, XmlTypeInfo> modifier)
+    {
+        ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentNullException.ThrowIfNull(modifier);
+        // ponytail: repeated appends cost O(n²); use persistent registration if large chains become a real need.
+        return resolver is ModifiedResolver modified
+            ? new ModifiedResolver(modified.Source, [.. modified.Modifiers, modifier])
+            : new ModifiedResolver(resolver, [modifier]);
+    }
+
+    private sealed class ModifiedResolver(IXmlTypeInfoResolver source, Func<XmlTypeInfo, XmlTypeInfo>[] modifiers) : IXmlTypeInfoResolver
+    {
+        internal readonly IXmlTypeInfoResolver Source = source;
+        internal readonly Func<XmlTypeInfo, XmlTypeInfo>[] Modifiers = modifiers;
+
+        public XmlTypeInfo? GetTypeInfo(Type type)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            var info = Source.GetTypeInfo(type);
+            if (info is null) return null;
+            if (info.Type != type) throw new InvalidOperationException("Resolver returned metadata for a different type.");
+            foreach (var modifier in Modifiers)
+            {
+                info = modifier(info) ?? throw new InvalidOperationException("An XML type-info modifier returned null.");
+                if (info.Type != type) throw new InvalidOperationException("An XML type-info modifier returned metadata for a different type.");
+            }
+            return info;
+        }
+    }
+
     private sealed class CombinedResolver(IXmlTypeInfoResolver[] resolvers) : IXmlTypeInfoResolver
     {
         internal readonly IXmlTypeInfoResolver[] Resolvers = resolvers;
