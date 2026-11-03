@@ -391,7 +391,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             string infoType = "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<" + models[i].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">";
             b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append(" = new(() => ");
-            AppendTypeInfo(b, models[i]);
+            AppendTypeInfo(b, models[i], contextType.BaseType!.ContainingAssembly);
             b.AppendLine(");");
             b.Append("public ").Append(infoType).Append(' ').Append(Escape(names[i])).Append(" => __xmlInfo").Append(i).AppendLine(".Value;");
         }
@@ -401,7 +401,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return b.AppendLine("return null; } }").ToString();
     }
 
-    private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model)
+    private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
@@ -418,7 +418,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(p, Required) is not null ? "true" : "false").Append(", ")
                 .Append((Find(p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
         }
-        b.Append("}, ").Append(Literal(GetRootNamespace(model))).Append(")");
+        b.Append("}, ").Append(Literal(GetRootNamespace(model)));
+        if (!IsScalar(model) && !TryCollection(model, out _, out var unsupported) && !unsupported)
+        {
+            var callbacks = new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" }.Select(name =>
+            {
+                var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name);
+                return (Name: name, Implemented: model.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract)));
+            }).ToArray();
+            if (callbacks.Any(c => c.Implemented))
+                foreach (var callback in callbacks)
+                    b.Append(", ").Append(callback.Implemented ? "static o => ((global::System.Text.Xml.Serialization.IXmlOn" + callback.Name + ")o).On" + callback.Name + "()" : "null");
+        }
+        b.Append(")");
     }
 
     private static string? GetKind(IPropertySymbol p)

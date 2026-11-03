@@ -183,9 +183,11 @@ public sealed class GeneratorTests
 
     private const string HintModel = "#nullable enable\n[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class Model { public int Value {get;set;} }";
     private static string HintContext(string ns, string name) => "namespace " + ns + " { [System.Text.Xml.Serialization.XmlSerializable(typeof(global::Model),TypeInfoPropertyName=\"Entry\")] public partial class " + name + " : System.Text.Xml.Serialization.XmlSerializerContext { } }";
-    private static string EmitHintConsumer(Compilation output)
+    private static string EmitHintConsumer(Compilation output, string? expectedWarning = null)
     {
-        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
+        var diagnostics = output.GetDiagnostics();
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error || (d.Severity == DiagnosticSeverity.Warning && d.Id != expectedWarning));
+        if (expectedWarning is not null) Assert.Single(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning && d.Id == expectedWarning));
         using var pe = new MemoryStream(); var emitted = output.Emit(pe);
         Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics)); pe.Position = 0;
         var context = new AssemblyLoadContext("SourceHintProbe", isCollectible: true);
@@ -1654,6 +1656,97 @@ public sealed class GeneratorTests
             .Where(p => p.Node.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::Model>").ToArray(); Assert.Equal(2, created.Length);
         foreach (var (tree, node) in created) { var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol); Assert.Equal(4, symbol.Parameters.Length); }
         Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Interface_callbacks_use_real_core_symbols_and_shared_slots_under_generated_owners(bool reverse)
+    {
+        const string model = """
+            #nullable enable
+            using System;using System.Collections;using System.Collections.Generic;using System.Text.Xml.Serialization;
+            [XmlRoot("m",Namespace="urn:hooks")]public class Model:IXmlOnSerializing,IXmlOnSerialized,IXmlOnDeserializing,IXmlOnDeserialized{
+                public Model(){Trace.Add("ctor");}[XmlAttribute("a")]public int A{get;set;}[XmlRequired]public int V{get;set;}[XmlIgnore]public List<string> Trace{get;}=new();[XmlIgnore]public object? Receiver{get;private set;}
+                public void OnSerializing(){Receiver=this;Trace.Add("bw");A=7;V=9;}public void OnSerialized(){Receiver=this;Trace.Add("aw");V=99;}
+                public void OnDeserializing(){Receiver=this;Trace.Add("br");V=100;}public void OnDeserialized(){Receiver=this;Trace.Add("ar");V++;}}
+            public class Counter{[XmlIgnore]public int Calls{get;set;}}
+            public class S0:Counter,IXmlOnSerializing{public void OnSerializing(){Calls++;}}
+            public class S1:Counter,IXmlOnSerialized{public void OnSerialized(){Calls++;}}
+            public class S2:Counter,IXmlOnDeserializing{public void OnDeserializing(){Calls++;}}
+            public class S3:Counter,IXmlOnDeserialized{public void OnDeserialized(){Calls++;}}
+            public class Base:Counter,IXmlOnSerializing{public virtual void OnSerializing(){Calls++;}}
+            public class Inherited:Base{}public class Overridden:Base{public override void OnSerializing(){Calls+=10;}}
+            public class Reimplemented:Base,IXmlOnSerializing{void IXmlOnSerializing.OnSerializing(){Calls+=20;}}
+            public class Explicit:Counter,IXmlOnSerializing{void IXmlOnSerializing.OnSerializing(){Calls+=30;}public void OnSerializing(){Calls+=1000;}}
+            public class Convention:Counter{public void OnSerializing(){Calls+=1000;}}
+            public class Generic:Counter,IEnumerable<int>,IXmlOnSerializing{public IEnumerator<int> GetEnumerator(){yield break;}IEnumerator IEnumerable.GetEnumerator()=>GetEnumerator();public void OnSerializing(){Calls++;}}
+            public class Nongeneric:Counter,IEnumerable,IXmlOnSerialized{public IEnumerator GetEnumerator(){yield break;}public void OnSerialized(){Calls++;}}
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Linq;using System.Xml.Linq;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(S0))][XmlSerializable(typeof(S1))][XmlSerializable(typeof(S2))][XmlSerializable(typeof(S3))][XmlSerializable(typeof(Inherited))][XmlSerializable(typeof(Overridden))][XmlSerializable(typeof(Reimplemented))][XmlSerializable(typeof(Explicit))][XmlSerializable(typeof(Convention))][XmlSerializable(typeof(Generic))][XmlSerializable(typeof(Nongeneric))]
+            public partial class C:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(S0))][XmlSerializable(typeof(S1))][XmlSerializable(typeof(S2))][XmlSerializable(typeof(S3))][XmlSerializable(typeof(Inherited))][XmlSerializable(typeof(Overridden))][XmlSerializable(typeof(Reimplemented))][XmlSerializable(typeof(Explicit))][XmlSerializable(typeof(Convention))][XmlSerializable(typeof(Generic))][XmlSerializable(typeof(Nongeneric))]
+            public partial class D:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            public static class Consumer{
+                static Action<object>?[] Slots(XmlTypeInfo i)=>new[]{i.OnSerializing,i.OnSerialized,i.OnDeserializing,i.OnDeserialized};
+                static void Check(XmlSerializerOptions options,XmlTypeInfo<Model> info){
+                    if(Slots(info).Any(a=>a==null)||info.RootName.Namespace!="urn:hooks")throw new Exception("source slots/ns");
+                    for(int form=0;form<3;form++){
+                        var value=new Model();string xml=form==0?S.Serialize(value,options):form==1?S.Serialize(value,options,info):S.Serialize((object)value,options,(XmlTypeInfo)info);var tree=XElement.Parse(xml);
+                        if(tree.Name.NamespaceName!="urn:hooks"||tree.Attribute("a")?.Value!="7"||tree.Element(XName.Get("V",""))?.Value!="9"||value.V!=99||!ReferenceEquals(value,value.Receiver)||!value.Trace.SequenceEqual(new[]{"ctor","bw","aw"}))throw new Exception("write hooks");
+                        const string input="<m xmlns='urn:hooks' a='12'><V xmlns=''>11</V></m>";var copy=form==0?S.Deserialize<Model>(input,options):form==1?S.Deserialize(input,options,info):(Model?)S.Deserialize(input,options,(XmlTypeInfo)info);
+                        if(copy?.A!=12||copy.V!=12||!ReferenceEquals(copy,copy.Receiver)||!copy.Trace.SequenceEqual(new[]{"ctor","br","ar"}))throw new Exception("read hooks");
+                    }
+                    var legacy=new XmlTypeInfo<Model>("m",()=>new Model(),info.Properties,"urn:hooks");var nohooks=new Model{A=1,V=2};var plain=XElement.Parse(S.Serialize(nohooks,options,legacy));if(plain.Element("V")?.Value!="2"||nohooks.Trace.Count!=1)throw new Exception("legacy authority");
+                }
+                public static string Run(){
+                    var cases=new[]{(typeof(S0),0,1),(typeof(S1),1,1),(typeof(S2),2,1),(typeof(S3),3,1),(typeof(Inherited),0,1),(typeof(Overridden),0,10),(typeof(Reimplemented),0,20),(typeof(Explicit),0,30),(typeof(Convention),-1,0),(typeof(Generic),-1,0),(typeof(Nongeneric),-1,0)};
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        foreach(var (type,slot,count) in cases){var info=origin.GetTypeInfo(type)!;var reflected=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!;var actions=Slots(info);var other=Slots(reflected);for(int i=0;i<4;i++)if((actions[i]!=null)!=(i==slot)||(actions[i]!=null)!=(other[i]!=null))throw new Exception("slot parity");var value=(Counter)info.CreateObject!();if(slot>=0)actions[slot]!(value);if(value.Calls!=count)throw new Exception("single CLR dispatch");}
+                        var root=(XmlTypeInfo<Model>)origin.GetTypeInfo(typeof(Model))!;Check(new XmlSerializerOptions{TypeInfoResolver=origin},root);if((origin is C c?c.Hooks:((D)origin).Hooks)!=0)throw new Exception("external owner hook");
+                        var options=new XmlSerializerOptions();XmlSerializerContext supplied=origin is C?new C(options):new D(options);if(!ReferenceEquals(supplied.Options,options)||!ReferenceEquals(root,supplied.GetTypeInfo(typeof(Model))))throw new Exception("owner identity");Check(options,root);Check(origin.Options,root);if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? [consumer, model] : [model, consumer]); Assert.Empty(run.Diagnostics);
+        var constructions = output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Select(n => (Tree: t, Node: n)))
+            .Where(p => p.Node.Type.ToString().StartsWith("global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<", StringComparison.Ordinal)).ToArray(); Assert.Equal(24, constructions.Length);
+        int extended = 0;
+        foreach (var (tree, node) in constructions) { var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol); Assert.Contains(symbol.Parameters.Length, new[] { 4, 8 }); if (symbol.Parameters.Length == 8) extended++; }
+        Assert.Equal(18, extended); Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Source_defined_same_fullname_interface_is_not_the_core_callback_contract(bool reverse)
+    {
+        const string model = """
+            #nullable enable
+            namespace System.Text.Xml.Serialization{public interface IXmlOnSerializing{void OnSerializing();}}
+            public class Fake:System.Text.Xml.Serialization.IXmlOnSerializing{[System.Text.Xml.Serialization.XmlIgnore]public int Calls{get;set;}public void OnSerializing(){Calls++;}}
+            public class Real:System.Text.Xml.Serialization.IXmlOnSerialized{[System.Text.Xml.Serialization.XmlIgnore]public int Calls{get;set;}public void OnSerialized(){Calls++;}}
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;
+            [XmlSerializable(typeof(Fake))][XmlSerializable(typeof(Real))]public partial class C:XmlSerializerContext{}
+            public static class Consumer{public static string Run(){var c=new C();var f=c.Fake;var r=c.Real;if(f.OnSerializing!=null||ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Fake))!.OnSerializing!=null||r.OnSerializing!=null||r.OnSerialized==null)throw new Exception("identity");var fake=new Fake();var real=new Real();XmlSerializer.Serialize(fake,c);XmlSerializer.Serialize(real,c);if(fake.Calls!=0||real.Calls!=1)throw new Exception("dispatch");return "ok";}}
+            """;
+        var (output, run) = GenerateSources(reverse ? [consumer, model] : [model, consumer]); Assert.Empty(run.Diagnostics);
+        var warning = Assert.Single(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning)); Assert.Equal("CS0436", warning.Id);
+        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error); Assert.Equal("ok", EmitHintConsumer(output, expectedWarning: "CS0436"));
+    }
+
+    [Fact]
+    public void Callback_interfaces_do_not_admit_struct_models_to_generation()
+    {
+        var (output, run) = Generate("public struct Model:IXmlOnSerializing{public void OnSerializing(){throw new System.Exception(\"not called\");}}");
+        Assert.Contains(run.Diagnostics, d => d.Id == "STXG002"); Assert.Empty(run.Results.SelectMany(r => r.GeneratedSources));
+        var error = Assert.Single(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)); Assert.Equal("CS0534", error.Id);
     }
 
     [Fact]

@@ -38,7 +38,12 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0));
         }
         var constructor = type.GetConstructor(Type.EmptyTypes);
+        bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
         return new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
-            constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "");
+            constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "",
+            callbacks && typeof(IXmlOnSerializing).IsAssignableFrom(type) ? static o => ((IXmlOnSerializing)o).OnSerializing() : null,
+            callbacks && typeof(IXmlOnSerialized).IsAssignableFrom(type) ? static o => ((IXmlOnSerialized)o).OnSerialized() : null,
+            callbacks && typeof(IXmlOnDeserializing).IsAssignableFrom(type) ? static o => ((IXmlOnDeserializing)o).OnDeserializing() : null,
+            callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null);
     }
 }
