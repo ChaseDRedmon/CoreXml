@@ -3,6 +3,61 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint38: equivalent-XML benchmark correctness foundation (#5)
+
+- Started clean at429f66272119170c6e166df846afa4ec00bfe813; preserved eleven unpushed commits.
+  Refreshed full #3/#5/#6/#8/#10 before selection. #10 true-async/ownership gates and S1/typed-metadata
+  ownership were not bypassed. Selected #5's independent fair-fixture foundation, not full profiling.
+  Actual baseline ZIP includes original Program/PERFORMANCE plus41 prior C# test-source hashes.
+- Only benchmark Program changes: three fixed empty-list/Unicode+CRLF/wide256-list fixtures, shared
+  string wire for all reads, core-equivalent native writer configuration/empty namespaces/list Item,
+  and bounded core reader/EOF for native reads. Wrapper construction/disposal costs are measured.
+  Mandatory all-case validation precedes every warmup/timing. Six operations rotate over six rounds,
+  1000 warmups each; actual case N=max(1, requested/divisor), with divisor32 for large cases.
+  Raw108 trials,18 independent median
+  pairs and post-run raw output UTF8 lengths/hashes/equality flags. No UTF8-stream/zero-copy, cold,
+  full CPU/allocation profile, controlled machine, regression threshold or speedup claim.
+- Design and complete source/self-check review initially cleared; execution exposed misses, retained:
+  first verify134 mislabelled a real unvalidated control failure through a deliberate-negative helper.
+  Added passing control preflight first and actual known-wire diagnostic, independently reviewed;
+  second verify134 showed `<Name></Name>` versus native `<Name />`. Fixed inputs were NOT rewritten.
+  Independently reviewed a truthful equivalent-XML profile: library writes still ordinal-exact,
+  native only uses bounded owned XDocument/standard DeepEquals outside timing, no raw output rewrite.
+  Third verify134 showed that bare DeepEquals also retained the empty-tag distinction; source review
+  missed this. Original/diagnostic/revised ZIPs, DLLs/logs/exits remain, no timing occurred on them.
+- Fetched .NET10.0.8 XContainer source,53544 bytes/SHA3d93b7274109f4aab489ca2d7181ab68ab2ffbc006df6ae5898c5b34b2a62d32;
+  loader915–923/GetTextOnly658–672/ContentsEqual686–706 distinguish null from empty-string content.
+  Narrow independent review cleared comparison-only IsEmpty-to-empty-Value normalization in owned
+  preflight trees; names/attributes/nonempty content/order and actual strings remain unchanged. This
+  is fixed-Sample comparison, not general XML equality/C14N or A9/A10 DOM adoption. Limits disclose it.
+  One reviewer tool invocation ended without a terminal response; no clearance was credited to it.
+- Final whole-suite gate UNFILTERED2016 passed,0 failed/skipped, corpus opt-in; separate Release build
+  0 warnings/errors. Final --verify-only0 and N1000 smoke run0. Six intentional invalid-CLI probes
+  (zero/negative/nonnumeric/overflow/unknown/mixed flags) reject with134, distinct from the three real
+  failed preflights. Final binary/deps/runtimeconfig/apphost/core-DLL endpoint hashes stable across
+  verify/measurement/negative probes; selected DLL bytes retained. Not independent execution witnessing.
+- Runnable --verify-only checks actual fixture output/roundtrips and tamper controls (wire, Id/Name/
+  list count/value/order, native changed Id/reordered children), valid empty spelling, preflight-before-
+  warmup orchestration and median math. It runs no timing rounds; this check is not a new xUnit case.
+  All2016 parent test IDs retained,0 added/retired, all41 prior C# test sources byte-identical;
+  Candidate/Dtd1440 unchanged. Final7755 Stream/939 decoded-name reports byte-identical checkpoint37;
+  original114 unchanged96 bytes/hash/ID and passes. E13/profile/provenance/adoption limits and all1086
+  NotAssessed API declarations unchanged. Only Program plus documentation/evidence committed.
+- N1000 smoke captures actualN1000/31/31 and108 raw trials. Native empty-case write has45 output bytes
+  versus50 library bytes; other two cases are byte-identical. Raw endpoint hashes disclose this;
+  do not treat tiny31-op batches/this uncontrolled run as a stable performance baseline or rank paths.
+  Docs/PERFORMANCE retains historical unequal-wire/JIT-biased probes separately; summary stores medians.
+- Initial/revised/final file-scoped IDE records retain2 generated-member errors (SampleContext.Default
+  CS0117/abstract GetTypeInfo CS0534) plus info. Successful CLI does not erase them; no matched pre-edit
+  baseline or global IDE-clean claim. Source/selected binary endpoint equality isn't continuous monitoring.
+- Monitored new A10-C/N/V/G and full A10-H; no benchmark/core API admission change. Coordinator read
+  full handoff; researcher reviewed bodies but included a nonexistent profile-type name/unattributable
+  quote, neither credited. No independent mapper inventory audit or DOM implementation claim.
+- [Evidence](evidence/equivalent-benchmark-summary.json). #5 remains open: realistic broader profiles,
+  isolated cold runs, hardware/regression gates, direct handlers/collections/UTF8/native/AOT are pending.
+  No production-conformance/seed/API CLI, packed/compiler-host/trim/AOT, hosted CI or parser-adoption
+  gate renewed. No push/body edit/closure/workflow/deployment/spending/package publication.
+
 ## Checkpoint37: reject ignored-required contradictions before filtering (#12)
 
 - Started clean at59286cd4913b10c8125b2f04dbd6b9aebae044b3, preserving ten unpushed commits. Full

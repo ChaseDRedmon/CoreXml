@@ -1,4 +1,58 @@
-# Performance baseline (provisional)
+# Performance probes
+
+## Equivalent-XML benchmark correctness foundation (#5)
+
+Current tool profile: `equivalent-xml-string-api-v1`. Run from the repository root:
+
+```sh
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --verify-only
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- 1000
+```
+
+This is a local warm **string-API** probe, not a CPU/stack/allocation profile, controlled release
+baseline, regression threshold or superiority claim. The JSON report retains108 raw trials and
+18 independently calculated timing/allocation median pairs. Six operations rotate across six
+rounds (each position once), after1000 warmups per operation. Large cases use N/32, minimum1;
+reported actual N must be used. Per-thread allocations exclude other threads. No affinity,
+frequency, concurrent-load or tiered-JIT isolation. CLI default20000/positive integer remains;
+extra/mixed/malformed/overflow/nonpositive arguments reject. Measurements require Release.
+
+All fixtures must validate BEFORE any warmup/timing: ordinal-exact reflection/generated writes,
+strict Id/ordinal Name/ordered-list roundtrips, and native BCL XML-tree comparison using bounded,
+DTD-prohibited readers. Native writer settings match core (including Entitize); native read includes
+the same reader wrapper and EOF check, so wrapper costs are measured. Every reader uses the SAME
+common wire. This is not identical raw API work, malformed-input parity or UTF8-stream measurement.
+
+**BCL writes are not always byte-identical.** Empty Name yields `<Name />` versus `<Name></Name>`.
+For this fixed simple model only, native comparison normalizes the empty-content spelling flag in
+privately owned preflight DOMs before standard XNode.DeepEquals. Actual serialized strings/models
+are untouched. It is not general XML semantic equality, C14N or a production DOM implementation.
+Post-run output byte lengths/hashes/equality flags expose lexical differences, but are endpoint
+observations—not attestation of every timed output. Empty-tag normalization adds no timed work.
+
+Executed SDK10.0.300/.NET10.0.8/CachyOS x64/Ryzen9 5900X smoke run (N1000 requested):
+
+| Case | Actual N | Write ns/op reflection / generated / BCL | Read ns/op reflection / generated / BCL | Output UTF8 bytes reflection / generated / BCL |
+|---|---:|---|---|---|
+| Empty string/list |1000|4013.6 /3863.4 /2901.2|1317.1 /1213.5 /3018.3|50 /50 /45|
+| Unicode/escaping/CRLF text |31|36819.4 /38250.0 /33900.0|28054.8 /28135.5 /30083.9|7282 /7282 /7282|
+| 256 signed list items |31|116314.5 /115777.4 /80233.9|32971.0 /32537.1 /27711.3|4100 /4100 /4100|
+
+Tiny31-operation batches and uncontrolled conditions make these **smoke observations only**; do
+not rank implementations or compare them as regressions against the older unequal-wire probes.
+Full allocation medians and raw sample metadata are recorded in the
+[evidence summary](evidence/equivalent-benchmark-summary.json); raw local JSON remains ignored.
+
+Three real benchmark verify attempts exited134 before measurement and remain preserved:
+(1) negative self-check assumed valid controls, masking an actual mismatch; (2) corrected preflight
+revealed empty-tag byte inequality; (3) bare XNode.DeepEquals also distinguished null versus empty
+content. Verified .NET10 XContainer source explains that last distinction; explicit comparison-only
+normalization fixes it. Final self-check rejects changed Id/order/model fields, exact-wire tampering,
+measurement before all preflights, and incorrect median. Final verify and smoke run exit0; six
+intentional invalid-CLI probes exit134. All2016 unfiltered tests pass; separate Release build0/0.
+See verification checkpoint38. No core/project/dependency/test-source change or #5 completion claim.
+
+## Historical initial baseline (provisional)
 
 Command: dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- 100000
 

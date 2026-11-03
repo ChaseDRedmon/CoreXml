@@ -1,56 +1,196 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
+using System.Xml;
+using System.Xml.Linq;
 using Serializer = System.Text.Xml.XmlSerializer;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 
-int iterations = args.Length == 0 ? 20_000 : int.Parse(args[0], System.Globalization.CultureInfo.InvariantCulture);
-if (iterations <= 0) throw new ArgumentOutOfRangeException(nameof(iterations));
-Console.WriteLine($"{RuntimeInformation.FrameworkDescription}; {RuntimeInformation.OSDescription}; {RuntimeInformation.ProcessArchitecture}; iterations={iterations}");
-var value = new Sample { Id = 42, Name = "XML <sample> & Unicode Ω", Values = [1, 2, 3, 4] };
-var reflection = new XmlSerializerOptions();
-var generated = new XmlSerializerOptions { TypeInfoResolver = new SampleContext() };
-long start = Stopwatch.GetTimestamp();
-_ = Serializer.Serialize(value, reflection);
-Console.WriteLine($"cold reflection serialize: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3} ms (includes JIT)");
-start = Stopwatch.GetTimestamp();
-_ = Serializer.Serialize(value, generated);
-Console.WriteLine($"cold generated serialize: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3} ms (partially pre-JITed)");
-var bcl = new BclSerializer(typeof(Sample));
-var xml = Serializer.Serialize(value);
-Measure("reflection serialize", () => Serializer.Serialize(value, reflection));
-Measure("generated serialize", () => Serializer.Serialize(value, generated));
-Measure("BCL serialize", () => { using var writer = new StringWriter(); bcl.Serialize(writer, value); return writer.ToString(); });
-Measure("reflection deserialize", () => Serializer.Deserialize<Sample>(xml, reflection));
-Measure("generated deserialize", () => Serializer.Deserialize<Sample>(xml, generated));
-string bclXml;
-using (var writer = new StringWriter()) { bcl.Serialize(writer, value); bclXml = writer.ToString(); }
-Measure("BCL deserialize", () => { using var reader = new StringReader(bclXml); return bcl.Deserialize(reader); });
+var (iterations, verifyOnly) = Parse(args);
+#if DEBUG
+if (!verifyOnly) throw new InvalidOperationException("Measurements require a Release build.");
+#endif
+Scenario[] cases = [
+    Create("empty-list", new Sample { Id = 0, Name = "", Values = [] }, 1),
+    Create("unicode-text", new Sample { Id = 42, Name = string.Concat(Enumerable.Repeat("Ω😀 <&> \"\r\n", 256)), Values = [1, 2, 3, 4] }, 32),
+    Create("wide-list", new Sample { Id = -42, Name = "XML <sample> & Unicode Ω", Values = Enumerable.Range(-128, 256).ToList() }, 32)
+];
+Run(cases, iterations, verifyOnly: true); // Establish valid controls before expecting any deliberate failure.
+SelfCheck(cases);
+var trials = Run(cases, iterations, verifyOnly);
+Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
+    Profile = "equivalent-xml-string-api-v1", VerifyOnly = verifyOnly,
+    Framework = RuntimeInformation.FrameworkDescription, OS = RuntimeInformation.OSDescription,
+    Architecture = RuntimeInformation.ProcessArchitecture.ToString(), LogicalProcessors = Environment.ProcessorCount,
+    ServerGC = GCSettings.IsServerGC, Stopwatch.Frequency, WarmupsPerOperation = 1000, Rounds = 6,
+    RequestedIterations = iterations,
+    Cases = cases.Select(c => new {
+        c.Name, Iterations = Math.Max(1, iterations / c.Divisor), c.Divisor,
+        WireCharacters = c.Wire.Length, WireUtf8Bytes = Encoding.UTF8.GetByteCount(c.Wire),
+        WireSha256 = Convert.ToHexString(SHA256.HashData(new UTF8Encoding(false, true).GetBytes(c.Wire))),
+        Operations = c.Operations.Select(op => {
+            string? output = op.Write ? (string)op.Invoke()! : null;
+            return new {
+                op.Name,
+                MedianNs = verifyOnly ? (double?)null : Median(trials.Where(t => t.Case == c.Name && t.Operation == op.Name).Select(t => t.Ns)),
+                MedianBytes = verifyOnly ? (double?)null : Median(trials.Where(t => t.Case == c.Name && t.Operation == op.Name).Select(t => t.Bytes)),
+                PostRunOutput = output is null ? null : new {
+                    Utf8Bytes = Encoding.UTF8.GetByteCount(output),
+                    Sha256 = Convert.ToHexString(SHA256.HashData(new UTF8Encoding(false, true).GetBytes(output))),
+                    ByteEqualToCommonWire = string.Equals(c.Wire, output, StringComparison.Ordinal)
+                }
+            };
+        })
+    }),
+    Trials = trials,
+    Limits = "Local warm string API probe; native wrappers included. BCL writes use comparison-only empty-tag normalization in owned XML trees; raw outputs are untouched, not byte-identical. Post-run hashes are endpoint observations. Thread allocations only. No CPU isolation, cold-start, stack/allocation profile, regression threshold or superiority claim."
+}, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
-void Measure(string name, Func<object?> action)
+static (int Iterations, bool VerifyOnly) Parse(string[] args)
 {
-    for (int i = 0; i < 1000; i++) GC.KeepAlive(action());
-    var samples = new List<(double Ns, double Bytes)>();
-    for (int round = 0; round < 5; round++)
-    {
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        long timestamp = Stopwatch.GetTimestamp();
-        for (int i = 0; i < iterations; i++) GC.KeepAlive(action());
-        samples.Add((Stopwatch.GetElapsedTime(timestamp).TotalNanoseconds / iterations,
-            (GC.GetAllocatedBytesForCurrentThread() - before) / (double)iterations));
-    }
-    var median = samples.OrderBy(s => s.Ns).ElementAt(2);
-    Console.WriteLine($"{name,-26} {median.Ns,12:F1} ns/op {median.Bytes,12:F1} B/op");
+    if (args.Length > 1) throw new ArgumentException("Use [positive iterations] or --verify-only.");
+    if (args.Length == 1 && args[0] == "--verify-only") return (20_000, true);
+    int count = args.Length == 0 ? 20_000 : int.Parse(args[0], CultureInfo.InvariantCulture);
+    if (count <= 0) throw new ArgumentOutOfRangeException(nameof(args), "Iterations must be positive.");
+    return (count, false);
 }
 
-// Comparison includes different XML wire shapes and BCL's declaration/namespaces.
-// This is a local allocation/timing probe, not a controlled performance claim.
+static Scenario Create(string name, Sample value, int divisor)
+{
+    var reflection = new XmlSerializerOptions();
+    var generated = new XmlSerializerOptions { TypeInfoResolver = SampleContext.Default };
+    var readerOptions = new XmlSerializerOptions(); // Same bounded native reader as the library paths, not bare BCL input.
+    var bcl = new BclSerializer(typeof(Sample));
+    var namespaces = new System.Xml.Serialization.XmlSerializerNamespaces(); namespaces.Add("", "");
+    string wire = Serializer.Serialize(value, reflection);
+    return new Scenario(name, value, wire, divisor, [
+        new("reflection write", true, () => Serializer.Serialize(value, reflection)),
+        new("generated write", true, () => Serializer.Serialize(value, generated)),
+        new("BCL write", true, () => {
+            using var text = new StringWriter(CultureInfo.InvariantCulture);
+            using (var writer = XmlWriter.Create(text, new XmlWriterSettings {
+                Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true, Indent = false,
+                CloseOutput = false, CheckCharacters = true, NewLineHandling = NewLineHandling.Entitize,
+                ConformanceLevel = ConformanceLevel.Document
+            })) bcl.Serialize(writer, value, namespaces);
+            return text.ToString();
+        }),
+        new("reflection read", false, () => Serializer.Deserialize<Sample>(wire, reflection)),
+        new("generated read", false, () => Serializer.Deserialize<Sample>(wire, generated)),
+        new("BCL read", false, () => {
+            using var text = new StringReader(wire);
+            using var reader = readerOptions.CreateReader(text);
+            var result = bcl.Deserialize(reader);
+            if (reader.MoveToContent() != XmlNodeType.None) throw new XmlException("Content after the root element.");
+            return result;
+        })
+    ]);
+}
+
+static List<Trial> Run(Scenario[] cases, int iterations, bool verifyOnly)
+{
+    // All cases must pass before ANY warmup/timing, not just before their own measurement.
+    foreach (var c in cases)
+        foreach (var op in c.Operations)
+            if (op.Name == "BCL write") CheckXml(c.Wire, op.Invoke(), c.Name + "/" + op.Name);
+            else if (op.Write) CheckWire(c.Wire, op.Invoke(), c.Name + "/" + op.Name);
+            else CheckModel(c.Value, op.Invoke(), c.Name + "/" + op.Name);
+    var trials = new List<Trial>();
+    if (verifyOnly) return trials;
+    foreach (var c in cases)
+        foreach (var op in c.Operations)
+            for (int i = 0; i < 1000; i++) GC.KeepAlive(op.Invoke());
+    foreach (var c in cases)
+    {
+        int count = Math.Max(1, iterations / c.Divisor);
+        for (int round = 0; round < 6; round++)
+        for (int position = 0; position < c.Operations.Length; position++)
+        {
+            var op = c.Operations[(round + position) % c.Operations.Length];
+            long before = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < count; i++) GC.KeepAlive(op.Invoke());
+            double ns = Stopwatch.GetElapsedTime(start).TotalNanoseconds / count;
+            double bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / (double)count;
+            trials.Add(new Trial(c.Name, op.Name, round, position, count, ns, bytes));
+        }
+    }
+    return trials;
+}
+
+static void CheckWire(string expected, object? actual, string label)
+{
+    if (actual is not string wire || !string.Equals(expected, wire, StringComparison.Ordinal))
+        throw new InvalidOperationException("Benchmark validation: wire mismatch at " + label + "\nExpected: " + expected + "\nActual: " + actual);
+}
+static void CheckXml(string expected, object? actual, string label)
+{
+    if (actual is not string xml || !XNode.DeepEquals(Tree(expected), Tree(xml)))
+        throw new InvalidOperationException("Benchmark validation: XML tree mismatch at " + label);
+}
+static XDocument Tree(string xml)
+{
+    using var text = new StringReader(xml);
+    using var reader = new XmlSerializerOptions().CreateReader(text);
+    var tree = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+    if (tree.Declaration is not null) throw new InvalidOperationException("Benchmark validation: unexpected declaration.");
+    // DeepEquals distinguishes null content from empty-string content: normalize only that spelling flag.
+    foreach (var element in tree.Descendants()) if (element.IsEmpty) element.Value = "";
+    return tree;
+}
+static void CheckModel(Sample expected, object? actual, string label)
+{
+    if (actual is not Sample value || value.Id != expected.Id || !string.Equals(value.Name, expected.Name, StringComparison.Ordinal) ||
+        value.Values is null || !expected.Values.SequenceEqual(value.Values))
+        throw new InvalidOperationException("Benchmark validation: model mismatch at " + label);
+}
+static double Median(IEnumerable<double> samples)
+{
+    var values = samples.Order().ToArray();
+    return (values[(values.Length - 1) / 2] + values[values.Length / 2]) / 2;
+}
+static void ExpectMismatch(Action action)
+{
+    try { action(); }
+    catch (InvalidOperationException ex) when (ex.Message.StartsWith("Benchmark validation:", StringComparison.Ordinal)) { return; }
+    throw new InvalidOperationException("Self-check failed to reject a mismatch.");
+}
+static void SelfCheck(Scenario[] cases)
+{
+    ExpectMismatch(() => CheckWire(cases[0].Wire, cases[0].Wire + " ", "tampered wire"));
+    CheckXml(cases[0].Wire, cases[0].Wire.Replace("<Name></Name>", "<Name />", StringComparison.Ordinal), "empty spelling");
+    ExpectMismatch(() => CheckXml(cases[0].Wire, cases[0].Wire.Replace("<Id>0</Id>", "<Id>1</Id>", StringComparison.Ordinal), "changed Id"));
+    ExpectMismatch(() => CheckXml(cases[0].Wire, cases[0].Wire.Replace("<Id>0</Id>", "", StringComparison.Ordinal).Replace("</Sample>", "<Id>0</Id></Sample>", StringComparison.Ordinal), "reordered child"));
+    var expected = cases[2].Value;
+    Sample[] wrong = [
+        new() { Id = 0, Name = expected.Name, Values = expected.Values },
+        new() { Id = expected.Id, Name = "wrong", Values = expected.Values },
+        new() { Id = expected.Id, Name = expected.Name, Values = expected.Values.Skip(1).ToList() },
+        new() { Id = expected.Id, Name = expected.Name, Values = expected.Values.Select(v => v + 1).ToList() },
+        new() { Id = expected.Id, Name = expected.Name, Values = expected.Values.AsEnumerable().Reverse().ToList() }
+    ];
+    foreach (var value in wrong) ExpectMismatch(() => CheckModel(expected, value, "tampered model"));
+    int calls = 0;
+    var first = cases[0] with { Operations = cases[0].Operations.Select(op => op with { Invoke = () => { calls++; return op.Invoke(); } }).ToArray() };
+    var broken = cases[1] with { Operations = cases[1].Operations.Select(op => op.Write ? op with { Invoke = () => "tampered" } : op).ToArray() };
+    ExpectMismatch(() => Run([first, broken], 1, verifyOnly: false));
+    if (calls != 6) throw new InvalidOperationException("Self-check: failed preflight reached warmup/timing.");
+    if (Median([4, 1, 3, 2]) != 2.5) throw new InvalidOperationException("Self-check: median.");
+}
+
+internal sealed record Operation(string Name, bool Write, Func<object?> Invoke);
+internal sealed record Scenario(string Name, Sample Value, string Wire, int Divisor, Operation[] Operations);
+internal sealed record Trial(string Case, string Operation, int Round, int Position, int Iterations, double Ns, double Bytes);
+
 public class Sample
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
-    public List<int> Values { get; set; } = [];
+    [System.Xml.Serialization.XmlArrayItem("Item")] public List<int> Values { get; set; } = [];
 }
 [XmlSerializable(typeof(Sample))]
 public partial class SampleContext : XmlSerializerContext;
