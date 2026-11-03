@@ -25,13 +25,40 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 ```
 
 Runtime and generator have no added NuGet dependencies. Tests use xUnit and the SDK's Roslyn assemblies.
-Target: net10.0. Generator currently requires an SDK10-compatible compiler host and source-project references;
-NuGet analyzer packaging, cross-TFM compatibility and full NativeAOT validation remain open.
+Target: net10.0. The generator requires a compatible .NET 10 compiler host. Source-project references
+and local runtime/analyzer packages are supported within the recorded verification scope; a broader
+compiler/IDE-host and cross-TFM matrix, publication, trimming and NativeAOT acceptance remain open.
 GitHub verification is manual-dispatch only; no hosted workflows or paid services were run.
+
+## Local package verification
+
+After the Release build, verify the two packages without publishing them:
+
+```sh
+python3 -B -m unittest discover -s tests -p 'test_verify_packages.py'
+python3 -B tools/verify-packages.py artifacts/package-check
+```
+
+The evidence directory must not already exist. The check packs the existing Release outputs with
+`--no-build --no-restore`, using verification-only version `0.0.0-local`. It restores a separate consumer
+outside the checkout from a local feed into a fresh package cache, runs generated/reflection and security
+checks, and verifies missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
+This is local SDK 10.0.300/net10.0 acceptance, not a minimum compiler/IDE-host or AOT guarantee.
+
+The consumer uses both package references (configure the local feed explicitly):
+
+```xml
+<PackageReference Include="System.Text.Xml" Version="0.0.0-local" />
+<PackageReference Include="System.Text.Xml.SourceGeneration" Version="0.0.0-local" PrivateAssets="all" />
+```
+
+The runtime package supplies `lib/net10.0`; the separate generator package supplies only its analyzer
+DLL under `analyzers/dotnet/cs`. It does not bundle Roslyn or add a runtime dependency. The generator
+must be referenced explicitly; the runtime package alone does not enable source generation.
 
 ## Use
 
-Reference src/System.Text.Xml/System.Text.Xml.csproj. To enable generation, also add:
+Alternatively, reference src/System.Text.Xml/System.Text.Xml.csproj. To enable generation, also add:
 
 ```xml
 <ProjectReference Include="path/to/System.Text.Xml.SourceGeneration.csproj"

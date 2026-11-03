@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Verify local packages on the pinned SDK; retain all outputs, publish nothing."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = "0.0.0-local"
+RUNTIME = "System.Text.Xml"
+GENERATOR = "System.Text.Xml.SourceGeneration"
+
+CONSUMER = r'''
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Xml;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+public static class Program
+{
+    public static void Main()
+    {
+        const string wire = "<record id=\"11\"><name>tea &amp; coffee 😀</name><later>17</later></record>";
+        var supplied = new XmlSerializerOptions { MaxDepth = 8 };
+        var context = new PackageContext(supplied);
+        var info = context.RecordInfo;
+        Check(ReferenceEquals(supplied, context.Options) && supplied.IsReadOnly, "options identity/freeze");
+        Check(ReferenceEquals(context.Options.TypeInfoResolver, context) &&
+              ReferenceEquals(context.GetTypeInfo(typeof(Record)), info), "context resolver binding");
+        Check(ReferenceEquals(info, new PackageContext().RecordInfo), "shared definitions");
+        Check(info.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow, "declared policy");
+        Check(context.Options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Skip, "global fallback control");
+        Check(info.OnSerializing is not null && info.OnSerialized is not null &&
+              info.OnDeserializing is not null && info.OnDeserialized is not null, "lifecycle discovery");
+        Check(PackageContext.Default.Options.MaxDepth == 8, "generated defaults");
+        var value = new Record { Id = 11, Name = "tea & coffee 😀", Later = 17 };
+        Check(Serializer.Serialize(value, context) == wire, "generated exact wire/order");
+        Trace("serializing:11:17", "serialized:11:17");
+        Check(Serializer.Serialize(value, new XmlSerializerOptions()) == wire, "reflection equivalence");
+        Trace("serializing:11:17", "serialized:11:17");
+        Check(Serializer.Serialize((object)value, context.Options, (XmlTypeInfo)info) == wire, "untyped metadata write");
+        Trace("serializing:11:17", "serialized:11:17");
+        byte[] bytes = Serializer.SerializeToUtf8Bytes(value, context);
+        Check(Encoding.UTF8.GetString(bytes) == wire, "UTF8 output");
+        Trace("serializing:11:17", "serialized:11:17");
+        using var output = new MemoryStream();
+        Serializer.Serialize(output, value, context.Options, info);
+        Check(output.CanWrite && output.ToArray().SequenceEqual(bytes), "borrowed write stream");
+        Trace("serializing:11:17", "serialized:11:17");
+        int before = Record.Constructed;
+        Values(Serializer.Deserialize<Record>(wire, context.Options, info));
+        Check(Record.Constructed == before + 1, "factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Values(Serializer.Deserialize(wire, context.Options, (XmlTypeInfo)info));
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Values(Serializer.Deserialize<Record>(bytes.AsSpan(), context.Options, info));
+        Trace("deserializing:0:0", "deserialized:11:17");
+        using var input = new MemoryStream(bytes);
+        Values(Serializer.Deserialize<Record>(input, context));
+        Check(input.CanRead, "borrowed read stream");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Reject(() => Serializer.Deserialize<Record>(wire.Replace("<later>", "<extra/><later>"), context), "Unmapped XML member '{}extra'.");
+        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, context), "DTD is prohibited");
+        var dtd = new PackageContext(new XmlSerializerOptions { AllowDtd = true });
+        Record.Events.Clear();
+        Values(Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'tea &amp; coffee 😀'>]>" +
+            wire.Replace("tea &amp; coffee 😀", "&e;"), dtd));
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e SYSTEM 'urn:stx:blocked'>]>" +
+            wire.Replace("tea &amp; coffee 😀", "&e;"), dtd), "External XML entities and DTDs are not permitted.");
+        Console.WriteLine("PACKAGE_CONSUMER_OK");
+    }
+    private static void Check(bool value, string message)
+    { if (!value) throw new InvalidOperationException(message); }
+    private static void Values(object? value) => Check(value is Record { Id: 11, Later: 17, Name: "tea & coffee 😀" }, "actual read values");
+    private static void Trace(params string[] expected)
+    { Check(Record.Events.SequenceEqual(expected), "callback order/values"); Record.Events.Clear(); }
+    private static void Reject(Action action, string reason)
+    {
+        try { action(); }
+        catch (XmlException error)
+        { Check(error.ToString().Contains(reason, StringComparison.Ordinal), "Wrong XML rejection: " + error); return; }
+        throw new InvalidOperationException("Expected XML rejection: " + reason);
+    }
+}
+
+[XmlRoot("record")]
+[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Disallow)]
+public class Record : IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized
+{
+    public static List<string> Events { get; } = [];
+    public static int Constructed { get; private set; }
+    public Record() => Constructed++;
+    [XmlElement("later")] [XmlPropertyOrder(1)] public int Later { get; set; }
+    [XmlAttribute("id")] public int Id { get; set; }
+    [XmlElement("name")] [XmlPropertyOrder(-1)] public string Name { get; set; } = "";
+    public void OnSerializing() => Events.Add($"serializing:{Id}:{Later}");
+    public void OnSerialized() => Events.Add($"serialized:{Id}:{Later}");
+    public void OnDeserializing() => Events.Add($"deserializing:{Id}:{Later}");
+    public void OnDeserialized() => Events.Add($"deserialized:{Id}:{Later}");
+}
+[XmlSourceGenerationOptions(MaxDepth = 8)]
+[XmlSerializable(typeof(Record), TypeInfoPropertyName = "RecordInfo")]
+public partial class PackageContext : XmlSerializerContext;
+'''
+INVALID = '''
+using System.Text.Xml.Serialization;
+public static class Program { public static void Main() { } }
+public class Model { public int Value { get; set; } }
+[XmlSourceGenerationOptions(MaxDepth = 0)]
+[XmlSerializable(typeof(Model))]
+public partial class BadContext : XmlSerializerContext;
+'''
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="New evidence directory (must not exist)")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    work = Path(tempfile.mkdtemp(prefix="stx-package-consumer-")).resolve()
+    (output / "work-directory.txt").write_text(str(work) + "\n")
+    require(not work.is_relative_to(ROOT), "Temporary consumer directory must be outside the repository")
+    feed = output / "feed"
+    feed.mkdir()
+    env = {**os.environ, "NUGET_PACKAGES": str(work / "packages"),
+           "NUGET_HTTP_CACHE_PATH": str(work / "http-cache"), "MSBUILDDISABLENODEREUSE": "1",
+           "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true"}
+    commands = []
+
+    def run(name, arguments, diagnostic=None):
+        command = ["rtk", "proxy", "dotnet", *arguments]
+        attempt = {"name": name, "arguments": arguments, "exit_code": None, "expected_diagnostic": diagnostic}
+        commands.append(attempt)
+        (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
+        try:
+            result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
+        except subprocess.TimeoutExpired as error:
+            partial = [p.decode(errors="replace") if isinstance(p, bytes) else (p or "")
+                       for p in (error.stdout, error.stderr)]
+            (output / f"{name}.log").write_text("".join(partial))
+            attempt["timed_out"] = True
+            (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
+            raise RuntimeError(f"{name} timed out; retained partial output in {output}") from error
+        log = result.stdout + result.stderr
+        (output / f"{name}.log").write_text(log)
+        attempt["exit_code"] = result.returncode
+        (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
+        require((result.returncode != 0 and f"error {diagnostic}:" in log) if diagnostic else result.returncode == 0,
+                f"{name} failed acceptance; see {output / (name + '.log')}")
+        return log
+
+    packages = []
+    for name in (RUNTIME, GENERATOR):
+        run("pack-" + name, ["pack", str(ROOT / "src" / name / (name + ".csproj")), "-c", "Release",
+                            "--no-build", "--no-restore", "-o", str(feed), f"-p:PackageVersion={VERSION}"])
+        package = feed / f"{name}.{VERSION}.nupkg"
+        with zipfile.ZipFile(package) as archive:
+            names = archive.namelist()
+            dll = f"analyzers/dotnet/cs/{name}.dll" if name == GENERATOR else f"lib/net10.0/{name}.dll"
+            require([n for n in names if n.endswith(".dll")] == [dll], f"Unexpected DLL payload: {names}")
+            nuspec = ET.fromstring(archive.read(name + ".nuspec"))
+            require(not nuspec.findall(".//{*}dependency"), f"Unexpected package dependency: {name}")
+            if name == GENERATOR:
+                require(not any(n.startswith(("lib/", "ref/", "build/", "buildTransitive/", "contentFiles/")) for n in names),
+                        "Generator must have analyzer assets only")
+            built = ROOT / "src" / name / "bin" / "Release" / "net10.0" / (name + ".dll")
+            require(archive.read(dll) == built.read_bytes(), "Package payload differs from built DLL")
+            packages.append({"id": name, "version": VERSION, "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
+                             "files": names, "dll": dll})
+
+    config = ET.Element("configuration")
+    sources = ET.SubElement(config, "packageSources")
+    ET.SubElement(sources, "clear")
+    ET.SubElement(sources, "add", key="local", value=str(feed))
+    ET.SubElement(ET.SubElement(config, "fallbackPackageFolders"), "clear")
+    config_path = work / "NuGet.Config"
+    ET.ElementTree(config).write(config_path, encoding="utf-8", xml_declaration=True)
+    properties = ["-p:NuGetAudit=false", "-p:UseSharedCompilation=false",
+                  "-p:DisableImplicitLibraryPacksFolder=true", "-p:DisableImplicitNuGetFallbackFolder=true",
+                  "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false"]
+    for name, source, analyzer, diagnostic in [("consumer", CONSUMER, True, None),
+            ("missing-analyzer", CONSUMER, False, "CS0534"), ("invalid-setting", INVALID, True, "STXG005")]:
+        directory = work / name
+        directory.mkdir()
+        project = ET.Element("Project", Sdk="Microsoft.NET.Sdk")
+        group = ET.SubElement(project, "PropertyGroup")
+        for key, value in {"OutputType": "Exe", "TargetFramework": "net10.0", "Nullable": "enable",
+                           "ImplicitUsings": "enable", "LangVersion": "14", "TreatWarningsAsErrors": "true",
+                           "EmitCompilerGeneratedFiles": "true", "CompilerGeneratedFilesOutputPath": "obj/generated"}.items():
+            ET.SubElement(group, key).text = value
+        references = ET.SubElement(project, "ItemGroup")
+        ET.SubElement(references, "PackageReference", Include=RUNTIME, Version=VERSION)
+        if analyzer:
+            ET.SubElement(references, "PackageReference", Include=GENERATOR, Version=VERSION, PrivateAssets="all")
+        project_path = directory / "Consumer.csproj"
+        ET.ElementTree(project).write(project_path, encoding="utf-8", xml_declaration=True)
+        (directory / "Program.cs").write_text(source)
+        run(name + "-restore", ["restore", str(project_path), "--configfile", str(config_path), *properties])
+        assets = json.loads((directory / "obj/project.assets.json").read_text())
+        expected = {f"{RUNTIME}/{VERSION}"} | ({f"{GENERATOR}/{VERSION}"} if analyzer else set())
+        require(set(assets["libraries"]) == expected, "Unexpected restored dependency closure")
+        require(set(assets["project"]["restore"]["sources"]) == {str(feed)}, "Nonlocal package source")
+        require(all(not f.get("projectReferences") for f in assets["project"]["restore"]["frameworks"].values()),
+                "Consumer must not resolve project references")
+        run(name + "-build", ["build", str(project_path), "-c", "Release", "--no-restore", *properties], diagnostic)
+        if not diagnostic:
+            generated = list((directory / "obj/generated").rglob("*.XmlSerializer.g.cs"))
+            require(len(generated) == 1 and "RecordInfo" in generated[0].read_text(), "Missing generated context")
+            require(not (directory / "bin/Release/net10.0" / (GENERATOR + ".dll")).exists(), "Analyzer leaked to runtime output")
+            log = run(name + "-run", [str(directory / "bin/Release/net10.0/Consumer.dll")])
+            require("PACKAGE_CONSUMER_OK" in log, "Consumer did not finish")
+    (output / "result.json").write_text(json.dumps({"packages": packages, "commands": commands,
+        "work_directory": str(work), "consumer": "passed", "negative_controls": ["CS0534", "STXG005"],
+        "scope": "Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}, indent=2) + "\n")
+    print(f"Package verification passed; retained evidence: {output}; external consumer/cache: {work}")
+
+
+if __name__ == "__main__":
+    main()

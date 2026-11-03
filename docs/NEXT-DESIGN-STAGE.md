@@ -1232,3 +1232,28 @@ Current implementation: [attributes/context](../src/System.Text.Xml/Serializatio
 [generator](../src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs),
 [metadata](../src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs) and
 [M1 implementation contract](implementation-contract.md).
+
+## Local runtime/analyzer package consumption (#3 / #6)
+
+Checkpoint 53 implements the bounded local package-consumer gate, not public distribution or a
+compiler/IDE/TFM compatibility matrix. Both projects retain `net10.0`; SDK Roslyn references and
+runtime/generator C# behavior are unchanged. The runtime package provides `lib/net10.0`; the separate
+source-generation package contains its DLL only at `analyzers/dotnet/cs/`, with no package dependency
+or Roslyn payload. Applications explicitly reference both, with generator `PrivateAssets="all"`.
+
+`tools/verify-packages.py` packs existing Release outputs using verification-only version
+`0.0.0-local`, restores outside the checkout into a fresh cache from one explicit local feed, and
+retains all evidence. It disables SDK-injected library-pack/fallback sources as well as audit access;
+this changes the test consumer's restore setup, not production reader or serializer policy.
+
+The actual package-reference consumer checks generated source, exact ordered Unicode wire,
+reflection equivalence, supplied options/resolver/metadata identity, actual read values and one
+factory call, lifecycle order/values, borrowed streams, ordinary-object policy, internal DTD success,
+default DTD denial, and the owned external-resolution error. Missing-analyzer and invalid-setting
+compiler controls fail intentionally. Two standard-library Python tests cover failure evidence and
+external-directory enforcement without invoking .NET.
+
+See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
+Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
+other configurations/output layouts, package publication readiness, package versioning guarantees,
+trimming/NativeAOT, or direct-handler/performance acceptance. The wider #3/#6 and A23 gates stay open.
