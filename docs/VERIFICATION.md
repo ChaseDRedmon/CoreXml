@@ -3,6 +3,66 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint48: immutable member ShouldSerialize predicates (#6 / #3, A7-P114/P2)
+
+- Started clean8924e31ee34135d854fb79b2b89f8e86f459790e, preserving21unpushed commits. Full REST open/
+  #1/#3/#6/#7/#8/#9/#10 initial observation: body unchanged, only own47comment new. Design read actual
+  A7-P114/P2 (NOTP115), independent design/production/security/concurrency review CLEAR. New late A18
+  H/K/index read IN FULL: native RDG/JSON startup/filter differences and public registration/owner/async/
+  provenance/lease/host/package/AOT HOLDs remain architecture-only; no core/adapter API/closure approval.
+- Add getter-only nullable Func<object,object?,bool> ShouldSerialize and NEW9REQUIREDarg constructor
+  delegating to exact old8->7; signatures/defaults/nullability/validation bodies preserved. Old predicates
+  remainnull. ONLY2productionfiles16insertions/0deletions. Same shared helper after BOTHexisting getter
+  calls: getteronce, optionalpredicateatmostonce, actual containing instance+capturedvalue; null/true
+  preserve null/nil/ignore behavior; falseoptional skips attribute/element/text; falserequired throws exact
+  XmlException BEFORE null/IgnoreNullValues handling (including legal nil). No silent required suppression.
+- ReadElement->EOF byte-identical; all28publicserializer declarations/annotations unchanged. Options,
+  attributes, reflection, generation and collection source byte-identical. Default generated/reflection
+ 8argument definitions have nullpredicates. No discovery convention/attribute, mutable metadata, field,
+  nullable-getter admission, owner/cache binding or second engine. Validation is contract-local, not graph
+  preflight. Optionalfalse can avoid unreached element dependency/converter/depth/cycle/nulltext failures;
+  metadata attribute/text/scalar/mixed checks still apply. Rootnil/scalar/collection/converter opacity and
+  attribute/content ordering persist. Read required/duplicate/unmapped/nativeDTD/EOF remains authoritative.
+- No refetch/retry/resultcache/deepfreeze: property replacement cannot change captured value; mutating
+  captured references can affect subsequent serialization. Trusted closures require caller synchronization.
+  Callback exceptions propagate under normal native nonthrowing writer disposal, not arbitrary transport/
+  disposal identity. Public bounded scalar reentry covered, not same-writer/resolver callback cycles.
+  Prior output/options/user effects can persist; no transaction/global thread-safety/performance claim.
+- Actual fixture reviews CLEAR. External review found type-only owner check and absent stored positive
+  order extreme assertion; TWOunexecuted consumers archived. Corrected ReferenceEquals with SAMEserialized
+  owner and explicit MaxValue assertion, re-reviewed BEFORE execution. Five fresh project-file diagnostics
+  explicitly inspected0errors/warnings (otherinfo/hints2/1/18/22/57) before first .NET. No failed .NET epoch.
+  A codemode quoting SyntaxError made no tool calls; corrected batch created intended files. Stored failure
+  and original review inputs retained; prior47Record-shadowing failure/earlier failures not erased.
+- Added41cases:39runtime/9methods +2driver/1method. Runtime API/NRT/immutabledelegate identity/9required,
+  old7/8null, nullGetguard;12typed/base metadata routes with7distinctread values and14get/predicate phase
+  events.12policyrows×6=72exercises incl48legacy8null/true controls; optionalfalse/requiredrejection for
+  attribute/element/text xnull/non-null xIgnoreNullValues.3faultrows×2sources exactgetter/predicateIOerror,
+  no retry/laterreevaluation/borrowedstreamopen/partialoutput; capturemutation/refList/boundedreentry;
+  dependency/cycle/depth skips notmetadata bypass; converter/nil opacity;5invalidread inputs;32parallel
+  owner/cache operations invoke predicate16times, not resultcached/forced-contention proof. Generator BOTH
+  orders,2contexts/3actual owners,normalwarmcache vs typed/base operation-local replacement,8selected8arg
+  generated constructors beforeemit, all4nondefault read fields including suppressedDrop, inherited order
+  phases, normal modifier consumption/cache1, hook0->1 and sourcepredicate-null isolation.
+- One exact old constructor-count assertion2->3 migration retains all5signed input IDs; Gen insertion
+  is additive. FIRST642focused/FIRST2481full UNFILTERED corpus-opt-in PASS,0fail/skip. Separate Release
+  solution build0warnings/errors; benchmarkverify-only0/Trials=[]/no timing. All2440parentIDsretained+41/
+ 0retired;50prior test sources48byte-identical, reversing exact2migrations restores parent; newfixture=>51.
+  Candidate/Dtd1440; complete939name/7755stream reportbytes identical47; original96byte114hash/ID/pass and
+  E13/profile/provenance/1086NotAssessed unchanged. E13's3rmt-e3e-13 rows remain expectedaccept/actualreject
+  ent2 at7:6—not acceptance. Actual savedparentDLL hash equals47actualcandidate.
+- ActualSDK10.0.300/167pinned DLLs/FrameworkList:10csc=5success/5intentionalnegative/0warnings;17external
+  process runs. Parent-compiled ALL28route consumer and legacy8order/binding consumer execute BOTHactual
+  Core/.NET10.0.8;28invalid-root probes each unchanged. New API checks exactowner/value/get1/pred1/read11/
+  requiredfalseerror; readonly/wrongpredicate misuse rejects. Six actual47compiled generated DLLs checked
+  against its saved archive, copied unchanged, execute both hosts (12binary runs), not regenerated here.
+  These processes are not extra xUnit cases, blanket ABI/package/host/trim/AOT or forced-unload evidence.
+- [Evidence registry](evidence/should-serialize-summary.json) records5source/3doc plus local artifacts and
+ 4ZIPs (4baseline+2unexecutedconsumer+5gate+88refpack=99members). Hashes/CRC under trusted stable-filesystem
+  assumptions establish selected stored bytes only—not authentication, chronology, independently witnessed
+  execution or full-repo snapshot. Final integrated status/scope recorded there. Allrawartifacts ignored/
+  local; no push/bodyedit/closure/workflow/package/deploy/publication/spending. Overall goal remains open.
+
 ## Checkpoint47: immutable member Order and shared stable definition ordering (#6 / #3, A7-P111/P2)
 
 - Started clean e1a8223115af13ad38af7aeab12e10c1d0f2ef37, preserving20unpushed commits. Complete REST

@@ -389,6 +389,7 @@ public static class XmlSerializer
                     {
                         if (p.Kind != XmlMemberKind.Attribute) continue;
                         var member = p.Get(value);
+                        if (!ShouldWriteMember(p, value, member)) continue;
                         if (member is null)
                         {
                             if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
@@ -400,6 +401,7 @@ public static class XmlSerializer
                     {
                         if (p.Kind == XmlMemberKind.Attribute) continue;
                         var member = p.Get(value);
+                        if (!ShouldWriteMember(p, value, member)) continue;
                         if (p.Kind == XmlMemberKind.Text)
                         {
                             if (member is not null) writer.WriteString(Scalar.Format(member, p.PropertyType));
@@ -417,6 +419,13 @@ public static class XmlSerializer
             finally { active.Remove(value); }
         }
         writer.WriteEndElement();
+    }
+
+    private static bool ShouldWriteMember(XmlPropertyInfo property, object target, object? member)
+    {
+        if (property.ShouldSerialize?.Invoke(target, member) != false) return true;
+        if (property.IsRequired) throw new XmlException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
+        return false;
     }
 
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
