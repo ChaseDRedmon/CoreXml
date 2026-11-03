@@ -78,6 +78,21 @@ public sealed class XmlPropertyOrderAttribute(int order) : Attribute
     public int Order { get; } = order;
 }
 
+/// <summary>Overrides unknown-member handling when this class's ordinary-object metadata is selected.</summary>
+/// <remarks>Declared-only; nil, scalar, collection and structural hosts retain global options.
+/// Collection/converter execution does not discover unselected object metadata.</remarks>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class XmlUnmappedMemberHandlingAttribute : Attribute
+{
+    public XmlUnmappedMemberHandlingAttribute(XmlUnmappedMemberHandling unmappedMemberHandling)
+    {
+        if (!Enum.IsDefined(unmappedMemberHandling)) throw new ArgumentOutOfRangeException(nameof(unmappedMemberHandling));
+        UnmappedMemberHandling = unmappedMemberHandling;
+    }
+
+    public XmlUnmappedMemberHandling UnmappedMemberHandling { get; }
+}
+
 /// <summary>Called before supported ordinary-class members are read for serialization.</summary>
 public interface IXmlOnSerializing { void OnSerializing(); }
 /// <summary>Called after successful object content, not after host close, flush or document completion.</summary>

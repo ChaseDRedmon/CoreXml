@@ -516,6 +516,62 @@ Runtime sorting adds generated-contract construction cost versus checkpoint46's 
 Lazy publication is not a speedup or allocation gate. Full corpus/114/E13/profile/1086NotAssessed and
 A12–A17 HOLDs remain unchanged. Complete late thread refresh had no body/comment architecture delta.
 
+## Declared unmapped attribute discovery (#6 / #3, A8-P054/P055/A4)
+
+Sealed `XmlUnmappedMemberHandlingAttribute(XmlUnmappedMemberHandling unmappedMemberHandling)`
+has one required root-namespace enum argument and getter-only property. Class-only, single-use,
+Inherited=false; constructor rejects undefined values with ArgumentOutOfRangeException(unmappedMemberHandling).
+This is an XML ordinary-class profile, not upstream struct/all-host parity.
+
+Reflection requests only the actual attribute type with inherit:false, after existing property/callback
+discovery, into checkpoint51's existing metadata constructor. Invalid attribute construction may have
+reflection wrappers; no wrapper/earlier-discovery timing guarantee. Generator resolves the actual attribute
+from the context base's Core assembly and compares symbols, using only the model's declared attributes.
+No base/interface policy or same-fullname lookalike. Invalid enum constants/reachable unsupported annotated
+contracts produce STXG002; ordinary compiler errors remain. No-attribute definitions retain old4 arguments,
+callback-only definitions old8, and attributed definitions use existing9 with all four callback/null slots.
+New annotations require the current generator; old emitted definitions do not rediscover CLR attributes.
+
+Metadata remains authoritative: legacy/manual replacements default null, modifiers may clear/replace the
+policy, other contracts select their own policy/options, and no parent cascade or cache insertion occurs.
+Engine/options/metadata/collection code is unchanged. Nil/scalar/collection/structural hosts retain GLOBAL
+options; Entry nil rejection and exactly-one-Value grammar remain unconditional. Importantly, annotated
+collections reject on direct reflection metadata requests or generated registered-model discovery, but
+normal collection/converter strategy selection does not force object metadata and can execute despite
+the annotation. Unselected invalid annotations are not eagerly constructed. Explicit selected
+policy/converter conflicts keep checkpoint51's guards, including nil/null; normal write callbacks remain.
+
+Checkpoint52 / [evidence](evidence/unmapped-attribute-summary.json): corrected825focused/2664full UNFILTERED
+corpus-opt-in pass;2617retained+47 (32runtime/15driver),0retired. All54 prior test sources except the exact
+Gen insertion remain byte-identical, now55 sources. Runtime12methods=3Facts+29rows/nineTheories;
+Gen5methods=15cases/27driver calls, not extra xUnit cases. Both source orders/two contexts/three owners,
+14 selected real constructor symbols (4old4/2old8/8new9), nondefault setters, exact callback/setter/getter
+traces, immutable replacements/cache isolation, actual-Core vs lookalike identity, declared-only/inert-base,
+collection-bypass boundary, nil/global hosts, converters and skipped-subtree security.
+
+Retained pre-execution fixture mistakes: two field-only XmlIgnore applications removed; independent
+callback-order gap strengthened; fresh xUnit2031 stopped before.NET and predicate overload fixed.
+First focused823pass/2fail retained: original negative enum-cast source spellings/values/test IDs now
+assert observed CS0075+CS0534; separate parenthesized legal constants prove STXG002 without CS0075.
+First external script stopped on actual parent CS0616 (short attribute binds existing enum), not planned
+CS0246; exact API input unchanged and fresh output directory used after expected-ID correction.
+An unavailable earlier production-review result receives no credit; actual independent production/API/
+security/concurrency review was recaptured CLEAR and unchanged gate bytes independently reconciled.
+
+Separate Release build0warnings/errors; benchmark verify-only0/Trials=[]/no timing. Final11actual pinned-ref
+csc invocations=6success/5intentional negatives/0warnings.21externalprocesses TOTAL INCLUDING12saved47
+generated-DLL runs and4matrix drivers containing24internal runtime-TPA emit/run rows, not24extra processes
+or pinned-ref compiles. Parent-compiled28-route/legacy metadata consumers run both actual Cores; both
+options owners stay mutable across28invalid-root observations/Core with zero preparation effects.
+No-attribute PP/PC/CP/CC matrix preserves source bytes/hints/exact wires in six profiles/orders; this does
+NOT admit new attributes with old generators. Saved binaries copied after archive verification, not regenerated.
+
+Full corpus bytes/1440CandidateDtd/original114threepasses/E13three mismatches/profile and1086NotAssessed
+unchanged. Complete late REST saved A22; H/K/index fully read, P/G/D saved but not all fully read.
+Native OpenAPI seams, JSON-derived schema prerequisites, actual XML owner/direction, versioned projection,
+dependency/host/compiler/trim/AOT and all earlier transport/provenance/async/startup/rewrite HOLDs persist.
+No adapter, documentation projection, owner migration, source/ABI/performance/conformance approval.
+
 ## Immutable object-binding unmapped policy (#6 / #3, A7-P153/T1/P4)
 
 Getter-only nullable `XmlTypeInfo.UnmappedMemberHandling` uses the EXISTING root-namespace enum:
