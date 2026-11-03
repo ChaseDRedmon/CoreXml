@@ -176,6 +176,38 @@ Design exit requirements:
 - Require an external analyzer-package consumer and real trimmed/NativeAOT publish/run evidence before
   advertising those capabilities. Current reflection-backed collections are still a limitation.
 
+## Runtime contract follow-up: resolver composition (#6, M25)
+
+Local M25 implements the Combine slice of mapper A1's XmlTypeInfoResolver row, not modifiers or
+advanced contract parity ([evidence](evidence/resolver-combine-summary.json)):
+- `System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver.Combine` accepts either a params array
+  or params ReadOnlySpan of nullable IXmlTypeInfoResolver registrations. A null array throws with
+  parameter resolvers; null entries are ignored; zero/all-null registrations return an empty resolver.
+- Composition snapshots registrations without querying children, retaining order and duplicates. Own
+  combined chains are flattened, not arbitrary wrappers. Later caller-array/span-backing mutation has no
+  effect; concurrent mutation during composition is unsupported. Children are not copied/frozen/synchronized.
+- A query rejects null type, then returns the exact first non-null metadata. Exceptions stop the chain
+  unchanged; all misses return null. No composition cache, retries, reflection fallback or I/O is added.
+  The existing Type-only interface remains a deliberate STJ signature difference. A wrapper is always
+  returned; native single-child identity optimizations and exact null-type behavior are not promised.
+- Install composition on **separate external options**, not a context's already-bound/frozen Options:
+  `new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine(firstContext, secondContext) }`.
+  Context-taking overloads still use that context's own options. Put ReflectionXmlTypeInfoResolver.Instance
+  last only when reflection fallback is explicitly wanted. Its unsupported-type exceptions are not misses.
+  Scalar/converter/container paths may bypass metadata lookup; composition is not a reflection-free/AOT engine.
+- Direct queries call children each time. Existing per-options/type Lazy caches successes AND failures
+  (child exceptions, all-miss rejection and wrong-type rejection); repairing a child does not repair a cached
+  options failure. Separate options query independently. Wrong-type non-null metadata is not a fallback signal:
+  direct composition returns it; the shared serializer validation rejects it. Wrong factory results also fail.
+- Safely published/frozen options support concurrent use only with thread-safe collaborators. Flattening
+  prevents own structural nesting-stack growth, NOT callback cycles. Same-options/type initialization reentry
+  reaches existing Lazy recursion failure; acyclic different-type reentry is supported. Arbitrary direct
+  callback cycles/cross-thread initialization cycles remain unsupported; no cycle detector/deadlock guarantee.
+- Both overloads and first-hit ordering have bounded .NET10 native differential checks, separately from the
+  mapper's .NET11-preview map. The 1086-row declared inventory remains NotAssessed; no ABI/parity reclassification.
+  WithAddedModifier/mutable metadata, options-chain mutation, packages/trim/AOT and advanced contracts remain open.
+  M23 is still held; the regression gate excludes exactly its known valid-sa-114 failure, not a green full suite.
+
 ## 2. ASP.NET Core and CoreWCF integration
 
 Implement opt-in platform adapters so both platforms can use System.Text.Xml methods and generated
