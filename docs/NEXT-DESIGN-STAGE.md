@@ -298,9 +298,10 @@ operation-local root/self override and other-Type lookup described above. No new
   helper then rejects void, by-ref, pointer, byref-like, function-pointer and types containing generic
   parameters with NotSupportedException BEFORE Prepare/freeze/resources/payload callbacks. This rejects
   invalid roots even with null/nil input. It does not reject representable object/interface/abstract/
-  nonpublic roots generally or scan member graphs. Metadata constructors and OLDER runtime-Type/options
-  routes are unchanged; their unsupported-root gaps are NOT claimed fixed. Caller-supplied Type objects
-  and collaborators remain trusted, not deeply validated/frozen.
+  nonpublic roots generally or scan member graphs. At checkpoint43, metadata constructors and OLDER
+  runtime-Type/options routes were unchanged; checkpoint45 below later closes the older entry-point
+  gap only. Metadata constructors stay unchanged. Caller-supplied Type objects and collaborators remain
+  trusted, not deeply validated/frozen.
 - Compatible values retain scalar/converter/collection/object dispatch. Wrong values fail assignability;
   null cannot represent a nonnullable value root. These checks still occur AFTER options freeze/writer
   start, before payload converter/member callbacks—not a new pre-output or rollback guarantee. String
@@ -345,9 +346,10 @@ object? fromSpan = XmlSerializer.Deserialize(bytes.AsSpan(), options, definition
 
 Four NON-GENERIC synchronous routes now extend the metadata.Type string pair. All arguments required,
 metadata LAST/actual non-null options, same conservative RUC/RDC. Root Type is metadata.Type, not the
-value's static object type or runtime rediscovery. All24 previous methods and MetadataRootType through
-EOF stay unchanged: no second engine, root cache insertion, owner association, graph preflight or new
-transport/profile semantics.
+value's static object type or runtime rediscovery. At checkpoint44, all24 previous methods and
+MetadataRootType through EOF stayed unchanged; checkpoint45 below later changes boundary validation
+only. No second engine, root cache insertion, owner association, graph preflight or new transport/profile
+semantics.
 
 - Stream guards run stream/typeInfo/options, existing root guard, then preparation/resources/payload.
   Byte/span wrappers guard typeInfo/options/root before owned allocation/copy, then delegate to the new
@@ -360,8 +362,9 @@ transport/profile semantics.
 - Both stream/span input retain native XML BOM/declaration decoding, including UTF16 and Latin1 despite
   `utf8Xml` naming. Span input COPIES into an owned MemoryStream; not zero-copy, UTF8-only, total-memory
   or byte-budget admission. Existing native character quotas/bootstrap behavior/DTD opt-in/external
-  denial remain. Root validation protects these six new non-generic metadata routes collectively;
-  older runtime-Type/options routes and metadata constructor unsupported-root gaps remain unchanged.
+  denial remain. Root validation protects these six new non-generic metadata routes collectively.
+  At checkpoint44 older runtime-Type/options routes were unchanged; checkpoint45 below adds their
+  preparation-boundary guard. Metadata constructors remain unchanged.
 - **Two source migrations:** implicit wrong-typed metadata writes to SerializeToUtf8Bytes and stream
   Serialize now select non-generic methods and fail value compatibility at runtime, not compilation.
   Original expressions/theory IDs are preserved with symbol/emit assertions and executed counterparts;
@@ -386,6 +389,43 @@ corpus bytes/E13/profile/provenance/1086NotAssessed unchanged. One initial GitHu
 as failed observation, followed by complete successful REST reads; no stale data credited. Ref-reader,
 owner-bound/copy/query/chain/richer definitions/handlers/DOM/schema/async/token/adapter/package gates and
 A12 upload/A13–A15 server admission HOLDs remain.
+
+## Runtime-Type root validation (#6, A7-T1)
+
+The four existing runtime-Type string options/context routes now use the same representable-root guard
+as the six non-generic metadata routes. No public signature or annotation changes.
+
+```csharp
+// The cast selects object/Type serialization, not Stream<T>(Stream, T, owner).
+XmlSerializer.Serialize((object?)null, typeof(List<>), options); // NotSupportedException
+XmlSerializer.Deserialize("<malformed", typeof(List<>), context); // rejects Type before context.Options
+```
+
+After the existing null guards, void/by-ref/pointer/byref-like/function-pointer/open-generic roots
+reject with the existing metadata-root NotSupportedException text BEFORE preparation/freezing, context
+defaults factory/binding, resolver/collection-cache/native-reader work. Null/nil/malformed input cannot
+bypass it. Context-null still wins over a non-null unsupported Type; xml-null remains first on reads.
+Generic string wrappers already delegate through these routes with their declared typeof(T).
+
+This is ROOT validation, not recursive contract/member inspection or a metadata-constructor restriction.
+Representable object/interface/abstract/nonpublic/nullable/collection roots retain their existing manual
+metadata/converter capabilities; assignment/polymorphism/value-null checks stay in payload dispatch.
+No owner guessing/cache repair/extra engine or rollback of caller effects. Context delegation and owned
+metadata I/O wrappers can revalidate; custom Type implementations remain trusted, not sandboxed/frozen.
+
+Checkpoint45 / [evidence](evidence/root-type-validation-summary.json): first490focused/2370full UNFILTERED,
+separate Release build0warnings/errors and verify-only0/Trials=[]; 43newcases, all2327oldIDs retained,
+0retired, complete corpus/114/E13/profile unchanged. Initial fixture review missed literal-null writes
+binding Stream<T>; TEN CS8625 IDE errors stopped execution. Three unexecuted inputs retained, object?
+casts and six selected-symbol assertions per generated consumer corrected it; fresh diagnostics clear.
+No failed .NET epoch. Null/default read and wrong-metadata source migrations from checkpoints41-44 remain.
+
+Actual167pinned refs/FrameworkList/four successful csc compiles: two28route consumers without warnings,
+two deliberate literal-null probes with2CS8625 warnings each. Parent-compiled consumer runs all28routes
+on both actual assemblies; seven invalid categories x4legacy operations change parent20acceptances/
+28prepared owners to candidate28exact root errors/0preparation. Configured-resolver/lazy-context finite
+observations are not all-source/ABI/package/other-host/trim/AOT proof; this adds no async/token/adapter or
+callback support. Latest A16-K/K2/I remain source/architecture coordination, not implementation admission.
 
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 

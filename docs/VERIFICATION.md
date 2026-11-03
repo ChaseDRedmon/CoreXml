@@ -3,6 +3,64 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint45: runtime-Type root validation before preparation (#6, A7-T1)
+
+- Started cleanf9e6f5d9f69345e0122f56aac61d388e4aa32863, preserving18unpushed commits. Complete
+  REST open/#1/#3/#6/#7/#8/#9/#10 reads retained. Read A16-K, later A16-K2 and full A16-I; closed
+  problem/SSE/server protocols remain separate held architecture, not core async/host admission.
+  Two late-refresh helper failures (wrong normalized-body schema, then Python missing whitespace)
+  retained; neither created the refresh file or counted as success. Complete corrected REST refresh
+  succeeded, body deltas0; only A16-K2/I new. No applicable repository AGENTS or new side effects.
+- Small shared root-cause fix: generalize private MetadataRootType(XmlTypeInfo) to ValidateRootType(Type),
+  preserve EXACT six-flag predicate and existing "'{type}' cannot be used as an XML metadata root."
+  NotSupportedException text. Six existing non-generic metadata callers pass typeInfo.Type. Add guards
+  at four older runtime-Type string/options/context boundaries AFTER ALL prior null guards and BEFORE
+  Prepare/options freezing or context.Options factory/binding. Context delegation intentionally repeats
+  validation; custom Type implementations/delegates remain trusted. No once-only/deep-validation claim.
+- Public surface stays28methods/signatures/annotations unchanged; production diff11additions/8deletions,
+  net3lines. ResolveTypeInfo->EOF, options/metadata/attributes/generator unchanged. No second engine,
+  contract-constructor change, owner/cache repair, converter suppression or graph preflight. Representable
+  object/interface/abstract/nonpublic/closed nullable/collections and derived converter values remain
+  possible. Unsupported roots now reject even with null/nil/malformed XML BEFORE operation-triggered
+  downstream preparation/effects; no rollback of prior caller/context construction or default-init claim.
+- Independent design and actual production/security/concurrency reviews clear. First actual fixture
+  review missed a binding error: literal null FIRST argument on Serialize(null, Type, options/context)
+  chooses generic Stream<T>(Stream,T,owner), NOT the intended object/Type route. Fresh diagnostics caught
+  TEN CS8625 errors; STOPPED before any .NET. Three unexecuted fixture/fragment bytes retained in ZIP.
+  Explicit(object?)null casts preserve runtime null while fixing binding, also in new quoted consumer;
+  one extra explicit-metadata write gets the cast too. null! alone would not fix selection. Six actual
+  selected symbols per generated consumer now require NON-generic, second formal System.Type. Narrow
+  correction review clear; allTHREE fresh file diagnostics explicitly inspected0errors/warnings before
+  first .NET (info/hints retained). Initial source-review clearance was incorrect, not erased.
+- Added43cases/7methods:41runtime/6methods +2driver/1method. Six invalid ordinary categories x4legacy
+  routes; nil/malformed inputs; exact guard message; mutable options, zero factory/resolver/constructor;
+  explicit later factory+scalar controls. Six categories x6existing metadata transports retain guard/
+  borrowed-stream state. Eleven null-priority probes, four null/omitted-options probes, two cached-owner
+  failure identity/counter checks. Seven representable profiles x2actual owners include interface lists,
+  boxed nullable, object/nonpublic manual definitions and abstract/derived converter. Actual unsafe
+  function-pointer consumer executes four Type routes plus valid generated owner in BOTH source orders,
+  factory0 before rejection then1 on use. No project unsafe flag, arbitrary collaborator/cancellation/
+  forced-contention or instrumented zero-stream-touch claim.
+- FIRST490focused and FIRST2370full UNFILTERED/corpus-opt-in PASS,0fail/skip; focused filter differs from
+  checkpoint44. Separate Release solution build0warnings/errors. Benchmark verify-only0/Trials=[]/no
+  timings. All2327parent IDs retained+43/0retired;47old test files46byte-identical, removing exact generator
+  insertion restores parent; new runtime fixture=>48. Candidate/Dtd1440, original96-byte114 ID/hash/pass
+  and complete7755stream/939name report bytes unchanged; E13/profile/1086NotAssessed untouched.
+- Actual SDK10.0.300 csc/167pinned DLLs/FrameworkList: FOUR successful compiles. Two complete28route
+  consumers (parent/candidate) have0warnings; two deliberately literal-null binding probes emit TWO
+  CS8625 warnings EACH (4total), not solution/build warnings; warning assemblies unexecuted. Actual
+  PARENT-compiled consumer runs all28positive routes against BOTH real parent/candidate/.NET10.0.8.
+  Separate7invalid categories x4legacy routes: parent20acceptances,28prepared/frozen owners,14context
+  factory calls,24resolver calls; candidate28exact NotSupported rejections/0preparation/hook/resolver/
+  model-factory calls. Finite observations use configured resolver/lazy context and nil/null, not general
+  conformance, package/ABI/all-source/trim/AOT proof. Parent DLL hash matches previous candidate evidence.
+- Four ZIPs30members=2baseline+3unexecuted+3actual gate+22refpack outputs, not full-repository snapshots.
+  Hashes establish stored-byte consistency under stable trusted filesystem, not chronology/authentication/
+  independent execution. Raw artifacts local/ignored. Signed local commit/exact #6 progress comment
+  follow reviewed evidence only; no push/body edit/closure/workflow/deployment/publication/spending.
+  Remaining metadata/query/owner-bound/token/async/callback/DOM/schema/host/package and A12-A16 HOLDs
+  remain open. M23 correction remains complete; whole goal remains incomplete, not globally blocked.
+
 ## Checkpoint44: non-generic metadata.Type byte/stream/span routes (#3 / #6, A7-T)
 
 - Started clean73ddc5a89a9f8e030c99caf52fdf2f16035852cf, preserving17unpushed commits. Initial GraphQL

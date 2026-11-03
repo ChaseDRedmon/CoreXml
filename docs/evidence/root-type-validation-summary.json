@@ -1,0 +1,379 @@
+{
+  "Issue": 6,
+  "CoordinatesWith": 3,
+  "Parent": "f9e6f5d9f69345e0122f56aac61d388e4aa32863",
+  "Scope": "Shared representable-root Type validation at four legacy runtime-Type string/options/context boundaries before operation preparation; six nonGeneric metadata callers preserve exact predicate/message. No public API addition.",
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Length": 31838,
+      "Sha256": "9907721120209cb83d3579bc42321b61152cda1d5cb4cc55803b59a1fdf3be07"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/RuntimeRootValidationTests.cs",
+      "Length": 12492,
+      "Sha256": "68d7233be45812d4ca4a08a9562e2df04fb3e98cfbe8e95a987e6ba243b01874"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Length": 113220,
+      "Sha256": "4b768cdccc92f9663c9cb7d6986ad976efeb300f0ee99721686334baa56a1335"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 8325,
+      "Sha256": "39dd32e472c3eb02091233fff32805a69f4f89668f055686fb2343117e981bd4"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 72016,
+      "Sha256": "10843082c95f85eeefb9acd102c669d06687d776b40bce823b7f59f195dbc4b1"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 199339,
+      "Sha256": "77afd91a6524e6796226c5dfbb35da0e671fdde463261cdda6999b83280559e6"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/root-type-validation-affected-tests.log",
+      "Length": 1451,
+      "Sha256": "338ffb2833bfd0e511241fec866c85ac1782ca83a3cde7c4e9f6bdf3ce5a1438"
+    },
+    {
+      "Path": "artifacts/root-type-validation-baseline.json",
+      "Length": 7571,
+      "Sha256": "0507cbdc4ecb72acbd16158a768b1c25b24b2236571f635cb536ebdb5b7e429f"
+    },
+    {
+      "Path": "artifacts/root-type-validation-baseline.zip",
+      "Length": 23761,
+      "Sha256": "1039fb667e5c2e68abc108b7c8a60ce26ed707e093ba7f24cb1da473e6c80bf1"
+    },
+    {
+      "Path": "artifacts/root-type-validation-benchmark-verify-exit.json",
+      "Length": 260,
+      "Sha256": "0fb62eec1f48d919dace6c0e77722ee2f53b05c20d430662f23267ca8f6d7f7f"
+    },
+    {
+      "Path": "artifacts/root-type-validation-benchmark-verify.json",
+      "Length": 5662,
+      "Sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "Path": "artifacts/root-type-validation-binary-consumer.cs",
+      "Length": 5880,
+      "Sha256": "25c16b18385be67fdf41a296c33a94bc061e73f953bc0525ac5d5bab69b1fc04"
+    },
+    {
+      "Path": "artifacts/root-type-validation-build-exit.json",
+      "Length": 196,
+      "Sha256": "de2bddee2d87ff504baf18cd532fad0291f2381bb23b715491eb6b9ea2e5ff7e"
+    },
+    {
+      "Path": "artifacts/root-type-validation-build.log",
+      "Length": 1221,
+      "Sha256": "81bee580f45303ad0d6512363e3344038ecdd1a0a12d7f916ef3422ff68e8443"
+    },
+    {
+      "Path": "artifacts/root-type-validation-comparison.json",
+      "Length": 2127,
+      "Sha256": "b65e575782df0cbb3099f6cd9e9c7955c90d2157bf834a74e818ca7c892c949b"
+    },
+    {
+      "Path": "artifacts/root-type-validation-corrected-generator-fragment.txt",
+      "Length": 2757,
+      "Sha256": "4892c518dc86edc9b651568b839f6125f7284e7fc14aa3083cf20428518c1331"
+    },
+    {
+      "Path": "artifacts/root-type-validation-corrected-ide-diagnostics.json",
+      "Length": 19546,
+      "Sha256": "ba4097489306173695b4ce110972df228ef65fff82edba6c946d8017e8a485ef"
+    },
+    {
+      "Path": "artifacts/root-type-validation-final-tests.log",
+      "Length": 1448,
+      "Sha256": "ce5f6b31420f7352031259d4ba6c3428c2f26679ee6e41590c7d8813a2a4c016"
+    },
+    {
+      "Path": "artifacts/root-type-validation-focused-exit.json",
+      "Length": 1514,
+      "Sha256": "3ab84e92b7115ca05f1a854e3a037bea04b27b7d234d3f61f5b4cb29976894b9"
+    },
+    {
+      "Path": "artifacts/root-type-validation-full-exit.json",
+      "Length": 1269,
+      "Sha256": "8bac42cd7b3fdc9a2ce511b7453e2152ae6fcb1593030bdb9627189a6364a46b"
+    },
+    {
+      "Path": "artifacts/root-type-validation-gate-source.json",
+      "Length": 523,
+      "Sha256": "3eb8e6e837706a628e1063fdb1df2412a34d94be54b48f474cf4e6ae0c0377a8"
+    },
+    {
+      "Path": "artifacts/root-type-validation-gate-source.zip",
+      "Length": 27193,
+      "Sha256": "824e77a4c6041d99cef773bf8ded0210f63ab80717981b5a9c7ab1d77c2ab038"
+    },
+    {
+      "Path": "artifacts/root-type-validation-generator-fragment.txt",
+      "Length": 2089,
+      "Sha256": "c5a922ca0fdbd5460d4ca8d120873c75979b04ad74bd6fe7fa2601b887511d3a"
+    },
+    {
+      "Path": "artifacts/root-type-validation-ide-diagnostics.json",
+      "Length": 20767,
+      "Sha256": "7c6a388064609aa558daec5b4381fdeab14d82a4c756f5b79c0c7128e22e3f53"
+    },
+    {
+      "Path": "artifacts/root-type-validation-mapper-refresh.json",
+      "Length": 2221040,
+      "Sha256": "72d15599632b0cce90586ef4be3362374b286c946b1b66e5658223260fb1b609"
+    },
+    {
+      "Path": "artifacts/root-type-validation-null-binding.cs",
+      "Length": 407,
+      "Sha256": "2b9fb56f5a0a38e3b8b32afc21a53a7dc75006c7c43ff69eceea9ac80df14886"
+    },
+    {
+      "Path": "artifacts/root-type-validation-parent-assembly.dll",
+      "Length": 49152,
+      "Sha256": "bb6abb2f1a757e2e3024a5391ef91984e90fb5accbfa746b5b526dd5d34eb538"
+    },
+    {
+      "Path": "artifacts/root-type-validation-refpack-archive.json",
+      "Length": 4609,
+      "Sha256": "9b98f6342618e116930305f1fc300287a0811de25c0fc7d89ceaf3f19c7dd9d3"
+    },
+    {
+      "Path": "artifacts/root-type-validation-refpack-output.zip",
+      "Length": 88700,
+      "Sha256": "84c73bf7fe12fa19919a2ac856bccfbff102d5d51e00734fa1695ec0cd56b935"
+    },
+    {
+      "Path": "artifacts/root-type-validation-refpack-result.json",
+      "Length": 35955,
+      "Sha256": "39e0303fd52b90877c8ce17f6aa42215838fa93a36eaba35405725b968db719e"
+    },
+    {
+      "Path": "artifacts/root-type-validation-refresh-helper-failures.json",
+      "Length": 615,
+      "Sha256": "5f1194083a04637de46f1e62dab358b802f94d8d015f8b13b7ea931615a7e73b"
+    },
+    {
+      "Path": "artifacts/root-type-validation-semantic-usages.json",
+      "Length": 603,
+      "Sha256": "c28b8c21ac674236e8cc9ede136e9313203c22b95c92c63b4d5b45dc8a5cb9a4"
+    },
+    {
+      "Path": "artifacts/root-type-validation-unexecuted-fixture.json",
+      "Length": 1132,
+      "Sha256": "4b0a4c330b6bf843e8e7809dbeb9662c7f793fc867a2874ed611dac9894208a5"
+    },
+    {
+      "Path": "artifacts/root-type-validation-unexecuted-fixture.zip",
+      "Length": 22595,
+      "Sha256": "8c973c3fd1a77723bb93edacd95eff226bd6cad64cc1639a0ecbd18640c2dbe5"
+    },
+    {
+      "Path": "artifacts/loop17-issue-observation.json",
+      "Length": 2192614,
+      "Sha256": "6068fde2f4405dc300bf51b6fea13d10f2343ee036076224328f4d34e317e10f"
+    },
+    {
+      "Path": "artifacts/loop17-A16-K.md",
+      "Length": 4914,
+      "Sha256": "34e6de948a222f70c972833cc35ce011f93a29b4406d4ab36589847b7a8e7ad8"
+    },
+    {
+      "Path": "artifacts/loop13-A7-T.md",
+      "Length": 27401,
+      "Sha256": "c4a358211f2827d95cd6cb715d9d4062c59b592596d23a5d04d84bd6e1db7ff7"
+    },
+    {
+      "Path": "artifacts/test-results/root-type-validation-affected.trx",
+      "Length": 776168,
+      "Sha256": "b6630672dbf2e3ab89806c22ef4c50d6d0708968c7b6853e04ff86f3b56a88ed"
+    },
+    {
+      "Path": "artifacts/test-results/root-type-validation-final.trx",
+      "Length": 3764436,
+      "Sha256": "00bcbd6aae92ab3dacbff41433606ccabddcc26121af3d2f638a3fa75e8f8995"
+    }
+  ],
+  "Archives": [
+    {
+      "Archive": {
+        "Path": "artifacts/root-type-validation-baseline.zip",
+        "Length": 23761,
+        "Sha256": "1039fb667e5c2e68abc108b7c8a60ce26ed707e093ba7f24cb1da473e6c80bf1"
+      },
+      "Members": 2
+    },
+    {
+      "Archive": {
+        "Path": "artifacts/root-type-validation-gate-source.zip",
+        "Length": 27193,
+        "Sha256": "824e77a4c6041d99cef773bf8ded0210f63ab80717981b5a9c7ab1d77c2ab038"
+      },
+      "Members": 3
+    },
+    {
+      "Archive": {
+        "Path": "artifacts/root-type-validation-refpack-output.zip",
+        "Length": 88700,
+        "Sha256": "84c73bf7fe12fa19919a2ac856bccfbff102d5d51e00734fa1695ec0cd56b935"
+      },
+      "Members": 22
+    },
+    {
+      "Archive": {
+        "Path": "artifacts/root-type-validation-unexecuted-fixture.zip",
+        "Length": 22595,
+        "Sha256": "8c973c3fd1a77723bb93edacd95eff226bd6cad64cc1639a0ecbd18640c2dbe5"
+      },
+      "Members": 3
+    }
+  ],
+  "Change": {
+    "ProductionAdditions": 11,
+    "ProductionDeletions": 8,
+    "NetLines": 3,
+    "PublicSignaturesUnchanged": 28,
+    "ExistingNullGuardOrderPreserved": true,
+    "PrepareAndContextFactoryAfterValidation": true,
+    "NoGraphPreflight": true,
+    "NoMetadataConstructorChange": true,
+    "NoCacheRepair": true,
+    "CustomTypesTrustedAndValidationCanRepeat": true
+  },
+  "Gates": {
+    "FreshDiagnostics": "Initial ten CS8625 errors stopped before .NET; three unexecuted inputs retained. Cast-only fix plus symbol checks. All three corrected fresh file-scoped results inspected zero errors/warnings; info/hints retained. Initial fixture binding review was incorrect.",
+    "FirstFocused": 490,
+    "FirstFullUnfiltered": 2370,
+    "Failures": 0,
+    "Skipped": 0,
+    "CorpusOptIn": true,
+    "SeparateReleaseBuild": "0 warnings, 0 errors",
+    "Benchmark": "verify-only exit0, Trials=[], no fresh timing",
+    "FailedDotnetEpoch": false
+  },
+  "Retention": {
+    "ParentIDs": 2327,
+    "FinalIDs": 2370,
+    "Retained": 2327,
+    "Added": 43,
+    "AddedRuntime": 41,
+    "AddedDriver": 2,
+    "Retired": 0,
+    "PriorTestSources": 47,
+    "ByteIdenticalPriorSources": 46,
+    "ChangedPriorSources": [
+      "tests/System.Text.Xml.Tests/GeneratorTests.cs"
+    ],
+    "RemovingExactGeneratorInsertionRestoresParent": true,
+    "CurrentTestSources": 48,
+    "PublicDeclarationsUnchanged": 28,
+    "ResolveTypeInfoThroughEOFTailByteIdentical": true,
+    "UnchangedReferenceInputs": [
+      {
+        "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+        "Length": 6666,
+        "Sha256": "2e3b487071d5310d7368c43356a0966c032f2d109487d2dc8f2760eae0281560"
+      },
+      {
+        "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+        "Length": 4295,
+        "Sha256": "d318f8c32225afa6f495b64667ab1338520306caa2e7d98a6b534222eec48a24"
+      },
+      {
+        "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+        "Length": 7339,
+        "Sha256": "34964c1b4c38b6867a5a9df2d13f4c601b6f3d89029a8b3551a5271e2376a294"
+      },
+      {
+        "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+        "Length": 32357,
+        "Sha256": "4da3a328d408b5d0457fcf9b7ca030eb77b407c9210ccfc512d4aadbc1d027a2"
+      }
+    ],
+    "ParentDllMatchesPreviousActualCandidate": true,
+    "CandidateDtdCount": 1440,
+    "CorpusReports": [
+      {
+        "Current": "artifacts/candidate-name-corpus-20261103T141323851Z-4df569ed8fde4f08be7649ce87e2a6de.json",
+        "Baseline": "artifacts/candidate-name-corpus-20261103T133709078Z-c6f49466e1f046df83d687f2962de894.json",
+        "Length": 275834,
+        "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+        "ByteEqual": true
+      },
+      {
+        "Current": "artifacts/candidate-stream-corpus-20261103T141324389Z-43a789a815cf43a29745049493cedd2b.json",
+        "Baseline": "artifacts/candidate-stream-corpus-20261103T133709702Z-bc285b7e40f64e159fb55b074a072296.json",
+        "Length": 2380855,
+        "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a",
+        "ByteEqual": true
+      }
+    ],
+    "Pinned114UnchangedAndPass": true
+  },
+  "CompilerAndBinary": {
+    "PinnedRefs": 167,
+    "Compiler": {
+      "Path": "/home/chase/.dotnet/sdk/10.0.300/Roslyn/bincore/csc.dll",
+      "Length": 138576,
+      "Sha256": "cb8c8a97358c2052fdd3dc992ee359f2060a32cafe7c194e2c6396f491b95bfe"
+    },
+    "FrameworkList": {
+      "Path": "/home/chase/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.8/data/FrameworkList.xml",
+      "Length": 35979,
+      "Sha256": "ea0f100b49442f82548173510391aae9672f9cd6dbd40185f3d8f87c5f7209ba"
+    },
+    "SuccessfulCompilations": 4,
+    "PositiveCompilesNoWarnings": 2,
+    "ExpectedNullableWarningCompiles": 2,
+    "IntentionalCscWarnings": {
+      "CS8625": 4
+    },
+    "WarningAssembliesExecuted": false,
+    "ParentCompiledConsumerPositiveRoutes": 28,
+    "RunOnBothActualAssemblies": true,
+    "Framework": ".NET 10.0.8",
+    "InvalidCategories": 7,
+    "LegacyRoutesPerCategory": 4,
+    "Parent": {
+      "Accepted": 20,
+      "PreparedFrozen": 28,
+      "ContextHookCalls": 14,
+      "ResolverCalls": 24
+    },
+    "Candidate": {
+      "ExactNotSupported": 28,
+      "PreparedFrozen": 0,
+      "ContextHookCalls": 0,
+      "ResolverCalls": 0,
+      "ModelFactoryCalls": 0
+    }
+  },
+  "Reviews": {
+    "Design": "clear, source-only",
+    "ProductionSecurityConcurrency": "clear, source-only",
+    "InitialFixtures": "incorrect binding clearance; ten IDE errors retained, no .NET run",
+    "Correction": "clear, source-only; no masking/null! workaround",
+    "FinalIntegrated": "CLEAR: independent source and stored-evidence consistency review of exact3sources/3docs/33artifacts and4ZIP30members; not witnessed chronology/authentication/independent execution/full repository audit."
+  },
+  "MapperCoordination": "Complete initial REST #1/#3/#6/#7/#8/#9/#10; A16-K fully read. Late complete refresh A16-K2/I fully read; zero issue-body deltas; server/SSE/closed protocol holds unchanged. Two helper failures retained, not .NET failures.",
+  "Limits": [
+    "Stored-byte/CRC consistency under trusted stable filesystem; not authentication/chronology/independent execution/full repository attestation.",
+    "No blanket source/ABI/package/other-host/trim/AOT proof; all1086 inventory rows NotAssessed.",
+    "Root-only guard; metadata constructors/member graph/payload compatibility unchanged.",
+    "Caller/context prior effects not rolled back; shared-default initialization and custom Type effects not excluded.",
+    "Null/default read ambiguities and implicit wrong-metadata write source migrations from prior checkpoints unchanged.",
+    "No async/token/adapter/callback/DOM/schema/owner-bound/copy/query/chain admission; A12-A16 holds remain.",
+    "M23 A3-P completed; candidate internal/test-only/nonpackable and E13/profile/nativeconformance gaps unchanged.",
+    "Local artifacts ignored; no push/body edit/closure/workflow/deployment/publication/spending."
+  ]
+}

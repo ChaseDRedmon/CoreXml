@@ -53,7 +53,7 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        var type = MetadataRootType(typeInfo);
+        var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
@@ -64,6 +64,7 @@ public static class XmlSerializer
     public static string Serialize(object? value, Type inputType, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(inputType);
+        _ = ValidateRootType(inputType);
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
@@ -97,7 +98,7 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        _ = MetadataRootType(typeInfo);
+        _ = ValidateRootType(typeInfo.Type);
         using var stream = new MemoryStream();
         Serialize(stream, value, options, typeInfo);
         return stream.ToArray();
@@ -124,7 +125,7 @@ public static class XmlSerializer
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        var type = MetadataRootType(typeInfo);
+        var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
         using var writer = XmlWriter.Create(utf8Xml, options.WriterSettings());
         WriteRoot(writer, value, type, options, typeInfo);
@@ -164,7 +165,7 @@ public static class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        var type = MetadataRootType(typeInfo);
+        var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
@@ -175,6 +176,7 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(returnType);
+        _ = ValidateRootType(returnType);
         options = Prepare(options);
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
@@ -211,7 +213,7 @@ public static class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        var type = MetadataRootType(typeInfo);
+        var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
         using var reader = options.CreateReader(xml);
         return ReadRoot(reader, type, options, typeInfo);
@@ -242,7 +244,7 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        _ = MetadataRootType(typeInfo);
+        _ = ValidateRootType(typeInfo.Type);
         using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         return Deserialize(stream, options, typeInfo);
     }
@@ -254,6 +256,7 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(inputType);
         return Serialize(value, inputType, context.Options);
     }
 
@@ -278,6 +281,7 @@ public static class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(returnType);
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -296,9 +300,8 @@ public static class XmlSerializer
         return Deserialize<T>(utf8Xml, context.Options);
     }
 
-    private static Type MetadataRootType(XmlTypeInfo typeInfo)
+    private static Type ValidateRootType(Type type)
     {
-        var type = typeInfo.Type;
         if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)
             throw new NotSupportedException($"'{type}' cannot be used as an XML metadata root.");
         return type;
