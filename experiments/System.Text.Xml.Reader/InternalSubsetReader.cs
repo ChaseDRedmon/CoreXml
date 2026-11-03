@@ -26,6 +26,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
+    // WFC publication assumes a complete internal subset with PE references admitted by this reader.
+    // Preloaded ParserInput fragments do not establish whole-document PE history.
     internal DtdModel ReadModel(bool stopAtEndBracket = false, bool standalone = false)
     {
         if (_read || _input.State != ParserInputState.Active)
@@ -57,13 +59,15 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         // XML §4.4.9/§4.1: inspect recognized tokens, including losing declarations and forward targets.
         // Replacement text cannot be scanned here: CharRef-produced '&' is not syntax in this pass.
+        bool documentScope = standalone || !_hasParameterEntityReferences;
         foreach (var reference in _entityValueReferences)
         {
             if (!_entities.TryGetValue((reference.Name, false), out var target))
             {
-                if (standalone && !reference.IsInParameterEntity && PredefinedCharacter(reference.Name) is null)
-                    _input.Throw(ParserErrorCode.MalformedSubset,
-                        $"Standalone EntityValue references undeclared entity '{reference.Name}'.", reference.Location);
+                if (documentScope && !reference.IsInParameterEntity && PredefinedCharacter(reference.Name) is null)
+                    _input.Throw(ParserErrorCode.MalformedSubset, standalone
+                        ? $"Standalone EntityValue references undeclared entity '{reference.Name}'."
+                        : $"EntityValue references undeclared entity '{reference.Name}' in an internal subset without parameter entity references.", reference.Location);
                 continue;
             }
             if (target.IsUnparsed)

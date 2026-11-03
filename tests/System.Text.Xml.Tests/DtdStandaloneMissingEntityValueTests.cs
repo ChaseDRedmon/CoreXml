@@ -57,9 +57,19 @@ public sealed class DtdStandaloneMissingEntityValueTests
             string xml = "<?xml version='1.0'" + (standalone is null ? "" : " standalone='no'") + "?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7) : new CandidateXmlReader(text, true, bufferSize: 7);
-            while (reader.Read()) { }
-            Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone); Assert.Equal("&missing;", reader.Dtd!.Entities[("owner", false)].Text);
-            Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false))); Assert.Equal(history != "none", reader.Dtd.HasParameterEntityReferences);
+            if (history == "none")
+            {
+                var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
+                Assert.Contains("EntityValue references undeclared entity 'missing' in an internal subset without parameter entity references.", error.Message);
+                Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+            }
+            else
+            {
+                while (reader.Read()) { }
+                Assert.Equal("&missing;", reader.Dtd!.Entities[("owner", false)].Text);
+                Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false))); Assert.True(reader.Dtd.HasParameterEntityReferences);
+            }
+            Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone);
         }
     }
 
@@ -82,10 +92,12 @@ public sealed class DtdStandaloneMissingEntityValueTests
     }
 
     [Fact]
-    public void ReadAll_default_context_still_defers_missing_targets()
+    public void ReadAll_default_context_rejects_missing_targets_without_PE_references()
     {
         using var input = new ParserInput(new StringReader("<!ENTITY owner '&missing;'>"), bufferSize: 1);
-        Assert.Equal("&missing;", new InternalSubsetReader(input).ReadAll()[("owner", false)].Text);
+        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
+        Assert.Contains("EntityValue references undeclared entity 'missing' in an internal subset without parameter entity references.", error.Message);
+        Assert.Null(error.UnresolvedReference); Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(-1, input.Read());
     }
 
     [Theory]

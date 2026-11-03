@@ -268,8 +268,19 @@ public sealed class CandidateReaderTests
     {
         using var source = new RecordingReader(subset);
         using var input = new ParserInput(source, bufferSize: 1);
-        new InternalSubsetReader(input).ReadAll();
-        Assert.Equal(ParserInputState.EndOfInput, input.State);
+        if (subset.Contains("&é;", StringComparison.Ordinal))
+        {
+            var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
+            Assert.Contains("undeclared entity 'é'", error.Message); Assert.Null(error.UnresolvedReference);
+            AssertFaulted(input, source);
+            using var bound = new ParserInput(new StringReader("<!ENTITY n '&é;'><!ENTITY é 'x'>"), bufferSize: 1);
+            Assert.Equal("&é;", new InternalSubsetReader(bound).ReadAll()[("n", false)].Text);
+        }
+        else
+        {
+            new InternalSubsetReader(input).ReadAll();
+            Assert.Equal(ParserInputState.EndOfInput, input.State);
+        }
         Assert.False(source.IsDisposed);
     }
 
@@ -447,7 +458,16 @@ public sealed class CandidateReaderTests
         {
             using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">", maxChunk: 3);
             using var input = new ParserInput(source, bufferSize: buffer);
-            Assert.Equal(replacement, new InternalSubsetReader(input).ReadAll()[("e", false)].Text);
+            if (literal == "&forward;&e;")
+            {
+                var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
+                Assert.Contains("undeclared entity 'forward'", error.Message); Assert.Null(error.UnresolvedReference);
+                AssertFaulted(input, source);
+                using var bound = new ParserInput(new StringReader("<!ENTITY e '" + literal + "'><!ENTITY forward 'bound'>"), bufferSize: buffer);
+                Assert.Equal(replacement, new InternalSubsetReader(bound).ReadAll()[("e", false)].Text);
+                Assert.Equal(0, bound.Budget.EntityCharacters);
+            }
+            else Assert.Equal(replacement, new InternalSubsetReader(input).ReadAll()[("e", false)].Text);
             Assert.Equal(0, input.Budget.EntityCharacters); // Construction is not expansion.
         }
     }

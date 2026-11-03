@@ -27,8 +27,8 @@ public sealed class DtdUnresolvedReferenceTests
         string subset = pe == "before" ? parameter + owner : owner + (pe == "after" ? parameter : "");
         string body = context == "Content" ? "<r>&e;</r>" : context == "AttributeValue" ? "<r a='&e;'/>" : "<r/>";
         string xml = declaration + "<!DOCTYPE r [\n" + subset + "\n]>\n" + body;
-        // M22: standalone=yes rejects the raw EntityValue before document use; all original inputs/IDs stay.
-        bool declarationFailure = standalone == "yes" && context != "AttributeDefault";
+        // M23 also rejects raw missing bindings with no PE references; original matrix inputs stay.
+        bool declarationFailure = (standalone == "yes" || pe == "none") && context != "AttributeDefault";
         // Otherwise EntityValue expansion is deferred: lexically later PEs run before document use.
         bool admitted = pe == "before" || (pe == "after" && context != "AttributeDefault");
         long entityId = context == "AttributeDefault" ? 0 : admitted ? 2 : 1;
@@ -42,7 +42,8 @@ public sealed class DtdUnresolvedReferenceTests
             if (declarationFailure)
             {
                 Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
-                Assert.Contains("Standalone EntityValue references undeclared entity 'missing'.", error.Message);
+                Assert.Contains(standalone == "yes" ? "Standalone EntityValue references undeclared entity 'missing'."
+                    : "EntityValue references undeclared entity 'missing' in an internal subset without parameter entity references.", error.Message);
                 Assert.Equal(expected with { EntityId = 0 }, error.Location);
                 Assert.Equal(expected.Line, error.LineNumber); Assert.Equal(expected.Column, error.LinePosition);
                 Assert.Null(reader.Dtd); Assert.Equal(0, reader.Input.Budget.EntityCharacters); // The admitted PE is empty; e is never expanded.
@@ -94,7 +95,13 @@ public sealed class DtdUnresolvedReferenceTests
         const string xml = "<!DOCTYPE r [<!ENTITY e \"<child a='&missing;'/>\">]><r>&e;</r>";
         using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base);
         var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-        AssertReference(error, "missing", "AttributeValue", Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), 1), false, false);
+        AssertDeclaration(error, reader, Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), 0));
+        // A CharRef-produced ampersand is not raw EntityValue syntax; later attribute parsing recognizes it.
+        const string legalDeclaration = "<!DOCTYPE r [<!ENTITY e \"<child a='&#38;missing;'/>\">]><r>&e;</r>";
+        using var later = new CandidateXmlReader(new StringReader(legalDeclaration), true, bufferSize: 1, baseUri: Base);
+        var actual = Assert.Throws<ParserFailure>(() => Drain(later));
+        Assert.NotNull(later.Dtd);
+        AssertReference(actual, "missing", "AttributeValue", Position(legalDeclaration, legalDeclaration.IndexOf("&#38;", StringComparison.Ordinal), 1), false, false);
     }
 
     [Fact]
@@ -117,7 +124,11 @@ public sealed class DtdUnresolvedReferenceTests
             "<r a='&#38;missing; &amp;missing;'>&e;&#38;missing;&amp;missing;<![CDATA[&missing;]]><!--&missing;--><?p &missing;?></r>";
         foreach (int chunk in new[] { 1, 7, 64 })
         {
-            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: chunk);
+            using var invalid = new CandidateXmlReader(new StringReader(xml), true, bufferSize: chunk, baseUri: Base);
+            AssertDeclaration(Assert.Throws<ParserFailure>(() => Drain(invalid)), invalid, Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), 0));
+            const string bound = "<!DOCTYPE r [<!ENTITY missing 'not-used'><!ENTITY unused '&missing;'><!ENTITY e '&later;'><!ENTITY later 'ok'><!ATTLIST r d CDATA '&#38;missing;'>]>" +
+                "<r a='&#38;missing; &amp;missing;'>&e;&#38;missing;&amp;missing;<![CDATA[&missing;]]><!--&missing;--><?p &missing;?></r>";
+            using var reader = new CandidateXmlReader(new StringReader(bound), true, bufferSize: chunk);
             var events = new List<(XmlNodeType Type, string Value)>();
             while (reader.Read())
             {
@@ -135,11 +146,15 @@ public sealed class DtdUnresolvedReferenceTests
     public void First_binding_is_used_without_looking_ahead_or_replacing_it_with_a_later_definition(bool missingFirst)
     {
         string xml = "<!DOCTYPE r [" + (missingFirst ? "<!ENTITY e '&missing;'><!ENTITY e 'ok'>" : "<!ENTITY e 'ok'><!ENTITY e '&missing;'>") + "]><r>&e;</r>";
-        using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base);
+        using var invalid = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base);
+        AssertDeclaration(Assert.Throws<ParserFailure>(() => Drain(invalid)), invalid, Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), 0));
+        string deferred = "<!DOCTYPE r [" + (missingFirst ? "<!ENTITY e '&#38;missing;'><!ENTITY e 'ok'>" : "<!ENTITY e 'ok'><!ENTITY e '&#38;missing;'>") + "]><r>&e;</r>";
+        using var reader = new CandidateXmlReader(new StringReader(deferred), true, bufferSize: 1, baseUri: Base);
         if (missingFirst)
         {
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-            AssertReference(error, "missing", "Content", Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), 1), false, false);
+            AssertReference(error, "missing", "Content", Position(deferred, deferred.IndexOf("&#38;", StringComparison.Ordinal), 1), false, false);
+            Assert.NotNull(reader.Dtd);
         }
         else { var values = new List<string>(); while (reader.Read()) if (reader.NodeType == XmlNodeType.Text) values.Add(reader.Value); Assert.Equal("ok", Assert.Single(values)); }
     }
@@ -175,8 +190,16 @@ public sealed class DtdUnresolvedReferenceTests
         using var reader = new CandidateXmlReader(new StringReader(xml), true, documentLimit: quota == "document" ? 1 : 1000,
             entityLimit: quota == "entity" ? 1 : 1000, entityDepthLimit: quota == "depth" ? 1 : 64, bufferSize: 1);
         var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-        Assert.Equal(quota == "document" ? ParserErrorCode.DocumentLimit : quota == "entity" ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit, error.Code);
-        Assert.Null(error.UnresolvedReference); Assert.Equal(0, reader.Input.EntityDepth); AssertStable(reader, error);
+        var expected = quota == "document" ? ParserErrorCode.DocumentLimit : quota == "entity" ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit;
+        if (quota == "document") { Assert.Equal(expected, error.Code); AssertStable(reader, error); }
+        else AssertDeclaration(error, reader, Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), 0) with { BaseUri = "" });
+        Assert.Null(error.UnresolvedReference); Assert.Equal(0, reader.Input.EntityDepth);
+        const string deferred = "<!DOCTYPE r [<!ENTITY e '&f;'><!ENTITY f '&#38;missing;'>]><r>&e;</r>";
+        using var later = new CandidateXmlReader(new StringReader(deferred), true, documentLimit: quota == "document" ? 1 : 1000,
+            entityLimit: quota == "entity" ? 1 : 1000, entityDepthLimit: quota == "depth" ? 1 : 64, bufferSize: 1);
+        var actual = Assert.Throws<ParserFailure>(() => Drain(later));
+        Assert.Equal(expected, actual.Code); Assert.Null(actual.UnresolvedReference); AssertStable(later, actual);
+        if (quota != "document") Assert.NotNull(later.Dtd);
     }
 
     [Theory]
@@ -228,6 +251,13 @@ public sealed class DtdUnresolvedReferenceTests
         }
         return new(Base, line, column, entityId);
     }
+    private static void AssertDeclaration(ParserFailure error, CandidateXmlReader reader, SourceLocation location)
+    {
+        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+        Assert.Contains("EntityValue references undeclared entity 'missing' in an internal subset without parameter entity references.", error.Message);
+        Assert.Equal(location, error.Location); Assert.Null(reader.Dtd); Assert.Equal(0, reader.Input.Budget.EntityCharacters); AssertStable(reader, error);
+    }
+
     private static void AssertReference(ParserFailure error, string name, string context, SourceLocation location, bool hasPe, bool inPe)
     {
         Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); var reference = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
