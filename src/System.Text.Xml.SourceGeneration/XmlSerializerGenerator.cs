@@ -201,8 +201,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
                 { reason = $"required member '{member.Name}' prevents generated construction"; break; }
             if (reason is null)
-                foreach (var property in Properties(model).Where(p => GetKind(p) is not null))
+                foreach (var property in Properties(model))
                 {
+                    if (Find(property, Ignore) is not null)
+                    {
+                        if (Find(property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
+                        continue;
+                    }
                     if (property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (!ValidateType(property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }

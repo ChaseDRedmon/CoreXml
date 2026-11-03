@@ -3,6 +3,61 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint37: reject ignored-required contradictions before filtering (#12)
+
+- Started clean at59286cd4913b10c8125b2f04dbd6b9aebae044b3, preserving ten unpushed commits. Full
+  #1/#3/#6/#12 threads refreshed; authoritative #12 body unchanged. Actual2-source pre-edit ZIP/JSON
+  matches parent plus40 prior test hashes; GeneratorTests separately archived before its insertion.
+  Independent design and actual production/security review preceded test edits; fixture acceptance
+  and file-scoped diagnostics preceded first execution. No actionable must-fix or gate-time correction.
+- Two production sites only: reflection retains structural admission, reads effective ignore/required,
+  throws property-specific InvalidOperationException for the conjunction before ignoring, and reuses
+  required in retained metadata. Generator Validate visits admitted Properties before ignore filtering,
+  reports property-specific STXG002 then suppresses invalid-context emission. Existing Find/inherited
+  marker behavior is reused. AddModel/GetKind/mapping/emission filtering remains unchanged: ordinary
+  ignored unsupported types/init-only/invalid mappings stay excluded and undiscovered.
+- Static/private-getter/indexer/private exclusions and earlier type/constructor/C# required-member
+  precedence are unchanged. XML required presence is not nullability or C# required. No public API,
+  ignore-condition option, cache, metadata ownership, parser/security/I/O policy or helper abstraction.
+  Design review corrected an unimplemented CanConvert terminology assumption: actual selection uses
+  converter.Type. No nonexistent API/code was shipped or tested.
+- Guarantee is local to the admitted contract before its factory/member accessors/member-converter
+  Read/Write. Runtime parents/previous operations may already run; nested null/nil may bypass that
+  nested contract. Generated reachable closure rejects before emission. Root converters and explicit
+  resolver/replacement metadata remain authoritative; no whole-graph runtime validation, CLR-source
+  inspection of user definitions, no-selection-effects or rollback promise.
+- New29 discovered cases/8methods: runtime15 (8 conflict rows,4 ordinary-ignore rows,3 facts); driver14
+  (9 conflict rows,4 positive rows,1 C# required fact). Direct/inherited/overridden/split markers in both
+  directions, derived markers, ignored unsupported/init-only/getter-only properties reject. Counters
+  reset after caller construction prove no invalid-contract factory/get/set/member-converter effects;
+  same options caches exact failure, fresh options differ. Required namespace/missing/duplicate/nil/
+  IgnoreNullValues semantics, ignored unsupported/mapping members, hiding and structural exclusions
+  preserved. Parent timing/null bypass/root converter/manual metadata boundaries explicitly exercised.
+- Nine negative driver rows in both source orders assert STXG002 and ordinary BadContext CS0534.
+  Only rejected BadContext syntax is then removed WITHOUT regeneration before emitting/executing
+  the independently generated good sibling; not successful ordinary compilation of an invalid project.
+  Four positive rows in both orders compare reflection/generated metadata before model construction,
+  test required/ignore/inheritance/namespaces/nil and all8 API routes x3profiles with stream ownership.
+  Per successful run27 driver invocations/26 emitted public consumers, not27/26 extra xUnit cases.
+  Existing driver/collectible ALC reused, unload requested only, not forced-GC/package/AOT proof.
+- First351 focused passed; full UNFILTERED2016 passed,0 failed/skipped with corpus opt-in; separate
+  Release solution build0 warnings/errors, all exits0. No failed .NET attempt. All1987 prior IDs retained
+  +29/0 retired; all40 prior test paths retained,39 byte-identical, GeneratorTests insertion only; one
+  new test source (41total). Candidate/Dtd1440 unchanged. All7755 Stream/939 decoded-name report bytes
+  identical checkpoint36; original114 unchanged96 bytes/hash/ID and passes. Existing E13/profile/
+  inclusion-provenance/adoption limits and all1086 NotAssessed API declarations remain unchanged.
+- Four pre-gate file-scoped IDE queries have no errors/warnings, info/hints retained. Not global IDE
+  cleanliness or resolution of older generated-member discrepancies. Four source endpoint hashes
+  match focused/full/build observations, not continuous monitoring/whole-repository execution proof.
+  Stored-byte review is distinct from independently witnessed execution/authentication/chronology.
+- During gates observed new A9-D/E/V/G under #6, A9-H under #3 and A9 index under #1. Researcher read
+  all six full bodies; coordinator independently read complete handoff/index. No #12 admission change
+  or blocker; A9 inventories not independently re-audited and no DOM API implemented by this slice.
+- [Evidence](evidence/ignore-required-summary.json). No production-conformance/seed/API CLI, standalone
+  reference-pack compiler, benchmark, package/compiler-host/trim/AOT, physical hint-path or hosted-CI
+  gate renewed. No push, issue-body edit/closure, workflow, deployment, spending or package publication.
+  #12 bounded correction is delivered; #3/#6/overall goal and broader conformance remain open.
+
 ## Checkpoint36: host-specific nil admission for structural dictionary Entry (#13)
 
 - Started clean at05712a4a0013b934dd44f2d98824802fd6fb2381, preserving nine unpushed commits. Refreshed

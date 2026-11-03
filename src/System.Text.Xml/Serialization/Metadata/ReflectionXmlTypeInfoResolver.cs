@@ -21,7 +21,10 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var properties = new List<XmlPropertyInfo>();
         foreach (var p in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
         {
-            if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0 || p.IsDefined(typeof(XmlIgnoreAttribute))) continue;
+            if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0) continue;
+            bool ignored = p.IsDefined(typeof(XmlIgnoreAttribute)), required = p.IsDefined(typeof(XmlRequiredAttribute));
+            if (ignored && required) throw new InvalidOperationException($"Conflicting XmlIgnore and XmlRequired on property '{p.Name}'.");
+            if (ignored) continue;
             var element = p.GetCustomAttribute<XmlElementAttribute>();
             var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
             bool text = p.IsDefined(typeof(XmlTextAttribute));
@@ -32,7 +35,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
                 p.GetValue, p.SetMethod?.IsPublic == true ? p.SetValue : null,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
-                element?.Namespace ?? attribute?.Namespace ?? "", p.IsDefined(typeof(XmlRequiredAttribute))));
+                element?.Namespace ?? attribute?.Namespace ?? "", required));
         }
         var constructor = type.GetConstructor(Type.EmptyTypes);
         return new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
