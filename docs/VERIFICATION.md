@@ -3,6 +3,66 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint47: immutable member Order and shared stable definition ordering (#6 / #3, A7-P111/P2)
+
+- Started clean e1a8223115af13ad38af7aeab12e10c1d0f2ef37, preserving20unpushed commits. Complete REST
+  open/#1/#3/#6/#7/#8/#9/#10 observation and late refresh: no body/architecture-comment changes (initial
+  delta only own46comment). Existing M23/A3-P completed; broader conformance/metadata/host gates remain.
+  Independent design read A7-P111/P2 and A8-P2: getter-only immutable construction is the admitted adapter,
+  not mutable metadata or fields. One design-review mistaken issue46GET returned404, not a source blocker.
+- Add XmlPropertyInfo.Order getter and an eight-required-argument constructor delegating to EXACT old
+  seven-parameter constructor; old signature/defaults/nullability/validation body retained, old Order0.
+  All signed ints valid. XmlTypeInfo owns stable OrderBy snapshot before building Lookup/TextIndex and
+  existing validation. Null keys0 still hit ArgumentException; no null substitution or dropped member.
+  Equal keys preserve definition-list order/identity. Caller arrays/lists remain untouched and isolated.
+- Reflection simple list/new8argument replaces tuple/producer sorting; generator removes ONLY emission
+  OrderBy and emits invariant argument8 INCLUDING0. Discovery/naming/validation traversal unchanged;
+  inherited/explicit override0 retained. Reflection attribute introspection now occurs before property
+  constructor validation, so no exact introspection-exception timing claim. Production3files15additions/
+  8deletions/net7. Serializer/options/attributes/collection source and all28 serializer declarations
+  unchanged. Actual shared reader/writer enforce existing phases, getter count, namespaces, nil/required/
+  quota policies; no graph preflight, owner/cache mutation, converter suppression, source scan of manual
+  replacements or rollback/input-sequence/XSD/C14N/signature guarantee. Nonzero manual order now governs
+  output; list position is its tie-breaker. Mutable setters/fields/full upstream parity remain deferred.
+- Independent actual production/security/concurrency review CLEAR; fixture reviews missed TWO CS0117
+  errors because repository Record shadows Xunit.Record. FIVE fresh diagnostics found them and execution
+  STOPPED BEFORE .NET; preserved five unexecuted inputs/initial diagnostics. Exactly two qualifications
+  corrected calls, no XML/data/ID change; narrow review CLEAR. Five fresh corrected diagnostics explicitly
+  inspected0errors/warnings (other info/hints2/2/16/22/56) BEFORE first .NET. No failed .NET epoch.
+  A codemode delimiter error made no tool calls; a compiler-orchestration Python syntax error ran no
+  .NET or file writes. Both retained/recovered. Initial test/fixture clearances do not erase these misses.
+- Added40cases:36runtime/10methods +4driver/1method. Legacy4arities/API shape, signed extremes, exact
+  delegated boundary errors; all12typed/base explicit metadata routes with actual six-value setter binding;
+  exact phase/getter traces; owned array/list identity/mutation, one actual yield-iterator consumption/
+  disposal/exact source fault; old-zero null/duplicate precedence and nonzero null/duplicate/text/mixed
+  rejection; sorted text index, namespace/kind lookup; immutable modifier replacement/32parallel isolated
+  owners with one successful callback per cache. Not forced contention/arbitrary collaborator/performance.
+  Generator BOTHsourceorders x2cultures (custom ~ negative sign),24selected8argconstructor symbols/case
+  before emit, two contexts/three actual owners, inherited-7/override0/all-zero metadata values, real distinct
+  wire payload. Prior46Graph closure/security cases retained; collectible unload requests not forced GC.
+- FIRST601focused/FIRST2440full UNFILTERED corpus-opt-in PASS,0fail/skip. Separate Release solution
+  build0warnings/errors; benchmark verify-only0/Trials=[]/no timing. All2400parentIDs retained+40/0retired;
+ 49old test files48byte-identical, exact Gen insertion removal restores parent; new fixture=>50sources.
+  Candidate/Dtd1440 and COMPLETE939name/7755stream reports byte-identical46; original96-byte114 hash/ID/
+  pass, E13/profile/provenance and1086NotAssessed unchanged. Stored parent Core hash equals46actualcandidate.
+- ActualSDK10.0.300/167pinned DLLs/FrameworkList:10csc compiles=5success/5intentionalnegative/0warnings.
+  New8ctor/getter absent parent; setter/wrong-int misuse rejected. Parent-compiled all28route consumer on
+  BOTHactualCore/.NET10.0.8;28invalid-root observations each unchanged. Parent-compiled legacy4arity
+  consumer also runs on both; new API/wire/nondefault payload consumer runs current. Finite compatibility,
+  not blanket API/ABI/package/host/trim/AOT acceptance. Compiler rows are not xUnit cases.
+- Separate driver compiled ONCE:18successful generated emit/run rows (P/P,P/C,C/C generator/Core pairs,
+  six each);6C/P intentional compiler-fail rows require CS1729+failed emit, no warnings/fallback. SIXsaved
+  P/Pcompiled generated DLLs execute on both Core hosts (12binary runs), not regenerated against current.
+  All six comparisons keep wire/hints; old generator source byte-equal across Core, new source changes
+  in ALL profiles because of8arg emission/discovery order. New generator requires matching Core; no old
+  Core fallback. These rows/21external-process runs are not extra tests or package/unload/performance gates.
+  Runtime sorting adds contract-materialization cost to generated metadata; no speedup claim.
+- [Evidence registry](evidence/member-order-summary.json): exact5source/3doc plus local artifacts and four
+  ZIPs (4baseline+5unexecuted+5gate+151refpack=165members). CRC/hashes establish stored bytes only under
+  trusted stable-filesystem assumptions—not authentication, witnessed execution, chronology or full repo
+  attestation. Raw local artifacts are ignored; no push/body-edit/closure/workflow/package/deploy/spending.
+  Full final integrated review status/scope is recorded in the registry. Goal remains open.
+
 ## Checkpoint46: property-only stable output order (#6 / #3, A8-P047/P048)
 
 - Started clean36873d4f3aa7ffa9363b097e01a8475995e6f69a, preserving19unpushed commits. Complete REST

@@ -1483,6 +1483,73 @@ public sealed class GeneratorTests
         using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
     }
 
+    [Theory]
+    [InlineData(false, false)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(true, true)]
+    public void Generated_immutable_member_orders_use_required_constructor_and_invariant_literals(bool reverse, bool unusualCulture)
+    {
+        const string models = """
+            #nullable enable
+            using System.Text.Xml.Serialization;
+            [XmlRoot("wire")] public class Model {
+                [XmlPropertyOrder(int.MaxValue)] public int C {get;set;}
+                [XmlPropertyOrder(int.MaxValue),XmlAttribute("high")] public int Q {get;set;}
+                [XmlPropertyOrder(int.MinValue)] public int A {get;set;}
+                [XmlPropertyOrder(int.MinValue),XmlAttribute("low")] public int P {get;set;}
+                [XmlPropertyOrder(-3)] public int N {get;set;}
+                [XmlPropertyOrder(0)] public int Z {get;set;}
+                public int I {get;set;}
+            }
+            public class Base {[XmlPropertyOrder(-7)] public virtual int Late {get;set;}}
+            public class Inherited : Base {public override int Late {get;set;}}
+            public class OverrideZero : Base {[XmlPropertyOrder(0)] public override int Late {get;set;}}
+            public class Zero {public int C {get;set;}[XmlPropertyOrder(0)] public int B {get;set;}public int A {get;set;}}
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Linq;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model)),XmlSerializable(typeof(Inherited)),XmlSerializable(typeof(OverrideZero)),XmlSerializable(typeof(Zero))]
+            public partial class C : XmlSerializerContext {public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            [XmlSerializable(typeof(Model)),XmlSerializable(typeof(Inherited)),XmlSerializable(typeof(OverrideZero)),XmlSerializable(typeof(Zero))]
+            public partial class D : XmlSerializerContext {public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            public static class Consumer {
+                static void Check(XmlSerializerOptions options,XmlTypeInfo<Model> info){
+                    var value=new Model{C=1,Q=2,A=3,P=4,N=5,Z=6,I=7};string xml=S.Serialize(value,options,info);
+                    if(xml!="<wire low=\"4\" high=\"2\"><A>3</A><N>5</N><Z>6</Z><I>7</I><C>1</C></wire>"||S.Serialize(value,options)!=xml)throw new Exception("wire");
+                    var copy=S.Deserialize(xml,options,info);if(copy?.C!=1||copy.Q!=2||copy.A!=3||copy.P!=4||copy.N!=5||copy.Z!=6||copy.I!=7)throw new Exception("payload");
+                    if(S.Serialize(new Zero{C=1,B=2,A=3},options)!="<Zero><C>1</C><B>2</B><A>3</A></Zero>")throw new Exception("zero order");
+                }
+                public static string Run(){
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        var info=(XmlTypeInfo<Model>)origin.GetTypeInfo(typeof(Model))!;
+                        if(!info.Properties.Select(p=>p.Order).SequenceEqual(new[]{int.MinValue,int.MinValue,-3,0,0,int.MaxValue,int.MaxValue})||!info.Properties.Select(p=>p.Name).SequenceEqual(new[]{"A","low","N","Z","I","C","high"}))throw new Exception("metadata order");
+                        var reflection=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                        if(!reflection.Properties.Select(p=>(p.Name,p.Order)).SequenceEqual(info.Properties.Select(p=>(p.Name,p.Order))))throw new Exception("reflection values");
+                        if(origin.GetTypeInfo(typeof(Inherited))!.Properties.Single().Order!=-7||origin.GetTypeInfo(typeof(OverrideZero))!.Properties.Single().Order!=0||origin.GetTypeInfo(typeof(Zero))!.Properties.Any(p=>p.Order!=0))throw new Exception("inheritance/zero");
+                        Check(new XmlSerializerOptions{TypeInfoResolver=origin},info);if((origin is C c?c.Hooks:((D)origin).Hooks)!=0)throw new Exception("external owner");
+                        var suppliedOptions=new XmlSerializerOptions();XmlSerializerContext supplied=origin is C?new C(suppliedOptions):new D(suppliedOptions);
+                        if(!ReferenceEquals(supplied.GetTypeInfo(typeof(Model)),info)||!ReferenceEquals(supplied.Options,suppliedOptions))throw new Exception("supplied owner");Check(suppliedOptions,info);
+                        Check(origin.Options,info);if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone(); if (unusualCulture) culture.NumberFormat.NegativeSign = "~";
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            var (output, run) = GenerateSources(reverse ? [consumer, models] : [models, consumer]); Assert.Empty(run.Diagnostics);
+            var constructions = output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Select(n => (Tree: t, Node: n)))
+                .Where(p => p.Node.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo").ToArray();
+            Assert.Equal(24, constructions.Length);
+            foreach (var (tree, node) in constructions) { var constructor = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol); Assert.Equal(8, constructor.Parameters.Length); Assert.Equal(SpecialType.System_Int32, constructor.Parameters[7].Type.SpecialType); Assert.All(constructor.Parameters, p => Assert.False(p.IsOptional)); }
+            foreach (var generated in run.Results.SelectMany(r => r.GeneratedSources)) { string text = generated.SourceText.ToString(); Assert.True(text.IndexOf(")o).C", StringComparison.Ordinal) < text.IndexOf(")o).A", StringComparison.Ordinal)); Assert.DoesNotContain("~3", text); }
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = originalCulture; }
+    }
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {

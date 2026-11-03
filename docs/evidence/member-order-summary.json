@@ -1,0 +1,265 @@
+{
+  "Checkpoint": 47,
+  "Parent": "e1a8223115af13ad38af7aeab12e10c1d0f2ef37",
+  "Task": "#6/#3 A7-P111/P2 immutable member Order and shared stable owned-definition sorting",
+  "Scope": "Getter-only int Order/new eight REQUIRED arguments; exact legacy seven constructor preserved; all signed ints valid, zero default. Reflection/generator carry order; XmlTypeInfo stable sort before validation/indices. Existing phases/any-order reads/converters/owners/options unchanged. Fields/mutable setters not admitted. New generator requires current Core; old binaries retained. No full API/ABI/package/host/trim/AOT/conformance/performance acceptance.",
+  "Reviews": {
+    "Design": "CLEAR: mapped immutable adapter; source review only",
+    "ProductionSecurityConcurrency": "CLEAR: actual three production files, shared snapshot/indices/validation/ownership; source review not executed behavior",
+    "Fixture": "Initial source CLEAR missed two Record-shadowing CS0117; stopped before .NET on fresh IDE; five inputs archived, two calls qualified; independent narrow correction CLEAR",
+    "ExternalConsumers": "CLEAR: source review of actual external API/binary/generator inputs, not execution",
+    "FinalIntegrated": "CLEAR: independent exact5source/3document/33artifact registry and4ZIP165member source/stored-evidence consistency review; not witnessed chronology/authentication/execution or full-repository audit. Reviewer called E13 pass: only regression-fixture success, NOT corpus acceptance; coordinator rechecked unchanged E13 expected-accept/actual-reject ent2 mismatch in all3buffer rows."
+  },
+  "Verification": {
+    "Focused": 601,
+    "FullUnfilteredCorpusOptIn": 2440,
+    "Failures": 0,
+    "Skipped": 0,
+    "AddedRuntime": 36,
+    "AddedDriver": 4,
+    "Retired": 0,
+    "SeparateReleaseBuildWarningsErrors": [
+      0,
+      0
+    ],
+    "Benchmark": "verify-only exit0/Trials=[]; no new timing",
+    "InitialDiagnosticsErrors": 2,
+    "CorrectedFiveFileDiagnosticsErrorsWarnings": [
+      0,
+      0
+    ],
+    "FailedDotNetEpochs": 0,
+    "Csc": {
+      "Total": 10,
+      "Success": 5,
+      "IntentionalNegative": 5,
+      "Warnings": 0,
+      "PinnedReferences": 167
+    },
+    "Generator": {
+      "SuccessfulEmitRunRows": 18,
+      "ExpectedCPOldCoreFailRows": 6,
+      "ParentCompiledGeneratedDlls": 6,
+      "BinaryExecutions": 12,
+      "SameHintsAndWire": true,
+      "NewGeneratedBytesChangeAllProfiles": true
+    },
+    "ExternalProcessRuns": 21,
+    "CandidateDtd": 1440,
+    "Corpus": "complete 939-name/7755-stream bytes unchanged; original114/E13/profile/1086NotAssessed preserved"
+  },
+  "EvidenceBoundary": "Independent source/stored consistency reviews, not witnessed chronology/authentication/execution or full-repository audit. Hashes/CRC/ZIPs cover stored selected bytes under trusted stable filesystem assumptions. Raw ignored artifacts remain local; no remote-source-availability, push, body edit, closure, workflow, package, deployment or spending.",
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+      "Length": 4879,
+      "Sha256": "140c2dfcfd286c5322d38393c2fa66331133c2bdaf4ee4974f97202a06b44290"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs",
+      "Length": 3160,
+      "Sha256": "6e198c1cf56d1051c0f1534515be20e5e37b9bd73f39c9bb71497a85e42aaebe"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+      "Length": 32646,
+      "Sha256": "93d121f24578ab891fe81ad6631edbacf6130a123e3e15e063f82b2e2727f352"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/MemberOrderTests.cs",
+      "Length": 14356,
+      "Sha256": "cb8728751a1a005fa6b8e485c8f768a4dc08da43ea535718b66897cd5083972f"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Length": 129770,
+      "Sha256": "95430ec991ce98aeecc5810d6d293b48f690fc63f48177137deb6f988f861039"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 8767,
+      "Sha256": "1be3d7dbd509090919294b79b04a99621da6d38f272cdce5efef1b28f1ade5bc"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 79250,
+      "Sha256": "819716996bd5398204f12d96e3a3de71a2ec4da93a611ad1c8f8f70c984b9c09"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 211336,
+      "Sha256": "270cdc86e2f90e90b324f36e6a94d76228a7d9519c87f981e7870d6e4814f6e5"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/member-order-affected-tests.log",
+      "Length": 1442,
+      "Sha256": "8d2f6cbacfff300d2d7b28b954168c23e537de8c85fca694df4de53bcc6a6382"
+    },
+    {
+      "Path": "artifacts/member-order-api-consumer.cs",
+      "Length": 1023,
+      "Sha256": "82292c923d5f8e7de23f422aeca3f489f58d613cbc1e3cb49083bc443b122449"
+    },
+    {
+      "Path": "artifacts/member-order-archive-manifest.json",
+      "Length": 38804,
+      "Sha256": "0fbd25e81e44a776f83c17448e1fef43d6733991851a94aed14d27759326d175"
+    },
+    {
+      "Path": "artifacts/member-order-baseline.json",
+      "Length": 8391,
+      "Sha256": "c69d2682f2fa9852d262e3df1552301c1fdb34e7f700b48de09681e2e5f01bc7"
+    },
+    {
+      "Path": "artifacts/member-order-baseline.zip",
+      "Length": 31048,
+      "Sha256": "9cfe74021a3492a909c0f1f59484139a1eac7d71c9fdb9cb7f2fa00ad6daef6e"
+    },
+    {
+      "Path": "artifacts/member-order-benchmark-verify-exit.json",
+      "Length": 244,
+      "Sha256": "9329b570f268384aec0a8ce906385bc1d83fcb29f4c197a45556d939b295b9d5"
+    },
+    {
+      "Path": "artifacts/member-order-benchmark-verify.json",
+      "Length": 5662,
+      "Sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "Path": "artifacts/member-order-binary-consumer.cs",
+      "Length": 5880,
+      "Sha256": "25c16b18385be67fdf41a296c33a94bc061e73f953bc0525ac5d5bab69b1fc04"
+    },
+    {
+      "Path": "artifacts/member-order-build-exit.json",
+      "Length": 163,
+      "Sha256": "303a2283e78837c40425c1ae74e66a5985f8290a23845b320838ac5636cf1994"
+    },
+    {
+      "Path": "artifacts/member-order-build.log",
+      "Length": 1221,
+      "Sha256": "213a5c9a920b6a3c2f6f4c1fe18bb7c6a83330a53069bd181cc14e7a6a9125e8"
+    },
+    {
+      "Path": "artifacts/member-order-comparison.json",
+      "Length": 2198,
+      "Sha256": "00a0e65ea77c7aaf01ddbb3f1cc57bb8831ac02f60d0039e9b596b260a5ed5e0"
+    },
+    {
+      "Path": "artifacts/member-order-compiler-checks.py",
+      "Length": 8246,
+      "Sha256": "4dbc1e62659f0f0375c029802eb0ef3788c0474c51d7858ddcda7c33726cb60e"
+    },
+    {
+      "Path": "artifacts/member-order-corrected-ide-diagnostics.json",
+      "Length": 24284,
+      "Sha256": "7433654c3cce049423db2086280890fa92f3c1645cb7642a0afee67fbe34093a"
+    },
+    {
+      "Path": "artifacts/member-order-final-tests.log",
+      "Length": 1440,
+      "Sha256": "ff5fae798ae5bd542c95bf7efb2881ee33efa1b14efada25056566712246b90e"
+    },
+    {
+      "Path": "artifacts/member-order-focused-exit.json",
+      "Length": 1109,
+      "Sha256": "e1521ea92e834150e6b37eaf32b69e241129c3db506e5b8c98a275c23f7836c3"
+    },
+    {
+      "Path": "artifacts/member-order-full-exit.json",
+      "Length": 1827,
+      "Sha256": "dffc827e70d976b53c12214953be79a4c4f856a22e0c9fb02db7fd6ad290a8ab"
+    },
+    {
+      "Path": "artifacts/member-order-gate-source.json",
+      "Length": 992,
+      "Sha256": "45fde4b01d3d57eb9057bdcabc1bf4cf9c204e36d0e089a3c02f6cb37a124339"
+    },
+    {
+      "Path": "artifacts/member-order-gate-source.zip",
+      "Length": 36039,
+      "Sha256": "d1d6bf281ecb9ba4f8596f3bcec2cb46ccfcb2a4ebc1ed6e54412082ed75fcb4"
+    },
+    {
+      "Path": "artifacts/member-order-generator-consumer.cs",
+      "Length": 4473,
+      "Sha256": "3c4e21816b65f376ffc9b8ad74f2953357af009972256b37178870530260ac0f"
+    },
+    {
+      "Path": "artifacts/member-order-generator-fragment.txt",
+      "Length": 6522,
+      "Sha256": "bdd5ef4a867af7767017036573b189d790d85d0fda3512838990867fd48f35ac"
+    },
+    {
+      "Path": "artifacts/member-order-helper-failures.json",
+      "Length": 639,
+      "Sha256": "39102a7f13238b868236f17f2e4c2c8be0c3ca659826860414050f81b39b1e98"
+    },
+    {
+      "Path": "artifacts/member-order-ide-diagnostics.json",
+      "Length": 24376,
+      "Sha256": "d2ac8542b61ba4e8552f3575ff9f2783bf7e2dd97b39ab2cb6e1e6e41707e47b"
+    },
+    {
+      "Path": "artifacts/member-order-mapper-refresh.json",
+      "Length": 2358430,
+      "Sha256": "6e8e239a9ba64412d07723fb33e3f1b1a637c91499771110cfdeca8c06abd033"
+    },
+    {
+      "Path": "artifacts/member-order-parent-core.dll",
+      "Length": 49664,
+      "Sha256": "4c9d377539bb72bcf1a171d4e2b720d8856dccbe08dcb0ac778bb072d093926e"
+    },
+    {
+      "Path": "artifacts/member-order-parent-generator.dll",
+      "Length": 46080,
+      "Sha256": "4b5fffb9a4a5f5cff1d2143a8d41f61c9f941f698c5ff5badd4013d246165147"
+    },
+    {
+      "Path": "artifacts/member-order-refpack-output.zip",
+      "Length": 47022307,
+      "Sha256": "a6fd28d7a23e97e9157fe4c8b11e8e9165898b5a719e7a24378a995a2a630d9b"
+    },
+    {
+      "Path": "artifacts/member-order-refpack-result.json",
+      "Length": 72418,
+      "Sha256": "f430b1ed8349bdb6d8d55b0072f7e817be58b7b92d67aecba0fae5e782c11959"
+    },
+    {
+      "Path": "artifacts/member-order-semantic-usages.json",
+      "Length": 16380,
+      "Sha256": "fefdd6b43bb70a9463121ab2e1fdd71076185f8c1e63679986faff8b849bcab0"
+    },
+    {
+      "Path": "artifacts/member-order-unexecuted-source.json",
+      "Length": 1179,
+      "Sha256": "2be6dc4d704a57526e9b2344363fd4aad7e76c2c146576f8529c24454a83a076"
+    },
+    {
+      "Path": "artifacts/member-order-unexecuted-source.zip",
+      "Length": 36035,
+      "Sha256": "dd06130daeaecbb5931335b590e2e334abf7c4530652cfcdf7c825be0c5d92f8"
+    },
+    {
+      "Path": "artifacts/loop19-issue-observation.json",
+      "Length": 2364981,
+      "Sha256": "c83c8899c4c5458da9d7b107b33bad32e6aae8abcee1cbbd38e4756d4ffac491"
+    },
+    {
+      "Path": "artifacts/test-results/member-order-affected.trx",
+      "Length": 947728,
+      "Sha256": "c287a83d8ad1756b1ce17420d53f52dd8a0ca184a132a15baa3405919aa950ac"
+    },
+    {
+      "Path": "artifacts/test-results/member-order-final.trx",
+      "Length": 3872331,
+      "Sha256": "43aaa6132ac6fc35855460141275962610c7ae560e68c433e48d245308c65b52"
+    }
+  ],
+  "ArchiveCount": 4,
+  "ArchiveMembers": 165
+}
