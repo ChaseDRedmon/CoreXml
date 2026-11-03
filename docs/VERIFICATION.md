@@ -3,6 +3,55 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 57 WIP: case-insensitive ordinary-member binding (#6, A4-O22/O024)
+
+**Blocked and unverified after the fixture correction; not a delivered feature.**
+Parent is local `41cb94d466696ab85109355ab4112d2306401c18`; checkpoints 53–56 remain
+unpushed. Actual independent design and production/API/security/concurrency source reviews cleared
+the bounded runtime-only change in two production files. Ordinary-object member local names use
+OrdinalIgnoreCase when enabled; namespace URIs and member kinds remain exact. The selected local
+map rejects folded contract collisions before this object's factory/read hooks, not before resolver,
+document, enclosing or prior sibling effects. False reuses the original map. Root/parser/structural
+names and writes stay unchanged. There are eight runtime settings in this WIP, still seven generated
+settings; no generator, metadata-owner or persistent-cache migration.
+
+- The unexecuted worker fixture and its inaccurate inventory/weak expectations were retained.
+  Coordinator rewrote the new fixture; actual source review counted **38 cases: nine Facts and
+  29 rows across seven Theories**. The external 14-read-route matrix was source-reviewed, not run.
+  Initial scoped diagnostics on the two production files/new fixture/helper had zero errors/warnings.
+- Actual first execution: SDK **10.0.300** info succeeded; **two Python checks passed**; focused
+  Release tests produced **1,082 cases: 1,081 passed, one failed, zero skipped**. All **38 new cases
+  passed**. The sole failure was the existing exhaustive default-options test: eight actual mutation
+  delegates versus nine writable properties. All 1,044 parent focused IDs were retained. This is a
+  failed gate, not acceptance; no full suite or separate solution build followed.
+- Only one real mutation, `options.PropertyNameCaseInsensitive = true`, was added to that existing
+  list. Its exhaustive reflection-count assertion, rejection loop, prior mutations and test identity
+  are unchanged. Actual narrow fixture/admission review cleared that extension, not its execution.
+  **57 of 58 parent test-source files are byte-identical**; removing that single added mutation
+  restores the remaining file exactly. There are now 59 source files. Preserving all 2,780 parent
+  full-suite IDs remains a required, **unexecuted** gate.
+- Fresh diagnostics after the correction stopped further .NET execution: existing generated
+  `TestContext.Default` references at lines 51/75/93/94 report four **CS0117**; options-constructor
+  references at lines 125/127 report two **CS1729** in `DefaultOptionsTests.cs`. Semantic navigation
+  selects the repository's registered partial context, not an Xunit name collision. Opening the file
+  and rechecking left the errors. Earlier compilation of these unchanged references is not a
+  post-correction pass and does not override the required diagnostic gate.
+- Opening this repository's `System.Text.Xml.slnx` in Passenger timed out after two minutes waiting
+  for human approval to replace the parent Libraries workspace. The workspace did not switch.
+  The exact IDE/SDK/source-generation cause is unestablished. No repeated approval request, bypass,
+  stub, suppression, reflected replacement, weakened assertion or further .NET command followed.
+  An actual independent blocker triage supports **WIP only**, not feature/delivery clearance.
+- Unblock: approve the scoped IDE workspace, resolve generated-context analysis, inspect fresh
+  selected diagnostics with zero errors/warnings, then run corrected focused/full tests, the separate
+  Release solution build, external compiler/runtime/generated-output/API checks, existing package
+  profile and benchmark verify-only. **None of those post-correction gates has run.**
+  Latest accepted full/build/external/package evidence remains checkpoint 56, not this WIP.
+- The failed run, original/default-guard source epochs, actual baseline DLLs and diagnostics remain
+  local. [Blocked summary](evidence/case-insensitive-member-blocked-summary.json).
+  Late A26 handoff/index were read; linked H/P/G/D cohorts were not newly reviewed. All prior
+  parser/E13, native conformance, 1,086 NotAssessed declarations, owner/generic-query/async/host/AOT
+  holds remain. Local WIP retention is not a push, publication, closure or whole-goal completion.
+
 ## Checkpoint 56: Try definition query (#6, A4-O37/O045)
 
 - Parent is local `dcc3247cf59fb3403bb659dd5a9b1b7bc735bb45`. Checkpoints 53–55 remain
