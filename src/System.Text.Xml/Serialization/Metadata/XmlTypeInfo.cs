@@ -105,6 +105,25 @@ public class XmlTypeInfo
         OnDeserializing = onDeserializing; OnDeserialized = onDeserialized;
     }
 
+    /// <summary>Constructs an ordinary-class definition with an optional object-binding unmapped-member override.</summary>
+    public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
+        string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
+        Action<object>? onDeserializing, Action<object>? onDeserialized, XmlUnmappedMemberHandling? unmappedMemberHandling)
+        : this(type, rootName, createObject, properties, namespaceUri, onSerializing, onSerialized, onDeserializing, onDeserialized)
+    {
+        if (unmappedMemberHandling is { } handling)
+        {
+            if (!Enum.IsDefined(handling)) throw new ArgumentOutOfRangeException(nameof(unmappedMemberHandling));
+            if (!type.IsClass || Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))
+                throw new NotSupportedException("Unmapped-member handling requires a non-scalar, non-enumerable class contract.");
+        }
+        UnmappedMemberHandling = unmappedMemberHandling;
+    }
+
+    /// <summary>Overrides options for unknown attributes/elements during ordinary object binding; null inherits options.</summary>
+    /// <remarks>Nil, scalar, collection and structural hosts retain options policy. Does not cascade to other contracts.</remarks>
+    public XmlUnmappedMemberHandling? UnmappedMemberHandling { get; }
+
     /// <summary>Runs before ordinary object member getters, after contract compatibility checks.</summary>
     public Action<object>? OnSerializing { get; }
     /// <summary>Runs after successful object content, not after host close, flush or document completion.</summary>
@@ -131,4 +150,10 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized) { }
+
+    public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
+        Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized,
+        XmlUnmappedMemberHandling? unmappedMemberHandling)
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
+            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling) { }
 }
