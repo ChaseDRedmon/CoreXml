@@ -427,6 +427,48 @@ on both actual assemblies; seven invalid categories x4legacy operations change p
 observations are not all-source/ABI/package/other-host/trim/AOT proof; this adds no async/token/adapter or
 callback support. Latest A16-K/K2/I remain source/architecture coordination, not implementation admission.
 
+## Property-only output ordering (#6 / #3, A8-P047/P048)
+
+```csharp
+[XmlPropertyOrder(-10)]
+public string First { get; set; } = "";
+```
+
+XmlPropertyOrderAttribute has one int constructor and getter-only Order. All signed values are valid;
+omitted order is0. PROPERTY-only usage is intentional: fields and mutable metadata Order (A7-P111)
+remain deferred, not accepted-but-ignored. Existing reflection and generator admission rules still apply.
+
+Resolvers stably sort their admitted property definitions ascending by order. Equal keys retain that
+definition's existing enumeration order. This is a sequence in owned immutable metadata, not an owner-
+dependent setting or an engine scan of CLR annotations. Explicit manual/replacement definitions retain
+their own sequence; converter paths stay opaque. No member-metadata constructor or serializer API change.
+
+The existing writer always writes attributes before content, regardless of numeric order. Within each
+phase the sorted sequence controls wire/getter order; ordinary getters execute once. Opted-in order can
+change which getter/required failure happens first. Cross-member validation errors on annotated invalid
+contracts may also change precedence. No rollback, input-order enforcement, XSD sequence, canonical XML
+or signature stability. Any-order expanded-name reads, security/quotas/required/nil rules stay in place.
+
+Effective inherited order uses the existing lookup: nearest override annotation wins INCLUDING0, then
+base fallback. Hidden new properties and implemented interfaces do not import markers. This does not
+redesign older hidden/indexer admission differences between reflection/Roslyn. Sort only emitted members:
+transitive model discovery, metadata-property names and reserved-member/validation behavior stay intact.
+
+Checkpoint46 / [evidence](evidence/property-order-summary.json): FIRST419focused/2400full UNFILTERED
+passes, separate Release build0warnings/errors and benchmark verify-only0/Trials=[];30newcases,
+all2370parentIDs retained/0retired. Both generated source orders, two contexts/three actual owners,
+phase/getter traces, manual authority, inherited0 and reached Graph child contracts checked. Review
+caught missing Graph wire coverage and loose-consumer default-value false positives BEFORE those
+executions; unexecuted inputs retained. Five fresh file diagnostics0errors/warnings before first .NET.
+
+Pinned167ref/FrameworkList evidence:15externalcsc compiles (4success/11intentionalnegatives/0warnings),
+parent-compiled28route consumer on both real Core assemblies. Separate12generator emit/run rows use
+currentCore with prior/current generator DLLs: four plain/zero source/hint/wire comparisons byte-equal;
+two ordered outputs change C,B,A to B,A,C without model-discovery reorder. These finite checks and ALC
+unload requests are not full ABI/package/host/trim/AOT/unload proof or fresh performance evidence.
+Full corpus/114/E13/profile/1086NotAssessed unchanged. A17-H/K/index are architecture-only coordination;
+async body-binding/owner/outcome/lease/registration/host/RDG and earlier HOLDs remain separate.
+
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 
 The independently reviewed optional hook is an XML-specific **factory method**, not upstream's

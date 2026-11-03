@@ -16,6 +16,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Text = "System.Text.Xml.Serialization.XmlTextAttribute";
     private const string Ignore = "System.Text.Xml.Serialization.XmlIgnoreAttribute";
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
+    private const string PropertyOrder = "System.Text.Xml.Serialization.XmlPropertyOrderAttribute";
     private static readonly DiagnosticDescriptor InvalidContext = new("STXG001", "Invalid XML serializer context", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("STXG003", "Invalid generated XML metadata member", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
@@ -404,9 +405,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
-        foreach (var p in Properties(model))
+        foreach (var p in Properties(model).Where(p => GetKind(p) is not null)
+            .OrderBy(p => Find(p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0))
         {
-            var kind = GetKind(p); if (kind is null) continue;
+            var kind = GetKind(p)!;
             var name = GetMemberName(p); var nsValue = GetNamespace(p);
             var pt = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var castType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(

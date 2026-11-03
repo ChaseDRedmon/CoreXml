@@ -18,7 +18,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute))))
                 throw new NotSupportedException("C# required members need constructor/required-contract support (not yet implemented).");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
-        var properties = new List<XmlPropertyInfo>();
+        var properties = new List<(XmlPropertyInfo Property, int Order)>();
         foreach (var p in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
         {
             if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0) continue;
@@ -32,13 +32,13 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
             if (p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
                 throw new NotSupportedException($"Init-only property '{p.Name}' needs constructor binding (not yet supported).");
-            properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
+            properties.Add((new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
                 p.GetValue, p.SetMethod?.IsPublic == true ? p.SetValue : null,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
-                element?.Namespace ?? attribute?.Namespace ?? "", required));
+                element?.Namespace ?? attribute?.Namespace ?? "", required), p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0));
         }
         var constructor = type.GetConstructor(Type.EmptyTypes);
         return new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
-            constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "");
+            constructor is null ? null : () => constructor.Invoke(null), properties.OrderBy(p => p.Order).Select(p => p.Property), root?.Namespace ?? "");
     }
 }
