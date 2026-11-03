@@ -8,6 +8,26 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     /// <remarks>Property and get_ accessor names must not match existing or reserved context members;
     /// method signatures are not considered. Invalid names or conflicts produce generator diagnostics.</remarks>
     public string? TypeInfoPropertyName { get; set; }
+    /// <summary>Default inherits this class's mode; Metadata supplies contracts for both reading and writing.</summary>
+    public XmlSourceGenerationMode GenerationMode { get; set; }
+}
+
+/// <summary>Compile-time generation requests. Default currently emits metadata; no optimized writer is implemented.</summary>
+[Flags]
+public enum XmlSourceGenerationMode
+{
+    Default = 0,
+    Metadata = 1,
+    /// <summary>Reserved optimized-writing request; the generator currently reports STXG004 for this bit.</summary>
+    Serialization = 2
+}
+
+/// <summary>Controls registrations on this class; does not register types or create an empty context.</summary>
+/// <remarks>Only mode selection is supported. Runtime generated defaults/settings are not implemented.</remarks>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class XmlSourceGenerationOptionsAttribute : Attribute
+{
+    public XmlSourceGenerationMode GenerationMode { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

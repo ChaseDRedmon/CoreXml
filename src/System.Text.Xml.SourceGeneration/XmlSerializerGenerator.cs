@@ -9,6 +9,7 @@ namespace System.Text.Xml.SourceGeneration;
 public sealed class XmlSerializerGenerator : IIncrementalGenerator
 {
     private const string Serializable = "System.Text.Xml.Serialization.XmlSerializableAttribute";
+    private const string GenerationOptions = "System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute";
     private const string Root = "System.Text.Xml.Serialization.XmlRootAttribute";
     private const string Element = "System.Text.Xml.Serialization.XmlElementAttribute";
     private const string Attribute = "System.Text.Xml.Serialization.XmlAttributeAttribute";
@@ -18,6 +19,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor InvalidContext = new("STXG001", "Invalid XML serializer context", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("STXG003", "Invalid generated XML metadata member", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor InvalidGenerationMode = new("STXG004", "Invalid XML generation mode", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -33,8 +35,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         foreach (INamedTypeSymbol type in candidates.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
         {
-            var registrations = type.GetAttributes().Where(a => a.AttributeClass?.ToDisplayString() == Serializable).ToArray();
-            if (registrations.Length == 0) continue;
+            var attributes = type.GetAttributes();
+            var registrations = attributes.Where(a => a.AttributeClass?.ToDisplayString() == Serializable).ToArray();
+            var modes = GenerationModes(attributes.Where(a => a.AttributeClass?.ToDisplayString() == GenerationOptions).ToArray(), registrations, context);
+            if (modes is null || registrations.Length == 0) continue;
             if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
                 type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
                 !HasBase(type, "System.Text.Xml.Serialization.XmlSerializerContext") || type.IsAbstract ||
@@ -53,15 +57,28 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     $"'{type}' Default requires a zero-parameter constructor that satisfies required members and is not marked Obsolete(error: true)."));
                 continue;
             }
-            var models = new List<INamedTypeSymbol>();
+            var roots = new List<INamedTypeSymbol>();
+            var requests = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
             var invalid = false;
-            foreach (var registration in registrations)
-                if (registration.ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol model) AddModel(model, models);
+            for (int i = 0; i < registrations.Length; i++)
+                if (registrations[i].ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol model)
+                {
+                    if (requests.TryGetValue(model, out int previous) && previous != modes[i])
+                    {
+                        ReportModeError(registrations[i], context, $"Type '{model}' has conflicting effective generation modes. Use the same mode for duplicate registrations.");
+                        invalid = true;
+                    }
+                    requests[model] = modes[i];
+                    roots.Add(model);
+                }
                 else
                 {
                     context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(), "XmlSerializable requires a supported model type."));
                     invalid = true;
                 }
+            if (invalid) continue;
+            var models = new List<INamedTypeSymbol>();
+            foreach (var model in roots) AddModel(model, models);
             var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var model in models)
                 if (!Validate(model, context, validated)) invalid = true;
@@ -72,6 +89,42 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
         }
     }
+
+    private static int[]? GenerationModes(AttributeData[] settings, AttributeData[] registrations, SourceProductionContext context)
+    {
+        bool invalid = false;
+        int inherited = 0;
+        for (int i = 0; i < settings.Length; i++)
+        {
+            int mode = ReadMode(settings[i]);
+            if (i == 0) inherited = mode;
+            else Error(settings[i], "Only one XmlSourceGenerationOptionsAttribute is permitted per class.");
+        }
+        var modes = new int[registrations.Length];
+        for (int i = 0; i < registrations.Length; i++)
+        {
+            int mode = ReadMode(registrations[i]);
+            modes[i] = mode == 0 ? inherited : mode;
+        }
+        return invalid ? null : modes;
+
+        int ReadMode(AttributeData attribute)
+        {
+            var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == "GenerationMode");
+            if (argument.Key is null) return 0;
+            if (argument.Value.Kind != TypedConstantKind.Error && argument.Value.Value is int mode && mode is 0 or 1) return mode;
+            Error(attribute, "GenerationMode must be Default or Metadata. Optimized Serialization and unknown modes are not supported.");
+            return 0;
+        }
+        void Error(AttributeData attribute, string message)
+        {
+            ReportModeError(attribute, context, message);
+            invalid = true;
+        }
+    }
+
+    private static void ReportModeError(AttributeData attribute, SourceProductionContext context, string message) =>
+        context.ReportDiagnostic(Diagnostic.Create(InvalidGenerationMode, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(), message));
 
     private static string[]? PropertyNames(INamedTypeSymbol type, List<INamedTypeSymbol> models, AttributeData[] registrations, SourceProductionContext context)
     {
