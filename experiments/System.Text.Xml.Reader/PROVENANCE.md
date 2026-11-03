@@ -246,7 +246,39 @@ permission, complete declaration-order/standalone policy or production integrati
 See [source/test/evidence](../../docs/evidence/unresolved-reference-summary.json) and
 [verification checkpoint23](../../docs/VERIFICATION.md) for checks.
 
-## Held internal-subset binding policy (local milestone23)
+## Current EntityValue policy: M23 A3-P context-aware deferral and restricted profile
+
+Mapper [A3-P](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580) supersedes
+the historical eager M21/M22/M23 missing-binding and PE-origin predicates together. General references
+bypassed in EntityValue are not looked up for those decisions at completed-model publication. The existing
+ordered known-unparsed check remains, including forward targets and losing declarations. Actual content,
+explicit-attribute and default lookups remain strict, preserve saved locations/occurrence diagnostics and
+share existing quotas/frames. This is neither empty replacement nor external-resource permission.
+
+ReadModel(bool stopAtEndBracket = false) now exposes nonvalidating declaration metadata without a standalone
+argument. Preloaded fragments do not establish document PE history or standalone acceptance. Candidate's
+whole-document boundary keeps the model local through closing DOCTYPE syntax, then raises the explicit
+UnsupportedDtdProfile for standalone=yes with any successfully admitted PE reference before Dtd/default/
+DocumentType publication. Empty, unrelated, nested or repeated PE admissions also exclude the profile.
+Earlier lexical/default/unparsed/source/encoding/quota/policy errors keep precedence. Prefix events before
+the exclusion are not acceptance. Full inclusion ancestry is not implemented; physical frame status cannot
+stand in for it. This is a conservative supported-profile restriction, not XML standalone validity support.
+
+The unchanged original valid114 accepts entity-supplied CDATA with literal &foo;. New native differential
+controls cover entity-supplied CDATA/comments/PIs for omitted/no/yes standalone; expanding raw, CharRef,
+relay, attribute/default, ordinal-name and temporal-default controls retain strictness. Full UNFILTERED
+1835 cases pass, with1798 prior IDs/37 added/0 retired; separate Release build0 warnings/errors.
+One stale forward/self-reference fixture assertion failed the first focused gate (486pass/1fail);
+original source/log/TRX remains, and only that obsolete phase assertion was corrected before487 focused
+passes. All historical XML/data/IDs remain, including eight M22 expectation migrations.
+
+All7755 Stream rows/fields equal M22, including unchanged E13 mismatch; no new unsupported corpus rows.
+All939 decoded-name facts remain, with an added Status field, not byte-identical reports. These checks
+are not unrestricted conformance, a normative §4.1-versus-bypass ruling, E13/standalone-provenance completion
+or production adoption. See [evidence](../../docs/evidence/entityvalue-context-deferral-summary.json),
+VERIFICATION.md checkpoint31. Historical policies and failures below are preserved, not current approval.
+
+## Historical held internal-subset binding policy (local milestone23)
 
 The M23 WIP predicate `standalone || !_hasParameterEntityReferences` extends publication-time missing
 raw-EntityValue binding rejection to internal subsets without admitted PE references. Only missing-target

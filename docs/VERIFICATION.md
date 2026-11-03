@@ -3,6 +3,56 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint31: context-aware EntityValue deferral and explicit candidate profile (#7, M23 A3-P)
+
+- Implements mapper [A3-P](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580)
+  from parent59abe265015123f5cb3ad7c91d442b037f97add8. The eager M21/M22/M23 raw missing/PE-origin
+  policies are superseded together, not accepted or adopted. This is a compatibility/profile decision under
+  unresolved §4.1 versus §4.4.7/§4.5 wording, not a normative W3C ruling or blanket Entity Declared waiver.
+- Three experimental behavior files only: InternalSubsetReader removes the internal standalone argument and
+  retains raw known-unparsed checks against final first bindings; actual content/explicit-attribute/default
+  scanners still reject missing references in their real context. No empty replacement, rescan, permissive
+  decoder, native retry, external-resource permission or production integration. Shared/preloaded-fragment
+  ReadModel is declaration metadata, not standalone or whole-document acceptance.
+- Candidate consumes complete closing DOCTYPE syntax, then rejects standalone=yes plus successfully admitted
+  PE references with UnsupportedDtdProfile at the saved DOCTYPE opener, before Dtd/default/DocumentType
+  publication. Empty/unrelated/nested/repeated PEs count; unused declarations/inert percent text do not.
+  Earlier syntax, source, encoding, quota, external, known-unparsed and actual-default failures retain their
+  paths. XML-declaration/whitespace prefix events before an error do not establish document acceptance.
+  Inclusion ancestry is NOT implemented; physical PE-frame status is not substituted for it.
+- Independent source/security review preceded fixture work. Bounded worker migrations were incomplete;
+  coordinator/static review corrected publication states, first bindings, locations, actual-reference records,
+  quotas and displaced assertions before execution. Preserved worker-review source separately. The new fixture
+  was rewritten to test entity-supplied (not merely body-literal) markup. Nine prior fixtures/harnesses change;
+  original XML/data/IDs remain, including all eight historical M22 expectation migrations and pinned valid114.
+- First focused gate: **486 passed/1 failed/0 skipped, exit1**. One old CandidateReaderTests forward/self-reference
+  row still expected the removed raw-missing exception; static reviews missed it. Retained actual 13-file
+  pre-gate ZIP, TRX, log and exit. Only that assertion block changed: original unbound replacement equality
+  and zero expansion charge now asserted; its bound counterpart, all XML/data/buffers/IDs remain. No parser
+  gate fix. Independent archive-relative correction review cleared the change before rerunning.
+- Corrected focused **487 passed**; full **UNFILTERED 1835 passed**, zero failed/skipped, exits0, corpus opt-in.
+  Separate Release solution build: **0 warnings/errors**, exit0; SDK10.0.300/runtime10.0.8. All1798 parent IDs
+  retained (M25 filtered1797 plus the known-red valid114 ID),37 added/0 retired;1440 Candidate/Dtd cases.
+  New37=35 context-deferral cases (1fact+34rows) plus2 policy cases. New fixture has732 candidate document
+  exercises,9 secured native-oracle loads and1 preloaded-fragment check; these are not extra xUnit cases.
+  Five file-scoped pre-gate IDE queries report no errors/warnings, not global IDE cleanliness.
+- Fresh **7755 Stream rows**: all input hashes/catalog types/expectations/IDs/buffers unchanged. Versus M25,
+  only6 row deltas: valid114 reject→accept at1/7/64; not-wf-sa-077 diagnostic-only at1/7/64. **Every row and
+  field matches M22**, with no new mismatches/accepted expected-reject cases. Per buffer1706matches/
+  1E13mismatch/11policy/867catalogskips; total5118/3/33/2601. No UnsupportedDtdProfile corpus rows occurred;
+  profile exclusion is fixture coverage, not corpus proof. Discovery remains accounting-only, not unrestricted
+  conformance. All939 decoded-name rows preserve every existing fact; added Status="accept" field means
+  raw reports are NOT byte-identical. Harnesses classify a future profile exclusion as actual not-run/status
+  unsupported, never a passing rejection or acceptance.
+- Before/after hashes match for13 gate inputs; endpoint observations are not continuous monitoring or
+  whole-repository execution attestation. Baseline ZIP has12 existing sources equal to parent; no historical
+  failed artifacts overwritten. Independent post-gate semantic/evidence review checked all TRXs, row fields,
+  eight M22 fixture inputs and source snapshots before accepting this bounded correction.
+- [Evidence](evidence/entityvalue-context-deferral-summary.json). Production remains native System.Xml;
+  E13/unread-PE semantics, inclusion provenance/unrestricted standalone-PE processing, full conformance and
+  adoption remain open. Production corpus CLI/unchanged-seed/API inventory/performance/package/trim/AOT/
+  hosted-CI gates were not renewed. No push, issue-body edit/closure, workflow, deployment or publication.
+
 ## Checkpoint30: ordered resolver-composition subtask (#6, M25)
 
 - Began while the M23 mapper decision was pending; latest #7 response A3-P now selects separately reviewed

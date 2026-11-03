@@ -8,6 +8,7 @@ namespace SystemTextXml.Tests;
 
 public sealed class DtdStandaloneMissingEntityValueTests
 {
+    // Historical method names retain case IDs; assertions follow A3-P deferral/profile policy.
     private const string Base = "not a URI []";
     private const string Comment = "<!--admitted-->";
     public static IEnumerable<object[]> MissingOwners()
@@ -32,13 +33,23 @@ public sealed class DtdStandaloneMissingEntityValueTests
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base)
                 : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType); Assert.True(reader.Standalone);
-            var error = Assert.Throws<ParserFailure>(() => reader.Read());
-            AssertMissing(error, "missing", Location(xml, "&missing;")); Assert.Null(reader.Dtd);
+            if (history == "none")
+            {
+                while (reader.Read()) { }
+                Assert.NotNull(reader.Dtd); Assert.Equal(duplicate ? "kept" : "prefix\n&missing;", reader.Dtd.Entities[("owner", parameter)].Text);
+            }
+            else
+            {
+                var error = Assert.Throws<ParserFailure>(() => reader.Read());
+                Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
+                Assert.Equal(Location(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
+            }
             Assert.Equal(history == "none" ? 0 : Comment.Length, reader.Input.Budget.EntityCharacters);
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             if (bytes && chunk > 1) Assert.Contains(stream.Sizes, size => size > 1);
+            Assert.Equal(history == "none" ? ReadState.EndOfFile : ReadState.Error, reader.ReadState);
+            if (history != "none") Assert.Equal(0, reader.Input.EntityDepth);
             var location = reader.Input.Location; long budget = reader.Input.Budget.DocumentCharacters;
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
             for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
             Assert.True(reader.Standalone); Assert.Equal(ReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location);
             Assert.Equal(budget, reader.Input.Budget.DocumentCharacters); Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
@@ -57,18 +68,10 @@ public sealed class DtdStandaloneMissingEntityValueTests
             string xml = "<?xml version='1.0'" + (standalone is null ? "" : " standalone='no'") + "?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7) : new CandidateXmlReader(text, true, bufferSize: 7);
-            if (history == "none")
-            {
-                var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-                Assert.Contains("EntityValue references undeclared entity 'missing' in an internal subset without parameter entity references.", error.Message);
-                Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
-            }
-            else
-            {
-                while (reader.Read()) { }
-                Assert.Equal("&missing;", reader.Dtd!.Entities[("owner", false)].Text);
-                Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false))); Assert.True(reader.Dtd.HasParameterEntityReferences);
-            }
+            while (reader.Read()) { }
+            Assert.Equal("&missing;", reader.Dtd!.Entities[("owner", false)].Text);
+            Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false)));
+            Assert.Equal(history != "none", reader.Dtd.HasParameterEntityReferences);
             Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone);
         }
     }
@@ -81,13 +84,13 @@ public sealed class DtdStandaloneMissingEntityValueTests
         using var source = new RecordingReader(subset + (bracket ? "]unread" : ""), 1);
         using var input = new ParserInput(source, documentLimit: subset.Length + Comment.Length + (bracket ? 1 : 0), entityLimit: Comment.Length, bufferSize: 1, baseUri: Base);
         var lexer = new InternalSubsetReader(input); DtdModel? model = null;
-        var error = Assert.Throws<ParserFailure>(() => model = lexer.ReadModel(stopAtEndBracket: bracket, standalone: true));
-        Assert.Null(model); AssertMissing(error, "missing", Location(subset, "&missing;")); Assert.Equal(0, input.EntityDepth);
+        model = lexer.ReadModel(stopAtEndBracket: bracket);
+        Assert.NotNull(model); Assert.Equal("&missing;", model.Entities[("owner", false)].Text); Assert.Equal(0, input.EntityDepth);
         Assert.Equal(subset.Length + (bracket ? 1 : 0), source.Supplied);
         Assert.Equal(subset.Length + Comment.Length + (bracket ? 1 : 0), input.Budget.DocumentCharacters); Assert.Equal(Comment.Length, input.Budget.EntityCharacters);
         int calls = source.Requests.Count; var cursor = input.Location; long budget = input.Budget.DocumentCharacters;
-        Assert.NotEqual(error.Location, cursor); Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(-1, input.Read());
-        Assert.Throws<InvalidOperationException>(() => lexer.ReadModel(standalone: true)); input.Dispose();
+        Assert.Equal(bracket ? ParserInputState.Active : ParserInputState.EndOfInput, input.State); Assert.Equal(bracket ? ']' : -1, input.Peek());
+        Assert.Throws<InvalidOperationException>(() => lexer.ReadModel()); input.Dispose();
         Assert.Equal(cursor, input.Location); Assert.Equal(budget, input.Budget.DocumentCharacters); Assert.Equal(calls, source.Requests.Count); Assert.False(source.IsDisposed);
     }
 
@@ -95,9 +98,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
     public void ReadAll_default_context_rejects_missing_targets_without_PE_references()
     {
         using var input = new ParserInput(new StringReader("<!ENTITY owner '&missing;'>"), bufferSize: 1);
-        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
-        Assert.Contains("EntityValue references undeclared entity 'missing' in an internal subset without parameter entity references.", error.Message);
-        Assert.Null(error.UnresolvedReference); Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(-1, input.Read());
+        var model = new InternalSubsetReader(input).ReadAll();
+        Assert.Equal("&missing;", model[("owner", false)].Text);
     }
 
     [Theory]
@@ -106,7 +108,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     {
         string subset = "<!ENTITY owner '&" + name + ";'>";
         using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length, bufferSize: 1);
-        var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+        var model = new InternalSubsetReader(input).ReadModel();
         Assert.Single(model.Entities); Assert.False(model.Entities.ContainsKey((name, false))); Assert.Equal("&" + name + ";", model.Entities[("owner", false)].Text);
         Assert.Equal(0, input.Budget.EntityCharacters);
     }
@@ -119,7 +121,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         {
             string replacement = (duplicate ? "<!ENTITY " + (parameter ? "% " : "") + "owner 'kept'>" : "") + "<!ENTITY " + (parameter ? "% " : "") + "owner '&missing;'>";
             using var input = new ParserInput(new StringReader(Pe(replacement)), entityLimit: replacement.Length, bufferSize: 1);
-            var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+            var model = new InternalSubsetReader(input).ReadModel();
             Assert.Equal(duplicate ? "kept" : "&missing;", model.Entities[("owner", parameter)].Text);
             Assert.True(model.Entities[("owner", parameter)].Origin!.Value.IsFromParameterEntity); Assert.True(model.HasParameterEntityReferences);
             Assert.False(model.Entities.ContainsKey(("missing", false))); Assert.Equal(replacement.Length, input.Budget.EntityCharacters);
@@ -131,7 +133,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     public void CharRef_produced_ampersands_are_not_rescanned(string literal)
     {
         using var input = new ParserInput(new StringReader("<!ENTITY owner '" + literal + "'>"), bufferSize: 1);
-        var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+        var model = new InternalSubsetReader(input).ReadModel();
         Assert.Equal("&missing;", model.Entities[("owner", false)].Text); Assert.Single(model.Entities);
     }
 
@@ -147,7 +149,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             _ => "<!ENTITY external SYSTEM '&missing;'><!NOTATION n SYSTEM '&missing;'>"
         };
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
-        var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+        var model = new InternalSubsetReader(input).ReadModel();
         Assert.False(model.Entities.ContainsKey(("owner", false))); Assert.False(model.Entities.ContainsKey(("missing", false)));
         if (kind == "unused-pe") Assert.Equal("<!ENTITY owner '&missing;'>", model.Entities[("p", true)].Text);
         if (kind == "identifiers") { Assert.Equal("&missing;", model.Entities[("external", false)].SystemId); Assert.Equal("&missing;", model.Notations["n"].SystemId); }
@@ -164,7 +166,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
             string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 1, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: 1, baseUri: Base);
-            Assert.True(reader.Read()); AssertMissing(Assert.Throws<ParserFailure>(() => reader.Read()), missing, Location(xml, "&" + missing + ";"));
+            Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal("é&" + missing + ";", reader.Dtd!.Entities[("owner", false)].Text);
         }
     }
 
@@ -176,11 +179,10 @@ public sealed class DtdStandaloneMissingEntityValueTests
         string subset = "<!ENTITY owner '" + (missingFirst ? "&missing;&target;" : "&target;&missing;") + "'>" +
             (unparsed ? "<!ENTITY target SYSTEM 'urn:unused' NDATA n>" : Pe("<!ENTITY target 'known'>"));
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
-        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel(standalone: true));
-        if (missingFirst) AssertMissing(error, "missing", Location(subset, "&missing;"));
-        else
+        if (!unparsed) { var model = new InternalSubsetReader(input).ReadModel(); Assert.Equal(missingFirst ? "&missing;&target;" : "&target;&missing;", model.Entities[("owner", false)].Text); return; }
+        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         {
-            Assert.Contains(unparsed ? "EntityValue cannot reference unparsed entity 'target'." : "Standalone EntityValue cannot reference entity 'target' declared in a parameter entity.", error.Message);
+            Assert.Contains("EntityValue cannot reference unparsed entity 'target'.", error.Message);
             Assert.Equal(Location(subset, "&target;"), error.Location); Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
         }
     }
@@ -192,7 +194,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         string subset = "<!ENTITY owner '&missing;'>" + (kind == "depth" ? Pe(Pe(Comment, "inner"), "outer") : Pe(Comment));
         using var input = new ParserInput(new StringReader(subset), documentLimit: kind == "document" ? subset.Length + Comment.Length - 1 : 10_000,
             entityLimit: kind == "entity" ? Comment.Length - 1 : 10_000, entityDepthLimit: kind == "depth" ? 1 : 64, bufferSize: 1);
-        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel(standalone: true));
+        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         Assert.Equal(kind == "document" ? ParserErrorCode.DocumentLimit : kind == "entity" ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit, error.Code);
         Assert.Null(error.UnresolvedReference); Assert.Equal(0, input.EntityDepth);
     }
@@ -202,12 +204,12 @@ public sealed class DtdStandaloneMissingEntityValueTests
     {
         string subset = "<!ENTITY owner '&missing;'>" + Pe(Comment);
         var sentinel = new IOException("EOF source failure"); using var source = new FailingEofReader(subset, sentinel); using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Same(sentinel, Assert.Throws<IOException>(() => new InternalSubsetReader(input).ReadModel(standalone: true)));
+        Assert.Same(sentinel, Assert.Throws<IOException>(() => new InternalSubsetReader(input).ReadModel()));
         Assert.Equal(ParserInputState.Error, input.State); int calls = source.Calls; Assert.Equal(-1, input.Read()); input.Dispose(); Assert.Equal(calls, source.Calls); Assert.False(source.IsDisposed);
         using var callbackSource = new RecordingReader(subset, 1); using var callbackInput = new ParserInput(callbackSource, bufferSize: 1);
         ParserFailure? observed = null; int callbacks = 0;
         var lexer = new InternalSubsetReader(callbackInput, (_, _) => { callbacks++; try { callbackInput.Read(); } catch (ParserFailure error) { observed = error; } });
-        var failure = Assert.Throws<ParserFailure>(() => lexer.ReadModel(standalone: true));
+        var failure = Assert.Throws<ParserFailure>(() => lexer.ReadModel());
         Assert.Equal(1, callbacks); Assert.NotNull(observed); Assert.Equal(ParserErrorCode.ReentrantOperation, observed.Code);
         Assert.Equal(ParserErrorCode.ReentrantOperation, failure.Code); Assert.Null(failure.UnresolvedReference); Assert.Equal(ParserInputState.Error, callbackInput.State);
         calls = callbackSource.Requests.Count; Assert.Equal(-1, callbackInput.Read()); callbackInput.Dispose(); Assert.Equal(calls, callbackSource.Requests.Count); Assert.False(callbackSource.IsDisposed);
@@ -227,8 +229,24 @@ public sealed class DtdStandaloneMissingEntityValueTests
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base)
                 : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            if (pe)
+            {
+                var profile = Assert.Throws<ParserFailure>(() => reader.Read());
+                Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, profile.Code); Assert.Null(profile.UnresolvedReference); Assert.Null(reader.Dtd);
+                Assert.Equal(Location(xml, "<!DOCTYPE"), profile.Location);
+                Assert.Equal(profile.Location.Line, profile.LineNumber); Assert.Equal(profile.Location.Column, profile.LinePosition);
+                Assert.Equal(Comment.Length, reader.Input.Budget.EntityCharacters);
+                var profileCursor = reader.Input.Location; long profileBudget = reader.Input.Budget.DocumentCharacters;
+                Assert.Equal(Location(xml, context == "Content" ? "<r>" : "<r a"), profileCursor);
+                int profileCalls = bytes ? stream.Calls : text.Requests.Count;
+                Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+                for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
+                Assert.Equal(ReadState.Closed, reader.ReadState); Assert.Equal(profileCursor, reader.Input.Location);
+                Assert.Equal(profileBudget, reader.Input.Budget.DocumentCharacters); Assert.Equal(profileCalls, bytes ? stream.Calls : text.Requests.Count);
+                Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed); continue;
+            }
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType); Assert.NotNull(reader.Dtd);
-            Assert.Equal(pe, reader.Dtd.HasParameterEntityReferences);
+            Assert.False(reader.Dtd.HasParameterEntityReferences);
             if (context == "Content") { Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType); }
             var error = Assert.Throws<ParserFailure>(() => reader.Read()); var record = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
             Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Equal("missing", record.Name);
@@ -252,12 +270,6 @@ public sealed class DtdStandaloneMissingEntityValueTests
     {
         int index = source.IndexOf(token, StringComparison.Ordinal); Assert.True(index >= 0);
         return new(Base, source.AsSpan(0, index).Count('\n') + 1, index - source.LastIndexOf('\n', index), 0);
-    }
-    private static void AssertMissing(ParserFailure error, string name, SourceLocation location)
-    {
-        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Equal(location, error.Location);
-        Assert.Equal(location.Line, error.LineNumber); Assert.Equal(location.Column, error.LinePosition); Assert.Null(error.UnresolvedReference);
-        Assert.Contains("Standalone EntityValue references undeclared entity '" + name + "'.", error.Message);
     }
     private sealed class ChunkStream(byte[] bytes, int chunk) : MemoryStream(bytes)
     {

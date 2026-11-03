@@ -331,19 +331,25 @@ internal sealed partial class CandidateXmlReader
             Error("Invalid DOCTYPE external identifier.");
         }
         string subset = "";
+        DtdModel? model = null;
         if (_input.Peek() == '[')
         {
             _input.Read();
             _input.BeginCapture();
             _inSubset = true;
-            try { Dtd = _lexer.ReadModel(stopAtEndBracket: true, standalone: Standalone == true); }
+            try { model = _lexer.ReadModel(stopAtEndBracket: true); }
             finally { _inSubset = false; }
             subset = _input.EndCapture();
             Expect(']'); SkipSpace();
-            _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         }
         Expect('>');
-        Dtd ??= new DtdModel(new(), new(), new(), new(), false);
+        // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
+        // PE inclusion provenance is not implemented: exclude this profile before publishing any DTD/defaults.
+        if (Standalone == true && model?.HasParameterEntityReferences == true)
+            _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+                "Standalone documents with parameter entity references require unsupported inclusion provenance.", origin);
+        Dtd = model ?? new DtdModel(new(), new(), new(), new(), false);
+        _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         _doctypeSeen = true;
         _node = new Node(XmlNodeType.DocumentType, Atom(name), Atom(name), Value: subset, Location: origin);
     }
