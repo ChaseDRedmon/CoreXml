@@ -18,7 +18,7 @@ public sealed class XmlSerializerOptions
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
     private IXmlTypeInfoResolver? _resolver;
-    private readonly ConcurrentDictionary<Type, Lazy<XmlTypeInfo>> _contracts = new();
+    private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
 
@@ -101,15 +101,34 @@ public sealed class XmlSerializerOptions
         return GetTypeInfoCore(type);
     }
 
+    /// <summary>Tries to get the selected immutable definition, freezing these options and caching the result.</summary>
+    /// <remarks>Only a resolver's normal null result returns false. Invalid types, resolver/discovery failures
+    /// and wrong-type definitions still throw. Lookup is not converter/binding approval and does not bind an owner.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public bool TryGetTypeInfo(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo? typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        _ = XmlSerializer.ValidateRootType(type);
+        typeInfo = GetContract(type).Info;
+        return typeInfo is not null;
+    }
+
     internal XmlTypeInfo GetTypeInfoCore(Type type)
     {
+        var result = GetContract(type);
+        return result.Info ?? throw result.Missing!;
+    }
+
+    private (XmlTypeInfo? Info, NotSupportedException? Missing) GetContract(Type type)
+    {
         MakeReadOnly();
-        return _contracts.GetOrAdd(type, static (t, self) => new Lazy<XmlTypeInfo>(() =>
+        return _contracts.GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
         {
             var info = self._resolver is null ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(t) : self._resolver.GetTypeInfo(t);
-            if (info is null) throw new NotSupportedException($"No XML contract was supplied for '{t}'.");
+            if (info is null) return (null, new NotSupportedException($"No XML contract was supplied for '{t}'."));
             if (info.Type != t) throw new InvalidOperationException("Resolver returned metadata for a different type.");
-            return info;
+            return (info, null);
         }, LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
     }
 

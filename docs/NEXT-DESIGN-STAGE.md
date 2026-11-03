@@ -13,6 +13,41 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Try definition query (#6, A4-O37/O045)
+
+`public bool TryGetTypeInfo(Type type, [NotNullWhen(true)] out XmlTypeInfo? typeInfo)` is the
+bounded non-generic definition-query addition. Null and the unchanged six invalid-root predicates reject
+before freeze/cache/resolver effects. Valid lookups freeze options before selected resolution. Only a
+normal resolver null result represents absence and returns false with null output. Wrong-Type metadata,
+user exceptions (including NotSupportedException), reflection/discovery and modifier errors still throw;
+Try does not catch or relabel them. Default reflection still rejects scalar metadata even though ordinary
+scalar serialization can bypass metadata. Explicit misses never add reflection fallback.
+
+Try, Get and serializer lookups use one per-options Lazy cache, not parallel caches. Its private tuple
+distinguishes found definitions, normal absence and real Lazy faults. A miss creates the same legacy
+NotSupportedException type/message once, even for a Try-only miss, so later throwing lookups retain that
+object's identity. Requested-Type message formatting runs at first resolution; a formatting exception is
+a cached fault, not false. Missing exceptions now throw outside Lazy: exact stack-trace shape and first-
+throw timing are not compatibility promises. This is not an allocation or performance improvement claim.
+
+True-return flow guarantees non-null output; false assigns null. Exception paths promise no out value.
+RUC/RDC messages deliberately match Get because reflection remains possible, unlike the unannotated
+mapped upstream declaration. This does not establish trimming or NativeAOT support. Lookup does not
+dispatch model-operation delegates, approve converter/binding/dependency strategies, or bind an owner.
+Selected resolver/modifier/discovery code may execute arbitrary effects; freezing does not synchronize
+collaborator captures. Callback cycles and concurrent configuration remain unsupported.
+
+Copies retain fresh caches and shared collaborators. A retained context still owns its original Options.
+Operation-local explicit metadata, including self recursion, bypasses rather than warms or repairs cached
+absence or faults. Adding this instance method can also change binding of same-name extensions when
+recompiled; existing extension PEs retain static calls. Invoke the extension class explicitly to retain
+that behavior, e.g. `Extensions.TryGetTypeInfo(options, type, out info)`.
+
+[Checkpoint 56](VERIFICATION.md#checkpoint-56-try-definition-query-6-a4-o37o045) records the reviewed runtime,
+compiler-flow, binary/source-binding and package evidence. Only O045 is admitted here under A7-T's
+immutable Type-only model. Generic Get/Try, GetConverter, owner migration, mutable chains, presets,
+richer construction and all host/trim/AOT gates remain separate.
+
 ## Public definition query (#6, A4-O34/O041)
 
 `public XmlTypeInfo GetTypeInfo(Type type)` returns the exact selected immutable definition. Null
@@ -32,9 +67,9 @@ immutable definitions do not synchronize collaborator captures.
 
 Definitions acquire no owner. A retained context still owns its original `Options`; external options may
 cache the same context definition. Explicit metadata remains operation-local and does not populate or
-replace this cache. The serializer's two internal lookups use the unchanged Core directly, preserving
-nested-resolution timing rather than adding graph-wide validation. The shared root guard only changes
-accessibility, not its predicates, order, message or body.
+replace this cache. The serializer's two internal lookups still use Core directly. The Try slice above models absence in
+that same cache, preserving nested-resolution timing rather than adding graph-wide validation. The
+shared root guard remains unchanged after checkpoint 55's accessibility-only change.
 
 The XML method deliberately carries the existing conservative RUC/RDC messages because default lookup
 may reflect; the mapped upstream A4-O041 declaration is unannotated. Neither annotations nor generated
@@ -43,8 +78,9 @@ when source is recompiled. Parent-compiled extension calls retain their static b
 that behavior should invoke their extension class explicitly, such as `Extensions.GetTypeInfo(options, type)`.
 The external gate records both binary retention and the changed source binding, not universal compatibility.
 
-This admits only the non-generic query under A7-T's compatible immutable/Type-only model. Generic and Try
-queries, GetConverter, mutable chains, owner migration and presets remain separate. [Checkpoint 55](VERIFICATION.md#checkpoint-55-public-definition-query-6-a4-o34o041)
+The original slice admitted only non-generic Get under A7-T's compatible immutable/Type-only model.
+Non-generic Try is now recorded above; generic queries, GetConverter, mutable chains, owner migration
+and presets remain separate. [Checkpoint 55](VERIFICATION.md#checkpoint-55-public-definition-query-6-a4-o34o041)
 records the runtime/compiler/package evidence and preserved failed compiler epoch; all broader gates remain open.
 
 ## Mutable configuration copies (#6, A4-O03)

@@ -115,6 +115,11 @@ lookup, including failures. It does not bind metadata to those options or approv
 Reflection-capable lookup carries trim/dynamic-code warnings; existing same-name extensions can change
 source binding. See the [query contract and migration](docs/NEXT-DESIGN-STAGE.md#public-definition-query-6-a4-o34o041).
 
+`options.TryGetTypeInfo(typeof(Order), out var info)` shares that cache. Only a normal resolver miss
+returns false with null output; invalid types and resolver/discovery errors still throw. True-return
+flow marks `info` non-null. This lookup also freezes options and carries the same trim/dynamic-code
+warnings and extension-binding caveat. See the [Try contract](docs/NEXT-DESIGN-STAGE.md#try-definition-query-6-a4-o37o045).
+
 DTD processing defaults to prohibited. Opt-in AllowDtd supports internal entities only; external
 resolution always throws without I/O. This is not a validating parser or XSD validator.
 Read converters consume exactly one element; write converters are trusted and responsible for their own depth.
