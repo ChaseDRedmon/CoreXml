@@ -1,0 +1,273 @@
+{
+  "Milestone": "M23 / issue7",
+  "State": "HELD: new corpus acceptance regression; mapper decision required. Not a completed implementation or green final gate.",
+  "PushedBaseline": "ff0b94243de17f618f992ffd4aa90f40902b4628",
+  "LocalWipParent": "1c8dbf1f0c69ef66b5941af8c88171549720f0ce",
+  "Delivery": "User authorized local subtask commits and issue-thread progress comments, not push, issue-body changes or closure. This checkpoint preserves incomplete work and a known failing acceptance test.",
+  "Implementation": {
+    "File": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+    "Predicate": "standalone || !_hasParameterEntityReferences",
+    "ChangedBranch": "Missing general binding at completed-model publication only",
+    "Unchanged": "Known-unparsed/M21 PE-origin paths, shared terminal cleanup, no expansion/rescan/extra input/charge/callback/resource permission",
+    "InterpretationLimit": "Complete internal-subset caller only; final admitted PE history is not inferred from arbitrary externally preloaded ParserInput fragments. Root PE-owner containment interpretation is not authoritative specification proof."
+  },
+  "Review": {
+    "FunctionalSource": "Independent review cleared the bounded predicate before test edits; corpus comparison later exposed incomplete normative/context reasoning. Not retained as conformance approval.",
+    "ActionableFinding": "Lost v-before-u unparsed-order/CRLF regression assertions after original missing binding became earlier failure.",
+    "Correction": "Separate forward-bound counterpart restores v at2:2, reverse target declaration order, budgets and terminal assertions; original malformed input retained.",
+    "PreGateAcceptance": "Independent source/test/security review clear before initial gates. Did not predict valid-sa-114 regression.",
+    "RegressionTriage": "Independent read-only original/spec/pinned-native-source investigation confirms regression and unresolved normative/corpus tension, not a PE-owner-only problem or verified catalog erratum.",
+    "AcceptanceCheckReview": "Independent narrow review cleared pinned-original failing check; no source edits or execution by reviewer.",
+    "FinalCheckpointReview": "Independent read-only review cleared this narrow BLOCKED/WIP checkpoint: current6 C# and3 documentation hashes,18 artifact hashes/lengths, TRX/exit/build records, all7755 row deltas and name equality, ZIP CRC/entries/current-vs-initial scope verified. This approves preservation/local WIP commit and issue7 mapper request only, not functional approval, M23 completion, publication or independent witnessing of historical execution."
+  },
+  "InitialPassingGates": {
+    "Meaning": "Historical initial source only, before explicit failing acceptance check. Insufficient for M23 acceptance.",
+    "Focused": {
+      "Passed": 544,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0
+    },
+    "Full": {
+      "Passed": 1726,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0
+    },
+    "IdAccounting": {
+      "ParentTests": 1676,
+      "CurrentTests": 1726,
+      "RetainedIDs": 1674,
+      "AddedIDs": 52,
+      "RemovedIDs": 2,
+      "RemovedNames": [
+        "SystemTextXml.Tests.DtdEntityValueReferenceTests.Deferred_diagnostic_reports_first_offending_token_not_first_reference_or_EOF",
+        "SystemTextXml.Tests.DtdStandaloneMissingEntityValueTests.ReadAll_default_context_still_defers_missing_targets"
+      ],
+      "ReplacementFactNames": [
+        "SystemTextXml.Tests.DtdStandaloneMissingEntityValueTests.ReadAll_default_context_rejects_missing_targets_without_PE_references",
+        "SystemTextXml.Tests.DtdEntityValueReferenceTests.Deferred_diagnostic_reports_first_offending_recognized_token_at_its_opening"
+      ],
+      "CandidateDtdCases": 1402,
+      "NewFixtureCases": 49
+    },
+    "NewCoverage": "49 new fixture cases including24 matrix rows x6 TextReader/Stream/chunk/buffer configurations=144 trials; one separate restored unparsed-order fact. Inner trials are not extra xUnit cases.",
+    "SeparateReleaseBuild": {
+      "Exit": 0,
+      "Warnings": 0,
+      "Errors": 0
+    },
+    "SDK": "10.0.300",
+    "Runtime": "10.0.8",
+    "SourceStableDuringInitialGates": true,
+    "IDE": "Six queried C# files had no errors before initial gates; not solution-wide, not renewed after adding failing check."
+  },
+  "BlockingAcceptanceGate": {
+    "Fixture": {
+      "Path": "corpus/w3c-20130923/xmlconf/xmltest/valid/sa/114.xml",
+      "Sha256": "90bf2a83c85d898c2fa631aea149a44dd8621feeb37dfaea4e2a30a2fbc7488d",
+      "Bytes": 96
+    },
+    "OriginalCatalogId": "valid-sa-114",
+    "Expected": "accept; entity-supplied CDATA yields literal &foo;",
+    "NativeOracle": "BCL XmlReader DtdProcessing.Parse, null resolver, document/entity limits1024; XDocument root.Value == &foo; succeeded before candidate assertion.",
+    "Candidate": "MalformedSubset at raw foo opening3:22 during model publication, before CDATA parsing.",
+    "PinnedSnapshotConsumption": "96 original bytes plus one EOF probe; corpus bytes/expectation unchanged.",
+    "Check": "DtdInternalSubsetEntityValueTests.Original_valid_sa_114_accepts_entity_supplied_CDATA_without_resolving_its_text",
+    "Passed": 0,
+    "Failed": 1,
+    "Skipped": 0,
+    "Exit": 1,
+    "Limit": "Fails at first candidate buffer; full Stream discovery independently records rejection at1/7/64. No final full run or renewed separate build after adding this case. CorpusFact skips if corpus environment unset."
+  },
+  "CandidateStreamDiscovery": {
+    "Report": "artifacts/candidate-stream-corpus-20261103T053558160Z-791b5e14cb76416d8b40941bfaf7607b.json",
+    "Rows": 7755,
+    "UniqueIds": 2585,
+    "Counts": {
+      "pass": 5115,
+      "catalog-skip": 2601,
+      "policy/quota": 33,
+      "mismatch": 6
+    },
+    "PerBuffer": {
+      "Matches": 1705,
+      "Mismatches": 2,
+      "Policy": 11,
+      "CatalogSkips": 867
+    },
+    "Delta": "valid-sa-114 accept to reject across3buffers; not-wf-sa-077 diagnostic-only across3buffers. No other row or top-level change except derived Counts. E13 remains mismatch.",
+    "Caveat": "Accounting/buffer-consistency test does not reject all mismatches; green discovery is not no-regression certification."
+  },
+  "DecodedNameEvidence": {
+    "Report": "artifacts/candidate-name-corpus-20261103T053557652Z-e273d1c892f64d228a2bb3d1c912e477.json",
+    "Rows": 939,
+    "Ids": 313,
+    "ByteIdenticalM22": true
+  },
+  "NormativeQuestion": {
+    "References": [
+      "https://www.w3.org/TR/2008/REC-xml-20081126/#wf-entdeclared",
+      "https://www.w3.org/TR/2008/REC-xml-20081126/#bypass",
+      "https://www.w3.org/TR/2008/REC-xml-20081126/#intern-replacement"
+    ],
+    "Tension": "Literal Entity Declared/[9]/[67]/[68] reading versus mandated EntityValue bypass and corpus/native CDATA behavior. No verified erratum authorizes changing valid-sa-114 expectation.",
+    "NativeSource": "Pinned v10.0.8 DtdParser ScanLiteral bypass calls reference verification with mustBeDeclared:false; lookup exists, absent binding is deliberately deferred. Behavior evidence, not normative authority.",
+    "MapperDecision": "Reconcile raw declaration checks with actual inclusion-context recognition. Decide whether to retain literal policy with unresolved corpus conflict or restore compatible deferral and revisit M21/M22 eager standalone checks coherently. Do not use a CDATA substring exception, PE-owner-only patch, silent erasure or external permission."
+  },
+  "Preservation": {
+    "OriginalM22Archive": "artifacts/standalone-missing-entityvalue-source-checkpoint.zip",
+    "M22ArchiveVerifiedAgainstPushedParent": "SHA/CRC/65 unique entries/all bytes verified before M23 edits; subsequent docs retain historical claims as historical.",
+    "ActualPreEditBaseline": "artifacts/internal-subset-entityvalue-baseline.zip",
+    "InitiallyGreenButRegressingSourceSnapshot": "artifacts/internal-subset-entityvalue-initial-source.zip",
+    "CurrentSnapshotMeaning": "Six current C# files plus3docs hashed below; initial snapshot predates added failing acceptance check. Not a complete repository/archive or proof of chronology/environment."
+  },
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "1ee4a68e2c7bb9f9fc2482369e020906d2955239ed266dd23f5a4713ac5ebf44",
+      "Bytes": 16027
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "eefe23581c0299aae33f22a509fba0e35656dfac5f3a2f5b722b1b2b3b611dc8",
+      "Bytes": 36273
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdEntityValueReferenceTests.cs",
+      "Sha256": "44be20dcdf81fdadaf782b5d4b66e090f07be879eef92b06fc96493d5b6c0d39",
+      "Bytes": 20400
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdStandaloneMissingEntityValueTests.cs",
+      "Sha256": "737093d198b7ba966e6fabb3e2d0a0a2f25f63a6c8008dda288da0058e1b53e2",
+      "Bytes": 20405
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdUnresolvedReferenceTests.cs",
+      "Sha256": "c9662910349cba0068f2f7eeacaa4224829d7f211e01ab1dfd692e3cd6d3036c",
+      "Bytes": 20892
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdInternalSubsetEntityValueTests.cs",
+      "Sha256": "4322f6b0378f32f300abdc9b330118922c6e3b880f4c474ae39954b3d8f98c0b",
+      "Bytes": 15566
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "25ad834069da75f6ca8acceb25defda66c3db1e68b5949e364db99e956a924cf",
+      "Bytes": 108040
+    },
+    {
+      "Path": "docs/PARSER-FEASIBILITY.md",
+      "Sha256": "2a60c969df9d6c9290bdd31243fc493a4dbe0c4c334353d82c8913aab85d157e",
+      "Bytes": 58193
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "17b20ea49a7c04509d9f1089fddfc14c72f889cf57711133880d65b6965447b3",
+      "Bytes": 33231
+    }
+  ],
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/internal-subset-entityvalue-baseline.zip",
+      "Sha256": "c21a2e099b019a82d78366a5c1af324a403da7929cb4feba9f77d762d6e93932",
+      "Bytes": 24683
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-initial-source.zip",
+      "Sha256": "a489e5a604dd5cf88a09e67aaf5b4acad5f2864a1681d3b0c40f53ed0d1f311c",
+      "Bytes": 29611
+    },
+    {
+      "Path": "artifacts/test-results/internal-subset-entityvalue-affected.trx",
+      "Sha256": "41454eb4eb2a686c31db1d05f02455c20eb1446c3f1aab35227f552718c1dbf1",
+      "Bytes": 870994
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-affected-tests.log",
+      "Sha256": "2218de6992478e70fa32ddfb70e081a09868f944ae5c80aa3579495091171f37",
+      "Bytes": 1460
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-focused-exit.json",
+      "Sha256": "27ac07911841f05769f55a453e72846375056077713092a7b5bb8ebe84c0e277",
+      "Bytes": 725
+    },
+    {
+      "Path": "artifacts/test-results/internal-subset-entityvalue-final.trx",
+      "Sha256": "badb0cca42c0e6ad393bc1b5e44e0966be7001d87b0c1b34fdd66fd499b8f08b",
+      "Bytes": 2743854
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-final-tests.log",
+      "Sha256": "4a7e5b06a978497265d2c73f498b3e8ea7794c50b6d9a64271edf4fa357d4f55",
+      "Bytes": 1454
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-build.log",
+      "Sha256": "d5ab707a36f968bce80bef5637756eb398742376710df3a36c4c00a76bfe1257",
+      "Bytes": 1221
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-process-exits.json",
+      "Sha256": "e82ba4f86ecefe7cfd81715db46281117f330210fe5a8e90f56eea65819130cc",
+      "Bytes": 857
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-ide-diagnostics.json",
+      "Sha256": "01139add2c82611aa181592b24003c35709248cb6fe5f1af1ba2058ad47eb525",
+      "Bytes": 8797
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-test-id-accounting.json",
+      "Sha256": "3aff0cb769d9d50bc17c5c2ca7b3cb2fd1bd81d9fb60fc8a8ce2f75c052601d2",
+      "Bytes": 736
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-corpus-deltas.json",
+      "Sha256": "d2d4ddb68f5627613a5844bf1d6571d31f189ad4d9c5dfa6cbf132168668ba87",
+      "Bytes": 5370
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T053558160Z-791b5e14cb76416d8b40941bfaf7607b.json",
+      "Sha256": "ecff4a69000eb44633af10436a8f998ba76ec45a9a05e632807dcbf29a166b28",
+      "Bytes": 2381524
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T053557652Z-e273d1c892f64d228a2bb3d1c912e477.json",
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe",
+      "Bytes": 251420
+    },
+    {
+      "Path": "artifacts/test-results/internal-subset-entityvalue-regression.trx",
+      "Sha256": "11ff093da6ba29dad87d6be5d9ce32aa3fd6f6899e681b6b6e888d191b8ceb2f",
+      "Bytes": 7754
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-regression-tests.log",
+      "Sha256": "9ce086fa4fc9cf36fb2f2d7ec1bf21de24adf428b9a4797cbe9398ba45bfbd3b",
+      "Bytes": 3750
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-regression-exit.json",
+      "Sha256": "b294012cfa470f6d064ade49e2f0642867a53e319ad1647198fb2ae05ae694df",
+      "Bytes": 561
+    },
+    {
+      "Path": "artifacts/internal-subset-entityvalue-issue-observation.json",
+      "Sha256": "824939368302eb6e0479eb2fb5ff78a602e4af092bef80959156b4f4ac534d6a",
+      "Bytes": 2047
+    }
+  ],
+  "Isolation": {
+    "ProductionGeneratorToolsPinsUnchangedFromPushedBaseline": true,
+    "Candidate": "Internal, nonpackable, test-only, unwired from production",
+    "NoPushIssueBodyEditClosureHostedCiPublicationDeploymentOrSpend": true,
+    "NotRerun": "Production CLI corpus, unchanged seed audit, API inventory CLI, benchmarks, AOT/trim/package/hosted CI. Historical results are not fresh verification."
+  },
+  "NextWork": "Post blocked subtask checkpoint to issue7 with actual local commit, not a pushed link. Mapper issue10 and updates1/3/6/9 appeared during this loop; read those threads and continue safe independent scoped work while M23 awaits decision. No whole-goal completion or overall safe-continuation blocker is claimed."
+}

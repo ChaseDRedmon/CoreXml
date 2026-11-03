@@ -3,7 +3,52 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
-## In-progress checkpoint27: M23 internal-subset EntityValue binding check (#7)
+## Checkpoint28: M23 acceptance regression — held for mapper decision (#7)
+
+**M23 is not complete. The current opt-in acceptance gate fails.** Continued from local WIP1c8dbf1 after
+user authorization to implement issue tasks, commit subtasks and communicate by issue-thread comments.
+No push, issue-body change, issue closure, deployment or hosted execution is authorized or performed.
+
+- Completed the non-yes/no-PE matrix and edge coverage, plus four earlier test migrations. Independent
+  review found one lost unparsed-reference-order/CRLF check; a separate forward-bound counterpart restores
+  `'v'` at2:2 with reverse target declarations, full budgets and terminal assertions. Acceptance/security
+  review then cleared the bounded source/test batch for execution. No production/generator/tool/pin changes.
+- Initial opt-in **544 focused /1726 full passed**,0 failed/skipped. Separate Release solution build
+  **0 warnings/errors**,SDK10.0.300. Before the new regression check,1674 parent IDs were retained,
+  52 added/2 retired:50 genuinely new cases plus two renamed facts, net+50. Six queried C# files had no IDE
+  errors before this gate; not solution-wide cleanliness. These green gates do NOT establish M23 acceptance.
+- Comparing all7755 Stream discovery rows against the preserved M22 report exposed a new regression:
+  **valid-sa-114** changes accept→reject at buffers1/7/64, with original hash/expectation unchanged.
+  Totals are now5115 matches/6 mismatches/33 policy/2601 skips, or1705/2/11/867 per buffer. Existing E13
+  remains a mismatch. Three other rows only change the diagnostic for not-wf-sa-077. Decoded-name939-row
+  report is byte-identical M22. Discovery's accounting assertion does not fail merely for mismatches.
+- Original114.xml is96 bytes,SHA25690bf2a83c85d898c2fa631aea149a44dd8621feeb37dfaea4e2a30a2fbc7488d:
+  `<!ENTITY e "<![CDATA[&foo;]]>">` is included by `<doc>&e;</doc>`. Native parsing with null resolver and
+  bounded quotas yields literal `&foo;`; M23 rejects raw `foo` during publication at3:22, before CDATA use.
+  This is a GENERAL owner, not a PE-owner issue. No original XML or catalog expectation was rewritten.
+- Independent triage confirms unresolved tension between literal Entity Declared §4.1/[9]/[67]/[68] and
+  EntityValue bypass §4.4.7/§4.5 plus corpus/native behavior. No verified erratum authorizes relabeling114.
+  Pinned DtdParser bypass performs lookup with `mustBeDeclared:false`; it is behavior evidence, not normative
+  authority. Do not add a CDATA substring exception, PE-owner-only fix, empty substitution or external access.
+  M21/M22 eager standalone policy also needs review under the same interpretation, not an assumed proof.
+- Added a separately reviewed, pinned-original CorpusFact acceptance check. **1 failed/0 passed/skipped**,
+  exit1, specifically the publication error for `foo` at3:22 after the native oracle succeeded. It fails at
+  the first candidate buffer; discovery already records all three. No repeated failing run, final full rerun
+  or renewed separate build is claimed after adding this check. Initial six-file source snapshot preserved:
+  artifacts/internal-subset-entityvalue-initial-source.zip,
+  SHA256a489e5a604dd5cf88a09e67aaf5b4acad5f2864a1681d3b0c40f53ed0d1f311c.
+- Evidence: [internal-subset-entityvalue-summary.json](evidence/internal-subset-entityvalue-summary.json),
+  artifacts/test-results/internal-subset-entityvalue-{affected,final,regression}.trx, matching logs,
+  internal-subset-entityvalue-{process-exits,regression-exit,test-id-accounting,corpus-deltas}.json.
+  Raw artifacts remain local/gitignored. Historical gates and failures are retained, not overwritten.
+- Mapper decision required: reconcile declaration-time binding checks with bypass/context semantics; either
+  retain the literal interpretation with an explicitly unresolved corpus conflict, or restore compatible
+  deferred binding and revisit eager standalone policy coherently. M23 remains WIP, not integrated delivery.
+  New issue10 and mapper updates to1/3/6/9 appeared while working; inspect those threads for independent work
+  while this decision is pending. Candidate is still internal/nonpackable/test-only and unwired from production.
+  Production CLI/seed/API/benchmark/AOT/CI were not rerun here; whole-goal completion is not claimed.
+
+## Historical paused checkpoint27: M23 internal-subset EntityValue binding check (#7)
 
 Paused at the user's request to change the goal loop and commit current work. This is an **unverified
 work-in-progress checkpoint**, not a completed milestone or replacement for the earlier passing gates.

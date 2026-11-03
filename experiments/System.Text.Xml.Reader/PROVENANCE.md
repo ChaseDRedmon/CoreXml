@@ -246,7 +246,26 @@ permission, complete declaration-order/standalone policy or production integrati
 See [source/test/evidence](../../docs/evidence/unresolved-reference-summary.json) and
 [verification checkpoint23](../../docs/VERIFICATION.md) for checks.
 
-## Standalone raw-EntityValue missing bindings (local milestone22)
+## Held internal-subset binding policy (local milestone23)
+
+The M23 WIP predicate `standalone || !_hasParameterEntityReferences` extends publication-time missing
+raw-EntityValue binding rejection to internal subsets without admitted PE references. Only missing-target
+scope changes; first-general binding, known-unparsed/M21 origin guards, saved-location terminal cleanup,
+no-rescan/expansion/read/charge/callback behavior remain. Complete-subset callers must admit references
+through the lexer; preloaded input fragments do not establish whole-document PE history.
+
+**This policy is not accepted:** full discovery comparison reveals new rejection of original valid-sa-114
+at buffers1/7/64. Its general entity supplies `<![CDATA[&foo;]]>`; native/corpus behavior yields literal
+`&foo;`, but M23's raw ledger rejects `foo` at3:22 before CDATA parsing. Initial544/1726 green tests and clean
+build did not catch this accounting-only discovery gap. A pinned-original acceptance check now fails.
+No corpus expectation/input rewrite or CDATA/PE-owner shortcut is justified. Literal §4.1 versus bypass
+§4.4.7/§4.5 remains an unresolved interpretation; pinned native ScanLiteral calls reference verification
+with `mustBeDeclared:false`, which establishes behavior, not normative authority. M21/M22 eager standalone
+checks also need review under the same distinction. Hold M23 for mapper decision, retaining all prior
+snapshots and failures. See [evidence](../../docs/evidence/internal-subset-entityvalue-summary.json) and
+VERIFICATION.md checkpoint28. No production integration or complete-WFC/conformance claim.
+
+## Historical standalone raw-EntityValue missing bindings (local milestone22)
 
 M22 adds only the missing-target branch to the completed-model check. For standalone=yes, recognized raw
 EntityValue references outside PE frames require a general binding unless predefined. Missing targets fail
