@@ -1,0 +1,261 @@
+{
+  "Task": "#11 generated-source hint collisions",
+  "Issue": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/11",
+  "ParentCommit": "7ee1d1a6da8a45890ea1e51af67f49959ca484da",
+  "Scope": {
+    "BehaviorFile": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+    "Change": "SafeHint alone: fixed four uppercase invariant hex digits per namespace-qualified display-name UTF16 code unit; sole consumer is AddSource. No public/wire/context behavior redesign.",
+    "Properties": [
+      "Injective string encoding; no normalization or surrogate fallback.",
+      "Canonical hexadecimal alphabet also distinguishes case-only names under case-insensitive comparison.",
+      "No random names, hashes/collisions, registry, shared mutable state or new dependency.",
+      "Existing semantic context dedup and validation remain.",
+      "Generated filenames intentionally change; three exact Good hint expectations update only literals."
+    ],
+    "ProtectedPathsUnchanged": [
+      "src/System.Text.Xml",
+      "experiments",
+      "tools",
+      "benchmarks",
+      "Directory.Build.props",
+      "global.json",
+      "System.Text.Xml.slnx",
+      ".github/workflows/ci.yml",
+      "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj"
+    ]
+  },
+  "Ceiling": {
+    "Formula": "4 * qualified display-name UTF16 units + 19 ASCII filename bytes",
+    "At255ByteComponentLimit": "59 units fit (255 bytes); 60 exceed (259 bytes). Total-path limits independent.",
+    "UpgradeTrigger": "Compact encoding if long physical generated-file paths become required. Source ponytail comment records ceiling.",
+    "NotClaimed": "No physical EmitCompilerGeneratedFiles run, universal filesystem safety, package/other-host support or performance claim."
+  },
+  "Tests": {
+    "AddedCases": 6,
+    "Rows": 5,
+    "Facts": 1,
+    "Pairs": [
+      "A.B_Context / A_B.Context (reported defect)",
+      "A.Context / a.Context (case)",
+      "A_.B / A._B (underscore sequences)",
+      "@class.@event / _class._event (distinct semantic escaped names)",
+      "Å.Context / A+combining-ring.Context (no normalization)"
+    ],
+    "Trials": "Each of6 cases runs forward/reverse source-tree/registration discovery order, totaling12 driver/emitted consumer executions, not12 xUnit cases.",
+    "Assertions": [
+      "Two distinct hints under OrdinalIgnoreCase, independently decoded UTF16BE identity.",
+      "Same hint-to-generated-source-text mapping across order changes.",
+      "Public emitted consumer compiled and executed, per-context metadata identity/separation, supplied options identity/freezing/binding, same-context shared immutable definitions, XML string roundtrips/wire names.",
+      "Repeated same-context registrations across partials produce one source/property.",
+      "Existing invalid-sibling checks remain; only3 exact hint literals changed."
+    ],
+    "ALC": "Collectible AssemblyLoadContext unload requested in finally; not forced-GC, package, trim or AOT proof."
+  },
+  "Gates": {
+    "InitialFocused": {
+      "Total": 215,
+      "Passed": 214,
+      "Failed": 1,
+      "Skipped": 0,
+      "Exit": 1,
+      "Cause": "New partial-context consumer incorrectly returned XmlQualifiedName RootName as string; CS0029. All5 pair rows passed.",
+      "Preservation": "Actual pre-gate5sourceZIP/log/TRX/exits retained. No full/build ran then.",
+      "Correction": "After reading real XmlTypeInfo API, only constant fixture consumer .RootName -> .RootName.Name; expected wire string and all dedup/emission checks unchanged. No generator gate fix."
+    },
+    "ReviewedFocused": {
+      "Passed": 215,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0
+    },
+    "FullUnfiltered": {
+      "Passed": 1841,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0,
+      "CorpusOptIn": true,
+      "PriorIdsRetained": 1835,
+      "AddedIds": 6,
+      "RetiredIds": 0
+    },
+    "SeparateReleaseBuild": {
+      "Exit": 0,
+      "Warnings": 0,
+      "Errors": 0
+    },
+    "Environment": "Repository-root SDK10.0.300/runtime10.0.8/Linux x64; global.json unchanged.",
+    "FiveSourceInputsMatchBeforeAfter": true,
+    "IDE": "Five stored pre-gate file-scoped diagnostics: no errors in generator/new driver tests; three existing test files contain48 generated-member errors (24/13/11). No matched pre-edit IDE comparison/causal conclusion or global IDE-cleanliness claim."
+  },
+  "Comparison": {
+    "RetainedIds": 1835,
+    "AddedIds": 6,
+    "RetiredIds": 0,
+    "AddedNames": [
+      "SystemTextXml.Tests.GeneratorTests.Distinct_context_hints_are_reversible_and_order_independent(firstNs: \"@class\", firstName: \"@event\", secondNs: \"_class\", secondName: \"_event\")",
+      "SystemTextXml.Tests.GeneratorTests.Distinct_context_hints_are_reversible_and_order_independent(firstNs: \"A\", firstName: \"B_Context\", secondNs: \"A_B\", secondName: \"Context\")",
+      "SystemTextXml.Tests.GeneratorTests.Distinct_context_hints_are_reversible_and_order_independent(firstNs: \"A\", firstName: \"Context\", secondNs: \"a\", secondName: \"Context\")",
+      "SystemTextXml.Tests.GeneratorTests.Distinct_context_hints_are_reversible_and_order_independent(firstNs: \"A_\", firstName: \"B\", secondNs: \"A\", secondName: \"_B\")",
+      "SystemTextXml.Tests.GeneratorTests.Distinct_context_hints_are_reversible_and_order_independent(firstNs: \"Å\", firstName: \"Context\", secondNs: \"Å\", secondName: \"Context\")",
+      "SystemTextXml.Tests.GeneratorTests.Same_context_partial_registrations_still_emit_one_source_in_either_order"
+    ],
+    "Known114Outcome": "Passed",
+    "Reports": [
+      {
+        "Before": "artifacts/candidate-name-corpus-20261103T070235989Z-82d0795bd1fc4965be250529cffd32a6.json",
+        "After": "artifacts/candidate-name-corpus-20261103T073356055Z-d394cc54e921468fb25b00bc0a9f6243.json",
+        "ByteIdentical": true
+      },
+      {
+        "Before": "artifacts/candidate-stream-corpus-20261103T070236559Z-0cf9b37792c743a0be2593c4bb1b03c9.json",
+        "After": "artifacts/candidate-stream-corpus-20261103T073356620Z-1887b049424c441d94ff37a813a59083.json",
+        "ByteIdentical": true
+      }
+    ],
+    "PriorAndCurrentTestCSharpFiles": 38,
+    "ModifiedTestCSharpFiles": [
+      "tests/System.Text.Xml.Tests/ContextOptionsTests.cs",
+      "tests/System.Text.Xml.Tests/GeneratedContextDefaultTests.cs",
+      "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs",
+      "tests/System.Text.Xml.Tests/GeneratorTests.cs"
+    ],
+    "UnchangedPriorTestCSharpFiles": 34,
+    "PreGateIdeErrors": {
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": 0,
+      "tests/System.Text.Xml.Tests/GeneratorTests.cs": 0,
+      "tests/System.Text.Xml.Tests/GeneratedContextDefaultTests.cs": 24,
+      "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs": 13,
+      "tests/System.Text.Xml.Tests/ContextOptionsTests.cs": 11
+    }
+  },
+  "Review": {
+    "DesignAndFunction": "Independent read-only design/functional security/compatibility review before tests; accepted simple encoding with explicit physical filename ceiling.",
+    "PreGate": "Read-only acceptance review cleared tests but missed RootName API type in an embedded consumer.",
+    "Correction": "Read-only ZIP/manifest-relative review verified sole .Name edit, real XmlQualifiedName.Name contract and unchanged generator/other3 tests.",
+    "Limits": "Static reviews and retained evidence checks are not independent historical execution witnesses."
+  },
+  "Remaining": [
+    "#3 settings/defaults/modes and typed-metadata ownership migration remain gated; read-only next-task investigation is not implementation.",
+    "M23 restricted candidate profile, E13/unread-PE semantics, inclusion ancestry, full conformance/production adoption remain unfinished.",
+    "1086 .NET10 inventory declarations remain NotAssessed; mapper .NET11-preview basis remains separate.",
+    "Production corpus CLI/unchanged-seed/API CLI/benchmarks/package/trim/AOT/hosted CI not renewed."
+  ],
+  "EvidenceLimits": [
+    "Baseline5files archived before edits; original versions retained including3exacthintassertions.",
+    "Hashes/ZIPs prove stored-byte consistency under trusted stable-filesystem assumptions, not authentication/chronology.",
+    "Before/after hashes are endpoint observations, not continuous monitoring or whole-repository attestation.",
+    "Raw artifacts remain ignored/local; tracked summaries do not publish them."
+  ],
+  "FinalIntegrated": {
+    "Verdict": "Clear for bounded local commit and progress comment on existing issue11 only.",
+    "Verified": "Independent read-only review checked 5 source/2 document/17 artifact lengths and hashes, baseline and failed-source ZIP CRCs/bytes, actual parent, retained TRXs/logs/exits and assertion-only correction, all1835 retained IDs/6 added, both byte-identical corpus reports, protected paths and source semantics.",
+    "Limits": "No independent historical execution witnessing, physical file emission, global IDE cleanliness, universal filesystem/other-host support, full conformance or overall-goal clearance. Reviewed sources/docs unchanged after review; this entry has no self-hash."
+  },
+  "Delivery": {
+    "Authorized": "Bounded local task commit and progress on existing issue11 after final integrated review.",
+    "NotAuthorizedOrPerformed": "Push, issue-body edit/closure, workflow, spending, deployment or publication.",
+    "OverallGoal": "Incomplete; no goal_completion claim."
+  },
+  "SourceFiles": {
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": {
+      "Bytes": 25690,
+      "Sha256": "ab3274d869654b1f7a0b4ef261e9436b3c4e7823ce8b0cda8645363dc9c75359"
+    },
+    "tests/System.Text.Xml.Tests/GeneratorTests.cs": {
+      "Bytes": 13283,
+      "Sha256": "404181f2cb70a2f623ed6001a3fdbbe881a7fca1039c30718e32c66ad0be819f"
+    },
+    "tests/System.Text.Xml.Tests/GeneratedContextDefaultTests.cs": {
+      "Bytes": 17612,
+      "Sha256": "bef9308731618fc2330683c5f21bf3f12951e757e9783366494f7db3e5059dfc"
+    },
+    "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs": {
+      "Bytes": 19083,
+      "Sha256": "5c516ab2b2ab5baa56236eca63e694ee99d6e27b80517bcdde0dd26668ac3849"
+    },
+    "tests/System.Text.Xml.Tests/ContextOptionsTests.cs": {
+      "Bytes": 18299,
+      "Sha256": "03a3847dbe62f0d7cebc551e007e1878ec1879fe2db1fa1916c9989746bae6bd"
+    }
+  },
+  "DocumentFiles": {
+    "docs/VERIFICATION.md": {
+      "Bytes": 125581,
+      "Sha256": "a36b1a5098edf13ac176858a92f9332880476a19fe88ad3efef99ceba2b522fc"
+    },
+    "docs/NEXT-DESIGN-STAGE.md": {
+      "Bytes": 27948,
+      "Sha256": "7f713e54f141674908ef44e42781638f313b438a44d4412594e4756da86932f7"
+    }
+  },
+  "LocalArtifacts": {
+    "artifacts/source-hint-baseline.zip": {
+      "Bytes": 22084,
+      "Sha256": "cbc3aa8b5dc719656475cbd052290d564e80514a2cecf6bda26b0612db1daa74"
+    },
+    "artifacts/source-hint-baseline.json": {
+      "Bytes": 962,
+      "Sha256": "1eeb86bd2f8fe8bc73042e85eb454f2722b1c3a53299fb58446ad0f458ee96e5"
+    },
+    "artifacts/source-hint-issue11-observation.json": {
+      "Bytes": 4354,
+      "Sha256": "1413be38b33438d165a8f27d78ea19e00aebaf9417a68ce2ce20371e135827e9"
+    },
+    "artifacts/source-hint-reviewed-source.zip": {
+      "Bytes": 23833,
+      "Sha256": "bec4c911333a3b878967b5fb2787807642675a44720e7c5c9811866ff271f678"
+    },
+    "artifacts/source-hint-ide-diagnostics.json": {
+      "Bytes": 24290,
+      "Sha256": "e075c8684d2e906a4753aca72ee2ac9a5033566e040930c1a66375789c3f67c6"
+    },
+    "artifacts/test-results/source-hint-affected.trx": {
+      "Bytes": 343891,
+      "Sha256": "cf04b150dcda5913fb747c96074c7c817ae1f7b8db81af2e4dd42a3641818a2b"
+    },
+    "artifacts/source-hint-affected-tests.log": {
+      "Bytes": 2563,
+      "Sha256": "2c6e776395823b2d42bc97e9594cb098bc8fe0148f3c561aabcda41e2b90b82c"
+    },
+    "artifacts/source-hint-process-exits.json": {
+      "Bytes": 2945,
+      "Sha256": "f9d9ab9cd58f56663dd4abb7d5264ce3ac65e6bd17d24f20012ca30a82fc1b09"
+    },
+    "artifacts/test-results/source-hint-reviewed-affected.trx": {
+      "Bytes": 341544,
+      "Sha256": "5032f55307aa1d2365b444a63f6165c9244e00f576e974f8cc21474fba793ad9"
+    },
+    "artifacts/source-hint-reviewed-affected-tests.log": {
+      "Bytes": 1450,
+      "Sha256": "d0a265837a3a6b88b34230dfcf7981540ae62bcbb57a4f4d219cee9523c468ae"
+    },
+    "artifacts/test-results/source-hint-final.trx": {
+      "Bytes": 2923656,
+      "Sha256": "db779a5414a0fc95182a39821b37947e3159cdbe0d02ef7cd07d2a443eb44016"
+    },
+    "artifacts/source-hint-final-tests.log": {
+      "Bytes": 1438,
+      "Sha256": "2fde9fb9d13f6baee8070a51826076040ca79c64ae6158883dd60546e05c30a7"
+    },
+    "artifacts/source-hint-build.log": {
+      "Bytes": 1221,
+      "Sha256": "2248a0faab8d40c0f943c6640e5e16144f717ffdc9e01c0e9585ffaf0bd09914"
+    },
+    "artifacts/source-hint-final-process-exits.json": {
+      "Bytes": 3250,
+      "Sha256": "582185a59c1dbd8aa15f2f5a073946584405a1a52dd37af1a7cda4e770b0d641"
+    },
+    "artifacts/source-hint-comparison.json": {
+      "Bytes": 2426,
+      "Sha256": "a10e307251b92e8b348babec7828920830dfd221e3bba6d0c53504777eaa9d68"
+    },
+    "artifacts/candidate-name-corpus-20261103T073356055Z-d394cc54e921468fb25b00bc0a9f6243.json": {
+      "Bytes": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    "artifacts/candidate-stream-corpus-20261103T073356620Z-1887b049424c441d94ff37a813a59083.json": {
+      "Bytes": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  }
+}

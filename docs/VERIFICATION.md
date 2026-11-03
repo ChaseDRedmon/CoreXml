@@ -3,6 +3,42 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint32: generated-source hint collision fix (#11)
+
+- Took newly mapped #11 from clean parent7ee1d1a6da8a45890ea1e51af67f49959ca484da. Traced the sole
+  SafeHint→AddSource call: A.B_Context and A_B.Context previously mapped to the same internal filename.
+  Actual five-file pre-edit baseline preserved; independent design/functional review before test work.
+- Only behavior change is SafeHint: each qualified-name UTF16 unit becomes four invariant uppercase hex
+  digits. Encoding is injective/case-insensitive-hint-safe, deterministic and stateless; no normalization,
+  hash collision, registry, dependency or public metadata/XML-name change. Generated filenames themselves
+  DO change. Three existing valid-sibling assertions update only the exact Good filename literal.
+- Six new cases (five pair rows+one fact) run both source-tree/registration orders: reported separator
+  collision, case-only names, underscore sequences, escaped keywords, composed/decomposed Unicode;
+  independent decoding, two distinct hints, hint→source mapping equality, actual public consumer emission/
+  execution, metadata/options identity/freezing and unchanged XML string roundtrips. Same-context partial
+  registrations still emit one source/property. Twelve driver/emission/consumer trials are not extra cases;
+  collectible ALC unload is requested, not forced-GC/package/trim/AOT proof.
+- First focused run **214 passed/1 failed**, exit1: new partial-context consumer returned XmlQualifiedName
+  RootName as string (CS0029). Pre-gate review missed the API type. Actual five-file source ZIP/log/TRX/
+  exits retained; no full/build ran then. Read the real API and changed only that fixture's .RootName to
+  .RootName.Name, keeping expected wire name and every dedup/emission assertion. Independent narrow
+  archive-relative review cleared this fixture-only correction; no generator gate fix.
+- Corrected focused **215 passed**; full **UNFILTERED1841 passed**,0 failed/skipped, corpus opt-in; separate
+  Release solution build0 warnings/errors, all exits0. All1835 parent IDs retained+6 added/0 retired.
+  All38 prior C# test sources retained;4 modified,34 byte-identical. All7755 Stream/all939 decoded-name
+  report bytes identical to checkpoint31, original valid114 acceptance still passes; E13/profile/adoption
+  limits unchanged. Before/after five-input hashes match, not continuous monitoring.
+- Pre-gate file-scoped IDE diagnostics: generator/new driver tests no errors; three existing fixture files
+  report48 generated-member errors (24/13/11), retained despite clean CLI gates. No matched pre-edit
+  IDE baseline or causal determination, and no global IDE-cleanliness claim.
+- Deliberate ceiling: filename length is4×qualified-name UTF16 units+19 ASCII bytes. At a255-byte component
+  limit59 units fit/60 exceed; total-path limits remain. Comment records compact encoding upgrade when
+  long physical generated-file paths are required. No repository EmitCompilerGeneratedFiles setting or
+  actual physical disk-emission/package/other-host guarantee. No perf superiority claim.
+- [Evidence](evidence/source-hint-summary.json). Production runtime/parser/tools/projects/pins remain
+  unchanged; no push, issue-body edit/closure, hosted execution, deployment or publication. Broader #3
+  settings/modes/metadata ownership and whole-library parity remain open.
+
 ## Checkpoint31: context-aware EntityValue deferral and explicit candidate profile (#7, M23 A3-P)
 
 - Implements mapper [A3-P](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580)

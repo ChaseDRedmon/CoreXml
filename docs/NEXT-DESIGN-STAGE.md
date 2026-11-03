@@ -177,6 +177,21 @@ Design exit requirements:
 - Require an external analyzer-package consumer and real trimmed/NativeAOT publish/run evidence before
   advertising those capabilities. Current reflection-backed collections are still a limitation.
 
+## Generated-source hint identity (#11)
+
+The internal generated-source filename now encodes every namespace-qualified context-name UTF16 unit
+as four invariant uppercase hex digits. This preserves separator/underscore, case, escaped-keyword and
+Unicode distinctions without changing generated public properties, context/options behavior or XML names.
+Same-context partial registrations remain deduplicated. Forward/reversed generator-driver runs emit and
+execute public consumers; full unfiltered1841 tests and separate clean Release build are recorded in
+VERIFICATION.md checkpoint32 and [evidence](evidence/source-hint-summary.json).
+
+Filenames are observable and intentionally change; update consumers that assumed old generated paths.
+The simple reversible encoding grows filenames to4×qualified-name UTF16 units+19 ASCII bytes:
+59 units fit a255-byte component,60 do not. Compact encoding is deferred until long physical generated-file
+paths are required. This is not a disk-emission/path-limit/package/other compiler-host guarantee. No new
+public options, settings/modes/handlers, mutable metadata ownership, parser adoption or AOT claim.
+
 ## Runtime contract follow-up: resolver composition (#6, M25)
 
 Local M25 implements the Combine slice of mapper A1's XmlTypeInfoResolver row, not modifiers or
