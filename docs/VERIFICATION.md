@@ -3,6 +3,66 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint40: seven generated runtime settings (#3, S1 follow-on)
+
+- Started clean6940957f547b813ce3aa0bb80226573fb975996f, preserving13 unpushed commits. Full#1/#3/#6/#10
+  refreshed before implementation and after gates; no new bodies/comments in the latter comparison.
+  A5-P authority and the completed optional runtime factory were reused, not reimplemented. Independent
+  preimplementation design/security/source-compatibility, production and fixture reviews cleared the
+  bounded slice before execution. Actual parent baseline ZIP has both production files and GeneratorTests;
+  all42 prior test-source hashes and unchanged options/serializer references were saved before editing.
+- Attributes.cs adds seven real DTO properties with General defaults: three bools, MaxDepth, both long
+  character quotas and UnmappedMemberHandling. Generator emits only explicitly present valid settings
+  in stable order with invariant safe literals, into a fresh-options CreateGeneratedOptions override.
+  Explicit false/Skip/default values count as present. STXG005 validates bounds/enums; independent mode/
+  duplicate validation and compiler errors remain. Both validations run before no-root/structural exits.
+  Emission needs registrations; empty/mode-only attributes emit no hook. Conditional STXG003 rejects own
+  factory members/context-name collisions, not a phantom getter. Existing base factory tail, options,
+  serializer, constructor ownership, immutable metadata and secure reader behavior are unchanged.
+- Non-null supplied options completely bypass settings (no merging/copying); external metadata options
+  do not adopt them. DTD opt-in still denies external resources. No presets, naming/converter lists,
+  direct handlers, metadata ownership migration, API-parity, package/trim/AOT or parser adoption.
+- New GeneratedSettingsTests and GeneratorTests insertion add71 discovered cases:49 driver/22 runtime
+  across17 methods. Valid/invalid bounds, malformed constants, all seven together, presence/order/culture,
+  collisions, siblings, primary/user-owned constructors, own/noninherited settings, all8 routes,
+  nil/required/namespaces, native security/ownership and concurrent initialization are exercised.
+  Internal driver/consumer/profile/encoding loops are not extra xUnit cases or performance evidence.
+  Two prior assertion blocks migrated: API properties now list8; the original five WriteIndented=true
+  rows preserve their XML/code inputs and IDs but now expect supported assignment, with genuinely unknown
+  property negatives retained. Removing only the insertion and reversing those two recorded blocks
+  exactly restores parent GeneratorTests. All42 prior paths remain,41 byte-identical; one new file =>43.
+- First focused gate:420passed/1failed/0skipped/exit1. The new character-budget fact incorrectly expected
+  all encodings to accept9 units. Initial four-source ZIP/manifest/TRX/log/exits remain unchanged; no full
+  test/build gate was run for that failed epoch. A standalone actual-runtime native/library control
+  records24 trials,12 exact outcome/message pairs: quotas8/9/10/11 ×TextReader/UTF8/BOM-UTF16.
+  Text/UTF16 require9; this UTF8 input requires11 due native SafeAscii bootstrap charging before
+  re-decoding. Preserved native10 source pin (360611bytes, SHA2565766642f85ee315ab84d36552b5184fe5c5d2b85411a27575fda6aae4df4d3f1)
+  explains ReadData/RegisterConsumedCharacters and later rollback. It is not a general byte quota.
+  Control compiled against all167 hash-verified references/FrameworkList and the actual built library;
+  compile exit0 with CS2023 (noconfig ignored in response file), run0. Older control records only stream
+  openness, not TextReader ownership; corrected test explicitly checks both outside failure capture.
+- Independent root-cause/correction design and actual one-fact correction review cleared. XML literal,
+  attribute quota9, supplied quota8, three encodings and method ID retained; separate supplied11/native
+  counterparts added. One read per fresh source, exact exception/value/EOF/ownership and native-boundary
+  assertions; no retry/predecode/rewriting/inflated original quota/production change. Three other gate
+  sources byte-identical. Fresh corrected four-source ZIP/manifest precedes rerun.
+- Corrected421focused /2115full UNFILTERED passed, zero failures/skips; corpus opt-in enabled, all commands
+  exit0. Separate Release solution build0warnings/errors. Benchmark --verify-only exit0/Trials=[]:
+  correctness only, no new timings/performance baseline. Actual2044 parent test IDs retained+71,0retired;
+  Candidate/Dtd count1440. Complete7755 stream rows/939 name facts byte-identical to checkpoint39;
+  original114 same96bytes/hash/ID/pass. E13/profile/provenance/conformance limitations and all1086
+  NotAssessed .NET10 API declarations unchanged.
+- File-scoped initial IDE queries: production/GeneratorTests no errors/warnings, info hints. New fixture
+  has24 errors (4CS0534,10CS0117,3CS1729,5CS0619,2CS1061); revised fixture query has25, with one added
+  constructor CS1729, no warnings. Records preserved despite green CLI; no matched-baseline/global
+  cleanliness, causal attribution or suppression claim. Review/hash consistency is not independently
+  witnessed execution, authentication or whole-repository attestation.
+- Evidence: [generated-settings-summary.json](evidence/generated-settings-summary.json), actual parent/
+  failed/corrected ZIPs, failed/corrected/full TRXs, separate build, native control/pin, two exact
+  assertion migrations, corpus/ID comparison and fresh issue observation. Raw evidence remains ignored/
+  local. Presets and broader S1/#3/#6 work remain open; no push, closure, issue-body change, workflow,
+  publication, spending or production access.
+
 ## Checkpoint39: optional lazy context defaults factory (#3, S1 runtime slice)
 
 - Started clean76291955ea9c5afa329e983e4dde00efa5fde921, preserving12 unpushed commits; refreshed full
