@@ -3,6 +3,66 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint49: immutable ordinary-object lifecycle metadata (#6 / #3, A7-P139–P142/T3)
+
+- Started clean60d60a3eff8813795ea1b5368869f2c0f01edd8a, preserving22unpushed commits. Complete initial
+  open/#1/#3/#6/#7/#8/#9/#10 REST read: bodies unchanged, only own48comment new. Actual A7-T3 and A8-C1
+  reconciled; independent design + actual production/security/concurrency reviews CLEAR for metadata-only
+  ordinary-class slice, not interface discovery. Complete late refresh saved A19 updates; H/K/index read
+  IN FULL. MVC public startup/probes/owner/provenance/async/lease/host/package/AOT HOLDs remain separate.
+- Four getter-only nullable Action<object> slots on XmlTypeInfo; NEW9required base and8required typed
+  constructors retain exact old5/typed4 signatures/defaults/NRT/bodies. New base delegates old validation/
+  snapshot first, then non-null kind guard; typed forwards new base. Only2productionfiles40insertions/
+  0deletions. All-null new metadata preserves old admission; non-null callbacks reject !class/scalar/
+  IEnumerable with exact NotSupportedException. Private/manual and abstract compatible read factories
+  remain valid. Struct/interface/collection hooks deferred, not ignored. Producers/options/attributes/
+  collection-shape sources and28public serializer declarations/annotations unchanged.
+- Shared WriteRoot/ReadRoot reject explicit callback-bearing metadata plus actual selected converter,
+  INCLUDING null/nil, before payload converter/factory/getter/setter/callback effects. Native resources/
+  options may already be prepared; uncached trusted converter Type getters can run. Converter-first
+  default/nested paths do not resolve unselected object metadata to discover hooks. No converter suppression,
+  cache insertion/owner association/graph prevalidation/new engine. Reflection/generated slots stay null;
+  explicit and immutable modifier replacements carry actions. A8 interface APIs/discovery NOT delivered.
+- OnSerializing follows compatible object selection, before both member loops; mutations visible to
+  single getter/predicate. OnSerialized after successful content BEFORE end-tag/flush/disposal. Read
+  construction once/non-null/type-compatible BEFORE OnDeserializing/assignments; OnDeserialized after
+  text and required checks. Prefetch can fail first; trailing can fail after a completed hook. No hooks on
+  nil; no after-hooks in finally/retry/resultcache/rollback/deepfreeze/global lock. Trusted collaborators/
+  closures still need synchronization. Bounded public scalar reentry/parallel loops are not cycle or
+  arbitrary-collaborator/thread-safety/performance guarantees. Normal-resource exception identity only.
+- Actual fixture review caught inaccessible internal options.GetTypeInfo BEFORE .NET; original fixture
+  archived, repeated PUBLIC Serialize probes check no insertion and negative-cache counts1->2->2;
+  narrow review CLEAR. External review found arity-only checks, one delegate identity, no factory count,
+  and missing old-default callback checks. Two original consumers archived; exact parameter sequences/
+  ctor sets, all4distinct delegate identities/types, once-only factory and legacy reflection checks added/
+  re-reviewed. Runtime API also strengthened four distinct slots. Four fresh IDE file checks plus corrected
+  fixture check explicitly inspected0errors/warnings before first .NET; no failed .NET/compiler epoch.
+- Added42cases:40runtime across13methods (7Facts+33rows in6Theories), plus2driver rows. All12explicit
+  transports; getter/predicate/factory/assignment order+real values; four-slot kind/null/converter guards;
+  IO/cancellation/getter/setter/required failures; default converter opacity; self/foreign/list/dictionary
+  propagation; private/abstract/invalid factory identity; empty/text/nil/native-prefetch/trailing/flush
+  boundaries; immutable modifiers/32parallel operations and scalar reentry. BOTH Gen source orders,
+  two contexts/three actual owners; selected two OLD4arg producer constructors before emit; default-null
+  slots, typed/base replacements, nondefault binding, exact receivers, normal cache/hook isolation.
+- FIRST684focused/FIRST2523full UNFILTERED corpus-opt-in passed,0fail/skip; separate Release solution
+  build0warnings/errors; benchmark verify-only0/Trials=[]/no timing. All2481prior IDs retained+42/0retired;
+  51prior test sources50byte-identical, removing EXACT additive Gen fragment restores parent; newfixture
+  =>52sources. Parent DLL matches48actual candidate. Candidate/Dtd1440; complete939name/7755stream report
+  bytes/original114hash/pass/E13/profile/1086NotAssessed unchanged. E13 remains expectedaccept/actualreject
+  ent2 at7:6 across three buffers, not corpus acceptance or unrestricted WFC/conformance.
+- ActualSDK10.0.300/167pinned refs/FrameworkList:10csc=5success/5intentionalnegative/0warnings,17external
+  process runs. Parent-compiled28route consumer and legacy base5/typed4constructor consumer execute BOTH
+  Core/.NET10.0.8;28invalid-root observations each unchanged. New API checks exact constructor type sets/
+  required args/readonlyNRT/4delegate identities/owner/factory1/get1/set1/mutation/real binding; parent API
+  absence and setter/wrong-action reject. Six actual47saved generated DLLs archive-verified/copied unchanged,
+  run on both hosts (12binary runs), not regenerated. Finite source/binary checks, not full ABI/package/
+  host/trim/AOT/forced-unload proof; .NET gate successes do not erase prior review misses/failed epochs.
+- [Evidence registry](evidence/lifecycle-summary.json) records exact selected sources/documents/artifacts
+  and5ZIPs (3baseline+1unexecutedfixture+2unexecutedconsumer+6gate+88refpack=100members). Hashes/CRC assume
+  trusted stablefilesystem: stored bytes only, not authentication/chronology/witnessed execution/fullrepo
+  snapshot. Final independent integrated consistency status recorded there. Raw artifacts ignored/local;
+  no push/bodyedit/closure/workflow/package/deploy/publication/spending. Overall goal remains open.
+
 ## Checkpoint48: immutable member ShouldSerialize predicates (#6 / #3, A7-P114/P2)
 
 - Started clean8924e31ee34135d854fb79b2b89f8e86f459790e, preserving21unpushed commits. Full REST open/

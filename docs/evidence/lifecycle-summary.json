@@ -1,0 +1,303 @@
+{
+  "Checkpoint": 49,
+  "Parent": "60d60a3eff8813795ea1b5368869f2c0f01edd8a",
+  "Task": "#6/#3 A7-P139\u2013P142/T3 immutable ordinary-object lifecycle metadata",
+  "Scope": "Four readonly nullable Action<object> callbacks, required base9/typed8 constructors delegate unchanged oldbase5/typed4 validation. Non-null only non-scalar/non-enumerable classes; all-null legacy admission. Explicit callback root+actual converter rejects including nil before payload effects, not before options/native resources/converter Type getters. Shared object-local hooks; no interface APIs/discovery, structs/collections, mutable metadata, owner/graph/cache-result/rollback/whole-document completion or host/async/package/AOT admission.",
+  "Reviews": {
+    "Design": "CLEAR independent bounded metadata-only A7-T3 admission; A8-C1 interface discovery deferred",
+    "ProductionSecurityConcurrency": "CLEAR actual two production files; source not execution review",
+    "Fixture": "Caught inaccessible internal options.GetTypeInfo before .NET; retained original, public negative-cache/no-insertion probes corrected and narrow review CLEAR. Runtime identity assertions strengthened.",
+    "ExternalConsumers": "Four weaknesses corrected before execution; original two inputs retained; exact types/sets, distinct delegates, factory count, old null callback defaults re-reviewed CLEAR.",
+    "FinalIntegrated": "CLEAR: independent exact4source/3document/43artifact registry (50files) and5ZIP100member source/stored-evidence consistency review. Not witnessed execution, authentication, chronology or full-repository attestation. All2481priorIDs retained+42/0retired; E13 remains mismatch, original114 three rows pass;40runtime=7Facts+33Theoryrows across13methods."
+  },
+  "Verification": {
+    "Focused": 684,
+    "FullUnfilteredCorpusOptIn": 2523,
+    "Failures": 0,
+    "Skipped": 0,
+    "ParentRetained": 2481,
+    "AddedRuntime": 40,
+    "AddedDriver": 2,
+    "Retired": 0,
+    "SeparateReleaseBuildWarningsErrors": [
+      0,
+      0
+    ],
+    "Benchmark": "verify-only exit0/Trials=[]/no timing",
+    "FourFileDiagnosticsErrorsWarnings": [
+      0,
+      0
+    ],
+    "FailedDotNetEpochs": 0,
+    "Csc": {
+      "Total": 10,
+      "Success": 5,
+      "IntentionalNegative": 5,
+      "Warnings": 0,
+      "PinnedReferences": 167
+    },
+    "ExternalProcessRuns": 17,
+    "PreviousGeneratedDlls": 6,
+    "PreviousGeneratedBinaryRuns": 12,
+    "CandidateDtd": 1440,
+    "Corpus": "939name/7755stream bytes unchanged; original114 pass. E13 expectedaccept/actualreject ent2 at7:6 in3buffers;1086NotAssessed"
+  },
+  "MapperCoordination": "Complete late REST refresh saved A19 updates; full H/K/index read. MVC formatter/pure probes/native IResult/actual-owner/metadata.Type facts not core callback, host API, provenance/trueasync/lease/startup/package/AOT admission. A12\u2013A18 HOLDs persist.",
+  "EvidenceBoundary": "Independent source/stored-evidence consistency only, not witnessed execution/authentication/chronology/fullrepo audit. Trusted stablefilesystem hashes/CRC selectedZIPs. Raw artifacts ignored/local. No push/bodyedit/closure/workflow/package/deploy/publication/spending.",
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+      "Length": 7786,
+      "Sha256": "86d1e02329845fde56ce8ba1028163f151f0371fee064104f89d38e0d8a9066d"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Length": 32951,
+      "Sha256": "7c4bea258512e4cae63687eaffb437f9ed303f48c2d472e89ca214b3f77e24b3"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/LifecycleTests.cs",
+      "Length": 20602,
+      "Sha256": "f3fb784eb79b7588d234c71036734cd36290b14d60420bb76453a3de72be5ff7"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Length": 141131,
+      "Sha256": "9830fea5ce08beb55e340f6d2c80223b883eeaa8661df6c2f1b8b3797d535857"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 9361,
+      "Sha256": "aab1ca426c73eefdb605741c5bdab9cae7de1990118d1a05680eeda49b0e924e"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 88600,
+      "Sha256": "1d0b0d66dd70aefef9c65edc7c70ef7af4480f0fc777ada0ebd9c00c023411bb"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 223418,
+      "Sha256": "ce13192f9336b104ef74dc7d4c697e765b35a3d0998bb1b6a404c7a87c18c1f7"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/lifecycle-affected-tests.log",
+      "Length": 1440,
+      "Sha256": "3beaac8f745fac46b1176d8fa7a5602440ec4cd94032c5bd6903641da5aa0918"
+    },
+    {
+      "Path": "artifacts/lifecycle-api-consumer.cs",
+      "Length": 3596,
+      "Sha256": "33d9300d4c1d8827ad42fde19be4f5938c0c6090f9a0077afb8c671f0a17c384"
+    },
+    {
+      "Path": "artifacts/lifecycle-archive-manifest.json",
+      "Length": 20478,
+      "Sha256": "de4dbf209863bbe4a6483f823025faccf521901cf8e2a7f5b59877ffc205e3e3"
+    },
+    {
+      "Path": "artifacts/lifecycle-baseline.json",
+      "Length": 8434,
+      "Sha256": "8ff7815ec82e676d0174cc6fb9b8ddcb40bb708438a4a36d7e866885e7e30bd6"
+    },
+    {
+      "Path": "artifacts/lifecycle-baseline.zip",
+      "Length": 29793,
+      "Sha256": "f1f6776424d5b00e7fb33fe47c37f0458f5bb43542d4decec60c3363b0dd4407"
+    },
+    {
+      "Path": "artifacts/lifecycle-benchmark-exit.json",
+      "Length": 260,
+      "Sha256": "0fb62eec1f48d919dace6c0e77722ee2f53b05c20d430662f23267ca8f6d7f7f"
+    },
+    {
+      "Path": "artifacts/lifecycle-benchmark-verify.json",
+      "Length": 5662,
+      "Sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "Path": "artifacts/lifecycle-binary-consumer.cs",
+      "Length": 5880,
+      "Sha256": "25c16b18385be67fdf41a296c33a94bc061e73f953bc0525ac5d5bab69b1fc04"
+    },
+    {
+      "Path": "artifacts/lifecycle-build-exit.json",
+      "Length": 163,
+      "Sha256": "303a2283e78837c40425c1ae74e66a5985f8290a23845b320838ac5636cf1994"
+    },
+    {
+      "Path": "artifacts/lifecycle-build.log",
+      "Length": 1221,
+      "Sha256": "5c47459d166897c45674878ffa80f0ba414a9f715f253196d757a46b5e6f9535"
+    },
+    {
+      "Path": "artifacts/lifecycle-comparison.json",
+      "Length": 2609,
+      "Sha256": "6ac2377cda92f39177cff987a148ebbfde4045f1767db6812f7c6748a9effb3c"
+    },
+    {
+      "Path": "artifacts/lifecycle-compiler-checks.py",
+      "Length": 6514,
+      "Sha256": "8ec08a77397b6b5ac1eacb934322d46a67286a67f5fc8717b08c1a86830b342b"
+    },
+    {
+      "Path": "artifacts/lifecycle-corrected-fixture-diagnostics.json",
+      "Length": 4626,
+      "Sha256": "420c83fc078265e8cd1f85ab0d5b51970e925a0abfbbbc084fbee18f9ca71e9f"
+    },
+    {
+      "Path": "artifacts/lifecycle-final-tests.log",
+      "Length": 1437,
+      "Sha256": "4f3299a89b5725b68d577edc0801bac30208cf199ffdafa34c09f1427e4e8c5d"
+    },
+    {
+      "Path": "artifacts/lifecycle-focused-exit.json",
+      "Length": 1111,
+      "Sha256": "f37a0f3d6e35c4152fa5dd7ca8c974de93b55f9fe165f025abe8f11d1894f8f4"
+    },
+    {
+      "Path": "artifacts/lifecycle-full-exit.json",
+      "Length": 1903,
+      "Sha256": "1fbcde75c8be5df1fa1d02ad3eccdd74f33b72da6a16e34bb089136abf12b443"
+    },
+    {
+      "Path": "artifacts/lifecycle-gate-source.json",
+      "Length": 1019,
+      "Sha256": "7c415e5499b4ec2025a8af73f281471bac43a9a188f402ff39d6c6cb9ac5192b"
+    },
+    {
+      "Path": "artifacts/lifecycle-gate-source.zip",
+      "Length": 38325,
+      "Sha256": "832c684a15e3aad31a0924f5a9ff4534772b09925b3edb517d726e41348f9d9c"
+    },
+    {
+      "Path": "artifacts/lifecycle-generated-loader.cs",
+      "Length": 519,
+      "Sha256": "6fdc44071507344d0861f296aa3b352c36a612ae37dc82320871705630b570f8"
+    },
+    {
+      "Path": "artifacts/lifecycle-generator-fragment.txt",
+      "Length": 5489,
+      "Sha256": "e50a3da2752deacc067482ccb0d6e8a934d055a34435781f2d55e6257be9bc1e"
+    },
+    {
+      "Path": "artifacts/lifecycle-ide-diagnostics.json",
+      "Length": 19863,
+      "Sha256": "9985a75b521a05787f0bff9d027cab4f9dc1986cb946df2f9b0c1c63565e678b"
+    },
+    {
+      "Path": "artifacts/lifecycle-legacy-consumer.cs",
+      "Length": 1787,
+      "Sha256": "6eae693fa42dda1da74207b310343fcb9db5f085ceb1dca418b5b8d4711c0d0f"
+    },
+    {
+      "Path": "artifacts/lifecycle-mapper-refresh.json",
+      "Length": 2967196,
+      "Sha256": "59a44eb4098d06614c3bdcbd0df5059b2c594ec2d91bc5d728953f08b70bc3c4"
+    },
+    {
+      "Path": "artifacts/lifecycle-parent-core.dll",
+      "Length": 50176,
+      "Sha256": "a8d9454bab891d48d41c41a3a575d7b3764f21c9069c327c2f39f5004216c1a7"
+    },
+    {
+      "Path": "artifacts/lifecycle-refpack-output.zip",
+      "Length": 256941,
+      "Sha256": "b515acf68c33624783c43c26f18c892a041896a82d6492387119de1611dc3f55"
+    },
+    {
+      "Path": "artifacts/lifecycle-refpack-result.json",
+      "Length": 56470,
+      "Sha256": "3728dfebad729edeb1a91f7751a5246fe57267b06ee28ffa534aa5399727420f"
+    },
+    {
+      "Path": "artifacts/lifecycle-refresh.py",
+      "Length": 1513,
+      "Sha256": "c600ab7bf35063c4de119a6a0eb702b1023221655acb0234bca10c9e5fc3384d"
+    },
+    {
+      "Path": "artifacts/lifecycle-semantic-usages.json",
+      "Length": 10654,
+      "Sha256": "091e9e87e38bcc5338a39ffc9df996e3101a3dfda128210f6b16608df13c04ff"
+    },
+    {
+      "Path": "artifacts/lifecycle-unexecuted-consumers.json",
+      "Length": 729,
+      "Sha256": "0712eeebd73d99149ad4235b59a9202d4c4b3cab4827107478c7e9be6a72c535"
+    },
+    {
+      "Path": "artifacts/lifecycle-unexecuted-consumers.zip",
+      "Length": 1856,
+      "Sha256": "b38cd60e427a4099314a2820c01b9427e42b109c175493af2174baebe1a0c87d"
+    },
+    {
+      "Path": "artifacts/lifecycle-unexecuted-fixture.json",
+      "Length": 411,
+      "Sha256": "7db5b0cc711a24c372312240722b9e8acfa0831378ac1a99e15f2e2e3fc98b86"
+    },
+    {
+      "Path": "artifacts/lifecycle-unexecuted-fixture.zip",
+      "Length": 5047,
+      "Sha256": "d5c7bb283f441529f5603083d65f83735c018cc466be928db086e3b11331c8d7"
+    },
+    {
+      "Path": "artifacts/lifecycle-late-6609319848.md",
+      "Length": 19279,
+      "Sha256": "42d4404d9411e3fb5dae7fb997ef54019926672c520c165414ce264cbf80b821"
+    },
+    {
+      "Path": "artifacts/lifecycle-late-6609336198.md",
+      "Length": 14013,
+      "Sha256": "6299d44f58ff381da906d10c84a104335cb1b5260d2315e4cfdffcf8db46669f"
+    },
+    {
+      "Path": "artifacts/lifecycle-late-6609337723.md",
+      "Length": 15495,
+      "Sha256": "9e479df6603ddb9a9240701ec47b9a7fe0db92a474f9fe90f8d166690adc9f51"
+    },
+    {
+      "Path": "artifacts/lifecycle-late-6609339050.md",
+      "Length": 24165,
+      "Sha256": "ae2204e3b461245fd01abd4ee6aba4b7ec1d8c448e22a215dbf900c2260d5136"
+    },
+    {
+      "Path": "artifacts/lifecycle-late-6609382612.md",
+      "Length": 4150,
+      "Sha256": "283186fd6b88adce229d7ac13c055aac398a2d8daa2859961963fdca98343628"
+    },
+    {
+      "Path": "artifacts/lifecycle-late-6609396462.md",
+      "Length": 6271,
+      "Sha256": "425c2f1a87ac2c280ec8f8abfafa1ffada682b3a5c0115a0d5201c79edc47a0e"
+    },
+    {
+      "Path": "artifacts/loop21-issue-observation.json",
+      "Length": 2604306,
+      "Sha256": "0faff1a6cd3a6baa0cee37cfc8db5fa438751999fd6b15b9eca41c78df32e252"
+    },
+    {
+      "Path": "artifacts/test-results/lifecycle-affected.trx",
+      "Length": 1075580,
+      "Sha256": "be6839cc1e636640672b536bac1e5a7cfae4595804a11bdd2775f8d6c07233cf"
+    },
+    {
+      "Path": "artifacts/test-results/lifecycle-final.trx",
+      "Length": 4000183,
+      "Sha256": "7d9882d2544b54923b2f4622381b771f80a48fa601cdd3b4bc194e16496a0108"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T163010443Z-dc789bcc78ac4ee3bee274d3343026ba.json",
+      "Length": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T163011187Z-a164aee866524d1f91ddcbf1230f55be.json",
+      "Length": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  ]
+}

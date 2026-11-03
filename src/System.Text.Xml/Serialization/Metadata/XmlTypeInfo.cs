@@ -92,6 +92,29 @@ public class XmlTypeInfo
             throw new NotSupportedException("Mixed-content object binding requires a lossless content model; use System.Xml.Linq.");
     }
 
+    /// <summary>Constructs an ordinary-class definition with object-local lifecycle callbacks.</summary>
+    public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
+        string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
+        Action<object>? onDeserializing, Action<object>? onDeserialized)
+        : this(type, rootName, createObject, properties, namespaceUri)
+    {
+        if ((onSerializing is not null || onSerialized is not null || onDeserializing is not null || onDeserialized is not null) &&
+            (!type.IsClass || Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type)))
+            throw new NotSupportedException("Lifecycle callbacks require a non-scalar, non-enumerable class contract.");
+        OnSerializing = onSerializing; OnSerialized = onSerialized;
+        OnDeserializing = onDeserializing; OnDeserialized = onDeserialized;
+    }
+
+    /// <summary>Runs before ordinary object member getters, after contract compatibility checks.</summary>
+    public Action<object>? OnSerializing { get; }
+    /// <summary>Runs after successful object content, not after host close, flush or document completion.</summary>
+    public Action<object>? OnSerialized { get; }
+    /// <summary>Runs after a compatible instance is constructed, before ordinary assignments.</summary>
+    public Action<object>? OnDeserializing { get; }
+    /// <summary>Runs after successful object binding and required checks, not after document completion.</summary>
+    public Action<object>? OnDeserialized { get; }
+    internal bool HasCallbacks => OnSerializing is not null || OnSerialized is not null || OnDeserializing is not null || OnDeserialized is not null;
+
     public Type Type { get; }
     public XmlQualifiedName RootName { get; }
     public Func<object>? CreateObject { get; }
@@ -103,4 +126,9 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
 {
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri) { }
+
+    public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
+        Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized)
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
+            onSerializing, onSerialized, onDeserializing, onDeserialized) { }
 }
