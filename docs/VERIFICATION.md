@@ -3,6 +3,76 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint42: explicit-options typed-metadata byte/stream/span routes (#3 / #6, A7-T)
+
+- Started clean e249a69bbdb18d6913eab5edd2c0a32ae9c3d808; all15 existing unpushed commits preserved.
+  Full #1/#3/#6/#8/#10 and open issues refreshed. Actual pre-edit3-source ZIP,44 test-source hashes,
+  four untouched production reference inputs and real parent DLL retained. Independent design and
+  actual production security/ownership/concurrency reviews cleared this bounded follow-on.
+- Exactly FOUR generic synchronous APIs: SerializeToUtf8Bytes(T,options,typeInfo), Serialize(Stream,T,
+  options,typeInfo), Deserialize(Stream,options,typeInfo), Deserialize(ReadOnlySpan<byte>,options,
+  typeInfo). All arguments required, metadata LAST; conservative RUC/RDC. Stream guards stream then
+  typeInfo then options; wrappers typeInfo then options. No freeze/callback/I/O before guards; no new
+  owner, resolver fallback, cache mutation, engine, defaults, context routing or runtime-Type API.
+  Production is49 inserted lines only, with all18 previous public methods and private engine tail
+  unchanged. Options/metadata/attributes/generator byte-identical. Reuses operation-local exact-Type
+  root/self authority and normal other-Type lookup, not a metadata->owner association.
+- Byte output flushes/disposes its temporary UTF8/no-BOM writer before ToArray; borrowed streams stay
+  open. Span input COPIES to an owned MemoryStream and retains native XML encoding detection, including
+  UTF16/Latin1, not UTF8-only or zero-copy. Quotas are native character accounting, not total memory or
+  input-byte bounds. Existing bootstrap caveat unchanged. Partial output/user effects/exception wrapping
+  remain native; no rollback, forced cancellation, transport identity, async or production parser claim.
+- Source migration deliberately exposed: typed-string null/default first input and named xml:null now
+  CS0121 across typed string/Stream/span candidates. Input casts disambiguate; named xml alone does not.
+  Existing five nullable-row expressions/IDs preserved; null-first row now asserts ambiguity/failed emit,
+  other four retain their expectations. Old runtime guard adds only (string) cast to its null input,
+  preserving identity/ANE xml. New explicit typed-null counterparts assert actual CS8625 warnings.
+  Reversing only these two migration blocks and removing the exact new insertion restores parent files.
+- Added54 cases/15methods:31 runtime/10methods +23 driver/5methods. API/annotations/guards, no premature
+  freeze/I/O, manual root/self/name authority, exact Unicode UTF8/no BOM, one-byte nonseekable sources,
+  five BOM/declaration encodings, stackalloc/default span, depth/document/entity/DTD/external controls,
+  malformed/trailing input/strict decoder, partial-output/getter/transport failures, ownership and
+ 32 parallel write/read operations preserving cached root failure identity. Driver executes both source
+  orders with3actual owners x3definitions x4new routes, converter offsets and unused origin hook.
+  Eight positive symbol expressions are CompileOnly; eight deliberate negatives/three CS0121/two
+  nullable-warning successful emits are separate. Loops/drivers are not extra xUnit/performance cases.
+- Independent actual fixture review cleared; coordinator then strengthened security BEFORE execution:
+  potential unrelated object-text rejection was source reasoning, not observed failure. One-entry
+  unexecuted ZIP preserves old fixture. All6 XML inputs/limits/IDs kept: depth uses guarded object Skip,
+  others scalar binding. Four valid relaxed-budget/DTD counterparts added using fresh inputs; external
+  access NEVER relaxed. Narrow review cleared. Initial/revised four-file diagnostics explicitly inspected
+  no errors/warnings BEFORE first command; info hints not global IDE cleanliness or behavioral proof.
+- First focused503 total=501pass/2fail exit1: two new cast-null fixture rows expected CS8604 but actual
+  Roslyn emitted CS8625 (Cannot convert null literal to non-nullable reference type). All31 runtime and
+ 21other new driver cases passed. No initial full/build. Failed four-source ZIP/TRX/log/exits retained.
+  Prior fixture review missed the guessed diagnostic. ONE assertion ID corrected, no expression/ID/XML/
+  data/production edits; three other source inputs byte-identical. Original/corrected fragment files
+  retained separately. Independent narrow review clear; fresh corrected-file diagnostics inspected
+  before corrected ZIP/rerun. IDE cannot prove a quoted expected diagnostic string.
+- Corrected503 focused/2217 full UNFILTERED all passed,0failed/skipped, corpus opt-in enabled/exits0.
+  Separate Release solution build0warnings/errors. Benchmark --verify-only0/Trials=[], NO fresh timing.
+ 2163 parent IDs retained+54/0retired;44 prior test paths42byte-identical, two exact migrations as above,
+  new fixture=>45. Candidate/Dtd1440; complete7755stream/939name reports byte-identical checkpoint41;
+  original114 same96bytes/hash/ID/pass. E13/standalone profile/provenance/1086NotAssessed unchanged.
+- Actual pinned SDK10csc/167reference DLL hashes+FrameworkList verified.26expressions x real saved parent/
+  candidate=52compilations,25successes/27expected negatives, NO csc warnings. Three original source calls
+  prove old success->new CS0121; eight new forms succeed only candidate; finite old casts/options calls
+  remain. Real consumer compiled against parent runs all18prior options/context/typed-string routes
+  against candidate, .NET10.0.8 exit0.161refpack source/response/output/log/config files ZIP/manifest;
+  not exhaustive compatibility/package/otherhost/AOT. Helper Python emitted two SyntaxWarnings about
+  count-summary lexical spacing, completed0; recorded separately, not csc/build warnings or hidden.
+- Late full A14-K/I reread compatible actual-owner/no-fallback/one-engine guidance. Illustrative adapter
+  metadata ordering is not current Core ABI. A12 upload hold; A13/A14 strict-host DTD, true async,
+  response lease/borrowed-body, DI/package/host/RDG/net11/trim/AOT gates unchanged. Read-only researcher
+  falsely reported saved A14 files missing; those lookup/coordination claims are NOT credited. Coordinator
+  directly read both complete notes and verified paths; mapper report attribution is not source approval.
+- Evidence: [typed-root-io-summary.json](evidence/typed-root-io-summary.json). Five selected-source/refpack
+  ZIPs, failed/corrected commands, diagnostics, complete TRXs/reports, migration/ID/compatibility records
+  retained locally/ignored. Hashes mean stored-byte consistency under trusted stable-filesystem assumptions,
+  not authentication, chronology, independent execution, continuous monitoring or full-repository attestation.
+  Remaining runtime-Type/ref-reader/owner-bound/copy/query/chain/handlers/DOM/schema/adapters/package/AOT
+  gates stay open. No push/body edit/closure/workflow/publication/spending/production access.
+
 ## Checkpoint41: explicit-options typed-metadata string routes (#3 / #6, A7-T)
 
 - Started clean84b71aef48aecc18fecd7fba2a8fe367447cc3b1, preserving14 unpushed commits. Full#1/#3/#6/#10
