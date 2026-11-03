@@ -435,13 +435,15 @@ public string First { get; set; } = "";
 ```
 
 XmlPropertyOrderAttribute has one int constructor and getter-only Order. All signed values are valid;
-omitted order is0. PROPERTY-only usage is intentional: fields and mutable metadata Order (A7-P111)
-remain deferred, not accepted-but-ignored. Existing reflection and generator admission rules still apply.
+omitted order is0. PROPERTY-only usage is intentional: fields and mutable metadata setters remain
+deferred, not accepted-but-ignored. Existing reflection and generator admission rules still apply.
 
-Resolvers stably sort their admitted property definitions ascending by order. Equal keys retain that
-definition's existing enumeration order. This is a sequence in owned immutable metadata, not an owner-
-dependent setting or an engine scan of CLR annotations. Explicit manual/replacement definitions retain
-their own sequence; converter paths stay opaque. No member-metadata constructor or serializer API change.
+Checkpoint46 initially sorted producer definitions and preserved manual sequences without changing
+member metadata. Checkpoint47 below supersedes that implementation boundary: producers supply immutable
+Order values; XmlTypeInfo sorts its owned snapshot. Equal keys retain definition-list order. Legacy manual
+definitions default to0 and keep their sequence; explicit nonzero metadata can reorder that sequence.
+This is not an owner-dependent setting or an engine scan of CLR annotations. Converter paths stay opaque;
+no serializer API change.
 
 The existing writer always writes attributes before content, regardless of numeric order. Within each
 phase the sorted sequence controls wire/getter order; ordinary getters execute once. Opted-in order can
@@ -463,11 +465,56 @@ executions; unexecuted inputs retained. Five fresh file diagnostics0errors/warni
 
 Pinned167ref/FrameworkList evidence:15externalcsc compiles (4success/11intentionalnegatives/0warnings),
 parent-compiled28route consumer on both real Core assemblies. Separate12generator emit/run rows use
-currentCore with prior/current generator DLLs: four plain/zero source/hint/wire comparisons byte-equal;
+checkpoint46 Core with its prior/current generator DLLs: four plain/zero source/hint/wire comparisons byte-equal;
 two ordered outputs change C,B,A to B,A,C without model-discovery reorder. These finite checks and ALC
 unload requests are not full ABI/package/host/trim/AOT/unload proof or fresh performance evidence.
 Full corpus/114/E13/profile/1086NotAssessed unchanged. A17-H/K/index are architecture-only coordination;
 async body-binding/owner/outcome/lease/registration/host/RDG and earlier HOLDs remain separate.
+
+## Immutable member output order (#6 / #3, A7-P111/P2)
+
+XmlPropertyInfo now has getter-only int Order and a new eight-REQUIRED-argument constructor:
+`(name, propertyType, get, set, kind, namespaceUri, isRequired, order)`. The original seven-parameter
+constructor, optional defaults, nullability and validation body remain unchanged; it yields Order0.
+The new overload delegates to it, then stores any signed int. This is the mapped immutable-definition
+adaptation, not upstream's mutable setter/owner-bound contract. Fields remain deferred.
+
+XmlTypeInfo uses stable OrderBy into owned storage BEFORE validation/index construction. Null member
+keys sort as0 then encounter the existing ArgumentException guard, not NullReferenceException. Lookup,
+TextIndex, duplicate/scalar/text/mixed-content validation use that same sorted array. Caller storage is
+not sorted in place; equal-order member identities and delegate references survive. Trusted source
+enumeration and its failures are not sandboxed. Legacy equal-zero null/duplicate precedence is retained;
+nonzero order can change first cross-member failure. No model getter is called to sort metadata.
+
+Reflection now supplies captured order instead of sorting tuples; generated definitions retain discovery
+order and emit an invariant signed literal (INCLUDING0) as argument8. Existing override0/admission rules
+are unchanged. Reflection's order-attribute read now precedes member-constructor validation; exact
+attribute-introspection exception timing is not promised. No writer/reader/options/collection/attribute
+implementation change: attributes still precede content, getters execute once per phase, arbitrary-order
+expanded-name input remains valid. Manual/replacement definitions now supply actual Order; their sequence
+is the tie-breaker, not authority over nonzero keys. No CLR inspection of manual replacements or converter
+suppression. No rollback, input-sequence/XSD/C14N/signature or universal reflection/generated parity claim.
+
+Checkpoint47 / [evidence](evidence/member-order-summary.json): FIRST601focused/2440full UNFILTERED
+passes, separate Release build0warnings/errors, benchmark verify-only0/Trials=[] (no timing).40newcases,
+all2400parentIDs retained/0retired. Initial fixture reviews missed two Record-shadowing CS0117 errors;
+fresh diagnostics stopped execution BEFORE .NET. Five unexecuted inputs retained; only two calls were
+qualified Xunit.Record.Exception. Narrow review and five fresh corrected diagnostics0errors/warnings
+preceded first .NET. A codemode parse failure made no tool calls; a Python helper parse failure made no
+file writes/.NET calls. Both recovered; neither was a product failure. Independent design/production/security/concurrency/fixture/external/integrated reviews apply
+only to their source/stored-evidence scopes, not witnessed execution or authentication.
+
+ActualSDK10.0.300/167pinned refs:10csc compiles,5success/5intentionalnegatives/0warnings. New API absent on
+parent, immutable setter/wrong-order misuse rejects. Parent-compiled28route consumer and legacy4arity
+consumer execute on both actual Core DLLs. Generator driver:18successful emit/run rows across P/P,P/C,C/C
+(generator/Core);6C/P intentional compiler-negative rows require CS1729+failed emit, no fallback. Six
+parent-generator/parent-Core compiled DLLs also execute on both Core versions (12binary runs). All six
+profile/source-order comparisons retain wire/hints; old generator source is byte-equal across Core, NEW
+source intentionally changes in ALL profiles because of argument8 and emission order. New generator
+requires matching Core. These are finite checks, not general ABI/package/host/trim/AOT/unload acceptance.
+Runtime sorting adds generated-contract construction cost versus checkpoint46's generator-side sort;
+Lazy publication is not a speedup or allocation gate. Full corpus/114/E13/profile/1086NotAssessed and
+A12–A17 HOLDs remain unchanged. Complete late thread refresh had no body/comment architecture delta.
 
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 

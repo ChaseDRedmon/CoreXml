@@ -33,6 +33,13 @@ public sealed class XmlPropertyInfo
         IsRequired = isRequired;
     }
 
+    /// <summary>Constructs an immutable member with signed output order; the original overload uses zero.</summary>
+    public XmlPropertyInfo(string name, Type propertyType, Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired) => Order = order;
+
+    /// <summary>Output order within the attribute/content phases; equal values retain definition-list order.</summary>
+    public int Order { get; }
     public string Name { get; }
     public string NamespaceUri { get; }
     public Type PropertyType { get; }
@@ -59,7 +66,7 @@ public class XmlTypeInfo
         Type = type;
         RootName = new XmlQualifiedName(rootName, namespaceUri);
         CreateObject = createObject;
-        var members = properties.ToArray();
+        var members = properties.OrderBy(p => p?.Order ?? 0).ToArray();
         Properties = new ReadOnlyCollection<XmlPropertyInfo>(members);
         for (int i = 0; i < members.Length; i++)
         {

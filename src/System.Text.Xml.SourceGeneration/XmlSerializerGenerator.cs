@@ -405,8 +405,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
-        foreach (var p in Properties(model).Where(p => GetKind(p) is not null)
-            .OrderBy(p => Find(p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0))
+        foreach (var p in Properties(model).Where(p => GetKind(p) is not null))
         {
             var kind = GetKind(p)!;
             var name = GetMemberName(p); var nsValue = GetNamespace(p);
@@ -416,7 +415,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var prop = Escape(p.Name);
             b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(full).Append(")o).").Append(prop).Append(", ");
             b.Append(p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + full + ")o)." + prop + " = (" + castType + ")v!" : "null");
-            b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(p, Required) is not null ? "true" : "false").AppendLine("),");
+            b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(p, Required) is not null ? "true" : "false").Append(", ")
+                .Append((Find(p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
         }
         b.Append("}, ").Append(Literal(GetRootNamespace(model))).Append(")");
     }
