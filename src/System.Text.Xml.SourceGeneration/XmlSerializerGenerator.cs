@@ -270,6 +270,18 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
         if (ns is not null) b.Append("namespace ").Append(ns).AppendLine(";");
         b.Append("partial class ").Append(Escape(contextType.Name)).AppendLine(" {");
+        var optionsType = contextType.BaseType!.GetMembers("Options").OfType<IPropertySymbol>().Single().Type;
+        bool ownsOptionsConstructor = contextType.InstanceConstructors.Any(c => c.Parameters.Length == 1 &&
+            c.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(c.Parameters[0].Type, optionsType));
+        // A primary constructor requires this(...), which cannot forward different options to the base.
+        bool primaryConstructor = contextType.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ClassDeclarationSyntax { ParameterList: not null });
+        if (!ownsOptionsConstructor && !primaryConstructor)
+        {
+            if (contextType.InstanceConstructors.Single(c => c.Parameters.Length == 0).IsImplicitlyDeclared)
+                b.Append("public ").Append(Escape(contextType.Name)).AppendLine("() { }");
+            b.AppendLine("/// <summary>Binds and freezes supplied options; null uses lazy defaults. Does not call a user zero-argument constructor.</summary>");
+            b.Append("public ").Append(Escape(contextType.Name)).AppendLine("(global::System.Text.Xml.XmlSerializerOptions? options) : base(options) { }");
+        }
         string fullContext = contextType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.AppendLine("// No initializer: a user partial static initializer may access Default first.");
         b.Append("private static global::System.Lazy<").Append(fullContext).AppendLine(">? __xmlInfoDefault;");

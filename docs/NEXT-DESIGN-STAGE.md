@@ -3,8 +3,8 @@
 Status: **partial implementation; remaining APIs are design/backlog, not approved as final APIs**.
 This stage precedes new public API/adapter implementation; it does not reset the existing conformance blocker.
 GitHub issues remain the authoritative implementation tracker, not this document.
-Local milestones16–19 implement the independently reviewed named/typed metadata, lazy Default,
-context-owned Options and context-taking serializer slices in section1; remaining proposed context,
+Local milestones16–19 and24 implement the independently reviewed named/typed metadata, lazy Default,
+context-owned Options, context-taking serializer and bounded generated-constructor slices in section1; remaining proposed context,
 adapter and token APIs are not implemented or approved.
 
 | Workstream | Tracker | Outcome of design review |
@@ -33,7 +33,7 @@ text and document-order rules remain XML-specific.
 | JsonSerializableAttribute(Type), multiple registrations | XmlSerializableAttribute(Type) | Exists, plus an XML Type getter; preserve compatibility and inventory deliberate surface differences. |
 | TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | TypeInfoPropertyName implemented in local M16, naming CLR metadata properties only; generation modes and fast-path semantics remain missing. |
 | JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | Missing; map applicable settings, generated defaults and per-type overrides; explicitly classify JSON-only options instead of inventing XML trailing-comma/number-handling semantics. |
-| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | Local M18 adds frozen Options and protected zero/nullable-options base constructors. User-supplied mutable/no-resolver options bind by identity; generated public options constructors/default settings remain missing. |
+| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; generated default settings remain missing. |
 | Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Typed properties implemented in local M16; lazy Default implemented in M17, with context-owned Options added in M18. Existing XmlTypeInfo is now nonsealed with unchanged constructor/nonvirtual getters; sealed XmlTypeInfo<T> binds typeof(T) and a typed constructor factory. |
 | Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Typed-metadata overloads remain missing. |
 
@@ -109,6 +109,33 @@ Local M19 context-taking serializer scope and migration ([evidence](evidence/con
   overloads, runtime-type stream variants, public generated options constructors/settings/modes, package/AOT
   or performance claim. DTD/E13 behavior is not advanced by this slice.
 
+Local M24 generated options-constructor scope and migration ([evidence](evidence/generated-options-constructor-summary.json)):
+- An eligible ordinary context gets `public Context(XmlSerializerOptions? options) : base(options) { }`.
+  The existing implicit public zero constructor is preserved explicitly when that new declaration removes
+  C#'s implicit constructor. Every explicit zero constructor keeps its accessibility/body/attributes;
+  Default still calls it. M17's actual-zero/required/obsolete checks still happen before generation.
+- An existing single by-value options constructor remains user-owned, regardless of nullable annotation,
+  accessibility, optionality, obsolete attributes or body. It suppresses automatic emission, not compiler
+  restrictions on its use. Ref/in/out constructors are distinct and do not suppress the value overload.
+- Primary-constructor contexts retain legacy output: C# requires secondary constructors to use `this(...)`,
+  which cannot pass different supplied options to the base. No invalid `base(options)` or ignored-options
+  shim is generated. Use an ordinary-constructor declaration for automatic options binding.
+- The generated path reuses M18 binding/freeze/null-lazy behavior unchanged. It does NOT call a user zero
+  constructor's body. Initialize common state in field/property initializers or write an options constructor.
+  Nullable initialization diagnostics such as CS8618 remain visible; no suppression or copied assignments.
+  SetsRequiredMembers on the zero constructor is NOT copied; options callers must supply required members
+  (CS9035 otherwise). Normal instance initializers and their failure semantics still apply.
+- **Constructor source migration:** new overloads can change object/params overload selection and make
+  untyped null/default/target-typed new ambiguous with user overloads, including `this(null)` initializers.
+  Cast to `(XmlSerializerOptions?)null`, `(string?)null` or `(object?)null`, or pass explicitly typed arguments,
+  to choose the intended route. A user-written exact options constructor remains authoritative. This does
+  not change M19's serializer overload migration or create a blanket source-compatibility guarantee.
+- All eight existing context serializer routes are checked through an actually generated options constructor;
+  converter/null/wire behavior, freeze/identity/rejection, metadata/options isolation, concurrent use and
+  native reader security policies are covered. Emitted public consumers are not package/trim/AOT proof.
+  Settings/options attribute, generation modes, typed-metadata overloads and optimized handlers remain open.
+  The full opt-in suite still fails the separate M23 corpus acceptance case; M24 is not a whole-project green gate.
+
 Compilable context pattern with an application Order model and supported generated contract:
 ```csharp
 [XmlSerializable(typeof(Order))]
@@ -116,6 +143,7 @@ public partial class OrderContext : XmlSerializerContext { }
 
 string xml = XmlSerializer.Serialize(order, OrderContext.Default);
 Order? copy = XmlSerializer.Deserialize<Order>(xml, OrderContext.Default);
+var configured = new OrderContext(new XmlSerializerOptions { IgnoreNullValues = true });
 ```
 
 Full proposed usage shape below — **still not compilable** (modes/options attribute and typed-metadata
