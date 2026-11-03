@@ -326,18 +326,26 @@ public static class XmlSerializer
 
     private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
+        ValidateCallbacks(options, rootInfo);
         var name = RootName(type, options, rootInfo);
         WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo);
     }
 
     private static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
+        ValidateCallbacks(options, rootInfo);
         var root = RootName(type, options, rootInfo);
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         object? result = ReadElement(reader, type, options, rootInfo);
         if (reader.MoveToContent() != XmlNodeType.None) throw Error(reader, "Content after the root element.");
         return result;
+    }
+
+    private static void ValidateCallbacks(XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    {
+        if (rootInfo?.HasCallbacks == true && options.FindConverter(rootInfo.Type) is not null)
+            throw new NotSupportedException("Lifecycle callbacks cannot be combined with an opaque converter.");
     }
 
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
@@ -384,6 +392,7 @@ public static class XmlSerializer
                 {
                     if (value.GetType() != type) throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
                     var info = ResolveTypeInfo(type, options, rootInfo);
+                    info.OnSerializing?.Invoke(value);
                     // Attributes must precede content regardless of CLR declaration order.
                     foreach (var p in info.Properties)
                     {
@@ -414,6 +423,7 @@ public static class XmlSerializer
                             WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo);
                         }
                     }
+                    info.OnSerialized?.Invoke(value);
                 }
             }
             finally { active.Remove(value); }
@@ -465,6 +475,7 @@ public static class XmlSerializer
         var info = ResolveTypeInfo(type, options, rootInfo);
         var value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
         if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
+        info.OnDeserializing?.Invoke(value);
         var seen = new bool[info.Properties.Count];
         if (reader.MoveToFirstAttribute())
         {
@@ -517,6 +528,7 @@ public static class XmlSerializer
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
+        info.OnDeserialized?.Invoke(value);
         return value;
     }
 

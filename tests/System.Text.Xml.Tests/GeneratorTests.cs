@@ -1603,6 +1603,59 @@ public sealed class GeneratorTests
         Assert.Equal("ok", EmitHintConsumer(output));
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Generated_definitions_accept_lifecycle_replacements_under_actual_owners(bool reverse)
+    {
+        const string model = """
+            #nullable enable
+            using System.Text.Xml.Serialization;
+            [XmlRoot("m")] public class Model {[XmlAttribute("a")]public int A{get;set;}[XmlRequired]public int V{get;set;}}
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Linq;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model))] public partial class C:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            [XmlSerializable(typeof(Model))] public partial class D:XmlSerializerContext{public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            public static class Consumer{
+                static void NoCallbacks(XmlTypeInfo i){if(i.OnSerializing!=null||i.OnSerialized!=null||i.OnDeserializing!=null||i.OnDeserialized!=null)throw new Exception("producer default");}
+                static void Check(XmlSerializerOptions options,XmlTypeInfo<Model> source){
+                    NoCallbacks(source);var plain=new Model{A=1,V=2};string original=S.Serialize(plain,options);if(original!="<m a=\"1\"><V>2</V></m>")throw new Exception("original");
+                    int[] calls=new int[4];object? writing=null;object? reading=null;
+                    var replacement=new XmlTypeInfo<Model>(source.RootName.Name,()=>{reading=source.CreateObject!();return (Model)reading;},source.Properties,source.RootName.Namespace,
+                        o=>{calls[0]++;if(!ReferenceEquals(o,writing))throw new Exception("write receiver");((Model)o).A=7;((Model)o).V=9;},
+                        o=>{calls[1]++;if(((Model)o).V!=9)throw new Exception("write sequence");((Model)o).V=99;},
+                        o=>{calls[2]++;if(!ReferenceEquals(o,reading))throw new Exception("read receiver");((Model)o).V=100;},
+                        o=>{calls[3]++;if(((Model)o).V!=11)throw new Exception("read sequence");((Model)o).V++;});
+                    for(int form=0;form<2;form++){
+                        var value=new Model();writing=value;string xml=form==0?S.Serialize(value,options,replacement):S.Serialize((object)value,options,(XmlTypeInfo)replacement);
+                        if(xml!="<m a=\"7\"><V>9</V></m>"||value.V!=99)throw new Exception("callback wire");
+                        const string input="<m a='12'><V>11</V></m>";var copy=form==0?S.Deserialize(input,options,replacement):(Model?)S.Deserialize(input,options,(XmlTypeInfo)replacement);
+                        if(copy?.A!=12||copy.V!=12||!ReferenceEquals(copy,reading))throw new Exception("callback payload");
+                    }
+                    if(calls.Any(n=>n!=2)||S.Serialize(plain,options)!=original)throw new Exception("operation isolation");NoCallbacks(source);
+                }
+                public static string Run(){
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        var source=(XmlTypeInfo<Model>)origin.GetTypeInfo(typeof(Model))!;Check(new XmlSerializerOptions{TypeInfoResolver=origin},source);
+                        if((origin is C c?c.Hooks:((D)origin).Hooks)!=0)throw new Exception("external hook");
+                        var suppliedOptions=new XmlSerializerOptions();XmlSerializerContext supplied=origin is C?new C(suppliedOptions):new D(suppliedOptions);
+                        if(!ReferenceEquals(supplied.Options,suppliedOptions)||!ReferenceEquals(supplied.GetTypeInfo(typeof(Model)),source))throw new Exception("owner identity");Check(suppliedOptions,source);Check(origin.Options,source);
+                        if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
+                        int modifiers=0,callbacks=0;var modified=new XmlSerializerOptions{TypeInfoResolver=origin.WithAddedModifier(i=>{modifiers++;return new XmlTypeInfo(i.Type,i.RootName.Name,i.CreateObject,i.Properties,i.RootName.Namespace,_=>callbacks++,null,null,null);})};
+                        if(S.Serialize(new Model{A=3,V=4},modified)!="<m a=\"3\"><V>4</V></m>"||S.Serialize(new Model{A=5,V=6},modified)!="<m a=\"5\"><V>6</V></m>"||modifiers!=1||callbacks!=2)throw new Exception("modifier cache");NoCallbacks(source);
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? [consumer, model] : [model, consumer]); Assert.Empty(run.Diagnostics);
+        var created = output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Select(n => (Tree: t, Node: n)))
+            .Where(p => p.Node.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::Model>").ToArray(); Assert.Equal(2, created.Length);
+        foreach (var (tree, node) in created) { var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol); Assert.Equal(4, symbol.Parameters.Length); }
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {

@@ -516,6 +516,62 @@ Runtime sorting adds generated-contract construction cost versus checkpoint46's 
 Lazy publication is not a speedup or allocation gate. Full corpus/114/E13/profile/1086NotAssessed and
 A12–A17 HOLDs remain unchanged. Complete late thread refresh had no body/comment architecture delta.
 
+## Immutable object lifecycle metadata (#6 / #3, A7-P139–P142/T3)
+
+XmlTypeInfo adds getter-only nullable Action<object> OnSerializing, OnSerialized, OnDeserializing and
+OnDeserialized. NEW base nine-REQUIRED-argument constructor:
+`(type, rootName, createObject, properties, namespaceUri, onSerializing, onSerialized, onDeserializing, onDeserialized)`.
+NEW typed eight-REQUIRED-argument constructor omits Type and uses Func<T>. Exact old base5/typed4
+signatures/defaults/nullability/bodies remain; they leave all slots null. Delegates are retained by identity.
+New base construction delegates through old validation/snapshotting first; new typed construction forwards
+to the new base overload. No mutable setter, owner field, second engine or graph preflight.
+
+Initial non-null callback profile is a class that is neither Scalar.IsSupported nor IEnumerable. Every
+other kind throws NotSupportedException: `Lifecycle callbacks require a non-scalar, non-enumerable class contract.`
+All-null new constructors retain legacy admission. Nonpublic/manual and abstract class read factories
+remain usable; factory compatibility and exact-runtime-type write checks remain authoritative. Structs,
+interfaces and collection callbacks are deferred, not silently stored/no-op. Interface APIs/discovery are
+NOT implemented: generated/reflected definitions remain default-null and their producer source unchanged.
+Explicit definitions and immutable WithAddedModifier replacements supply the four actions now.
+
+Explicit callback-bearing root metadata combined with the ACTUAL options' opaque converter rejects in
+both shared root routines, including null/nil, before payload converter/factory/member/callback execution:
+`Lifecycle callbacks cannot be combined with an opaque converter.` Options/native resources can already
+be prepared. Converter Type getters are trusted and uncached; no zero-collaborator-effect promise. Ordinary
+converter-first paths do not force metadata discovery: definitions behind unselected object strategies
+are not combined contracts. No converter suppression, owner inference, foreign cache insertion or retry.
+
+OnSerializing runs once per reached compatible ordinary object before getters; its changes affect the
+subsequent single member getter/predicate sequence. OnSerialized follows BOTH successful attribute/content
+loops, BEFORE host end-tag/flush/disposal/document completion. OnDeserializing follows one non-null,
+compatible factory result before assignments. OnDeserialized follows text assignment and required checks.
+Native ReadStartElement/ReadEndElement can prefetch a failure before it; later EOF/trailing checks can fail
+after it. Nil has no instance hooks. Failed construction/access/assignment/required validation does not
+run after-hooks; none is in finally. No retry, rollback, callback-result cache, captured-state deep-freeze,
+global callback lock, same-writer/cross-callback-cycle or disposal-time exception-identity guarantee.
+Public bounded reentry and isolated parallel operations do not prove arbitrary collaborator safety.
+
+Checkpoint49 / [evidence](evidence/lifecycle-summary.json): FIRST684focused/2523full UNFILTERED corpus-
+opt-in pass, separate Release build0warnings/errors, verify-only0/Trials=[]/no timing. All2481parentIDs
+retained+42 (40runtime/2driver),0retired;51old test sources50byte-identical, exact Gen insertion removal
+restores parent. Four fresh project-file diagnostics inspected0errors/warnings before .NET. Independent
+fixture review caught an internal-only API call before execution; retained original, public negative-cache
+probes corrected/re-reviewed. Four external fixture weaknesses were strengthened before compilation;
+originals retained. No failed .NET epoch. Runtime covers all12explicit routes, class-kind/null/converter
+boundaries, member/predicate/factory/text/fault ordering, self/foreign/list/dictionary propagation, private/
+abstract factories, native prefetch/trailing/flush boundaries, modifier isolation and32parallel operations.
+Generator driver uses both source orders/two contexts/three actual owner paths and typed/base replacements;
+default producer slots remain null, real nondefault bound values/receivers and normal-cache isolation checked.
+Actual167pinned-ref/SDK10 checks:10csc=5success/5intentionalnegative/0warnings,17external runs. Parent-compiled
+28route and old5/4constructor consumers run on both actual Core assemblies; new API checks all signatures/
+delegates/once-only factory/binding. Six saved checkpoint47 generated DLLs execute both hosts unchanged
+(12binary runs), not regenerated. Finite evidence, not blanket ABI/package/host/trim/AOT/performance proof.
+
+Complete late refresh read A19-H/K/index in full: MVC formatter/probe purity, native IResult dispatch and
+actual owner/metadata.Type authority remain separate architecture; core hooks do not admit host callbacks,
+formatter APIs, provenance/leases/trueasync/startup/package/AOT closure. M23/E13/profile/corpus/1086NotAssessed
+and earlier A12–A18 HOLDs persist. Overall goal remains open; no push/body edits/closure/host execution.
+
 ## Immutable member write predicates (#6 / #3, A7-P114/P2)
 
 XmlPropertyInfo adds getter-only `Func<object, object?, bool>? ShouldSerialize` and a new nine-REQUIRED-
