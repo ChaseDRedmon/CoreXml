@@ -3,6 +3,68 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint50: ordinary-object lifecycle interface discovery (#6 / #3, A8-C1)
+
+- Started clean254559e4ef785b87dbfa5e122ef6ddee72ab4d7a, preserving23unpushed commits. Complete initial
+  open/#1/#3/#6/#7/#8/#9/#10 REST read: no body/architecture delta, only own49comment. A8-C1 interface/
+  object-only restriction read; independent design and actual production/API/security/concurrency CLEAR.
+  Three production files30insertions/4deletions. Four public IXmlOn* parameterless void interfaces;
+  reflection actual assignability and generator actual-Core symbol equality fill49's existing4slots.
+- Generator appends4static interface actions/nulls to typed8 constructor ONLY if a callback maps; otherwise
+  same4arg expression/hint for unchanged inputs. Scalar/all enumerable discovery excluded; legacy custom
+  enumerable-root validation unchanged. Reflection admission/property/factory rules preserved. Single
+  interface dispatch, not method-name convention/base-derived double-call. Metadata replacements solely
+  authoritative: legacy5/typed4 disable, custom actions run alone. Engine/metadata/options/collection code
+  byte-identical49; all28publicserializer APIs unchanged. Default converter opacity, explicit discovered
+  root+converter nil rejection, native policy, object-local timing/no-retry/partial effects unchanged.
+  Struct/collection/interface-typed model hooks, optimized handlers and host admission remain deferred.
+- Independent fixture review caught blanket-warning helper contradicting intentional CS0436 identity
+  case plus weak converter-read assertion. Original3inputs archived; helper default remains strict, ONLY
+  two negative source-collision rows permit exactsingle assertedCS0436 (not suppressing diagnostics).
+  Returned converter object now exactctor-onlytrace/nullreceiver. New test context then showed CS0534/
+  CS1061 in fresh IDE: STOPbefore.NET;4inputs including diagnostics archived. Reused EXISTING generated
+  TestContext via2partial registrations/publicGetTypeInfo, no stub/fallback; Models.cs unchanged. Cause
+  of earlier IDE generation absence NOT established. Narrow reviews CLEAR; fivefreshchecks0errorswarnings.
+- FIRSTfocused730 =729pass/1fail: struct source correctly STXG002/no output, but fixture incorrectly
+  demanded no ordinary compiler errors; concrete Context necessarily CS0534. Original7gateinputs/log/
+  TRX/exit/fragment preserved. ONLY assertion requires exactsingleCS0534; original struct/source/testID
+  and production unchanged. NarrowreviewCLEAR, fivefreshIDEchecks0errorswarnings, corrected730focused
+  PASS, then2569full UNFILTERED corpus-opt-in PASS/0skip. Separate Release build0warnings/errors;
+  benchmarkverify-only0/Trials=[]/no timing. One failed.NET epoch, not first-run-all-green.
+- Added46cases:41runtime/12methods=2Facts+39rows10Theories;5driver/3methods. All2523parentIDs retained/
+  0retired.52old test sources51byte-identical; removing exactcorrectedGen fragment and reversing the
+  narrowly scoped warning-helper change restores parent; current53sources. Runtime covers4single slots,
+  5CLRdispatch profiles, reflection/generated owners/3transport pairs, legacy/custom modifiers, converter/
+  nil opacity/conflicts, IO/OCE faults, required presence, direct/list/dictionary child receivers, reentry,
+ 32parallel instances per owner. Driver bothorders/twocontexts/3actualowners/24selectedconstructor symbols
+  (18eight/sixfour), real bound values12/namespace boundaries, source-owned lookalike versus actual-Core
+  interface identity and struct rejection; deliberateCS0436/negativeCS0534 inputs not solution warnings.
+- Actual SDK10.0.300/167pins/FrameworkList:11csc=6success/5intentionalnegative/0warnings.21external
+  PROCESS runs TOTAL includes12saved47generated-DLL runs+four no-interface matrix-driver processes.
+  Matrix24internal emit/runrows (PP/PC/CP/CC sixeach) source/hint/wire byte-equal for all six profiles/
+  orders; notextra processes/xUnitcases. Saved6olderDLLs verified against archive, copied unchanged—not
+  regenerated. Parent-compiled28route and49metadata ctor/API consumers execute BOTHactualCore/.NET10.0.8;
+ 28invalid-root observations each unchanged. New interface signatures/slots/receiver/order/nondefaultread/
+  replacement API and negative misuse checked. Externalstaticreview corrected2qualified-name CS0246->CS0234
+  expectedIDs beforethatcompiler script ran; originalscriptZIP1 retained. Not a failed externalcompile.
+- Parent Core matches49actualcandidate. CandidateDtd1440, complete939name/7755stream reportbytes unchanged;
+  pinnedoriginal11496bytes/hash/threeaccept-pass rows; E13ent2 7:6 THREEexpectedaccept/actualreject mismatch
+  rows unchanged; profile/1086NotAssessed remain. Full native/seed/ABI/conformance/host/package/trimAOT not
+  re-admitted. Parallel/public reentry finite checks not arbitrary collaborator safety/cycles/performance.
+- Complete late REST refresh savedA20updates; fullH/K/index read. Error factory/status-page/public mapper/
+  customization/provenance/partial-rewrite/OpenAPI/trueasync/lease/startup/version/AOT HOLDs separate.
+  A20 attributed49report phrasing17runs+12 is NOT extra executions:49had17TOTAL including12saved DLL runs.
+  No mapper independently reran or approved implementation. Earlier A12–A19 HOLDs preserved.
+- Retained tool/helper failures: semantic query on doc-comment position (guard stopped beforeedits/.NET);
+  no-generated-obj rg exit1; comparison helper used integerRows, then pathname/Status assumptions—both
+  stopped before writing, actual Results/SourceSha256/pass schema inspected and corrected. No source or
+  .NET gate changes to accommodate them. Evidence hashes/CRC selected stored bytes assume trusted stable
+  filesystem, not authentication/chronology/independently witnessed execution/fullrepo attestation.
+- [Evidence registry](evidence/interface-callback-summary.json): exact selected sources/documents/artifacts,
+  7ZIP197members (4baseline+3unexecutedfixture+4preIDEfix+7failedgate+7correctedgate+1unexecutedscript+
+ 171refpack). Final independent integrated consistency status recorded there; raw artifacts local/ignored.
+  No push/bodyedit/closure/workflow/package/deploy/publication/spending. Whole goal remains open.
+
 ## Checkpoint49: immutable ordinary-object lifecycle metadata (#6 / #3, A7-P139–P142/T3)
 
 - Started clean60d60a3eff8813795ea1b5368869f2c0f01edd8a, preserving22unpushed commits. Complete initial

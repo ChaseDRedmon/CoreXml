@@ -516,6 +516,69 @@ Runtime sorting adds generated-contract construction cost versus checkpoint46's 
 Lazy publication is not a speedup or allocation gate. Full corpus/114/E13/profile/1086NotAssessed and
 A12–A17 HOLDs remain unchanged. Complete late thread refresh had no body/comment architecture delta.
 
+## Object lifecycle interface discovery (#6 / #3, A8-C1)
+
+Four public IXmlOnSerializing/IXmlOnSerialized/IXmlOnDeserializing/IXmlOnDeserialized interfaces expose
+matching parameterless void methods. Reflection and generation discover them ONLY for supported ordinary
+class metadata, assigning checkpoint49's immutable actions. Engine, metadata constructors, options and
+collection-shape code are byte-identical49. No runtime interface rediscovery or duplicate interface-plus-
+delegate/base/derived invocation. One interface cast follows CLR inherited/virtual/explicit/reimplemented
+dispatch; public same-named methods without the real interface do nothing.
+
+Reflection uses actual Type assignability; generation resolves the real interface from the context base's
+Core assembly and uses SymbolEqualityComparer, NOT full-name matching. A source-owned same-fullname
+lookalike must not map; its intentional CS0436 warning is asserted, not suppressed (test collision with
+this project's interface, not a framework shadow to obtain green behavior). Generated metadata emits
+the existing eight-required-argument constructor only when a slot maps; absent slots are null. No mapped
+interface retains the exact four-argument expression/hint for unchanged inputs. Existing custom-enumerable
+root validation is not tightened: scalar/enumerable discovery is disabled, including unsupported generic
+and nongeneric enumerables. Default structs remain rejected. Collection/dictionary/struct hooks require
+later admission, not claimed incompatible with upstream's broader collection behavior.
+
+Metadata is the authority: old base5/typed4 replacements disable discovery; caller-supplied actions run
+alone, never automatically composed with an interface method. Default converter-first paths perform no
+metadata discovery; explicit discovered callback-bearing root metadata plus converter still rejects even
+null/nil through49's guard. No source inspection of replacements, owner/cache insertion, graph preflight,
+retry/rollback/global lock or new handler. Object-local timing, trusted closure/model synchronization,
+partial effects and no flush/document-completion guarantees remain49's. Bounded scalar public reentry and
+parallel isolated instances do not prove arbitrary collaborator/callback-cycle safety or performance.
+
+Checkpoint50 / [evidence](evidence/interface-callback-summary.json):730focused/2569full UNFILTERED corpus-
+opt-in pass;2523retained+46 (41runtime/5driver),0retired. Separate Release build0warnings/errors, verify-
+only0/Trials=[]/no timing. Original first focused729pass/1fail retained: struct correctly gets STXG002/no
+output, ordinary concrete context also gets CS0534; only incorrect no-errors assertion changed to require
+that exact single error, with source/inputID unchanged. Production unchanged through this correction.
+
+Independent review caught warning-helper contradiction and weak converter-read proof before execution;
+three original inputs retained. Helper strict by default; ONLY two collision rows accept exactly one
+asserted CS0436, all unexpected warnings/errors still fail. Converter result trace/receiver prove no read
+hooks. Fresh IDE gate then stopped on TWO errors for a new test context; four inputs preserved, no .NET.
+Reuse existing generated TestContext via two extra partial registrations and public GetTypeInfo, not a
+stub/fallback/handwritten metadata. No cache-root-cause claim. Five fresh corrected checks clear before
+first .NET; another five clear after the assertion fix. Existing Models.cs unchanged.
+
+Runtime41cases across12methods (2Facts+39rows/10Theories), real reflection/generated owners and transports,
+single-slot/CLR dispatch, factory/receiver/nondefault binding, legacy/custom replacement authority, nil/
+converter boundaries, OCE/IO identity, required presence, direct/list/dictionary children, reentry and
+32parallel operations per owner. Driver five cases cover both source orders, two contexts/three owners,
+24selected producer constructors (18extended8/sixlegacy4), namespace boundaries, slot parity and the exact
+real-Core-vs-lookalike distinction; struct negative retains normal compiler rejection.
+
+Actual SDK10.0.300/167pins:11csc=6success/5intentionalnegative/0warnings;21external PROCESS runs TOTAL
+(includes12saved47generated-DLL runs and four matrix-driver processes). Matrix contains24 internal emit/run
+rows across PP/PC/CP/CC, six identical no-interface profile/order source/hint/wire comparisons per pairing;
+not24 extra processes or xUnit cases. Six older DLLs are archive-verified/copied unchanged, not regenerated.
+Parent-compiled28route and49metadata API consumers run on both actual Core assemblies; new interface API/
+replacement binding and misuse checks pass. Static external review corrected two qualified-name expected
+CS0246 IDs to CS0234 BEFORE that compiler script ran; original script retained. Finite compatibility only,
+not blanket ABI/package/host/trim/AOT/forced unload. No new performance measurement.
+
+Late complete refresh read A20-H/K/index in full: MVC error/status-page/ProblemDetails/OpenAPI/public-bridge/
+provenance/rewrite/trueasync/lease/startup/version/AOT HOLDs remain separate, no host API approved. A20's
+attributed49 phrase17runs+12 does NOT increase49's count:17TOTAL included12saved runs;50has21TOTAL as above.
+M23/corpus/original114pass/E13mismatch/profile/1086NotAssessed unchanged. Raw evidence local/ignored;
+no push/bodyedit/closure/workflow/package/deployment/publication/spending. Entire goal remains open.
+
 ## Immutable object lifecycle metadata (#6 / #3, A7-P139–P142/T3)
 
 XmlTypeInfo adds getter-only nullable Action<object> OnSerializing, OnSerialized, OnDeserializing and
@@ -530,9 +593,10 @@ Initial non-null callback profile is a class that is neither Scalar.IsSupported 
 other kind throws NotSupportedException: `Lifecycle callbacks require a non-scalar, non-enumerable class contract.`
 All-null new constructors retain legacy admission. Nonpublic/manual and abstract class read factories
 remain usable; factory compatibility and exact-runtime-type write checks remain authoritative. Structs,
-interfaces and collection callbacks are deferred, not silently stored/no-op. Interface APIs/discovery are
-NOT implemented: generated/reflected definitions remain default-null and their producer source unchanged.
-Explicit definitions and immutable WithAddedModifier replacements supply the four actions now.
+interface-typed and collection callbacks remain deferred, not silently stored/no-op. At checkpoint49,
+interface APIs/discovery were NOT implemented: producers remained default-null. Checkpoint50 below adds
+ordinary-class interface discovery into these same slots. Explicit definitions and immutable modifier
+replacements remain authoritative; legacy constructors do not discover interfaces.
 
 Explicit callback-bearing root metadata combined with the ACTUAL options' opaque converter rejects in
 both shared root routines, including null/nil, before payload converter/factory/member/callback execution:

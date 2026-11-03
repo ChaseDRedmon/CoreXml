@@ -78,6 +78,15 @@ public sealed class XmlPropertyOrderAttribute(int order) : Attribute
     public int Order { get; } = order;
 }
 
+/// <summary>Called before supported ordinary-class members are read for serialization.</summary>
+public interface IXmlOnSerializing { void OnSerializing(); }
+/// <summary>Called after successful object content, not after host close, flush or document completion.</summary>
+public interface IXmlOnSerialized { void OnSerialized(); }
+/// <summary>Called after compatible construction, before ordinary member assignments.</summary>
+public interface IXmlOnDeserializing { void OnDeserializing(); }
+/// <summary>Called after successful object binding and required checks, not after document completion.</summary>
+public interface IXmlOnDeserialized { void OnDeserialized(); }
+
 public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 {
     private Lazy<XmlSerializerOptions>? _options;
