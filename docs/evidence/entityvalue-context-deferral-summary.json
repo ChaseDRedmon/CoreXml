@@ -1,0 +1,353 @@
+{
+  "Milestone": "M23 A3-P: context-aware EntityValue deferral and explicit candidate profile",
+  "Issue": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/7",
+  "MapperDirection": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580",
+  "ParentCommit": "59abe265015123f5cb3ad7c91d442b037f97add8",
+  "Acceptance": "Independent post-gate review accepts this bounded compatibility correction, not the original eager policies or unrestricted conformance.",
+  "Scope": {
+    "BehaviorFiles": [
+      "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs"
+    ],
+    "Policy": [
+      "Remove M21/M22/M23 eager raw missing-binding and PE-origin decisions together. Retain ordered raw known-unparsed/final-first-binding enforcement, including losing declarations.",
+      "ReadModel(bool stopAtEndBracket = false) is nonvalidating declaration metadata. No standalone policy argument; preloaded fragments are not document-history proof.",
+      "Actual content, explicit-attribute and default scanners remain strict. Actual unresolved diagnostics, declaration visibility, normalization, entity boundaries, quotas, source ownership and terminal behavior retained.",
+      "Complete closing DOCTYPE syntax before UnsupportedDtdProfile for standalone=yes plus successfully admitted PE references; no Dtd/default/DocumentType publication. Earlier failures retain precedence.",
+      "No empty replacement, replacement rescan, permissive decoder, native retry, resolver/external access or production adoption."
+    ],
+    "ProtectedPathsUnchangedFromParent": [
+      "src",
+      "tools",
+      "benchmarks",
+      "Directory.Build.props",
+      "global.json",
+      "System.Text.Xml.slnx",
+      ".github/workflows/ci.yml",
+      "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+      "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+      "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+      "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj"
+    ],
+    "PriorCSharpTestFiles": 37,
+    "ModifiedPriorCSharpTestFiles": [
+      "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs",
+      "tests/System.Text.Xml.Tests/DtdEntityValueReferenceTests.cs",
+      "tests/System.Text.Xml.Tests/DtdInternalSubsetEntityValueTests.cs",
+      "tests/System.Text.Xml.Tests/DtdPolicyMetadataTests.cs",
+      "tests/System.Text.Xml.Tests/DtdStandaloneEntityValueTests.cs",
+      "tests/System.Text.Xml.Tests/DtdStandaloneMissingEntityValueTests.cs",
+      "tests/System.Text.Xml.Tests/DtdUnresolvedReferenceTests.cs"
+    ],
+    "CurrentCSharpTestFiles": 38
+  },
+  "Preservation": {
+    "OriginalValid114": {
+      "Path": "corpus/w3c-20130923/xmlconf/xmltest/valid/sa/114.xml",
+      "Bytes": 96,
+      "Sha256": "90bf2a83c85d898c2fa631aea149a44dd8621feeb37dfaea4e2a30a2fbc7488d",
+      "TestId": "c057f43d-e758-0f72-14be-6ab7ce28e176",
+      "Outcome": "Passed"
+    },
+    "HistoricalEightM22InputsAndIds": "Independently compared input-generating code against retained M22 source ZIP; all eight IDs retained/passing. Original data rows/bytes/catalog expectations not rewritten.",
+    "Baseline": "12 existing sources archived before editing, each equal parent; ZIP CRC/unique entries verified independently.",
+    "WorkerCheckpoint": "Partial migrations and faulty initial new-fixture source retained separately before coordinator corrections; not executed.",
+    "FirstFocusedFailure": "Actual 13-file pre-gate snapshot, TRX/log/exit retained. Static reviews missed obsolete forward/self-reference exception expectation; only assertion block corrected after failure. Original/bound inputs and zero-charge assertions retained. No parser gate fix."
+  },
+  "Gates": {
+    "InitialFocused": {
+      "Passed": 486,
+      "Failed": 1,
+      "Skipped": 0,
+      "Exit": 1,
+      "Failure": "CandidateReaderTests.Entity_values_decode_only_character_references_once(&forward;&e;) expected removed eager exception."
+    },
+    "ReviewedFocused": {
+      "Passed": 487,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0
+    },
+    "FullUnfiltered": {
+      "Passed": 1835,
+      "Failed": 0,
+      "Skipped": 0,
+      "Exit": 0,
+      "CorpusOptIn": true,
+      "RetainedParentIds": 1798,
+      "AddedIds": 37,
+      "RetiredIds": 0,
+      "CandidateDtdCases": 1440
+    },
+    "SeparateReleaseBuild": {
+      "Warnings": 0,
+      "Errors": 0,
+      "Exit": 0
+    },
+    "Environment": "Repository-root SDK10.0.300/runtime10.0.8/Linux x64; global.json unchanged.",
+    "PreGateIDE": "Five stored file-scoped diagnostic results: no errors/warnings; informational/hint findings remain. Not global IDE cleanliness.",
+    "NewFixture": "35 cases = 1 fact + 34 rows/6 theories; 732 candidate document exercises, 9 secured native-oracle loads, 1 preloaded-fragment check. Two policy additions bring new cases to37; inner loops are not extra xUnit cases.",
+    "InputsStableAtEndpoints": true
+  },
+  "Corpus": {
+    "ParentReport": "artifacts/candidate-stream-corpus-20261103T062924353Z-9f1b4c9eef2d48b9b7606de20f812163.json",
+    "CurrentReport": "artifacts/candidate-stream-corpus-20261103T070236559Z-0cf9b37792c743a0be2593c4bb1b03c9.json",
+    "ComparedRows": 7755,
+    "StableFields": [
+      "Id",
+      "Buffer",
+      "CatalogType",
+      "Expected",
+      "SourceSha256"
+    ],
+    "StableFieldsEqualForAllRows": true,
+    "Counts": {
+      "pass": 5118,
+      "catalog-skip": 2601,
+      "policy/quota": 33,
+      "mismatch": 3
+    },
+    "PerBuffer": {
+      "1": {
+        "pass": 1706,
+        "catalog-skip": 867,
+        "policy/quota": 11,
+        "mismatch": 1
+      },
+      "7": {
+        "pass": 1706,
+        "catalog-skip": 867,
+        "policy/quota": 11,
+        "mismatch": 1
+      },
+      "64": {
+        "pass": 1706,
+        "catalog-skip": 867,
+        "policy/quota": 11,
+        "mismatch": 1
+      }
+    },
+    "ChangedRows": 6,
+    "ChangedIds": 2,
+    "DeltaClasses": {
+      "diagnostic-only": 3,
+      "valid114-restored": 3
+    },
+    "UnsupportedIds": [],
+    "NoNewMismatches": true,
+    "M22Report": "artifacts/candidate-stream-corpus-20261103T044629226Z-ad80f8a6be40480a9d256659857832ed.json",
+    "M22ChangedRows": 0,
+    "DecodedName": {
+      "Before": "artifacts/candidate-name-corpus-20261103T062923833Z-039b113e48a644d2981784da2a1aec20.json",
+      "After": "artifacts/candidate-name-corpus-20261103T070235989Z-82d0795bd1fc4965be250529cffd32a6.json",
+      "ByteIdentical": false,
+      "ComparedRows": 939,
+      "ExistingRowFieldsEqual": true,
+      "AddedFields": [
+        "Status"
+      ],
+      "RemovedFields": [],
+      "AddedFieldValues": {
+        "Status": [
+          "accept"
+        ]
+      },
+      "OtherTopLevelFieldsEqual": {
+        "Profile": true,
+        "Cases": true,
+        "Runs": true
+      }
+    }
+  },
+  "IndependentReview": {
+    "DesignSource": "Read-only research/design/security review before edits and source clearance before fixture migration.",
+    "PreGate": "Read-only acceptance review after coordinator corrections; missed one stale fixture assertion discovered by execution.",
+    "FailureCorrection": "Independent ZIP/manifest-relative review: only intended assertion block changed; no source behavior or input weakening.",
+    "PostGate": "Read-only semantic review parsed all TRXs/logs, source ZIPs/hashes/CRC, all7755 rows/fields, all939 decoded rows and eight historical M22 inputs. Accepted bounded A3-P correction.",
+    "ExecutionLimit": "Reviews inspect retained evidence; they do not independently witness historical execution."
+  },
+  "Remaining": [
+    "Inclusion ancestry and unrestricted standalone=yes/PE processing are not implemented; explicit profile exclusion is not a conformance rejection or waiver.",
+    "E13 remains expected-accept/actual-reject mismatch in content; content AND attributes/defaults unresolved representation/unread-PE policy remain open.",
+    "XML normative wording tension is not resolved by native compatibility; production still uses native System.Xml.",
+    "Discovery is accounting-only. Corpus had zero UnsupportedDtdProfile rows; fixtures exercise the restriction. No unrestricted XML conformance, performance or production-adoption claim.",
+    "Full validity/declaration ordering, richer source maps, API parity, generator follow-ups, integration/tokens/performance/package/trim/AOT remain unfinished.",
+    "Production corpus CLI, unchanged-seed audit, API inventory CLI, benchmarks/package/trim/AOT/hosted CI not renewed. Existing1086 .NET10 declarations remain NotAssessed; mapper preview basis separate."
+  ],
+  "EvidenceLimits": [
+    "Hashes/ZIPs establish stored-byte consistency under trusted stable-filesystem assumptions, not authentication or historical chronology.",
+    "Before/after hashes are endpoint observations, not continuous source monitoring or full-repository execution attestation.",
+    "Raw local artifacts/corpus remain ignored; tracked summaries do not publish them.",
+    "Historical M21/M22/M23 failures/claims/snapshots remain; supersession is explicit, not erasure."
+  ],
+  "FinalIntegrated": {
+    "Verdict": "Clear for bounded local commit and progress comment on existing issue7 only.",
+    "Verified": "Independent read-only review checked 13 source/5 document/19 artifact hashes and lengths, 12/7/13 ZIP entries and CRCs, parent baseline, actual TRXs/logs/exits, all7755 Stream rows, all939 decoded facts, 1798 retained IDs/37 additions, source semantics, links and protected paths.",
+    "Limits": "Stored execution evidence is not independently witnessed execution; no unrestricted standalone/PE, full conformance, global IDE, production, performance or AOT clearance. Source/docs unchanged after review; this entry has no self-hash."
+  },
+  "Delivery": {
+    "LocalCommitAndExistingIssueProgressComment": "Authorized after final integrated review.",
+    "PushIssueBodyEditClosureWorkflowDeploymentPublication": "Not authorized/performed.",
+    "OverallGoal": "Incomplete; this is not a goal_completion claim."
+  },
+  "SourceFiles": {
+    "experiments/System.Text.Xml.Reader/ParserContracts.cs": {
+      "Bytes": 3630,
+      "Sha256": "79df5402a9cf27370c9d5026c361d421abdf5298d845ad600247672559f1b270"
+    },
+    "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs": {
+      "Bytes": 15003,
+      "Sha256": "5a0e3788f528fcf416b4ce3fb48521982f2a6070a49f0fac3b8cc6e79fed0471"
+    },
+    "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs": {
+      "Bytes": 21045,
+      "Sha256": "b6b022cc02c1311c867ac83b6e6ef0065ad2cc9da951b61f2f25dff018094aa7"
+    },
+    "tests/System.Text.Xml.Tests/DtdStandaloneEntityValueTests.cs": {
+      "Bytes": 16345,
+      "Sha256": "d4ec7a5db3d525e03a79fc758410cee70b3cd5ff1287f01ee7450e358bd97192"
+    },
+    "tests/System.Text.Xml.Tests/DtdStandaloneMissingEntityValueTests.cs": {
+      "Bytes": 21202,
+      "Sha256": "c15abf59d3d2d5b9c561acd5bcf75ee417e692ee9ddde2a877a34fa41e59e5db"
+    },
+    "tests/System.Text.Xml.Tests/DtdInternalSubsetEntityValueTests.cs": {
+      "Bytes": 14612,
+      "Sha256": "03d0b62da52bf3d92444de408048d03390d29866f5f5bc59081fc52f5eb8de8d"
+    },
+    "tests/System.Text.Xml.Tests/DtdUnresolvedReferenceTests.cs": {
+      "Bytes": 20046,
+      "Sha256": "7ecb5896b386d54b4add2eb45e7dc4ae7103e2baeaac6def00107dd6bdfa6463"
+    },
+    "tests/System.Text.Xml.Tests/DtdEntityValueReferenceTests.cs": {
+      "Bytes": 20862,
+      "Sha256": "4466d6e207ea8de6995cfbb9678028fd14433065d74a4e37cc1e0a962e971192"
+    },
+    "tests/System.Text.Xml.Tests/CandidateReaderTests.cs": {
+      "Bytes": 35934,
+      "Sha256": "5871c3a9880010576c228fbd92a1e3a1214a96004b29dc5975a0df0552873926"
+    },
+    "tests/System.Text.Xml.Tests/DtdPolicyMetadataTests.cs": {
+      "Bytes": 17325,
+      "Sha256": "f078f3d7b227050fafbc858b35ba521aaa4908d03cc8a21afa15bf20e6885867"
+    },
+    "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs": {
+      "Bytes": 10344,
+      "Sha256": "b779a132362b771f9325f8dfad13b84d2a2d0a3e3bbb6c560babc2ba2801c68c"
+    },
+    "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs": {
+      "Bytes": 6677,
+      "Sha256": "56aca0006bea1e35c4d91ea1bfb63cac1aaae94b394f404d854eb8ed83380a7e"
+    },
+    "tests/System.Text.Xml.Tests/DtdContextDeferralTests.cs": {
+      "Bytes": 15429,
+      "Sha256": "139d7b8c5cde1eb623f064f90ef471388922b5312736497dbf53f2ee4be0f11f"
+    }
+  },
+  "DocumentFiles": {
+    "docs/FEATURES.md": {
+      "Bytes": 7269,
+      "Sha256": "02e3d46fad2d55dfbeb28cb78bd2aafd26e757ab3cb6012781dce9e34062b615"
+    },
+    "docs/NEXT-DESIGN-STAGE.md": {
+      "Bytes": 26801,
+      "Sha256": "64e054c8777cc9df6c1e7f66ea39448d62d87ab2ab7df3dfb79e36a9d0238e51"
+    },
+    "docs/PARSER-FEASIBILITY.md": {
+      "Bytes": 60598,
+      "Sha256": "f2c912dd958faca0aea31d1a40f04b3df3e892495fcb4d01603bac352e1ebdce"
+    },
+    "docs/VERIFICATION.md": {
+      "Bytes": 122217,
+      "Sha256": "94c01b594ebdcf021fda6e14a9cabe95830befb5debb1421addf8da1e4d40421"
+    },
+    "experiments/System.Text.Xml.Reader/PROVENANCE.md": {
+      "Bytes": 36035,
+      "Sha256": "a4f9cb1effb96f1b65aee0b8b8d0f4a5b64a87a0f95e746570c410eee2f2cde0"
+    }
+  },
+  "LocalArtifacts": {
+    "artifacts/m23-context-deferral-baseline.zip": {
+      "Bytes": 50694,
+      "Sha256": "295b890ea38cc584a0e038caa636e1041b8fdb45e178276a0fd1e858a6864391"
+    },
+    "artifacts/m23-context-deferral-baseline.json": {
+      "Bytes": 1766,
+      "Sha256": "fb73a9519fb3841078079c7e3666de7d6b8e7517534d0151d46b8722a340a05c"
+    },
+    "artifacts/m23-context-deferral-worker-review-source.zip": {
+      "Bytes": 29338,
+      "Sha256": "baaec8c13aa7074abd27b0fdb6e4eb3d0df0f40836125607612b4ab7e14e4b3f"
+    },
+    "artifacts/m23-context-deferral-reviewed-source.zip": {
+      "Bytes": 55177,
+      "Sha256": "d71d668a29965a93a39bb3387f4f04bceb685ebf2f397f7778749c58cb869d07"
+    },
+    "artifacts/m23-context-deferral-ide-diagnostics.json": {
+      "Bytes": 5706,
+      "Sha256": "c568acc41cc591b3ff1154f244c120780911179951724b8c42984b08c8e25d97"
+    },
+    "artifacts/test-results/m23-context-deferral-affected.trx": {
+      "Bytes": 782364,
+      "Sha256": "59274b83d9a052095c1eb87cef63733bc4e098a4b8134d4560e5d0d0c10492d9"
+    },
+    "artifacts/m23-context-deferral-affected-tests.log": {
+      "Bytes": 2472,
+      "Sha256": "dd6a9ffde21088202625533335e6e953a90c924425f998f800557f8ebfd72b80"
+    },
+    "artifacts/m23-context-deferral-focused-exit.json": {
+      "Bytes": 3727,
+      "Sha256": "c4aa98d8870f74dbecc06d5c6d2850da0bd477ebd72609ad9119a751cf058adf"
+    },
+    "artifacts/test-results/m23-context-deferral-reviewed-affected.trx": {
+      "Bytes": 780377,
+      "Sha256": "b495f02a9055204c6593902345c4c6de6e608ee97bb573145b27198535058500"
+    },
+    "artifacts/m23-context-deferral-reviewed-affected-tests.log": {
+      "Bytes": 1462,
+      "Sha256": "1bb38e27261337401c98079e2eb087ac4a6c03dabcbd2698d77756443d40c200"
+    },
+    "artifacts/test-results/m23-context-deferral-final.trx": {
+      "Bytes": 2913875,
+      "Sha256": "18b7b32d879ec1af1140c114ce4e5a673fa03841bfe895b4d2f3e987233491ca"
+    },
+    "artifacts/m23-context-deferral-final-tests.log": {
+      "Bytes": 1447,
+      "Sha256": "c76bf02bfd7562f638e5660f8a6bc174c94d8ea78db5bed7c33b2943d9a052f6"
+    },
+    "artifacts/m23-context-deferral-build.log": {
+      "Bytes": 1221,
+      "Sha256": "5a5b9b412a33de76b162457552e822a47aa6703e6a2cc4a73467364686761d10"
+    },
+    "artifacts/m23-context-deferral-process-exits.json": {
+      "Bytes": 4322,
+      "Sha256": "91e31c18db924797c5e88d138c3b3f3b3ca9c480bde2a4d701a139fe94ae133d"
+    },
+    "artifacts/m23-context-deferral-test-accounting.json": {
+      "Bytes": 6001,
+      "Sha256": "8f21c9689133474b8181860ea80db620f3c1f681483a0fead32da510f9d89f52"
+    },
+    "artifacts/m23-context-deferral-corpus-deltas.json": {
+      "Bytes": 7251,
+      "Sha256": "c7df3104f2eb40778ac6a9b89be27007bcbe2d3aff6212b1e6bbcd94a90c3408"
+    },
+    "artifacts/m23-context-deferral-issue-observation.json": {
+      "Bytes": 146832,
+      "Sha256": "19fdf4c5ed561a5918e0281dbe68e844ddc62556564b86932a504d3064ff7cb3"
+    },
+    "artifacts/candidate-name-corpus-20261103T070235989Z-82d0795bd1fc4965be250529cffd32a6.json": {
+      "Bytes": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    "artifacts/candidate-stream-corpus-20261103T070236559Z-0cf9b37792c743a0be2593c4bb1b03c9.json": {
+      "Bytes": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  }
+}

@@ -19,16 +19,16 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
     private readonly Dictionary<string, DtdElementDefinition> _elements = new();
     private readonly Dictionary<string, DtdNotationDefinition> _notations = new();
-    private readonly List<(string Name, SourceLocation Location, bool IsInParameterEntity)> _entityValueReferences = new();
+    private readonly List<(string Name, SourceLocation Location)> _entityValueReferences = new();
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
     private bool _read, _hasParameterEntityReferences;
 
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
-    // WFC publication assumes a complete internal subset with PE references admitted by this reader.
+    // Nonvalidating declaration model only, not standalone/document acceptance.
     // Preloaded ParserInput fragments do not establish whole-document PE history.
-    internal DtdModel ReadModel(bool stopAtEndBracket = false, bool standalone = false)
+    internal DtdModel ReadModel(bool stopAtEndBracket = false)
     {
         if (_read || _input.State != ParserInputState.Active)
             throw new InvalidOperationException("Subset reader can only be read once from active input.");
@@ -45,39 +45,25 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (_input.InEntity && (!stopAtEndBracket || _input.Location.EntityId != subsetEntityId))
                 { _input.PopEntity(); continue; }
                 if (stopAtEndBracket) Truncated("Unterminated DOCTYPE internal subset.");
-                return PublishModel(standalone);
+                return PublishModel();
             }
             if (stopAtEndBracket && ch == ']' && _input.Location.EntityId == subsetEntityId)
-                return PublishModel(standalone);
+                return PublishModel();
             if (ch == '<') { ReadDeclaration(); continue; }
             if (ch == '%') { ExpandReference(); continue; }
             _input.Throw(ParserErrorCode.MalformedSubset, "Invalid internal subset token.");
         }
     }
 
-    private DtdModel PublishModel(bool standalone)
+    private DtdModel PublishModel()
     {
-        // XML §4.4.9/§4.1: inspect recognized tokens, including losing declarations and forward targets.
-        // Replacement text cannot be scanned here: CharRef-produced '&' is not syntax in this pass.
-        bool documentScope = standalone || !_hasParameterEntityReferences;
+        // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
+        // Other general references stay bypassed (§4.4.7/§4.5); actual scanners perform expanding lookups.
+        // This compatibility policy does not resolve the literal §4.1 wording tension (see PROVENANCE.md).
         foreach (var reference in _entityValueReferences)
-        {
-            if (!_entities.TryGetValue((reference.Name, false), out var target))
-            {
-                if (documentScope && !reference.IsInParameterEntity && PredefinedCharacter(reference.Name) is null)
-                    _input.Throw(ParserErrorCode.MalformedSubset, standalone
-                        ? $"Standalone EntityValue references undeclared entity '{reference.Name}'."
-                        : $"EntityValue references undeclared entity '{reference.Name}' in an internal subset without parameter entity references.", reference.Location);
-                continue;
-            }
-            if (target.IsUnparsed)
+            if (_entities.TryGetValue((reference.Name, false), out var target) && target.IsUnparsed)
                 _input.Throw(ParserErrorCode.MalformedSubset,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
-            if (standalone && !reference.IsInParameterEntity && PredefinedCharacter(reference.Name) is null &&
-                target.Origin?.IsExternalMarkupDeclaration == true)
-                _input.Throw(ParserErrorCode.MalformedSubset,
-                    $"Standalone EntityValue cannot reference entity '{reference.Name}' declared in a parameter entity.", reference.Location);
-        }
         _entityValueReferences.Clear();
         return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences);
     }
@@ -159,7 +145,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             Expect(';');
             if (context == EntityReferenceContext.EntityValue)
             {
-                _entityValueReferences.Add((name, location, _input.InParameterEntity));
+                _entityValueReferences.Add((name, location));
                 value.Append('&').Append(name).Append(';');
             }
             else if (PredefinedCharacter(name) is char character) value.Append(character);

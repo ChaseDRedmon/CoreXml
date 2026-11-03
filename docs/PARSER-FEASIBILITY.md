@@ -4,7 +4,35 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 No replacement parser was adopted; production still uses native System.Xml. Later wrapper/API changes are recorded below.
 
-## Held local follow-up: milestone23 — internal/no-PE binding and CDATA regression (#7)
+## Current follow-up: M23 A3-P — context-aware deferral and restricted standalone profile (#7)
+
+Mapper [A3-P](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580) selects
+compatibility-oriented deferral, not adoption of the eager M21/M22/M23 predicates. Raw general EntityValue
+references remain bypassed until recognized by the real processing context; known-unparsed targets still
+fail the retained ordered/final-first-binding check. Content, explicit attributes AND defaults still perform
+strict actual lookups. No silent substitution, native retry or external access is introduced.
+
+CandidateXmlReader explicitly excludes standalone=yes documents with successfully admitted PE references:
+UnsupportedDtdProfile is raised after complete DOCTYPE syntax but before Dtd/default/DocumentType publication.
+This includes empty/unrelated/nested/repeated PEs, not just relevant declarations. Earlier failures retain
+precedence; prefix declaration/whitespace events are not document acceptance. Shared/preloaded-fragment
+ReadModel is nonvalidating metadata, not whole-document/standalone proof. Full inclusion ancestry is NOT
+implemented; the restriction prevents an unchecked success claim.
+
+**487 focused/1835 full UNFILTERED cases passed**,0 failed/skipped; separate Release build0 warnings/errors.
+The first focused run had486passes/1 stale raw-missing assertion failure; source/TRX/log preserved, original
+input and bound counterpart retained in the independently reviewed correction. All1798 prior IDs remain,
+37 added,0 retired,1440 Candidate/Dtd. Original valid114 now passes with unchanged bytes/hash/expectations.
+Every one of7755 fresh Stream rows matches M22: perbuffer1706matches/1E13mismatch/11policy/867skips.
+Versus M25 only valid114 acceptance and not-wf-sa-077 diagnostics change (three buffers each). No profile
+exclusion corpus rows occurred; fixtures—not corpus outcomes—exercise the restriction. All939 decoded-name
+facts remain; new Status field means the raw report differs. Accounting/matches are not certification.
+
+[Evidence](evidence/entityvalue-context-deferral-summary.json), VERIFICATION.md checkpoint31. This is not
+a normative resolution of the §4.1/bypass tension, standalone-validity waiver, E13 fix or production adoption.
+The following historical M21–M23 narratives/failed evidence are preserved but superseded as current policy.
+
+## Historical held follow-up: milestone23 — internal/no-PE binding and CDATA regression (#7)
 
 M23 extends the missing-binding predicate to `standalone || !HasParameterEntityReferences` at completed
 model publication. Initial544 focused/1726 full cases and separate clean Release build passed, but the

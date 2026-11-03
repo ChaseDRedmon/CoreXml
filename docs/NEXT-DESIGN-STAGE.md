@@ -134,7 +134,8 @@ Local M24 generated options-constructor scope and migration ([evidence](evidence
   converter/null/wire behavior, freeze/identity/rejection, metadata/options isolation, concurrent use and
   native reader security policies are covered. Emitted public consumers are not package/trim/AOT proof.
   Settings/options attribute, generation modes, typed-metadata overloads and optimized handlers remain open.
-  The full opt-in suite still fails the separate M23 corpus acceptance case; M24 is not a whole-project green gate.
+  At M24 the full opt-in suite still failed the separate M23 corpus acceptance case; M24 was not a whole-project green gate.
+  The subsequent M23 A3-P correction passes it within an explicitly restricted candidate profile (VERIFICATION.md checkpoint31).
 
 Compilable context pattern with an application Order model and supported generated contract:
 ```csharp
@@ -206,7 +207,8 @@ advanced contract parity ([evidence](evidence/resolver-combine-summary.json)):
 - Both overloads and first-hit ordering have bounded .NET10 native differential checks, separately from the
   mapper's .NET11-preview map. The 1086-row declared inventory remains NotAssessed; no ABI/parity reclassification.
   WithAddedModifier/mutable metadata, options-chain mutation, packages/trim/AOT and advanced contracts remain open.
-  M23 is still held; the regression gate excludes exactly its known valid-sa-114 failure, not a green full suite.
+  At M25 M23 was still held; that regression gate excluded exactly its known valid-sa-114 failure, not a green full suite.
+  The subsequent M23 A3-P correction has an unfiltered1835-case gate and explicit standalone/PE restriction (checkpoint31).
 
 ## 2. ASP.NET Core and CoreWCF integration
 

@@ -167,9 +167,18 @@ public sealed class DtdPolicyMetadataTests
         string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p ''>%p;]" + (completeDoctype ? "><r></wrong>" : "");
         using var text = new RecordingReader(xml, 1); using var reader = new CandidateXmlReader(text, allowDtd: true, bufferSize: 1);
         Assert.True(reader.Read()); Assert.True(reader.Standalone);
-        Assert.Throws<ParserFailure>(() => Drain(reader));
-        Assert.True(reader.Standalone); var model = Assert.IsType<DtdModel>(reader.Dtd); Assert.True(model.HasParameterEntityReferences);
-        Assert.Equal(ReadState.Error, reader.ReadState); reader.Close(); Assert.Same(model, reader.Dtd); Assert.True(reader.Standalone);
+        var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+        Assert.Equal(completeDoctype ? ParserErrorCode.UnsupportedDtdProfile : ParserErrorCode.TruncatedToken, error.Code);
+        Assert.True(reader.Standalone); Assert.Null(reader.Dtd); Assert.Null(error.UnresolvedReference);
+        Assert.Equal(ReadState.Error, reader.ReadState); reader.Close(); Assert.Null(reader.Dtd); Assert.True(reader.Standalone);
+        if (completeDoctype)
+        {
+            // Separate non-yes counterpart retains committed-DTD/later-body-fault coverage; original input stays above.
+            using var other = new CandidateXmlReader(new StringReader(xml.Replace("standalone='yes'", "standalone='no'", StringComparison.Ordinal)), true, bufferSize: 1);
+            Assert.Equal(ParserErrorCode.MalformedDocument, Assert.Throws<ParserFailure>(() => Drain(other)).Code);
+            var model = Assert.IsType<DtdModel>(other.Dtd); Assert.True(model.HasParameterEntityReferences);
+            other.Close(); Assert.Same(model, other.Dtd); Assert.False(other.Standalone);
+        }
     }
 
     [Theory]
@@ -197,11 +206,33 @@ public sealed class DtdPolicyMetadataTests
             string xml = declaration + "<!DOCTYPE r [<!ENTITY % p ''>%p;" + (context == "default" ? "<!ATTLIST r a CDATA '&missing;'>" : "") + "]>" +
                 (context == "attribute" ? "<r a='&missing;'/>" : context == "content" ? "<r>&missing;</r>" : "<r/>");
             using var source = new StringReader(xml); using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1);
-            var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
-            Assert.Contains(context == "content" ? "Undefined content entity 'missing'" : "Undefined attribute-value entity 'missing'", error.Message);
+            var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+            if (standalone == "yes" && context != "default")
+            {
+                Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
+                Assert.Equal(xml.IndexOf("<!DOCTYPE", StringComparison.Ordinal) + 1, error.LinePosition);
+            }
+            else
+            {
+                Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+                Assert.Contains(context == "content" ? "Undefined content entity 'missing'" : "Undefined attribute-value entity 'missing'", error.Message);
+            }
             Assert.Equal(standalone is null ? (bool?)null : standalone == "yes", reader.Standalone);
             Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
         }
+    }
+
+    [Theory]
+    [InlineData("Content")]
+    [InlineData("AttributeValue")]
+    public void Standalone_yes_with_PE_references_rejects_the_DTD_profile_before_publication(string context)
+    {
+        string body = context == "Content" ? "<r>&missing;</r>" : "<r a='&missing;'/>";
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p ''>%p;]>" + body;
+        using var reader = new CandidateXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1);
+        var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+        Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
+        Assert.Equal(1, error.LineNumber); Assert.Equal(xml.IndexOf("<!DOCTYPE", StringComparison.Ordinal) + 1, error.LinePosition);
     }
 
     [Fact]

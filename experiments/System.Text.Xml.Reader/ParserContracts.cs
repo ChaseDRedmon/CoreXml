@@ -11,7 +11,7 @@ internal enum ParserErrorCode
     DocumentLimit, EntityLimit, EntityNestingLimit, RecursiveEntity, ExternalResource,
     MalformedSubset, TruncatedToken, LocationLimit, ReentrantOperation, ContentModelNestingLimit,
     MalformedDocument, ElementNestingLimit, DtdProhibited, InvalidEncoding, UnsupportedEncoding,
-    ValueChunkCapacity
+    ValueChunkCapacity, UnsupportedDtdProfile
 }
 
 internal readonly record struct SourceLocation(string BaseUri, int Line, int Column, long EntityId);

@@ -54,7 +54,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
             string text = new UTF8Encoding(false, true).GetString(bytes);
             foreach (int buffer in new[] { 1, 7, 64 })
             {
-                string actual, reason = "";
+                string actual, reason = "", status = "";
                 try
                 {
                     using var candidate = new CandidateXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer);
@@ -63,15 +63,18 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 }
                 catch (ParserFailure e)
                 {
-                    actual = e.Code is ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit
+                    actual = e.Code == ParserErrorCode.UnsupportedDtdProfile ? "not-run" :
+                        e.Code is ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit
                         or ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit
                         or ParserErrorCode.ExternalResource or ParserErrorCode.DtdProhibited ? "policy/quota" : "reject";
+                    status = e.Code == ParserErrorCode.UnsupportedDtdProfile ? "unsupported" : actual;
                     reason = e.Code + ": " + e.Message;
                 }
                 catch (Exception e) when (e is NotSupportedException or NotImplementedException or DecoderFallbackException)
                 { actual = "unsupported"; reason = e.GetType().Name + ": " + e.Message; }
                 // Nonvalidating profile accepts both 'valid' and validity-only 'invalid' documents.
-                records.Add(new CaseResult(id, buffer, kind, "accept", actual, reason, sourceHash));
+                if (status.Length == 0) status = actual;
+                records.Add(new CaseResult(id, buffer, kind, "accept", actual, status, reason, sourceHash));
             }
         }
         string reportDir = Path.Combine(FindRepoRoot(), "artifacts");
@@ -82,10 +85,12 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 new JsonSerializerOptions { WriteIndented = true });
         output.WriteLine("Candidate corpus report: " + reportPath);
         Assert.Equal(ExpectedCases * 3, records.Count);
-        Assert.All(records, record => Assert.True(record.Expected == record.Actual, record.Id + ": " + record.Actual + " " + record.Reason));
+        Assert.All(records, record => Assert.True(record.Expected == record.Actual ||
+            record.Actual == "not-run" && record.Status == "unsupported" && record.Reason.StartsWith("UnsupportedDtdProfile:", StringComparison.Ordinal),
+            record.Id + ": " + record.Actual + "/" + record.Status + " " + record.Reason));
     }
 
-    private sealed record CaseResult(string Id, int Buffer, string CatalogType, string Expected, string Actual, string Reason, string SourceSha256);
+    private sealed record CaseResult(string Id, int Buffer, string CatalogType, string Expected, string Actual, string Status, string Reason, string SourceSha256);
 
     private static string FindRepoRoot()
     {

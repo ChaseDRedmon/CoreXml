@@ -96,13 +96,14 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                     {
                         ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit or
                         ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit or ParserErrorCode.ExternalResource or
-                        ParserErrorCode.DtdProhibited or ParserErrorCode.LocationLimit => "not-run",
+                        ParserErrorCode.DtdProhibited or ParserErrorCode.LocationLimit or ParserErrorCode.UnsupportedDtdProfile => "not-run",
                         ParserErrorCode.UnsupportedEncoding => "not-run",
                         ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument or ParserErrorCode.TruncatedToken or
                         ParserErrorCode.InvalidEncoding or ParserErrorCode.RecursiveEntity => "reject",
                         _ => "unexpected-error"
                     };
-                    string status = outcome == "not-run" && e.Code != ParserErrorCode.UnsupportedEncoding ? "policy/quota" :
+                    string status = e.Code == ParserErrorCode.UnsupportedDtdProfile ? "unsupported" :
+                        outcome == "not-run" && e.Code != ParserErrorCode.UnsupportedEncoding ? "policy/quota" :
                         outcome == "not-run" ? "unsupported" : outcome == "reject" ? (expected == "reject" ? "pass" : "mismatch") : "unexpected-error";
                     records.Add(new(id, buffer, kind, expected, outcome, status, e.Code + ": " + e.Message, hash));
                 }

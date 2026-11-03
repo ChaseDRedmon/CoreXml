@@ -8,6 +8,7 @@ namespace SystemTextXml.Tests;
 
 public sealed class DtdStandaloneEntityValueTests
 {
+    // Historical method names retain case IDs; assertions follow A3-P deferral/profile policy.
     private const string Base = "urn:stx:standalone-entityvalue";
     public static IEnumerable<object[]> Violations()
     {
@@ -33,7 +34,8 @@ public sealed class DtdStandaloneEntityValueTests
             Assert.True(reader.Read()); Assert.True(reader.Standalone); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
-            AssertViolation(error, "target", Position(xml, "&target;")); Assert.Null(reader.Dtd);
+            Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
+            Assert.Equal(Position(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
             Assert.Equal(target.Length, reader.Input.Budget.EntityCharacters); // Only the PE, never its general target or unused owner.
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             if (bytes && chunk > 1) Assert.Contains(stream.Sizes, size => size > 1);
@@ -66,13 +68,14 @@ public sealed class DtdStandaloneEntityValueTests
         using var source = new RecordingReader(subset + (bracket ? "]unread" : ""), 1);
         using var input = new ParserInput(source, documentLimit: subset.Length + target.Length + (bracket ? 1 : 0), entityLimit: target.Length, bufferSize: 1, baseUri: Base);
         var lexer = new InternalSubsetReader(input); DtdModel? model = null;
-        var error = Assert.Throws<ParserFailure>(() => model = lexer.ReadModel(stopAtEndBracket: bracket, standalone: true));
-        Assert.Null(model); AssertViolation(error, "target", Position(subset, "&target;"));
+        model = lexer.ReadModel(stopAtEndBracket: bracket);
+        Assert.NotNull(model); Assert.Equal("&target;", model.Entities[("owner", false)].Text);
         Assert.Equal(subset.Length + (bracket ? 1 : 0), source.Supplied);
         Assert.Equal(subset.Length + target.Length + (bracket ? 1 : 0), input.Budget.DocumentCharacters); Assert.Equal(target.Length, input.Budget.EntityCharacters);
         Assert.Equal(0, input.EntityDepth); int calls = source.Requests.Count;
-        Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(-1, input.Read());
-        Assert.Throws<InvalidOperationException>(() => lexer.ReadModel(standalone: true)); input.Dispose(); Assert.Equal(calls, source.Requests.Count); Assert.False(source.IsDisposed);
+        Assert.Equal(bracket ? ParserInputState.Active : ParserInputState.EndOfInput, input.State);
+        Assert.Equal(bracket ? ']' : -1, input.Peek());
+        Assert.Throws<InvalidOperationException>(() => lexer.ReadModel()); input.Dispose(); Assert.Equal(calls, source.Requests.Count); Assert.False(source.IsDisposed);
     }
 
     [Fact]
@@ -99,17 +102,8 @@ public sealed class DtdStandaloneEntityValueTests
             _ => "<!ENTITY % target 'not-general'><!ENTITY owner '&target;'>"
         };
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
-        // M22 corrects these two missing-name expectations; inputs and test identities are retained.
-        if (kind is "missing" or "parameter-name-only")
-        {
-            var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel(standalone: true));
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
-            Assert.Contains("Standalone EntityValue references undeclared entity 'target'.", error.Message);
-            Assert.Equal(new SourceLocation("", 1, subset.IndexOf("&target;", StringComparison.Ordinal) + 1, 0), error.Location);
-            Assert.Equal(0, input.Budget.EntityCharacters);
-            return;
-        }
-        var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+        // Historical M22 missing-name cases now publish as raw EntityValue data.
+        var model = new InternalSubsetReader(input).ReadModel();
         Assert.Equal(kind == "unused-cycle" ? "&owner;" : "&target;", model.Entities[("owner", false)].Text);
         Assert.Equal(kind is "charref-amp" or "reference-in-pe", model.HasParameterEntityReferences);
         if (kind == "reference-in-pe") Assert.True(model.Entities[("owner", false)].Origin!.Value.IsFromParameterEntity);
@@ -124,7 +118,7 @@ public sealed class DtdStandaloneEntityValueTests
         string replacement = "<!ENTITY " + name + " '" + literal + "'>";
         string subset = "<!ENTITY owner '&" + name + ";'>" + Pe(replacement);
         using var input = new ParserInput(new StringReader(subset), entityLimit: replacement.Length, bufferSize: 1);
-        var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+        var model = new InternalSubsetReader(input).ReadModel();
         Assert.Equal("&" + name + ";", model.Entities[("owner", false)].Text);
         Assert.True(model.Entities[(name, false)].Origin!.Value.IsFromParameterEntity); Assert.Equal(replacement.Length, input.Budget.EntityCharacters);
     }
@@ -139,10 +133,10 @@ public sealed class DtdStandaloneEntityValueTests
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
         if (rootFirst)
         {
-            var model = new InternalSubsetReader(input).ReadModel(standalone: true);
+            var model = new InternalSubsetReader(input).ReadModel();
             Assert.Equal("root", model.Entities[("target", false)].Text); Assert.False(model.Entities[("target", false)].Origin!.Value.IsFromParameterEntity);
         }
-        else AssertViolation(Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel(standalone: true)), "target", Position(subset, "&target;"));
+        else { var model = new InternalSubsetReader(input).ReadModel(); Assert.Equal("pe", model.Entities[("target", false)].Text); Assert.True(model.Entities[("target", false)].Origin!.Value.IsFromParameterEntity); }
     }
 
     [Theory]
@@ -151,9 +145,8 @@ public sealed class DtdStandaloneEntityValueTests
     {
         string subset = "<!ENTITY owner '" + (unparsedFirst ? "&u;&target;" : "&target;&u;") + "'>" + Pe("<!ENTITY target 'value'><!ENTITY u SYSTEM 'urn:unused' NDATA n>");
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
-        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel(standalone: true));
-        if (unparsedFirst) { Assert.Contains("EntityValue cannot reference unparsed entity 'u'", error.Message); Assert.Equal(Position(subset, "&u;"), error.Location); }
-        else AssertViolation(error, "target", Position(subset, "&target;"));
+        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
+        Assert.Contains("EntityValue cannot reference unparsed entity 'u'", error.Message); Assert.Equal(Position(subset, "&u;"), error.Location);
         Assert.Null(error.UnresolvedReference);
     }
 
@@ -164,7 +157,7 @@ public sealed class DtdStandaloneEntityValueTests
         const string target = "<!ENTITY target 'value'>"; string subset = "<!ENTITY owner '&target;'>" + Pe(target);
         using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length + target.Length - (quota == "document" ? 1 : 0),
             entityLimit: target.Length - (quota == "entity" ? 1 : 0), bufferSize: 1);
-        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel(standalone: true));
+        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         Assert.Equal(quota == "document" ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, error.Code); Assert.Null(error.UnresolvedReference);
         Assert.DoesNotContain("Standalone EntityValue", error.Message); Assert.Equal(0, input.EntityDepth);
     }
@@ -174,9 +167,9 @@ public sealed class DtdStandaloneEntityValueTests
     {
         string subset = "<!ENTITY owner '&target;'>" + Pe(Target("internal"));
         using var invalid = new ParserInput(new StringReader(subset + "<!ELEMENT r (a|)>"), bufferSize: 1);
-        var syntax = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(invalid).ReadModel(standalone: true)); Assert.DoesNotContain("Standalone EntityValue", syntax.Message);
+        var syntax = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(invalid).ReadModel()); Assert.DoesNotContain("Standalone EntityValue", syntax.Message);
         var sentinel = new IOException("source EOF"); using var source = new FailingEofReader(subset, sentinel); using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Same(sentinel, Assert.Throws<IOException>(() => new InternalSubsetReader(input).ReadModel(standalone: true)));
+        Assert.Same(sentinel, Assert.Throws<IOException>(() => new InternalSubsetReader(input).ReadModel()));
         Assert.Equal(ParserInputState.Error, input.State); int calls = source.Calls; Assert.Equal(-1, input.Read()); input.Dispose(); Assert.Equal(calls, source.Calls); Assert.False(source.IsDisposed);
     }
 
@@ -209,12 +202,6 @@ public sealed class DtdStandaloneEntityValueTests
         int index = source.IndexOf(token, StringComparison.Ordinal); Assert.True(index >= 0);
         int line = source.AsSpan(0, index).Count('\n') + 1, column = index - source.LastIndexOf('\n', index);
         return new(Base, line, column, 0);
-    }
-    private static void AssertViolation(ParserFailure error, string name, SourceLocation location)
-    {
-        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Equal(location, error.Location);
-        Assert.Equal(location.Line, error.LineNumber); Assert.Equal(location.Column, error.LinePosition); Assert.Null(error.UnresolvedReference);
-        Assert.Contains("Standalone EntityValue cannot reference entity '" + name + "' declared in a parameter entity.", error.Message);
     }
     private static void AssertTerminal(CandidateXmlReader reader)
     {
