@@ -1,8 +1,11 @@
 # Next design stage: source generation, hosting and UTF-8 token APIs
 
-Status: **design/backlog, not implemented or approved as a final API**.
+Status: **partial implementation; remaining APIs are design/backlog, not approved as final APIs**.
 This stage precedes new public API/adapter implementation; it does not reset the existing conformance blocker.
 GitHub issues remain the authoritative implementation tracker, not this document.
+Local milestones16–19 implement the independently reviewed named/typed metadata, lazy Default,
+context-owned Options and context-taking serializer slices in section1; remaining proposed context,
+adapter and token APIs are not implemented or approved.
 
 | Workstream | Tracker | Outcome of design review |
 |---|---|---|
@@ -28,13 +31,95 @@ text and document-order rules remain XML-specific.
 | JSON pattern | XML target | Current state / design work |
 |---|---|---|
 | JsonSerializableAttribute(Type), multiple registrations | XmlSerializableAttribute(Type) | Exists, plus an XML Type getter; preserve compatibility and inventory deliberate surface differences. |
-| TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | Missing; define collision handling, precedence and metadata versus serialization-fast-path modes. TypeInfoPropertyName names a CLR metadata property, not an XML wire element. |
+| TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | TypeInfoPropertyName implemented in local M16, naming CLR metadata properties only; generation modes and fast-path semantics remain missing. |
 | JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | Missing; map applicable settings, generated defaults and per-type overrides; explicitly classify JSON-only options instead of inventing XML trailing-comma/number-handling semantics. |
-| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | Base currently has only GetTypeInfo(Type); design freezing, options compatibility, lifetime and safe concurrent use. |
-| Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Missing; runtime metadata is currently sealed/nongeneric XmlTypeInfo. Review migration and per-context/options cache isolation before implementation. |
-| Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Missing; current integration is XmlSerializerOptions.TypeInfoResolver = new Context(). Review generic/runtime-type and string/UTF-8/stream entry points and resolver miss behavior. |
+| JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | Local M18 adds frozen Options and protected zero/nullable-options base constructors. User-supplied mutable/no-resolver options bind by identity; generated public options constructors/default settings remain missing. |
+| Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Typed properties implemented in local M16; lazy Default implemented in M17, with context-owned Options added in M18. Existing XmlTypeInfo is now nonsealed with unchanged constructor/nonvirtual getters; sealed XmlTypeInfo<T> binds typeof(T) and a typed constructor factory. |
+| Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Typed-metadata overloads remain missing. |
 
-Proposed usage shape only — **not currently compilable** (Order is an application model):
+Historical local M16 scope and migration ([evidence](evidence/generated-metadata-summary.json)); M17 addition follows:
+- Every supported root/transitive model gets a typed property, defaulting to the model's simple CLR name.
+  TypeInfoPropertyName null uses that default; raw C# keywords are escaped in emitted code. No XML wire rename.
+- Explicit child registrations override implicit transitive naming in either order. Duplicate explicit
+  registrations collapse only when their effective names match; conflicts report STXG003.
+- Metadata-property/get_ accessor names are reserved **by name**, including method overloads. Context/user/
+  accessible inherited/generated members, Default/Options and their getters, and the __xmlInfo property
+  prefix are unavailable. Invalid identifiers, supplied @/backslash escapes and Format characters fail.
+  No auto-suffix or silent omission: previously accepted colliding models now require explicit names.
+- Properties and GetTypeInfo share option-independent static Lazy metadata within one context type;
+  different context types have separate instances. Base metadata construction remains supported, with
+  typed association/factory binding only—not full JsonTypeInfo<T> surface/typed mutable factories.
+- Integration still uses XmlSerializerOptions.TypeInfoResolver. No generated Default, options ownership,
+  modes, typed serializer overloads, analyzer-package consumer, trimming/AOT or optimized-handler claim.
+
+Historical local M17 Default scope and migration ([evidence](evidence/generated-default-summary.json)); M18 addition follows:
+- Public static getter-only Context.Default publishes one lazy context construction attempt per context
+  type. The published Lazy caches ordinary constructor failure/reentry exceptions. Losing racing Lazy
+  wrappers may be allocated; their context factories are not run. This is not arbitrary user-state safety.
+- The nullable cache has no field initializer: early user partial static initialization can capture Default
+  without a null cache or later cache overwrite. Existing metadata access from an early user static
+  initializer/constructor still has its separate initialization-order limitation; no general cycle/deadlock guarantee.
+- Registered contexts must now be concrete with exactly one actual zero-parameter instance constructor
+  (implicit or any accessibility). Optional/params-only contexts must add one; no constructors are synthesized.
+  Unsatisfied required members without SetsRequiredMembers and Obsolete(error:true) constructors report STXG001.
+  Other compiler construction diagnostics remain visible; no exhaustive constructor-validity claim.
+- Own Default/get_Default/__xmlInfoDefault members or matching context names report STXG003, including
+  overload names. Existing M16 model-name reservations still apply. These are explicit source-migration rules.
+- Use XmlSerializerOptions.TypeInfoResolver = YourContext.Default with existing serializer overloads.
+  Metadata sharing and per-options behavior are unchanged; no context Options, generated defaults/modes,
+  typed serializer overloads, packaged consumer, trimming/AOT or performance claim.
+
+Historical local M18 context-options scope and migration ([evidence](evidence/context-options-summary.json)); M19 addition follows:
+- Public instance getter-only/nonvirtual Options lazily publishes frozen defaults with this context as
+  resolver. Distinct context instances have distinct options; immutable generated metadata stays shared
+  per context type. Racing first reads may allocate discarded private candidates, not a single-allocation claim.
+- The protected zero constructor remains supported. A user-authored options constructor can call
+  base(options): null defers creation; a mutable/no-resolver instance is retained, bound and frozen without
+  cloning. Read-only or already-resolved inputs throw InvalidOperationException without changing those inputs.
+  Rejecting an existing resolver, rather than replacing it, is a deliberate difference from pinned STJ.
+- Binding is not transactional: a later derived-constructor failure can leave caller options frozen and
+  referencing the partially constructed context. Do not configure/bind/use options concurrently with
+  construction; no rollback, atomic construction or arbitrary user-state guarantee. Converter instances
+  are not frozen; collaborators must support concurrent use. Freeze does not serialize racing setters.
+- Registered contexts declaring own Options/get_Options members (including new/overloads/partials) now
+  report STXG003. A context merely named Options is legal; manual nonregistered subclasses retain C# hiding rules.
+- Use existing serializer overloads with YourContext.Default.Options. Existing independent external options
+  whose resolver is that context still work; no STJ-style options-identity metadata compatibility restriction.
+  Reader DTD/depth/document/entity policies remain native options behavior; character quotas are not universal output limits.
+- No public options constructors are generated, so user zero-constructor semantics are never bypassed.
+  Generated settings/options attribute/modes, typed serializer overloads, packaging, AOT and performance remain pending.
+
+Local M19 context-taking serializer scope and migration ([evidence](evidence/context-overloads-summary.json)):
+- Eight required-context overloads mirror the existing entry points: generic/runtime-type string serialize,
+  generic UTF-8 bytes/Stream serialize, generic/runtime-type string deserialize, and generic Stream/byte-span
+  deserialize. Each uses context.Options through the existing corresponding engine; no new pipeline/preflight.
+- Generic string calls retain typeof(T) through runtime-type context overloads. Existing direct-input null
+  validation precedes context/Options access; null context throws ArgumentNullException(nameof(context)).
+- **Source migration:** explicit null/default and target-typed new option arguments become ambiguous with
+  context overloads (CS0121). Preserve default-options behavior with (XmlSerializerOptions?)null or a typed
+  options variable; replace new() with new XmlSerializerOptions. A typed null context instead throws.
+  Omitting the optional options argument still selects the old defaults. Four existing depth-test calls
+  required only that explicit options type; their XML, limits, types and assertions are unchanged.
+- Built-ins and supported unregistered collection containers remain supported without eager resolver
+  preflight; missing object/member/reached-item metadata and wrong metadata types still fail explicitly.
+  Options/converters/names/nil, reader quotas/external denial, caller stream ownership, partial failed output
+  and the existing span copy remain unchanged. No zero-copy, universal output-quota or new no-I/O instrumentation claim.
+- A public emitted consumer executes every route with both generated-concrete and base-typed contexts.
+  Generic context conveniences are XML-specific, not exact STJ signature parity. No typed-metadata serializer
+  overloads, runtime-type stream variants, public generated options constructors/settings/modes, package/AOT
+  or performance claim. DTD/E13 behavior is not advanced by this slice.
+
+Compilable context pattern with an application Order model and supported generated contract:
+```csharp
+[XmlSerializable(typeof(Order))]
+public partial class OrderContext : XmlSerializerContext { }
+
+string xml = XmlSerializer.Serialize(order, OrderContext.Default);
+Order? copy = XmlSerializer.Deserialize<Order>(xml, OrderContext.Default);
+```
+
+Full proposed usage shape below — **still not compilable** (modes/options attribute and typed-metadata
+serializer overloads remain missing; Order is an application model):
 
 ```csharp
 [XmlSerializable(typeof(Order), TypeInfoPropertyName = "Order")]

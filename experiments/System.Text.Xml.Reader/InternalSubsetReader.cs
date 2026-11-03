@@ -1,7 +1,7 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-using System.Collections.ObjectModel;
+using System.Globalization;
 
 namespace System.Text.Xml.Experimental.Reader;
 
@@ -9,19 +9,29 @@ namespace System.Text.Xml.Experimental.Reader;
 // entity declarations, names, and parameter-entity references; deliberately not a full DTD parser.
 internal sealed partial class InternalSubsetReader(ParserInput input,
     Action<string, SourceLocation>? onComment = null,
-    Action<string, string, SourceLocation>? onProcessingInstruction = null)
+    Action<string, string, SourceLocation>? onProcessingInstruction = null,
+    int contentModelDepthLimit = 64)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
     private readonly Action<string, string, SourceLocation>? _onProcessingInstruction = onProcessingInstruction;
     private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
-    private bool _read;
+    private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
+    private readonly Dictionary<string, DtdElementDefinition> _elements = new();
+    private readonly Dictionary<string, DtdNotationDefinition> _notations = new();
+    private readonly List<(string Name, SourceLocation Location, bool IsInParameterEntity)> _entityValueReferences = new();
+    private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
+        ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
+    private bool _read, _hasParameterEntityReferences;
 
-    internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll()
+    internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
+
+    internal DtdModel ReadModel(bool stopAtEndBracket = false, bool standalone = false)
     {
         if (_read || _input.State != ParserInputState.Active)
             throw new InvalidOperationException("Subset reader can only be read once from active input.");
         _read = true;
+        long subsetEntityId = _input.Location.EntityId;
         while (true)
         {
             SkipWhitespace();
@@ -30,13 +40,42 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             {
                 // Entry/exit at top-level only acts as XML §4.4.8 separating space.
                 // No token may join parent text; synthetic separators do not consume quota.
-                if (_input.InEntity) { _input.PopEntity(); continue; }
-                return new ReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition>(_entities);
+                if (_input.InEntity && (!stopAtEndBracket || _input.Location.EntityId != subsetEntityId))
+                { _input.PopEntity(); continue; }
+                if (stopAtEndBracket) Truncated("Unterminated DOCTYPE internal subset.");
+                return PublishModel(standalone);
             }
+            if (stopAtEndBracket && ch == ']' && _input.Location.EntityId == subsetEntityId)
+                return PublishModel(standalone);
             if (ch == '<') { ReadDeclaration(); continue; }
             if (ch == '%') { ExpandReference(); continue; }
-            _input.Unsupported("Unsupported internal subset construct.");
+            _input.Throw(ParserErrorCode.MalformedSubset, "Invalid internal subset token.");
         }
+    }
+
+    private DtdModel PublishModel(bool standalone)
+    {
+        // XML §4.4.9/§4.1: inspect recognized tokens, including losing declarations and forward targets.
+        // Replacement text cannot be scanned here: CharRef-produced '&' is not syntax in this pass.
+        foreach (var reference in _entityValueReferences)
+        {
+            if (!_entities.TryGetValue((reference.Name, false), out var target))
+            {
+                if (standalone && !reference.IsInParameterEntity && PredefinedCharacter(reference.Name) is null)
+                    _input.Throw(ParserErrorCode.MalformedSubset,
+                        $"Standalone EntityValue references undeclared entity '{reference.Name}'.", reference.Location);
+                continue;
+            }
+            if (target.IsUnparsed)
+                _input.Throw(ParserErrorCode.MalformedSubset,
+                    $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
+            if (standalone && !reference.IsInParameterEntity && PredefinedCharacter(reference.Name) is null &&
+                target.Origin?.IsExternalMarkupDeclaration == true)
+                _input.Throw(ParserErrorCode.MalformedSubset,
+                    $"Standalone EntityValue cannot reference entity '{reference.Name}' declared in a parameter entity.", reference.Location);
+        }
+        _entityValueReferences.Clear();
+        return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences);
     }
 
     private void SkipWhitespace()
@@ -51,12 +90,19 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
         Expect('!');
         if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
-        if (_input.Peek() == '[') _input.Unsupported("Conditional sections are unsupported in this internal-only profile.");
+        if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = ReadName();
+        var declarationOrigin = new DeclarationOrigin(markupOrigin, _input.InParameterEntity);
+        if (keyword == "ATTLIST") { ReadAttlistDeclaration(declarationOrigin); return; }
+        if (keyword == "ELEMENT") { ReadElementDeclaration(declarationOrigin); return; }
+        if (keyword == "NOTATION") { ReadNotationDeclaration(declarationOrigin); return; }
         if (keyword != "ENTITY")
         {
-            if (_input.Peek() < 0 && "ENTITY".StartsWith(keyword, StringComparison.Ordinal)) Truncated("Truncated ENTITY declaration keyword.");
-            _input.Unsupported("Only ENTITY declarations are supported.");
+            if (_input.Peek() < 0 && ("ENTITY".StartsWith(keyword, StringComparison.Ordinal) ||
+                "ATTLIST".StartsWith(keyword, StringComparison.Ordinal) ||
+                "ELEMENT".StartsWith(keyword, StringComparison.Ordinal) ||
+                "NOTATION".StartsWith(keyword, StringComparison.Ordinal))) Truncated("Truncated DTD declaration keyword.");
+            _input.Throw(ParserErrorCode.MalformedSubset, "Invalid DTD declaration keyword.");
         }
         RequireWhitespace(); SkipWhitespace();
         bool parameter = false;
@@ -70,8 +116,13 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (quote < 0) Truncated("Truncated entity declaration.");
         if (quote is not ('\'' or '"'))
         {
-            if (ReadName() is "SYSTEM" or "PUBLIC") _input.RejectExternal();
-            _input.Unsupported("Only quoted internal entity declarations are supported.");
+            string identifierKind = ReadName();
+            if (_input.Peek() < 0 && ("SYSTEM".StartsWith(identifierKind, StringComparison.Ordinal) ||
+                "PUBLIC".StartsWith(identifierKind, StringComparison.Ordinal))) Truncated("Truncated external identifier keyword.");
+            if (identifierKind is not ("SYSTEM" or "PUBLIC"))
+                _input.Throw(ParserErrorCode.MalformedSubset, "Entity requires a quoted value or external identifier.");
+            ReadExternalEntityDeclaration(name, parameter, identifierKind, declarationOrigin);
+            return;
         }
         _input.Read();
         var origin = _input.Location;
@@ -87,18 +138,39 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             else ReadXmlCharacter(value);
         }
         SkipWhitespace(); Expect('>');
-        _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, value.ToString(), origin.BaseUri, origin.Line, origin.Column));
+        string replacement = value.ToString();
+        if (!parameter) VerifyPredefinedDeclaration(name, replacement);
+        _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, replacement,
+            origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
     }
 
-    // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now, bypass general references.
-    private void ReadValueReference(System.Text.StringBuilder value)
+    // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now; bypass general refs in EntityValue.
+    internal void ReadValueReference(System.Text.StringBuilder value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
     {
+        var location = _input.Location;
         Expect('&');
         if (_input.Peek() != '#')
         {
             string name = ReadName();
             Expect(';');
-            value.Append('&').Append(name).Append(';');
+            if (context == EntityReferenceContext.EntityValue)
+            {
+                _entityValueReferences.Add((name, location, _input.InParameterEntity));
+                value.Append('&').Append(name).Append(';');
+            }
+            else if (PredefinedCharacter(name) is char character) value.Append(character);
+            else
+            {
+                if (!_entities.TryGetValue((name, false), out var entity))
+                {
+                    var reference = new UnresolvedEntityReference(name, context, location,
+                        _hasParameterEntityReferences, _input.InParameterEntity);
+                    string kind = context == EntityReferenceContext.Content ? "content" : "attribute-value";
+                    _input.Throw(ParserErrorCode.MalformedSubset, $"Undefined {kind} entity '{name}'.", location,
+                        unresolvedReference: reference);
+                }
+                _input.PushEntity(entity);
+            }
             return;
         }
 
@@ -128,7 +200,27 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         value.Append(char.ConvertFromUtf32(scalar));
     }
 
-    private void ReadXmlCharacter(System.Text.StringBuilder value)
+    private static char? PredefinedCharacter(string name) => name switch
+    {
+        "lt" => '<', "gt" => '>', "amp" => '&', "apos" => '\'', "quot" => '"', _ => null
+    };
+
+    private void VerifyPredefinedDeclaration(string name, string replacement)
+    {
+        if (PredefinedCharacter(name) is not char expected) return;
+        if (name is not ("lt" or "amp") && replacement.Length == 1 && replacement[0] == expected) return;
+        if (replacement.StartsWith("&#", StringComparison.Ordinal) && replacement.EndsWith(';'))
+        {
+            var digits = replacement.AsSpan(2, replacement.Length - 3);
+            bool hex = digits.StartsWith("x", StringComparison.Ordinal);
+            if (hex) digits = digits[1..];
+            if (int.TryParse(digits, hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None,
+                CultureInfo.InvariantCulture, out int scalar) && scalar == expected) return;
+        }
+        _input.Throw(ParserErrorCode.MalformedSubset, $"Invalid declaration of predefined entity '{name}'.");
+    }
+
+    internal void ReadXmlCharacter(System.Text.StringBuilder value)
     {
         int ch = _input.Read();
         if (ch < 0) Truncated("Truncated XML token.");
@@ -159,23 +251,45 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         Expect(';');
         if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MalformedSubset, $"Undefined parameter entity '{name}'.");
         _input.PushEntity(entity);
+        _hasParameterEntityReferences = true;
     }
 
-    private string ReadName()
+    // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
+    internal string ReadName() => ReadNameToken(false);
+
+    private string ReadNameToken(bool nmtoken)
     {
-        int ch = _input.Peek();
-        if (ch < 0) Truncated("Truncated entity name.");
-        // ponytail: ASCII name profile only; use the shared XML5 scalar classifier when broader grammar lands.
-        if (ch > 127) _input.Unsupported("Non-ASCII entity names are unsupported.");
-        if (!IsNameStart(ch)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid entity name.");
         var name = new System.Text.StringBuilder();
-        while ((ch = _input.Peek()) >= 0 && ch <= 127 && IsNameChar(ch)) name.Append((char)_input.Read());
-        if (ch > 127) _input.Unsupported("Non-ASCII entity names are unsupported.");
-        return name.ToString();
+        while (true)
+        {
+            int scalar = _input.Peek();
+            if (scalar < 0)
+            {
+                if (name.Length == 0) Truncated("Truncated XML name.");
+                return name.ToString();
+            }
+            int high = -1;
+            if (scalar is >= 0xD800 and <= 0xDBFF)
+            {
+                high = _input.Read();
+                int low = _input.Peek();
+                if (low < 0) Truncated("Truncated XML name surrogate pair.");
+                if (!char.IsLowSurrogate((char)low))
+                    _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name surrogate pair.");
+                scalar = char.ConvertToUtf32((char)high, (char)low);
+            }
+            bool allowed = nmtoken ? XmlNameCharacters.IsCharacter(scalar)
+                : scalar != ':' && (name.Length == 0 ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar));
+            if (!allowed)
+            {
+                if (name.Length == 0 || scalar >= 0x80)
+                    _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name character.");
+                return name.ToString();
+            }
+            if (high >= 0) name.Append((char)high).Append((char)_input.Read());
+            else name.Append((char)_input.Read());
+        }
     }
-
-    private static bool IsNameStart(int ch) => ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_';
-    private static bool IsNameChar(int ch) => IsNameStart(ch) || ch is >= '0' and <= '9' or '-' or '.';
 
     private void RequireWhitespace()
     {

@@ -1,0 +1,217 @@
+// Portions adapted from .NET runtime. Licensed under the MIT license.
+// See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
+
+namespace System.Text.Xml.Experimental.Reader;
+
+// Strict, non-owning byte bridge. CandidateXmlReader remains the only declaration parser.
+internal sealed class XmlStreamTextReader : TextReader
+{
+    private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii }
+    private readonly Stream _source;
+    private readonly byte[] _bytes = new byte[4096];
+    private readonly char[] _characters = new char[2];
+    private ParserInput? _input;
+    private Encoding? _encoding;
+    private Decoder? _decoder;
+    private Kind _kind;
+    private int _bytePosition, _byteLength, _characterPosition, _characterLength;
+    private bool _initialized, _configured, _bom, _eof, _failed, _closed;
+
+    internal XmlStreamTextReader(Stream source) => _source = source ?? throw new ArgumentNullException(nameof(source));
+    internal string? EncodingName => _encoding?.WebName;
+    internal void Attach(ParserInput input)
+    {
+        if (_input is not null) throw new InvalidOperationException("Byte input is already attached.");
+        _input = input;
+    }
+
+    public override int Read(char[] buffer, int index, int count)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (index > buffer.Length || count > buffer.Length - index) throw new ArgumentOutOfRangeException(nameof(count));
+        ObjectDisposedException.ThrowIf(_closed, this);
+        if (_failed || count == 0) return 0;
+        if (_input is null) throw new InvalidOperationException("Byte input needs a parser owner.");
+        try
+        {
+            if (!_initialized) Initialize();
+            int written = 0;
+            while (written < count)
+            {
+                if (_characterPosition < _characterLength)
+                {
+                    int copy = Math.Min(count - written, _characterLength - _characterPosition);
+                    _characters.AsSpan(_characterPosition, copy).CopyTo(buffer.AsSpan(index + written));
+                    _characterPosition += copy;
+                    written += copy;
+                    if (!_configured) return written;
+                    continue;
+                }
+                if (_bytePosition == _byteLength && !_eof)
+                {
+                    if (written > 0) return written;
+                    _bytePosition = 0;
+                    // ponytail: preselection reads one byte; add bounded raw read-ahead if header IO dominates.
+                    _byteLength = ReadRaw(0, _configured ? _bytes.Length : 1);
+                }
+                // Before selection, decode ONE scalar only, including from the initial probe queue.
+                // A one-byte refill alone would not prevent a caller's larger Read decoding past '?>'.
+                int offered = _configured ? _byteLength - _bytePosition : Math.Min(1, _byteLength - _bytePosition);
+                bool staged = !_configured || count - written == 1;
+                Span<char> destination = staged ? _characters : buffer.AsSpan(index + written, count - written);
+                bool flush = _eof && offered == _byteLength - _bytePosition;
+                int bytesUsed, charsUsed;
+                bool completed;
+                try
+                {
+                    _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), destination, flush,
+                        out bytesUsed, out charsUsed, out completed);
+                }
+                catch (DecoderFallbackException error)
+                {
+                    _input.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+                    throw;
+                }
+                _bytePosition += bytesUsed;
+                if (staged)
+                {
+                    _characterPosition = 0;
+                    _characterLength = charsUsed;
+                }
+                else written += charsUsed;
+                if (bytesUsed == 0 && charsUsed == 0)
+                {
+                    if (flush && completed) return written;
+                    throw new IOException("XML decoder made no progress.");
+                }
+            }
+            return written;
+        }
+        catch { Fault(); throw; }
+    }
+
+    internal void CompleteEncoding(string? name)
+    {
+        if (_configured) return;
+        Kind requested;
+        switch (name?.ToLowerInvariant())
+        {
+            case null:
+                if (_kind is Kind.Utf32Le or Kind.Utf32Be || (!_bom && _kind != Kind.Utf8))
+                    Fail("This byte signature requires an explicit encoding declaration.");
+                requested = _kind;
+                break;
+            case "utf-16":
+                if (!_bom || _kind is not (Kind.Utf16Le or Kind.Utf16Be))
+                    Fail("Generic UTF-16 requires a matching byte-order mark.");
+                requested = _kind;
+                break;
+            case "utf-32":
+            case "iso-10646-ucs-4":
+                if (_kind is not (Kind.Utf32Le or Kind.Utf32Be)) Fail("UTF-32 declaration contradicts the byte signature.");
+                requested = _kind;
+                break;
+            case "utf-8": requested = Kind.Utf8; break;
+            case "utf-16le": requested = Kind.Utf16Le; break;
+            case "utf-16be": requested = Kind.Utf16Be; break;
+            case "utf-32le": requested = Kind.Utf32Le; break;
+            case "utf-32be": requested = Kind.Utf32Be; break;
+            case "iso-8859-1": requested = Kind.Latin1; break;
+            case "us-ascii": requested = Kind.Ascii; break;
+            default:
+                _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " + name);
+                return;
+        }
+        if (requested != _kind)
+        {
+            if (_kind != Kind.Utf8 || _bom || requested is not (Kind.Latin1 or Kind.Ascii))
+                Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+            // The declaration parser has consumed its final ASCII '>' before this hook.
+            // No payload has been decoded, and published characters are never replayed.
+            if (_characterPosition != _characterLength) Fail("Encoding selection has pending decoded characters.");
+            SetDecoder(requested);
+        }
+        _configured = true;
+    }
+
+    private void Initialize()
+    {
+        while (_byteLength < 4 && !_eof) _byteLength += ReadRaw(_byteLength, 4 - _byteLength);
+        var prefix = _bytes.AsSpan(0, _byteLength);
+        int skip = 0;
+        if (prefix.StartsWith(new byte[] { 0, 0, 0xFE, 0xFF })) { _kind = Kind.Utf32Be; skip = 4; }
+        else if (prefix.StartsWith(new byte[] { 0xFF, 0xFE, 0, 0 })) { _kind = Kind.Utf32Le; skip = 4; }
+        else if (prefix.StartsWith(new byte[] { 0, 0, 0xFF, 0xFE }) || prefix.StartsWith(new byte[] { 0xFE, 0xFF, 0, 0 }))
+            UnsupportedSignature();
+        else if (prefix.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) { _kind = Kind.Utf8; skip = 3; }
+        else if (prefix.StartsWith(new byte[] { 0xFE, 0xFF })) { _kind = Kind.Utf16Be; skip = 2; }
+        else if (prefix.StartsWith(new byte[] { 0xFF, 0xFE })) { _kind = Kind.Utf16Le; skip = 2; }
+        else if (prefix.StartsWith(new byte[] { 0, 0, 0, 0x3C })) _kind = Kind.Utf32Be;
+        else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0, 0 })) _kind = Kind.Utf32Le;
+        else if (prefix.StartsWith(new byte[] { 0, 0, 0x3C, 0 }) || prefix.StartsWith(new byte[] { 0, 0x3C, 0, 0 }) ||
+            prefix.StartsWith(new byte[] { 0x4C, 0x6F, 0xA7, 0x94 })) UnsupportedSignature();
+        else if (prefix.StartsWith(new byte[] { 0, 0x3C, 0, 0x3F })) _kind = Kind.Utf16Be;
+        else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0x3F, 0 })) _kind = Kind.Utf16Le;
+        else _kind = Kind.Utf8;
+        _bom = skip != 0;
+        _bytePosition = skip;
+        SetDecoder(_kind);
+        _initialized = true;
+    }
+
+    private int ReadRaw(int offset, int count)
+    {
+        int read = _source.Read(_bytes, offset, count);
+        // ParserInput is inside its source callback; only inspect state, not its reentrancy guard.
+        if (_input!.State != ParserInputState.Active)
+            _input.Throw(ParserErrorCode.ReentrantOperation, "Stream callback changed parser input state.");
+        if (read < 0 || read > count) throw new IOException("Stream returned an invalid byte count.");
+        if (read == 0) _eof = true;
+        return read;
+    }
+
+    private void SetDecoder(Kind kind)
+    {
+        _kind = kind;
+        _encoding = kind switch
+        {
+            Kind.Utf8 => new UTF8Encoding(false, true),
+            Kind.Utf16Le => new UnicodeEncoding(false, false, true),
+            Kind.Utf16Be => new UnicodeEncoding(true, false, true),
+            Kind.Utf32Le => new UTF32Encoding(false, false, true),
+            Kind.Utf32Be => new UTF32Encoding(true, false, true),
+            Kind.Latin1 => Strict(Encoding.Latin1),
+            Kind.Ascii => Strict(Encoding.ASCII),
+            _ => throw new InvalidOperationException("Unknown XML encoding kind.")
+        };
+        _decoder = _encoding.GetDecoder();
+    }
+
+    private static Encoding Strict(Encoding encoding)
+    {
+        var strict = (Encoding)encoding.Clone();
+        strict.EncoderFallback = EncoderFallback.ExceptionFallback;
+        strict.DecoderFallback = DecoderFallback.ExceptionFallback;
+        return strict;
+    }
+
+    private void Fail(string message) => _input!.Throw(ParserErrorCode.InvalidEncoding, message);
+    private void UnsupportedSignature() => _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML byte signature/order.");
+    internal void Fault()
+    {
+        _failed = true;
+        _bytePosition = _byteLength = _characterPosition = _characterLength = 0;
+        Array.Clear(_bytes);
+        Array.Clear(_characters);
+        _decoder = null;
+    }
+    protected override void Dispose(bool disposing)
+    {
+        Fault();
+        _closed = true;
+        base.Dispose(disposing);
+        // Own this wrapper only. Never dispose/close/seek the caller's stream.
+    }
+}

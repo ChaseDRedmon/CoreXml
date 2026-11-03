@@ -42,7 +42,7 @@ public sealed class XmlPropertyInfo
     public bool IsRequired { get; }
 }
 
-public sealed class XmlTypeInfo
+public class XmlTypeInfo
 {
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal readonly int TextIndex = -1;
@@ -82,4 +82,11 @@ public sealed class XmlTypeInfo
     public XmlQualifiedName RootName { get; }
     public Func<object>? CreateObject { get; }
     public IReadOnlyList<XmlPropertyInfo> Properties { get; }
+}
+
+/// <summary>Immutable metadata associated with T; factory binding is typed, other members retain the base API.</summary>
+public sealed class XmlTypeInfo<T> : XmlTypeInfo
+{
+    public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri) { }
 }

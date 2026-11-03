@@ -9,20 +9,42 @@ internal enum ParserInputState { Active, EndOfInput, Error, Closed }
 internal enum ParserErrorCode
 {
     DocumentLimit, EntityLimit, EntityNestingLimit, RecursiveEntity, ExternalResource,
-    MalformedSubset, TruncatedToken, LocationLimit, ReentrantOperation
+    MalformedSubset, TruncatedToken, LocationLimit, ReentrantOperation, ContentModelNestingLimit,
+    MalformedDocument, ElementNestingLimit, DtdProhibited, InvalidEncoding, UnsupportedEncoding,
+    ValueChunkCapacity
 }
 
 internal readonly record struct SourceLocation(string BaseUri, int Line, int Column, long EntityId);
 
-internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null)
+internal enum EntityReferenceContext { EntityValue, Content, AttributeValue, AttributeDefault }
+
+// Occurrence facts only, not a WFC/validity classification or permission to omit replacement text.
+internal sealed record UnresolvedEntityReference(string Name, EntityReferenceContext Context, SourceLocation Location,
+    bool HasParameterEntityReferences, bool IsInParameterEntity);
+
+internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
+    UnresolvedEntityReference? unresolvedReference = null)
     : XmlException(message, inner, location.Line, location.Column)
 {
     internal ParserErrorCode Code { get; } = code;
     internal SourceLocation Location { get; } = location;
+    internal UnresolvedEntityReference? UnresolvedReference { get; } = unresolvedReference;
+}
+
+internal readonly record struct DeclarationOrigin(SourceLocation Location, bool IsFromParameterEntity)
+{
+    // XML §2.9 includes declarations from INTERNAL parameter entities in this definition.
+    internal bool IsExternalMarkupDeclaration => IsFromParameterEntity;
 }
 
 internal sealed record EntityDefinition(string Name, bool IsParameter, string Text,
-    string BaseUri = "", int Line = 1, int Column = 1);
+    string BaseUri = "", int Line = 1, int Column = 1, DeclarationOrigin? Origin = null,
+    string? PublicId = null, string? SystemId = null, string? NotationName = null)
+{
+    // Nullness matters: an empty SYSTEM identifier is still external, never an empty expansion.
+    internal bool IsExternal => SystemId is not null || PublicId is not null;
+    internal bool IsUnparsed => NotationName is not null;
+}
 
 // Adapted accounting model: runtime XmlTextReaderImpl.RegisterConsumedCharacters.
 // Entity syntax/replacement characters count against BOTH limits, including nested invocations.

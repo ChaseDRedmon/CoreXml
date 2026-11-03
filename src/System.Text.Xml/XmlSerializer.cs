@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Xml;
+using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml;
@@ -80,6 +81,55 @@ public static class XmlSerializer
     {
         using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         return Deserialize<T>(stream, options);
+    }
+
+    /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
+    public static string Serialize<T>(T value, XmlSerializerContext context) => Serialize(value, typeof(T), context);
+
+    public static string Serialize(object? value, Type inputType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        return Serialize(value, inputType, context.Options);
+    }
+
+    public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return SerializeToUtf8Bytes(value, context.Options);
+    }
+
+    /// <summary>Writes UTF-8 without a BOM using the context's options; leaves the stream open. Failure may leave partial output.</summary>
+    public static void Serialize<T>(Stream utf8Xml, T value, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(context);
+        Serialize(utf8Xml, value, context.Options);
+    }
+
+    public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
+
+    public static object? Deserialize(string xml, Type returnType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(context);
+        return Deserialize(xml, returnType, context.Options);
+    }
+
+    /// <summary>Honors BOMs and encoding declarations using the context's options; leaves the input stream open.</summary>
+    public static T? Deserialize<T>(Stream xml, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(context);
+        return Deserialize<T>(xml, context.Options);
+    }
+
+    /// <summary>Contiguous input convenience API using context options; retains the existing owned-copy behavior.</summary>
+    public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Deserialize<T>(utf8Xml, context.Options);
     }
 
     private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options)

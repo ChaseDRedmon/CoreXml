@@ -1,0 +1,462 @@
+// Portions adapted from .NET runtime. Licensed under the MIT license.
+// See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
+
+using System.Xml;
+
+namespace System.Text.Xml.Experimental.Reader;
+
+// Decoded synchronous experimental document reader. Not wired into production factories.
+internal sealed partial class CandidateXmlReader
+{
+    private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
+    private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
+    private sealed record Node(XmlNodeType Type = XmlNodeType.None, string Name = "", string LocalName = "",
+        string Prefix = "", string NamespaceUri = "", string Value = "", int Depth = 0,
+        bool Empty = false, SourceLocation Location = default)
+    {
+        internal List<AttributeNode> Attributes { get; init; } = [];
+    }
+    private sealed record AttributeNode(string Name, string LocalName, string Prefix, string NamespaceUri,
+        string Value, bool Default, char Quote, SourceLocation Location);
+    private sealed record ElementFrame(Node Start, long EntityId, string Lang, XmlSpace Space);
+
+    private readonly ParserInput _input;
+    private readonly XmlStreamTextReader? _streamInput;
+    private readonly InternalSubsetReader _lexer;
+    private readonly XmlNameTable _nameTable = new NameTable();
+    private XmlNamespaceManager _namespaces;
+    private readonly Stack<ElementFrame> _elements = new();
+    private readonly Stack<(long Id, int Depth)> _entityBoundaries = new();
+    private readonly bool _allowDtd;
+    private readonly int _elementDepthLimit;
+    private Node _node = new();
+    private ReadState _state;
+    private int _attributeIndex = -1;
+    private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true, _inSubset;
+    private ILookup<string, DtdAttributeDefinition>? _defaults;
+
+    internal CandidateXmlReader(Stream source, bool allowDtd = false,
+        long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
+        int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
+        string baseUri = "", int contentModelDepthLimit = 64)
+        : this(new XmlStreamTextReader(source), allowDtd, documentLimit, entityLimit,
+            elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit) { }
+
+    internal CandidateXmlReader(TextReader source, bool allowDtd = false,
+        long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
+        int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
+        string baseUri = "", int contentModelDepthLimit = 64)
+    {
+        if (elementDepthLimit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(elementDepthLimit));
+        _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri);
+        _streamInput = source as XmlStreamTextReader;
+        _streamInput?.Attach(_input);
+        _namespaces = new XmlNamespaceManager(_nameTable);
+        _allowDtd = allowDtd;
+        _elementDepthLimit = elementDepthLimit;
+        _lexer = new InternalSubsetReader(_input,
+            (value, location) => { if (!_inSubset) _node = ValueNode(XmlNodeType.Comment, value, location); },
+            (target, value, location) => { if (!_inSubset) _node = new Node(XmlNodeType.ProcessingInstruction,
+                Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location); },
+            contentModelDepthLimit);
+    }
+
+    internal ParserInput Input => _input;
+    internal string? EncodingName => _streamInput?.EncodingName;
+    internal DtdModel? Dtd { get; private set; }
+    internal bool? Standalone { get; private set; }
+
+    public override bool Read()
+    {
+        GuardNavigation();
+        if (ReadState is ReadState.Error or ReadState.Closed or ReadState.EndOfFile) return false;
+        _reading = true;
+        try
+        {
+            ResetNode();
+            if (_pendingPop)
+            {
+                _elements.Pop();
+                _namespaces.PopScope();
+                _pendingPop = false;
+            }
+            while (true)
+            {
+                if (!EnsureContent())
+                {
+                    if (!_rootSeen || _elements.Count != 0) Error("Document requires one complete root element.");
+                    _state = ReadState.EndOfFile;
+                    return false;
+                }
+                var origin = _input.Location;
+                int ch = _input.Peek();
+                if (ch != '<')
+                {
+                    if (_atStart) _streamInput?.CompleteEncoding(null);
+                    ReadText(origin);
+                }
+                else
+                {
+                    _input.Read();
+                    int next = _input.Peek();
+                    if (_atStart && next != '?') _streamInput?.CompleteEncoding(null);
+                    switch (next)
+                    {
+                        case '/': ReadEndElement(origin); break;
+                        case '?': ReadInstruction(origin); break;
+                        case '!':
+                            _input.Read();
+                            if (_input.Peek() == '-') _lexer.ReadComment(origin);
+                            else if (_input.Peek() == '[') ReadCData(origin);
+                            else ReadDoctype(origin);
+                            break;
+                        default: ReadStartElement(origin); break;
+                    }
+                }
+                if (_node.Type == XmlNodeType.None) continue;
+                _atStart = false;
+                _state = ReadState.Interactive;
+                return true;
+            }
+        }
+        catch
+        {
+            FaultReader();
+            throw;
+        }
+        finally { _reading = false; }
+    }
+
+    public override void Close()
+    {
+        GuardNavigation();
+        _input.Dispose();
+        _streamInput?.Dispose();
+        ClearContext();
+        _state = ReadState.Closed;
+    }
+
+    private void FaultReader()
+    {
+        _input.Fault();
+        _streamInput?.Fault();
+        _state = ReadState.Error;
+        ClearContext();
+    }
+
+    private void GuardNavigation()
+    {
+        if (_reading) _input.Throw(ParserErrorCode.ReentrantOperation, "Reentrant document-reader operation.");
+    }
+
+    private void ResetNode()
+    {
+        _node = new();
+        _attributeIndex = -1;
+        _attributeValue = false;
+        _attributeValueNode = null;
+        _valueOffset = 0;
+    }
+
+    private void ClearContext()
+    {
+        ResetNode();
+        _elements.Clear();
+        _entityBoundaries.Clear();
+        _namespaces = new XmlNamespaceManager(_nameTable);
+        _pendingPop = false;
+    }
+
+    private bool EnsureContent()
+    {
+        while (_input.Peek() < 0)
+        {
+            if (!_input.InEntity) return false;
+            if (_entityBoundaries.Count == 0 || _entityBoundaries.Peek().Id != _input.Location.EntityId ||
+                _entityBoundaries.Peek().Depth != _elements.Count)
+                Error("Entity replacement text must contain properly nested complete markup.");
+            _entityBoundaries.Pop();
+            _input.PopEntity();
+        }
+        return true;
+    }
+
+    private void ReadText(SourceLocation origin)
+    {
+        var value = new StringBuilder();
+        int brackets = 0;
+        while (true)
+        {
+            long entityId = _input.Location.EntityId;
+            if (!EnsureContent() || _input.Peek() == '<') break;
+            if (_input.Location.EntityId != entityId) brackets = 0;
+            int ch = _input.Peek();
+            if (ch == '&')
+            {
+                if (_elements.Count == 0) Error("References are not allowed outside the document element.");
+                long previousId = _input.Location.EntityId;
+                _lexer.ReadValueReference(value, EntityReferenceContext.Content);
+                if (_input.Location.EntityId != previousId)
+                    _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
+                brackets = 0;
+                continue;
+            }
+            if (ch == '>' && brackets >= 2) Error("']]>' is forbidden in character data.");
+            brackets = ch == ']' ? Math.Min(brackets + 1, 2) : 0;
+            _lexer.ReadXmlCharacter(value);
+        }
+        if (value.Length == 0) return;
+        bool whitespace = true;
+        foreach (var chunk in value.GetChunks())
+        foreach (char ch in chunk.Span)
+            if (ch is not (' ' or '\t' or '\r' or '\n')) whitespace = false;
+        if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
+        XmlNodeType kind = !whitespace ? XmlNodeType.Text
+            : XmlSpace == XmlSpace.Preserve ? XmlNodeType.SignificantWhitespace : XmlNodeType.Whitespace;
+        _node = ValueNode(kind, value.ToString(), origin);
+    }
+
+    private void ReadStartElement(SourceLocation origin)
+    {
+        if (_elements.Count == 0 && _rootSeen) Error("Multiple document elements.");
+        if (_elements.Count >= _elementDepthLimit)
+            _input.Throw(ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
+        string name = _lexer.ReadQName();
+        var attributes = new List<AttributeNode>();
+        var lexicalNames = new HashSet<string>(StringComparer.Ordinal);
+        bool empty;
+        while (true)
+        {
+            bool separated = SkipSpace();
+            int ch = _input.Peek();
+            if (ch is '/' or '>')
+            {
+                empty = ch == '/';
+                if (empty) _input.Read();
+                Expect('>');
+                break;
+            }
+            if (!separated) Error("Whitespace required between attributes.");
+            var location = _input.Location;
+            string attributeName = _lexer.ReadQName();
+            if (!lexicalNames.Add(attributeName)) Error("Duplicate attribute name.");
+            SkipSpace(); Expect('='); SkipSpace();
+            char quote = (char)_input.Peek();
+            bool tokenized = Dtd is not null && Dtd.Attributes.TryGetValue((name, attributeName), out var declaration) &&
+                declaration.Type != DtdAttributeType.CData;
+            string value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue);
+            attributes.Add(Attribute(attributeName, value, false, quote, location));
+        }
+        if (_defaults is not null)
+            foreach (var declaration in _defaults[name])
+                if (declaration.DefaultValue is not null && lexicalNames.Add(declaration.Name))
+                    attributes.Add(Attribute(declaration.Name, declaration.DefaultValue, true, '\0', declaration.Origin.Location));
+
+        _namespaces.PushScope();
+        foreach (var attribute in attributes)
+        {
+            if (attribute.Name == "xmlns") AddNamespace("", attribute.Value);
+            else if (attribute.Prefix == "xmlns") AddNamespace(attribute.LocalName, attribute.Value);
+        }
+        var expandedNames = new HashSet<(string, string)>();
+        string lang = XmlLang;
+        XmlSpace space = XmlSpace;
+        for (int i = 0; i < attributes.Count; i++)
+        {
+            var attribute = attributes[i];
+            string uri = attribute.Name == "xmlns" || attribute.Prefix == "xmlns" ? XmlnsUri
+                : attribute.Prefix.Length == 0 ? "" : ResolvePrefix(attribute.Prefix);
+            attribute = attribute with { NamespaceUri = Atom(uri) };
+            attributes[i] = attribute;
+            if (!expandedNames.Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
+            if (uri == XmlUri && attribute.LocalName == "lang") lang = attribute.Value;
+            if (uri == XmlUri && attribute.LocalName == "space")
+                space = attribute.Value.Trim(' ', '\t', '\r', '\n') switch
+                {
+                    "default" => XmlSpace.Default, "preserve" => XmlSpace.Preserve,
+                    _ => throw Failure("xml:space requires 'default' or 'preserve'.")
+                };
+        }
+        var (prefix, local) = SplitName(name);
+        if (prefix == "xmlns") Error("The xmlns prefix cannot name an element.");
+        _node = new Node(XmlNodeType.Element, Atom(name), Atom(local), Atom(prefix),
+            Atom(ResolvePrefix(prefix)), Depth: _elements.Count, Empty: empty, Location: origin)
+            { Attributes = attributes };
+        _elements.Push(new ElementFrame(_node, origin.EntityId, lang, space));
+        _rootSeen = true;
+        _pendingPop = empty;
+    }
+
+    private void ReadEndElement(SourceLocation origin)
+    {
+        _input.Read();
+        string name = _lexer.ReadQName();
+        SkipSpace(); Expect('>');
+        if (_elements.Count == 0) Error("Unexpected end element.");
+        var frame = _elements.Peek();
+        if (frame.Start.Name != name || frame.EntityId != origin.EntityId)
+            Error("End element does not match its start element/entity.");
+        _node = frame.Start with { Type = XmlNodeType.EndElement, Empty = false, Location = origin, Attributes = [] };
+        _pendingPop = true;
+    }
+
+    private void AddNamespace(string prefix, string uri)
+    {
+        if (prefix == "xmlns" || uri == XmlnsUri || (uri == XmlUri && prefix != "xml") ||
+            (prefix == "xml" && uri != XmlUri) || (prefix.Length != 0 && uri.Length == 0))
+            Error("Invalid namespace declaration.");
+        _namespaces.AddNamespace(prefix, Atom(uri));
+    }
+
+    private string ResolvePrefix(string prefix)
+    {
+        string? uri = _namespaces.LookupNamespace(prefix);
+        if (uri is null) Error("Undeclared namespace prefix.");
+        return uri!;
+    }
+
+    private void ReadDoctype(SourceLocation origin)
+    {
+        Expect("DOCTYPE");
+        if (!_allowDtd) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
+        if (_doctypeSeen || _rootSeen || _elements.Count != 0) Error("DOCTYPE must occur once before the root.");
+        RequireSpace();
+        string name = _lexer.ReadQName();
+        bool separated = SkipSpace();
+        if (_input.Peek() is not ('[' or '>'))
+        {
+            if (!separated) Error("Whitespace required before an external identifier.");
+            string keyword = _lexer.ReadName();
+            if (keyword is "SYSTEM" or "PUBLIC") _input.RejectExternal();
+            Error("Invalid DOCTYPE external identifier.");
+        }
+        string subset = "";
+        if (_input.Peek() == '[')
+        {
+            _input.Read();
+            _input.BeginCapture();
+            _inSubset = true;
+            try { Dtd = _lexer.ReadModel(stopAtEndBracket: true, standalone: Standalone == true); }
+            finally { _inSubset = false; }
+            subset = _input.EndCapture();
+            Expect(']'); SkipSpace();
+            _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
+        }
+        Expect('>');
+        Dtd ??= new DtdModel(new(), new(), new(), new(), false);
+        _doctypeSeen = true;
+        _node = new Node(XmlNodeType.DocumentType, Atom(name), Atom(name), Value: subset, Location: origin);
+    }
+
+    private void ReadInstruction(SourceLocation origin)
+    {
+        _input.Read();
+        string target = _lexer.ReadName();
+        if (target == "xml" && _atStart) { ReadDeclaration(origin); return; }
+        if (_atStart) _streamInput?.CompleteEncoding(null);
+        _lexer.ReadProcessingInstruction(origin, target);
+    }
+
+    private void ReadDeclaration(SourceLocation origin)
+    {
+        RequireSpace();
+        _input.BeginCapture();
+        var attributes = new List<AttributeNode>();
+        while (_input.Peek() != '?')
+        {
+            var location = _input.Location;
+            string name = _lexer.ReadName();
+            SkipSpace(); Expect('='); SkipSpace();
+            int quote = _input.Read();
+            if (quote < 0) Truncated();
+            if (quote is not ('\'' or '"')) Error("Quoted XML declaration value required.");
+            var value = new StringBuilder();
+            while (_input.Peek() != quote)
+            {
+                int ch = _input.Read();
+                if (ch < 0) Truncated();
+                if (ch > 127 || ch < 0x20 || ch is '&' or '<') Error("Invalid XML declaration value.");
+                value.Append((char)ch);
+            }
+            _input.Read();
+            attributes.Add(Attribute(name, value.ToString(), false, (char)quote, location));
+            bool separated = SkipSpace();
+            if (_input.Peek() != '?' && !separated) Error("Whitespace required between declaration attributes.");
+        }
+        string text = _input.EndCapture().TrimEnd(' ', '\t', '\r', '\n');
+        Expect('?'); Expect('>');
+        if (attributes.Count is < 1 or > 3 || attributes[0].Name != "version") Error("XML version must come first.");
+        string version = attributes[0].Value;
+        if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
+            version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
+        int index = 1;
+        if (index < attributes.Count && attributes[index].Name == "encoding")
+        {
+            string encoding = attributes[index++].Value;
+            if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]) ||
+                encoding.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')))
+                Error("Invalid XML encoding name.");
+        }
+        if (index < attributes.Count && attributes[index].Name == "standalone" && attributes[index].Value is "yes" or "no") index++;
+        if (index != attributes.Count) Error("Invalid XML declaration attributes/order.");
+        _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);
+        Standalone = attributes[^1].Name == "standalone" ? attributes[^1].Value == "yes" : null;
+        _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
+    }
+
+    private void ReadCData(SourceLocation origin)
+    {
+        if (_elements.Count == 0) Error("CDATA requires an open document element.");
+        Expect("[CDATA[");
+        var value = new StringBuilder();
+        int brackets = 0;
+        while (true)
+        {
+            int ch = _input.Peek();
+            if (ch < 0) Truncated();
+            if (ch == ']') { _input.Read(); brackets++; continue; }
+            if (ch == '>' && brackets >= 2)
+            {
+                _input.Read();
+                value.Append(']', brackets - 2);
+                break;
+            }
+            value.Append(']', brackets);
+            brackets = 0;
+            _lexer.ReadXmlCharacter(value);
+        }
+        _node = ValueNode(XmlNodeType.CDATA, value.ToString(), origin);
+    }
+
+    private Node ValueNode(XmlNodeType type, string value, SourceLocation location) =>
+        new(type, Value: value, Depth: _elements.Count, Location: location);
+    private AttributeNode Attribute(string name, string value, bool isDefault, char quote, SourceLocation location)
+    {
+        var (prefix, local) = SplitName(name);
+        return new(Atom(name), Atom(local), Atom(prefix), "", value, isDefault, quote, location);
+    }
+    private static (string Prefix, string Local) SplitName(string name)
+    {
+        int colon = name.IndexOf(':');
+        return colon < 0 ? ("", name) : (name[..colon], name[(colon + 1)..]);
+    }
+    private string Atom(string text) => _nameTable.Add(text);
+    private bool SkipSpace()
+    {
+        bool found = false;
+        while (_input.Peek() is ' ' or '\t' or '\r' or '\n') { _input.Read(); found = true; }
+        return found;
+    }
+    private void RequireSpace() { if (!SkipSpace()) Error("Whitespace required."); }
+    private void Expect(char expected)
+    {
+        int ch = _input.Peek();
+        if (ch < 0) Truncated();
+        if (ch != expected) Error($"Expected '{expected}'.");
+        _input.Read();
+    }
+    private void Expect(string text) { foreach (char ch in text) Expect(ch); }
+    private void Truncated() => _input.Throw(ParserErrorCode.TruncatedToken, "Truncated XML document token.");
+    private void Error(string message) => _input.Throw(ParserErrorCode.MalformedDocument, message);
+    private ParserFailure Failure(string message) => new(ParserErrorCode.MalformedDocument, message, _input.Location);
+}

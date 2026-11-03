@@ -17,6 +17,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
     private static readonly DiagnosticDescriptor InvalidContext = new("STXG001", "Invalid XML serializer context", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor InvalidPropertyName = new("STXG003", "Invalid generated XML metadata member", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -36,9 +37,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (registrations.Length == 0) continue;
             if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
                 type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
-                !HasBase(type, "System.Text.Xml.Serialization.XmlSerializerContext"))
+                !HasBase(type, "System.Text.Xml.Serialization.XmlSerializerContext") || type.IsAbstract ||
+                type.InstanceConstructors.Count(c => c.Parameters.Length == 0) != 1)
             {
-                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(), $"'{type}' must be a public, partial, nonnested, nongeneric class explicitly deriving from XmlSerializerContext."));
+                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(), $"'{type}' must be a public, concrete, partial, nonnested, nongeneric class explicitly deriving from XmlSerializerContext with an actual zero-parameter instance constructor."));
+                continue;
+            }
+            var constructor = type.InstanceConstructors.Single(c => c.Parameters.Length == 0);
+            bool setsRequired = constructor.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute");
+            if ((!setsRequired && (AllProperties(type).Any(p => p.IsRequired) || AllFields(type).Any(f => f.IsRequired))) ||
+                constructor.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute" &&
+                    a.ConstructorArguments.Length == 2 && a.ConstructorArguments[1].Value is true))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(),
+                    $"'{type}' Default requires a zero-parameter constructor that satisfies required members and is not marked Obsolete(error: true)."));
                 continue;
             }
             var models = new List<INamedTypeSymbol>();
@@ -54,8 +66,61 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var model in models)
                 if (!Validate(model, context, validated)) invalid = true;
             if (invalid) continue;
-            var source = Generate(type, models);
+            var names = PropertyNames(type, models, registrations, context);
+            if (names is null) continue;
+            var source = Generate(type, models, names);
             context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
+        }
+    }
+
+    private static string[]? PropertyNames(INamedTypeSymbol type, List<INamedTypeSymbol> models, AttributeData[] registrations, SourceProductionContext context)
+    {
+        var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
+        bool invalid = false;
+        foreach (var registration in registrations)
+        {
+            var model = (INamedTypeSymbol)registration.ConstructorArguments[0].Value!;
+            string name = registration.NamedArguments.FirstOrDefault(a => a.Key == "TypeInfoPropertyName").Value.Value as string ?? model.Name;
+            if (explicitNames.TryGetValue(model, out string? previous) && previous != name)
+                Error($"Type '{model}' has conflicting generated property names '{previous}' and '{name}'.", registration);
+            else explicitNames[model] = name;
+        }
+        var occupied = new HashSet<string>(StringComparer.Ordinal) { type.Name, "Default", "Options", "get_Default", "get_Options" };
+        for (var current = type; current is not null; current = current.BaseType)
+            foreach (var member in current.GetMembers())
+                if (SymbolEqualityComparer.Default.Equals(current, type) || member.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal)
+                    occupied.Add(member.Name);
+        foreach (string name in new[] { "Options", "get_Options" })
+            if (type.GetMembers(name).Length != 0)
+                Error($"Context '{type}' declares member '{name}' reserved for context-owned options.");
+        foreach (string name in Enumerable.Range(0, models.Count).Select(i => "__xmlInfo" + i).Concat(new[] { "GetTypeInfo", "Default", "get_Default", "__xmlInfoDefault" }))
+        {
+            if (name == type.Name || type.GetMembers(name).Length != 0)
+                Error($"Context '{type}' already declares reserved generated member '{name}'.");
+            occupied.Add(name);
+        }
+        var names = new string[models.Count];
+        for (int i = 0; i < models.Count; i++)
+        {
+            string name = explicitNames.TryGetValue(models[i], out string? custom) ? custom : models[i].Name;
+            names[i] = name;
+            bool identifier = name.Length != 0 && !name.StartsWith("@", StringComparison.Ordinal) && !name.Contains('\\') &&
+                !name.Any(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) &&
+                (SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None);
+            if (!identifier || name.StartsWith("__xmlInfo", StringComparison.Ordinal))
+                Error($"'{name}' is not an available logical C# metadata-property name.");
+            else if (occupied.Contains(name) || occupied.Contains("get_" + name))
+                Error($"Generated property '{name}' or its getter conflicts with another context member. Set TypeInfoPropertyName explicitly.");
+            occupied.Add(name);
+            occupied.Add("get_" + name);
+        }
+        return invalid ? null : names;
+
+        void Error(string message, AttributeData? registration = null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(InvalidPropertyName,
+                registration?.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? type.Locations.FirstOrDefault(), message));
+            invalid = true;
         }
     }
 
@@ -199,17 +264,24 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return type.ToDisplayString() is "System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Byte[]" or "System.Uri" or "System.DateOnly" or "System.TimeOnly";
     }
 
-    private static string Generate(INamedTypeSymbol contextType, List<INamedTypeSymbol> models)
+    private static string Generate(INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names)
     {
         var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
         var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
         if (ns is not null) b.Append("namespace ").Append(ns).AppendLine(";");
         b.Append("partial class ").Append(Escape(contextType.Name)).AppendLine(" {");
+        string fullContext = contextType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        b.AppendLine("// No initializer: a user partial static initializer may access Default first.");
+        b.Append("private static global::System.Lazy<").Append(fullContext).AppendLine(">? __xmlInfoDefault;");
+        b.Append("public static ").Append(fullContext).Append(" Default => global::System.Threading.LazyInitializer.EnsureInitialized(ref __xmlInfoDefault, static () => new global::System.Lazy<")
+            .Append(fullContext).Append(">(static () => new ").Append(fullContext).AppendLine("())).Value;");
         for (var i = 0; i < models.Count; i++)
         {
-            b.Append("private static readonly global::System.Lazy<global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo> __xmlInfo").Append(i).Append(" = new(() => ");
+            string infoType = "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<" + models[i].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">";
+            b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append(" = new(() => ");
             AppendTypeInfo(b, models[i]);
             b.AppendLine(");");
+            b.Append("public ").Append(infoType).Append(' ').Append(Escape(names[i])).Append(" => __xmlInfo").Append(i).AppendLine(".Value;");
         }
         b.AppendLine("public override global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type) {");
         for (var i = 0; i < models.Count; i++)
@@ -220,7 +292,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo(typeof(").Append(full).Append("), ").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
         foreach (var p in Properties(model))
         {
             var kind = GetKind(p); if (kind is null) continue;

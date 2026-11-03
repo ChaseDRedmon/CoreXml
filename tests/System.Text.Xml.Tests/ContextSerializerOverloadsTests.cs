@@ -1,0 +1,273 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+public sealed class ContextSerializerOverloadsTests
+{
+    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        .Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p))
+        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+
+    [Fact]
+    public void All_eight_context_routes_match_owned_options_with_visible_converter_settings()
+    {
+        var options = new XmlSerializerOptions { IgnoreNullValues = true, WriteIndented = true };
+        options.Converters.Add(new OffsetConverter()); var generated = new OwnedOptionsContext(options);
+        XmlSerializerContext context = generated; var value = new ContextOptionsModel { Value = 7, Label = "é😀" };
+        string xml = Serializer.Serialize(value, context);
+        Assert.Equal(Serializer.Serialize(value, options), xml); Assert.Contains(">107<", xml);
+        Assert.Equal(xml, Serializer.Serialize(value, typeof(ContextOptionsModel), context));
+        byte[] bytes = Serializer.SerializeToUtf8Bytes(value, context); Assert.Equal(Serializer.SerializeToUtf8Bytes(value, options), bytes);
+        Assert.Equal((byte)'<', bytes[0]); Assert.Equal(xml, Encoding.UTF8.GetString(bytes));
+        using var output = new MemoryStream(); Serializer.Serialize(output, value, context); Assert.True(output.CanWrite); Assert.Equal(bytes, output.ToArray());
+        AssertModel(Serializer.Deserialize<ContextOptionsModel>(xml, context));
+        AssertModel(Assert.IsType<ContextOptionsModel>(Serializer.Deserialize(xml, typeof(ContextOptionsModel), context)));
+        using var input = new MemoryStream(bytes); AssertModel(Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
+        byte[] saved = bytes.ToArray(); AssertModel(Serializer.Deserialize<ContextOptionsModel>(bytes.AsSpan(), context)); Assert.Equal(saved, bytes);
+        Assert.Same(generated.Entry, generated.GetTypeInfo(typeof(ContextOptionsModel)));
+        var nullMember = new ContextOptionsModel { Value = 7 };
+        Assert.DoesNotContain("Label", Serializer.Serialize(nullMember, context));
+        Assert.Contains("nil=", Serializer.Serialize(nullMember, OwnedOptionsContext.Default));
+        static void AssertModel(ContextOptionsModel? model) { Assert.NotNull(model); Assert.Equal(7, model.Value); Assert.Equal("é😀", model.Label); }
+    }
+
+    [Fact]
+    public void Builtin_and_collection_roots_do_not_require_eager_context_registration()
+    {
+        var context = OwnedOptionsContext.Default;
+        Assert.Null(context.GetTypeInfo(typeof(int))); Assert.Null(context.GetTypeInfo(typeof(List<int>)));
+        Assert.Equal(4, Serializer.Deserialize<int>(Serializer.Serialize(4, context), context));
+        Assert.Null(Serializer.Deserialize<int?>(Serializer.Serialize<int?>(null, context), context));
+        Assert.Equal(new[] { 1, 2 }, Serializer.Deserialize<int[]>(Serializer.Serialize(new[] { 1, 2 }, context), context));
+        Assert.Equal(new[] { 1, 2 }, Serializer.Deserialize<List<int>>(Serializer.Serialize(new List<int> { 1, 2 }, context), context));
+        var dictionary = new Dictionary<string, int> { ["key"] = 3 };
+        Assert.Equal(3, Serializer.Deserialize<Dictionary<string, int>>(Serializer.Serialize(dictionary, context), context)!["key"]);
+        var items = new List<ContextOptionsModel> { new() { Value = 5 } };
+        Assert.Equal(5, Assert.Single(Serializer.Deserialize<List<ContextOptionsModel>>(Serializer.Serialize(items, context), context)!).Value);
+        Assert.Equal(6, Serializer.Deserialize<Dictionary<string, ContextOptionsModel>>(Serializer.Serialize(new Dictionary<string, ContextOptionsModel> { ["x"] = new() { Value = 6 } }, context), context)!["x"].Value);
+    }
+
+    [Fact]
+    public void Missing_root_member_and_reached_item_contracts_do_not_fall_back_to_reflection()
+    {
+        var context = new SelectiveContext(type => type == typeof(ContextOverloadEnvelope) ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type) : null);
+        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new ContextOptionsMissing(), context));
+        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize<ContextOptionsMissing>("<ContextOptionsMissing/>", context));
+        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new ContextOverloadEnvelope { Child = new() }, context));
+        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize<ContextOverloadEnvelope>("<ContextOverloadEnvelope><Child/></ContextOverloadEnvelope>", context));
+        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new List<ContextOptionsMissing> { new() }, context));
+        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize<List<ContextOptionsMissing>>("<List><Item/></List>", context));
+        Assert.Empty(Serializer.Deserialize<List<ContextOptionsMissing>>(Serializer.Serialize(new List<ContextOptionsMissing>(), context), context)!);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Wrong_metadata_type_retains_engine_validation(bool read)
+    {
+        var context = new SelectiveContext(_ => new XmlTypeInfo(typeof(string), "wrong", null, []));
+        if (read) Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ContextOptionsModel>("<wire/>", context));
+        else Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new ContextOptionsModel(), context));
+    }
+
+    [Fact]
+    public void Value_type_polymorphism_root_nil_and_converter_consumption_checks_are_not_bypassed()
+    {
+        var context = OwnedOptionsContext.Default;
+        Assert.Throws<ArgumentException>(() => Serializer.Serialize("not an integer", typeof(int), context));
+        Assert.Throws<NotSupportedException>(() => Serializer.Serialize<ContextOptionsModel>(new ContextOverloadDerived(), context));
+        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>("<other/>", context));
+        Assert.Null(Serializer.Deserialize<ContextOptionsModel>(Serializer.Serialize<ContextOptionsModel?>(null, context), context));
+        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<int>("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", context));
+        var options = new XmlSerializerOptions(); options.Converters.Add(new NonconsumingConverter());
+        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<int>("<Int32>1</Int32>", new OwnedOptionsContext(options)));
+    }
+
+    [Fact]
+    public void Shared_safely_published_context_roundtrips_in_parallel()
+    {
+        var context = OwnedOptionsContext.Default;
+        Parallel.For(0, 32, i => Assert.Equal(i, Serializer.Deserialize<ContextOptionsModel>(Serializer.Serialize(new ContextOptionsModel { Value = i }, context), context)!.Value));
+    }
+
+    [Theory]
+    [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
+    public void Context_deserialization_preserves_reader_policy_on_every_input_route(string policy)
+    {
+        var options = new XmlSerializerOptions(); string xml, expected;
+        switch (policy)
+        {
+            case "dtd": xml = "<!DOCTYPE String [<!ENTITY x 'value'>]><String>&x;</String>"; expected = "DTD"; break;
+            case "depth": options.MaxDepth = 1; xml = "<String><child/></String>"; expected = "XML depth exceeds the limit of 1"; break;
+            case "document": options.MaxCharactersInDocument = 32; xml = "<String>" + new string('x', 64) + "</String>"; expected = "MaxCharactersInDocument"; break;
+            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE String [<!ENTITY x '12345'>]><String>&x;</String>"; expected = "MaxCharactersFromEntities"; break;
+            case "external": options.AllowDtd = true; xml = "<!DOCTYPE String [<!ENTITY x SYSTEM 'urn:stx:blocked'>]><String>&x;</String>"; expected = "External XML entities and DTDs are not permitted."; break;
+            default: options.AllowDtd = true; xml = "<!DOCTYPE String SYSTEM 'urn:stx:blocked'><String/>"; expected = "External XML entities and DTDs are not permitted."; break;
+        }
+        var context = new OwnedOptionsContext(options); byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(xml, context)).Message);
+        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize(xml, typeof(string), context)).Message);
+        using var input = new MemoryStream(bytes);
+        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(input, context)).Message); Assert.True(input.CanRead);
+        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(bytes.AsSpan(), context)).Message);
+    }
+
+    [Fact]
+    public void Stream_failures_leave_callers_open_and_writer_may_leave_partial_output()
+    {
+        var context = new OwnedOptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
+        using var output = new MemoryStream();
+        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
+        Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes("<wrong/>"));
+        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
+    }
+
+    [Theory]
+    [InlineData("utf8")] [InlineData("utf16le")] [InlineData("utf16be")]
+    public void Encoding_boms_and_declarations_remain_native_stream_and_span_behavior(string codec)
+    {
+        Encoding encoding = codec switch { "utf8" => new UTF8Encoding(true, true), "utf16le" => Encoding.Unicode, _ => Encoding.BigEndianUnicode };
+        string name = codec == "utf8" ? "utf-8" : "utf-16";
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes("<?xml version='1.0' encoding='" + name + "'?><String>é😀</String>")).ToArray();
+        using var stream = new MemoryStream(bytes);
+        Assert.Equal("é😀", Serializer.Deserialize<string>(stream, OwnedOptionsContext.Default)); Assert.True(stream.CanRead);
+        Assert.Equal("é😀", Serializer.Deserialize<string>(bytes.AsSpan(), OwnedOptionsContext.Default));
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)]
+    public void Null_context_for_each_valid_input_is_rejected_with_context_parameter(int route)
+    {
+        XmlSerializerContext context = null!; var value = new ContextOptionsModel(); using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<wire/>"));
+        var error = Assert.Throws<ArgumentNullException>(() =>
+        {
+            switch (route)
+            {
+                case 0: Serializer.Serialize(value, context); break;
+                case 1: Serializer.Serialize(value, typeof(ContextOptionsModel), context); break;
+                case 2: Serializer.SerializeToUtf8Bytes(value, context); break;
+                case 3: Serializer.Serialize(stream, value, context); break;
+                case 4: Serializer.Deserialize<ContextOptionsModel>("<wire/>", context); break;
+                case 5: Serializer.Deserialize("<wire/>", typeof(ContextOptionsModel), context); break;
+                case 6: Serializer.Deserialize<ContextOptionsModel>(stream, context); break;
+                default: Serializer.Deserialize<ContextOptionsModel>(new byte[] { 1 }.AsSpan(), context); break;
+            }
+        });
+        Assert.Equal("context", error.ParamName);
+    }
+
+    [Fact]
+    public void Existing_direct_null_parameters_take_precedence_over_context_validation()
+    {
+        XmlSerializerContext context = null!;
+        Assert.Equal("inputType", Assert.Throws<ArgumentNullException>(() => Serializer.Serialize(new object(), null!, context)).ParamName);
+        Assert.Equal("utf8Xml", Assert.Throws<ArgumentNullException>(() => Serializer.Serialize((Stream)null!, 1, context)).ParamName);
+        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize<ContextOptionsModel>((string)null!, context)).ParamName);
+        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize((string)null!, null!, context)).ParamName);
+        Assert.Equal("returnType", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize("<wire/>", null!, context)).ParamName);
+        Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => Serializer.Deserialize<ContextOptionsModel>((Stream)null!, context)).ParamName);
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)] [InlineData(7)]
+    public void Null_default_and_target_typed_new_ambiguities_have_explicit_semantic_preserving_migrations(int route)
+    {
+        foreach (string argument in new[] { "null", "default", "new() { MaxDepth = 3 }" })
+        {
+            var (output, run) = Generate(Probe(Call(route, argument) + ";")); Assert.Empty(run.Diagnostics);
+            var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert.NotEmpty(errors); Assert.All(errors, d => Assert.Equal("CS0121", d.Id));
+        }
+        foreach (string? argument in new string?[] { null, "context", "options", "(XmlSerializerOptions?)null", "(XmlSerializerContext)null!", "new XmlSerializerOptions { MaxDepth = 3 }" })
+        {
+            var (output, run) = Generate(Probe(Call(route, argument) + ";")); Valid(output, run);
+        }
+    }
+
+    [Fact]
+    public void Public_api_has_exactly_eight_required_context_overloads_and_keeps_eight_optional_options_forms()
+    {
+        var (output, run) = Generate(Probe("")); Valid(output, run);
+        var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
+        var contexts = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(8, contexts.Length); Assert.All(contexts, m => { Assert.True(m.IsStatic); Assert.False(m.Parameters[^1].IsOptional); Assert.Equal("context", m.Parameters[^1].Name); });
+        string prefix = "M:System.Text.Xml.XmlSerializer.";
+        string[] ids = ["Serialize``1(``0,System.Text.Xml.Serialization.XmlSerializerContext)", "Serialize(System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
+            "SerializeToUtf8Bytes``1(``0,System.Text.Xml.Serialization.XmlSerializerContext)", "Serialize``1(System.IO.Stream,``0,System.Text.Xml.Serialization.XmlSerializerContext)",
+            "Deserialize``1(System.String,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize(System.String,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
+            "Deserialize``1(System.IO.Stream,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},System.Text.Xml.Serialization.XmlSerializerContext)"];
+        Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
+        var options = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray(); Assert.Equal(8, options.Length);
+        Assert.All(options, m => { Assert.True(m.IsStatic); var p = m.Parameters[^1]; Assert.True(p.IsOptional); Assert.Equal("XmlSerializerOptions", p.Type.Name); Assert.Equal("System.Text.Xml", p.Type.ContainingNamespace.ToDisplayString()); Assert.Equal(NullableAnnotation.Annotated, p.NullableAnnotation); });
+        Assert.Equal(ids.Select(id => prefix + id.Replace("System.Text.Xml.Serialization.XmlSerializerContext", "System.Text.Xml.XmlSerializerOptions", StringComparison.Ordinal)).Order(StringComparer.Ordinal), options.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Emitted_public_consumer_executes_all_routes_with_generated_and_base_typed_contexts()
+    {
+        string calls = string.Join("\n", Enumerable.Range(0, 8).Select(i => Call(i, "concrete") + ";")) + "\ninput.Position=0; output.SetLength(0); output.Position=0;\n" +
+            string.Join("\n", Enumerable.Range(0, 8).Select(i => Call(i, "context") + ";"));
+        var (output, run) = Generate(Probe(calls, returnValue: true)); Valid(output, run);
+        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); Assert.True(emitted.Success, string.Join('\n', emitted.Diagnostics)); bytes.Position = 0;
+        var load = new AssemblyLoadContext("stx-context-overloads-" + Guid.NewGuid().ToString("N"), isCollectible: true);
+        try { Assert.Equal("ok", load.LoadFromStream(bytes).GetType("Consumer", true)!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)); }
+        finally { load.Unload(); }
+    }
+
+    private static string Call(int route, string? argument)
+    {
+        string tail = argument is null ? "" : ", " + argument;
+        return route switch { 0 => "XmlSerializer.Serialize(model" + tail + ")", 1 => "XmlSerializer.Serialize(model,typeof(Model)" + tail + ")",
+            2 => "XmlSerializer.SerializeToUtf8Bytes(model" + tail + ")", 3 => "XmlSerializer.Serialize(output,model" + tail + ")",
+            4 => "XmlSerializer.Deserialize<Model>(xml" + tail + ")", 5 => "XmlSerializer.Deserialize(xml,typeof(Model)" + tail + ")",
+            6 => "XmlSerializer.Deserialize<Model>(input" + tail + ")", _ => "XmlSerializer.Deserialize<Model>(span" + tail + ")" };
+    }
+    private static string Probe(string calls, bool returnValue = false) => """
+        public class Model {}
+        [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}
+        public static class Consumer {
+        """ + (returnValue ? "public static string Run() {" : "public static void Probe() {") + """
+            var model=new Model(); string xml="<Model/>"; using var output=new System.IO.MemoryStream();
+            byte[] bytes=System.Text.Encoding.UTF8.GetBytes(xml); using var input=new System.IO.MemoryStream(bytes);
+            ReadOnlySpan<byte> span=bytes; XmlSerializerOptions? options=null; Context concrete=Context.Default; XmlSerializerContext context=concrete;
+            _=options; _=context;
+        """ + calls + (returnValue ? "return \"ok\";" : "") + "}}";
+    private static (Compilation Output, GeneratorDriverRunResult Run) Generate(string source)
+    {
+        var compilation = CSharpCompilation.Create("ContextOverloadsConsumer_" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText("#nullable enable\nusing System;using System.Text.Xml;using System.Text.Xml.Serialization;\n" + source, new CSharpParseOptions(LanguageVersion.CSharp14))],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new XmlSerializerGenerator().AsSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _); return (output, driver.GetRunResult());
+    }
+    private static void Valid(Compilation output, GeneratorDriverRunResult run)
+    {
+        Assert.Empty(run.Diagnostics); Assert.Empty(output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+    }
+    private sealed class SelectiveContext(Func<Type, XmlTypeInfo?> resolve) : XmlSerializerContext
+    {
+        public override XmlTypeInfo? GetTypeInfo(Type type) => resolve(type);
+    }
+    private sealed class OffsetConverter : XmlConverter<int>
+    {
+        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+    }
+    private sealed class NonconsumingConverter : XmlConverter<int>
+    {
+        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => 1;
+        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+    }
+}
+public class ContextOverloadDerived : ContextOptionsModel;
+public class ContextOverloadEnvelope {public ContextOptionsMissing? Child{get;set;}}

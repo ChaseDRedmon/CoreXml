@@ -1,0 +1,339 @@
+{
+  "BaselineCommit": "5d590e8540b7a0c6a503020f2eb60566593f953e",
+  "Delivery": "Local uncommitted/unpushed goal-loop6 milestone8; no GitHub mutations, commit, push or issue closure.",
+  "Scope": "Inert external/unparsed ENTITY declaration metadata behind experimental reader only; resource expansion remains denied, production unchanged.",
+  "PreviousLocalCheckpoint": {
+    "Archive": "artifacts/candidate-stream-reviewed-source-checkpoint.zip",
+    "Sha256": "11331d13bf12f6ef53a6446da477855b6194c867414de9071a5ccbbcf6dab537",
+    "VerifiedSourceEntries": 24,
+    "EmbeddedSummaryByteIdentical": true,
+    "CrcVerified": true
+  },
+  "CurrentSourceCheckpoint": "artifacts/dtd-external-source-checkpoint.zip",
+  "CheckpointState": "Final source/test/evidence review clean; scoped snapshot stored at CurrentSourceCheckpoint.",
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "7e6be40190495e5c7c4d8a7624370f3cd6f7aedbd5cc5dc613456a5b80cb804a"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "2d4397a93d9e110e82bd8bb24f0810bc3d0c1ac02bdc6b0e504d1be4c30509b0"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "a297d6ae016a05bc8a1004014c19ec844c9dca59d3509eb15fedded3364116e3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "Sha256": "182ffa3996efe692dd8ff2a120d844e1b9b32135fb6e56a952c1b36d1397f9a3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+      "Sha256": "6e67deba5d36acb8e50e60c851988d08b16da61234726411284ec6a6c03c1452"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+      "Sha256": "3bc4cf6eded1a1782068f6d25760fedcb70152cee921fac48305eecb7003f27d"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "52130e5fb79716052d3c18284a8a7d5b20252265701397bb49dee8d0e103113e"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "Sha256": "4e124675026428483df4095329eb4dd16c722fd1a7cb8d58104e8a462a16eb07"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "c9aab65b57616899a376da62c4c78ddb7d55b6be4139ce423df000cf596249d3"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "6c8de09ba70cde07c81cfe634956b9a1832613ca95e822e6e8eb7a9a311e5946"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdModelTests.cs",
+      "Sha256": "28d83b43adc3c0a4b8ded7a4b8091c713e57f68833f173a39b17680aaf43615d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdDeclarationTests.cs",
+      "Sha256": "4349eed9db79c218b711629e067f3c45cc9422f1d9b31943d29fc989358b5e25"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+      "Sha256": "1ef985f6564582a93971e25f29485b93889e2806d1fc93f1e02a745bb3d37376"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+      "Sha256": "c7f5944d45b15c25ced2dfb7ea28a7ff9dbb040798e96ecb1d98e717cd860e61"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateDocumentTests.cs",
+      "Sha256": "75426faebed91450b4b35412c3519ddd9684934e9da84fd67ba64b5305556435"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateXmlReaderNavigationTests.cs",
+      "Sha256": "e314fb84da5030d3c31efa6bad5613dac8107a716519404729d6434e1d191cb6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlNameCharacters.cs",
+      "Sha256": "74419d6a709d55649bc983e4b325da432c7f23b84202f359512efa8f93e48f42"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameTests.cs",
+      "Sha256": "80e2c43d76c99bb07541bf5b4cdd61424d814b692a700cefeb99397e5d326f70"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "Sha256": "689d5a439c684bfc40d710ea3faa7d6d9e9b7a1e182fc0eba7bbbb4c90fc6d9c"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+      "Sha256": "8c3fef5e96e0eefde6e253288a8cb7d7d9eed0888490922281f024b343e115ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamEncodingTests.cs",
+      "Sha256": "3afd5d8c4f95918f3fc675856152fe46b544b139fced7eb306d25cc350a876ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamInputTests.cs",
+      "Sha256": "2ea156b55ca339376d4cc6efec1792c006622e0d580f46a68934925a81442510"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+      "Sha256": "463f9ad4423595b69c6f2cb35afe7429031b0627440fe40f120119ac2ce7da65"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntityModelTests.cs",
+      "Sha256": "260dde97b84efb5377ba1352825e221707078bd08ded27b9396765c8666a11db"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntitySecurityTests.cs",
+      "Sha256": "decf22373c737af990f2b2325a681479ab42735d95a4c22ae656eeb26a694393"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/PARSER-FEASIBILITY.md",
+      "Sha256": "17a828b49163287b52648e3cb8a65d6b4d099a9b1f446825b028687b854d0104"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "7119f031023579d1245a7ff654a12e2db2ed0934dc7472aed7d237c2b992d93a"
+    }
+  ],
+  "Gate": {
+    "Passed": 1116,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "DedicatedNewCases": 83,
+    "DedicatedNewClasses": {
+      "DtdExternalEntityModelTests": 15,
+      "DtdExternalEntitySecurityTests": 68
+    },
+    "AddedTestIds": 89,
+    "RetiredTestIds": 6,
+    "RetainedPriorIds": 1027,
+    "NetIncrease": 83,
+    "CombinedCandidateCases": 990,
+    "AddedByClass": {
+      "DtdExternalEntityModelTests": 15,
+      "DtdExternalEntitySecurityTests": 68,
+      "DtdDeclarationTests": 1,
+      "CandidateReaderTests": 3,
+      "CandidateDocumentTests": 2
+    },
+    "Trx": "artifacts/test-results/dtd-external-final.trx",
+    "Log": "artifacts/dtd-external-final-tests.log",
+    "CorpusEnvironment": "STX_XML5_CORPUS_ROOT=<repo>/corpus/w3c-20130923/xmlconf"
+  },
+  "FailedInitialGate": {
+    "Passed": 1114,
+    "Failed": 2,
+    "Skipped": 0,
+    "ExitCode": 1,
+    "Trx": "artifacts/test-results/dtd-external.trx",
+    "Log": "artifacts/dtd-external-tests.log",
+    "Failure": "Two worker SYSTEM/PUBLIC fixtures expected a reference failure on the root start Read immediately after DOCTYPE. Actual reference is encountered on the following Read. Added explicit Element/r assertions; retained ExternalResource assertion at actual reference. No parser change or input rewriting.",
+    "FailedNames": [
+      "SystemTextXml.Tests.DtdExternalEntityModelTests.External_general_entity_declarations_are_accepted_but_never_expanded(identifier: \"SYSTEM 'system'\", publicId: null, systemId: \"system\")",
+      "SystemTextXml.Tests.DtdExternalEntityModelTests.External_general_entity_declarations_are_accepted_but_never_expanded(identifier: \"PUBLIC 'public' 'system'\", publicId: \"public\", systemId: \"system\")"
+    ]
+  },
+  "AffectedRerun": {
+    "Passed": 2,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "Trx": "artifacts/test-results/dtd-external-cursor-fix.trx",
+    "Log": "artifacts/dtd-external-cursor-fix-tests.log"
+  },
+  "SeparateReleaseBuild": {
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "Log": "artifacts/dtd-external-build.log"
+  },
+  "ConvertedExpectations": {
+    "Count": 6,
+    "FixtureStringsByteIdenticalAgainstM7Archive": true,
+    "Reason": "Unused external declarations are now accepted as inert metadata rather than immediately policy-rejected. Actual-reference denial retained and expanded, including empty IDs.",
+    "OldTestIdsAndNames": [
+      {
+        "TestId": "3ce16f4a-2b35-09cd-403b-f74837694d95",
+        "Name": "SystemTextXml.Tests.CandidateDocumentTests.External_identifiers_are_denied_before_any_resolver_or_uri_operation(document: \"<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///must-not-o\"\u00b7\u00b7\u00b7)"
+      },
+      {
+        "TestId": "4260ed0d-439c-1d8c-a98b-8c8a5d5fdc3b",
+        "Name": "SystemTextXml.Tests.CandidateDocumentTests.External_identifiers_are_denied_before_any_resolver_or_uri_operation(document: \"<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///must-not-o\"\u00b7\u00b7\u00b7)"
+      },
+      {
+        "TestId": "78dd3331-9a2e-74e1-e169-0aaace868241",
+        "Name": "SystemTextXml.Tests.CandidateReaderTests.External_declarations_are_policy_failures_not_empty_expansions(subset: \"<!ENTITY n SYSTEM 'file:///never-open'>\")"
+      },
+      {
+        "TestId": "8e91daa6-66ae-fb3d-d6e4-9d62992f2356",
+        "Name": "SystemTextXml.Tests.CandidateReaderTests.External_declarations_are_policy_failures_not_empty_expansions(subset: \"<!ENTITY n PUBLIC 'id' 'https://example.invalid/ne\"\u00b7\u00b7\u00b7)"
+      },
+      {
+        "TestId": "e960ab8a-e5c9-c035-8d8e-7e6fda0afe94",
+        "Name": "SystemTextXml.Tests.DtdDeclarationTests.Names_duplicates_and_resource_policy_remain_strict(subset: \"<!NOTATION n SYSTEM 'metadata'><!ENTITY e SYSTEM '\"\u00b7\u00b7\u00b7, code: \"ExternalResource\")"
+      },
+      {
+        "TestId": "f3f241d9-bda9-ecaa-f153-754c1a6c9b57",
+        "Name": "SystemTextXml.Tests.CandidateReaderTests.External_declarations_are_policy_failures_not_empty_expansions(subset: \"<!ENTITY % n SYSTEM 'file:///never-open'>\")"
+      }
+    ],
+    "ConvertedByClass": {
+      "CandidateReaderTests": 3,
+      "CandidateDocumentTests": 2,
+      "DtdDeclarationTests": 1
+    },
+    "DisplayNamesNotUnique": "Two retired document names truncate identically; comparison uses unique testId, not display names."
+  },
+  "Contracts": [
+    "SYSTEM system literal; PUBLIC public literal plus REQUIRED whitespace-separated system literal; optional general-only whitespace-separated NDATA NCName. Reuse notation literal/PubidChar/EOL/fragment helpers, not a second parser.",
+    "Identifiers remain inert literal strings; public spacing/reference text/percent escapes retained, literal system # rejected. No URI creation/escaping/resolution/I/O.",
+    "EntityDefinition optional PublicId/SystemId/NotationName, empty Text for external metadata; nullness not length marks external, including empty SystemId/PublicId. Origin/BaseUri/Line/Column reflect opening markup; internal value-origin semantics unchanged.",
+    "First binding wins across internal/parsed-external/unparsed kinds; separate general/parameter keys. Ignored duplicates parse completely. All five predefined general names require internal declarations even on duplicates; same-named PEs allowed.",
+    "SHARED ParserInput.PushEntity rejects unparsed as MalformedSubset, otherwise external as ExternalResource BEFORE recursion/depth/budget/invocation/frame changes. No empty successful expansion; actual PE/content/attribute/default paths share the guard.",
+    "Default DTD prohibition/external DOCTYPE denial unchanged. Accepting an UNUSED external PE declaration does not skip an unread PE; actual external reference remains terminal. Missing-PE and standalone policy unchanged."
+  ],
+  "Acceptance": {
+    "NativeMetadataFixtures": 1,
+    "NativeMetadataScope": "Canonical XmlDocument PUBLIC/unparsed/notation IDs only; zero GetEntity calls; no InnerText/ChildNodes/native candidate retry or general DOM adoption claim.",
+    "ReferenceDenialRows": 12,
+    "ReferenceInnerRuns": "12 rows x3 character buffers(1,7,64) x2 input kinds(decoded TextReader and one-byte UTF8 Stream); not72 separately counted tests.",
+    "FirstWins": "3x3 kind matrix plus same-name general/PE separation; nested/reused PE retains first invocation2 origin.",
+    "GuardPrecedence": "6 direct synthetic-definition cases with nonempty Text/empty IDs and exhausted quotas/depth/same-key recursion; counters/location unchanged before terminal cleanup, zero root-source reads.",
+    "Lexical": "27 malformed grammar/literal rows,7 parent-frame token boundaries,all5 predefined names incl duplicates; runtime-built invalid UTF16; source and PE CharRef CR/CRLF distinction.",
+    "Quota": "Exact/excess physical document plus PE replacement quotas across buffers1/2/7/64; external metadata never charged as replacement.",
+    "OwnershipAndFault": "Terminal node/frame clearing, no later reads, repeated close leaves caller TextReader/Stream open; literal source IOException identity and no unfinished model publication.",
+    "InnerLoopsAreNotSeparateXunitCases": true
+  },
+  "IndependentReview": "Preimplementation design/source/security/pre-execution acceptance and focused PE-quota/cursor-fix reviews approved within scope. Final read-only source/test/evidence/claims review found no actionable finding: verified27 source/provenance hashes,2 documentation hashes,10 artifact hashes, prior M7 archive/CRC/summary, all six converted inputs,1116 distinct passing testIds and89added/6retired, initial1114pass/2fail and affected2pass, build log, decoded939-result report and byte-identical production/seed reports. Process exits are coordinator observations, not independently authenticated.",
+  "PostGateDocumentationOnly": "Only documentation/provenance/evidence changed after the passing final behavioral gate and separate build. Final review recording, source archive creation and focused hash/CRC checks are not renewed runtime verification.",
+  "PreGateCorrections": [
+    "Worker positive fragment IDs corrected to explicit %23 and CharRef-produced percent in PE, preserving literal-fragment rejection; removed fixture Replace calls.",
+    "Worker attribute assertions moved before EOF; renamed misleading validating-membership test to explicit nonvalidating behavior.",
+    "Coordinator caught raw % inside PE EntityValue quota fixture; explicit &#37; produces %23 once, source/replacement lengths separately charged. Independent followup approved before execution."
+  ],
+  "ResearchCorrection": "Delegate supplied inaccurate XML5.1/EntityDeclared paraphrases and failed directory search. Coordinator located errata3e.xml E13.xml and exact XML5.1 text; incorrect claims and policy proposal were not adopted. External/missing PE references remain terminal, so unread-PE continuation is not entered.",
+  "RepeatedDecodedNameCorpus": {
+    "Cases": 313,
+    "Valid": 301,
+    "InvalidValidityOnly": 12,
+    "Runs": 939,
+    "Accept": 939,
+    "Report": "artifacts/candidate-name-corpus-20261102T232750319Z-a3ceaf624acc499fa99d1d1dd7d59243.json",
+    "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe",
+    "Profile": "Existing optional decoded BOM-free strictUTF8 name probe unchanged; ONE xUnit case, not Stream/full W3C/canonical/diagnostic proof."
+  },
+  "ProductionCorpus": {
+    "Pass": 1398,
+    "Mismatch": 320,
+    "NotRun": 867,
+    "HarnessError": 0,
+    "ExitCode": 1,
+    "All2585ResultsUnchanged": true,
+    "ByteIdenticalToM7": true,
+    "Report": "artifacts/conformance-dtd-external.json"
+  },
+  "UnchangedSeedAudit": {
+    "EmitSuccess": false,
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "ByteIdenticalToM7AndOriginal": true,
+    "Report": "artifacts/parser-audit-dtd-external.json"
+  },
+  "Isolation": {
+    "PublicCandidateTypes": 0,
+    "Packable": false,
+    "ProductionWired": false,
+    "SrcToolsChanged": false,
+    "NewDependencies": []
+  },
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/test-results/dtd-external.trx",
+      "Sha256": "036e966e0ddf4120ddfb9bda482f2cbca22334cdc7e5d868eada31a352a4fbb2"
+    },
+    {
+      "Path": "artifacts/dtd-external-tests.log",
+      "Sha256": "5f827fad0bd6791fd1b82ebae006aa47e9c23e21c05fed19e9dbf689f730d9ba"
+    },
+    {
+      "Path": "artifacts/test-results/dtd-external-cursor-fix.trx",
+      "Sha256": "641bd4dcf5b199962ddade0b89f4e788515f980e5e484d6460146a1a80a508b4"
+    },
+    {
+      "Path": "artifacts/dtd-external-cursor-fix-tests.log",
+      "Sha256": "5b14b4c458ed912d1213be03c1e1d08efd4becdc0774f2c296261e37947c2b39"
+    },
+    {
+      "Path": "artifacts/test-results/dtd-external-final.trx",
+      "Sha256": "eea56573536859bb3b40de5e2b215c6d7e396dd09af00ea1865f9f10c729b594"
+    },
+    {
+      "Path": "artifacts/dtd-external-final-tests.log",
+      "Sha256": "5734dce3759802c1e1407ef2ffa5f1973c88913389928700e9798c048a5b6288"
+    },
+    {
+      "Path": "artifacts/dtd-external-build.log",
+      "Sha256": "841e77e3d24f7b03fc3bf880afe1fc8673dee569db80e752ae2ddc1878dfeb58"
+    },
+    {
+      "Path": "artifacts/conformance-dtd-external.json",
+      "Sha256": "0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb"
+    },
+    {
+      "Path": "artifacts/parser-audit-dtd-external.json",
+      "Sha256": "acadaeb40193f113a8cd430c4356d4d6847321dc3d8e206aea44162dcee7df1a"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261102T232750319Z-a3ceaf624acc499fa99d1d1dd7d59243.json",
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    }
+  ],
+  "Limitations": [
+    "No external resource retrieval, resolver/URI-opening API, skipped external PE or unread-PE continuation; full nonvalidating entity/standalone policy including E13 remains unresolved.",
+    "Unparsed references retained in EntityValue are not diagnosed at declaration time (XML4.4.9); actual later expansion is rejected. No full forward-reference diagnostic graph.",
+    "No notation-existence, ENTITY-typed attribute membership or other validity enforcement; public-ID matching/collapse deferred.",
+    "No new Stream/full W3C/canonical/diagnostic/fuzz corpus profile, full API/chunk/binary/async/DOM/converter adoption, controlled performance or AOT proof.",
+    "Production and writer/helper/contract/generator Fifth Edition limitations unchanged; whole project issues remain incomplete."
+  ]
+}

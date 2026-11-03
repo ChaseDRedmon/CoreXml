@@ -174,10 +174,10 @@ public sealed class RuntimeTests
     [Fact]
     public void Depth_limit_covers_known_unknown_collection_and_converter_nodes()
     {
-        Assert.Equal(1, Serializer.Deserialize<int>("<Int32>1</Int32>", new() { MaxDepth = 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<UnknownHolder>("<UnknownHolder><skip><deep/></skip></UnknownHolder>", new() { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Child>("<Child><Next><Name>x</Name></Next></Child>", new() { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<int[]>("<Array><Item>1</Item></Array>", new() { MaxDepth = 1 }));
+        Assert.Equal(1, Serializer.Deserialize<int>("<Int32>1</Int32>", new XmlSerializerOptions { MaxDepth = 1 }));
+        Assert.Throws<XmlException>(() => Serializer.Deserialize<UnknownHolder>("<UnknownHolder><skip><deep/></skip></UnknownHolder>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlException>(() => Serializer.Deserialize<Child>("<Child><Next><Name>x</Name></Next></Child>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlException>(() => Serializer.Deserialize<int[]>("<Array><Item>1</Item></Array>", new XmlSerializerOptions { MaxDepth = 1 }));
         Assert.Throws<XmlException>(() => Serializer.Serialize(new Child(), new XmlSerializerOptions { MaxDepth = 1 }));
         var converterOptions = new XmlSerializerOptions { MaxDepth = 2 };
         converterOptions.Converters.Add(new ReadingConverter());

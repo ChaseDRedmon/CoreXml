@@ -1,4 +1,4 @@
-# Controlled reader/DTD adaptation: decoded input and DTD lexical milestones
+# Controlled reader/DTD adaptation: encoded input, DTD model and document-reader milestones
 
 Experimental only; NOT wired into System.Text.Xml or a complete XmlReader/DTD implementation.
 All types are internal. Only the test project references this assembly; it is not packable.
@@ -10,31 +10,64 @@ dotnet/runtime v10.0.8, commit b82454cad0aaaae3db2cf18fbf2cccc36e201ccc:
   ReadData (around3330–3485), PushInternalEntity/RegisterEntity (8031–8088),
   RegisterConsumedCharacters (9518–9557); PI scanners (6189–6446), comment scanners (6447 onward),
   ParseNumericCharRefInline (7211 onward), DTD comment/PI bridge (2473–2513).
+  Candidate document/navigation contracts were checked against public-reader members (882–1491),
+  XML declaration (3584–3830), namespace/xml:space binding (4969–5078), text (5388–5670),
+  DOCTYPE (6710–6726) and whitespace classification (7856–7885). Public reference API docs were
+  independently inspected; this is selective source coverage, not an exhaustive upstream audit.
 - XmlTextReaderImplHelpers.cs, SHA25657eb268fb6c17e9cedbdbba476173783d88742e89b8c2f56ef03e45703c4b9c3:
   ParsingState (around24–115).
 - DtdParser.cs, SHA2565cc771d9e587680eb9ef9aa699b28459636e4da73dc702f76cf5b46f8b9424e8:
   ParseEntityDecl, ScanLiteral (2391 onward), HandleEntityReference (3242 onward),
-  comment/PI dispatch (1366–1410), names and top-level parameter-entity expansion.
+  comment/PI dispatch (1366–1410), ParseAttlistDecl/Type/Default (644–933), names and
+  top-level parameter-entity expansion. Attribute data/normalization are rewritten without SchemaAttDef,
+  SchemaElementDecl, DtdValidator or other private schema dependencies.
+  Element/group/mixed routines (928–1205) and notation/external-ID routines (1302–1350,1466–1551)
+  inform the new grammar scanners, without ParticleContentValidator or SchemaNotation imports.
 
 Original files are locally hash-pinned by tools/XmlParserAudit/source-pins.json, not copied wholesale here.
 The state/accounting/grammar concepts were rewritten into a deliberately smaller contract.
 The upstream MIT notice/permission/disclaimer is preserved in DOTNET-LICENSE.txt.
-No upstream Unicode tables, SR diagnostic resources, schema validators, XHTML resources or corpus files
-are imported. Their dependencies/notices require a fresh review if a later milestone imports them.
+No upstream generated Unicode tables, SR diagnostic resources, schema validators, XHTML resources or
+corpus files are imported. XmlNameCharacters uses the explicit scalar intervals in XML Fifth Edition
+productions[4]/[4a], not native XmlCharType tables or Unicode-category approximations. Their dependencies/notices require a fresh review if a later milestone imports them.
 This is bounded provenance documentation, not legal assurance for a future full fork.
 
 ## Explicit adaptation decisions
 
-- One caller-owned decoded TextReader; fixed-size root refill buffer. No Stream decoder or declaration
-  encoding switching. Root text is charged on refill, with at most one excess character read to detect
-  the quota boundary; rejected characters are not published.
+- One caller-owned decoded TextReader, or an owned byte bridge over a caller-owned Stream, feeds the
+  same fixed-size ParserInput refill buffer. Root text is charged on refill, with at most one excess
+  UTF16 unit admitted to detect the quota boundary; rejected characters are not published. Byte read-ahead
+  is independently bounded, not a byte quota; the BOM is not counted as document characters.
+- XmlStreamTextReader uses strict public BCL Decoder.Convert, retaining partial byte sequences until
+  completion and flushing at physical EOF. It supports UTF8/UTF16LEBE/UTF32LEBE/Latin1/ASCII only.
+  Encoding names are case-insensitive, exact allowlist: utf-8,utf-16,utf-16le,utf-16be,utf-32,utf-32le,
+  utf-32be,iso-10646-ucs-4,iso-8859-1,us-ascii. No arbitrary provider discovery/registration, code-page
+  dependency, permissive replacement or parser retry. Latin1/ASCII clone fixed standard encodings.
+  Unknown names and unusual UCS4/EBCDIC signatures fail UnsupportedEncoding; malformed bytes and
+  BOM/signature/declaration contradictions fail InvalidEncoding (both real public XmlException-derived).
+- Initial four-byte detection distinguishes UTF32 BOMs before UTF16. Generic UTF16 requires a matching
+  BOM; related explicit endian UTF16 can omit it with a matching declaration. UTF32 always requires
+  an encoding declaration, including with BOM; generic UTF32/UCS4 follows detected order. No external
+  transport encoding override exists. UTF8 defaults without a declaration; BOM-qualified UTF16 may
+  omit the declaration. XML §4.3.3 is normative; Appendix F detection guidance is non-normative.
+- The document parser alone validates the XML declaration; byte preselection returns its first scalar
+  immediately, offering only one queued byte per conversion. After its final '?>', the same parser
+  selects the definitive decoder before peeking/publishing payload, without replaying input or resetting
+  quotas. Non-declarations select before first-node bodies. Preselection's byte-at-a-time source I/O
+  is a known performance ceiling; bounded raw read-ahead is an upgrade if profiling warrants it.
+  Normal input uses a4096-byte buffer and at most two staged UTF16 units for request-size1 pairs.
+  These are bridge buffers, not total parser/header memory: existing document quota bounds token capture.
+- Stream construction/close never reads/seeks/queries/disposes the source. The wrapper is owned and
+  cleared on failure/close; the caller Stream/TextReader is not. After EACH successful raw read, attached
+  ParserInput state is checked before more I/O, including probe reads with swallowed reentry. Only
+  decoder-origin fallback exceptions are wrapped; arbitrary source exceptions retain identity.
 - Replacement text is immutable memory, charged eagerly and atomically against document AND entity
   limits. Frame and invocation metadata remain operation-local; no per-expansion copy of replacement text.
 - Parent buffer/cursor, CR state, line origin, base URI, normalization flag and invocation ID are restored.
   Entity exhaustion is explicit: Peek/Read return-1 without consuming the parent; PopEntity is mandatory.
 - Active names are keyed by name plus general/parameter kind, preventing recursion through freshly
   allocated equivalent definitions while allowing later reuse. Entity-depth policy is separate from
-  element depth; this component has no document element events.
+  element depth; CandidateXmlReader independently bounds open elements (default64,valid1–1024).
 - Structured ParserFailure derives from the real framework XmlException using its public constructor.
   No framework public types are copied and no internal settings/base/exception hooks are referenced.
 - External-reference operations fail without resolver or URI I/O. Errors terminally release frames and
@@ -42,14 +75,20 @@ This is bounded provenance documentation, not legal assurance for a future full 
 - Input is synchronous and single-owner, not concurrently thread-safe. Source-read and markup callbacks
   cannot reenter peek/read/push/pop/close or callback dispatch; detected reentrancy terminally faults even
   if the callback swallows it. Escaping callback exceptions retain identity and terminally fault input.
-- InternalSubsetReader is a real lexical consumer: whitespace, quoted internal ENTITY declarations and
-  top-level references to previously declared parameter entities, plus comments and PIs. First declaration
-  wins. No token/declaration/literal can span a popped entity boundary. Top-level entry/exit is an implicit
+- InternalSubsetReader is a real lexical consumer: whitespace, quoted internal and inert external/
+  unparsed ENTITY declarations and top-level references to previously declared parameter entities, plus comments, PIs, ATTLISTs,
+  ELEMENTs and NOTATIONs. First stored declaration wins; duplicates still parse for well-formedness.
+  No token/declaration/literal can span a popped entity boundary. Top-level entry/exit is an implicit
   separating boundary equivalent to §4.4.8 padding for this complete-token grammar; spaces are not
   materialized or charged. This does not implement external-PE/declaration-internal padding behavior.
   Missing parameter declarations remain strict profile errors, not nonvalidating validity classification.
-- This namespace-aware profile follows Namespaces1.0 §7 for entity names/references and PI targets:
-  colons are malformed; broader non-ASCII names are unsupported. Literal values/comments/PI data share
+- One shared scalar name scanner now handles XML Fifth Edition [4]/[4a] through U+EFFFF, including
+  supplementary UTF16 pairs split across refills. NCName contexts exclude colon (entities/references,
+  notation names and PI targets, per Namespaces1.0 §7); QName permits one NCName separator and Nmtoken
+  permits all NameChars including colon at any position. Values above the name ceiling can still be
+  legal XML characters. No normalization/case folding, Unicode categories, or native name fallback.
+  Surrogate pairs cannot join entity frames; budgets continue to count UTF16 units, not scalars.
+  Literal values/comments/PI data share
   XML-character and surrogate checks, normalizing source CR/CRLF but not already-normalized PE text.
 - EntityValue decodes decimal/lowercase-x hexadecimal CharRefs once, checking Unicode overflow and
   XML character legality. Decoded delimiters are data, not rescanned in the same declaration.
@@ -60,18 +99,253 @@ This is bounded provenance documentation, not legal assurance for a future full 
   PI targets cannot be case-insensitive xml; data requires delimiter whitespace unless empty.
   References inside comments/PIs remain literal. Callback locations identify the opening '<', not
   framework XmlReader value positions. Callbacks stream prefixes; later failure does not retract events.
-  Omitting a handler discards that markup value; this component is not a public XmlReader event profile.
-- External entity declarations are rejected even when unused: this is a stronger experimental profile,
-  NOT a claim of equivalence with production internal-DTD processing.
+  Omitting a handler discards that markup value in standalone subset use. CandidateXmlReader consumes
+  these callbacks for document comments/PIs, suppressing them while constructing its DOCTYPE node.
+- ReadModel publishes read-only entity/attribute/element/notation dictionaries and read-only enumeration/
+  NOTATION-type value lists.
+  ReadAll retains the earlier entity-table projection; both are single-use entry points.
+- ATTLIST supports every attribute type and default kind with lexical Fifth Edition QNames (the model
+  does not perform namespace binding; the candidate document reader does).
+  Defaults expand already-declared general entities through the same atomic quota/depth/recursion frames.
+  Entity quotes do not close the parent value; partial references/surrogates cannot consume parent text.
+  Literal '<' is rejected; numeric/predefined references producing '<' are allowed. Percent is literal
+  in AttValue. Predefined general-entity declarations are checked against XML §4.6 before first-wins storage.
+- Attribute normalization follows XML §3.3.3: literal whitespace maps to spaces (source CRLF once,
+  already-normalized entity CRLF twice), CharRef whitespace survives, non-CDATA collapses U+0020 only.
+  StringBuilder.GetChunks traversal avoids quadratic indexed access for large tokenized defaults.
+- Declaration records retain opening-token locations and parameter-entity origin. Internal PEs
+  count as external markup declarations under XML §2.9, NOT as external-resource access. Synthetic
+  input definitions may have unknown/null origin. No standalone validity enforcement is claimed.
+- ELEMENT handles EMPTY/ANY, mixed content and nested sequence/choice particles with occurrences.
+  It stores a validated grammar token string and content kind, not a validator/AST. Whitespace formatting
+  is not retained. Duplicate mixed names, deterministic models and instance-content constraints are not
+  validated. XML [51] permits (#PCDATA)* with zero names as well as (#PCDATA).
+- Content groups use an explicit stack, bounded independently from entity depth by contentModelDepthLimit
+  (default64, valid1–1024); no CLR-stack recursion or per-particle AST allocation. Character quotas still
+  bound raw/replacement admission and token-string growth.
+- NOTATION accepts SYSTEM, PUBLIC-only and PUBLIC-plus-system IDs as inert strings, without URI creation,
+  escaping, matching, resolution or I/O. Shared XML-character/EOL checks apply, references remain literal.
+  Public IDs enforce PubidChar (no TAB/double quote); parsed spacing is retained. Public-ID whitespace
+  normalization before matching is deferred because matching/resolution is not implemented.
+  Both system-bearing paths reject literal '#' fragments. Public '#' and system '%23' remain literal.
+- CandidateXmlReader derives from the real public XmlReader/IXmlLineInfo; its implementation type stays
+  internal/nonpackable. It emits synchronous decoded-document nodes (elements/end elements, attributes/
+  expanded attribute-value text, text/whitespace, CDATA, comments, PIs, declaration and DOCTYPE).
+  Scope-aware names use NameTable/XmlNamespaceManager; prefixes/default namespaces are bound after
+  injecting defaults and normalizing explicit attributes. Duplicate expanded names are rejected.
+  xml:lang and whitespace-trimmed xml:space interpretation inherit with element scopes; stored values
+  remain unchanged. Deferred scope popping keeps end/empty-element context visible until the next Read.
+- DOCTYPE parsing uses the SAME ParserInput and DTD scanner; top-level closing ']' terminates only in
+  the opening frame, never inside quoted/comment/PI/PE text. Physical root-source subset capture excludes
+  PE replacement text, closing bracket and read-ahead. No candidate-side detached reparse or quota reset.
+  Capture applies XML §2.11 CRLF/CR-to-LF normalization, preserving other formatting/reference spellings.
+  Intentional native difference: native DtdParser.ScanLiteral can retain a lone CR in its captured
+  internal-subset Value despite normalizing its parsed entity; candidate normalizes both consistently.
+- DTD processing is prohibited unless explicitly enabled. Default injection uses pre-normalized model
+  values; explicit values use the same frame-aware attribute/reference scanner and declared token type.
+  Default attribute nodes report IsDefault and QuoteCharNUL (no document delimiter); explicit attributes
+  retain their quotes. XmlDeclaration values preserve internal spacing/quotes but omit surrounding space.
+- Parsed general entities reuse the eager shared budgets/recursion/depth checks. Markup must be properly
+  nested wholly within an invocation; no partial token/reference/surrogate may consume parent text.
+  Direct CharRefs remain data; parsed entity markup emits document events. No resolver/URI access exists.
+- Document failure clears exposed nodes/scopes, terminally faults input, preserves escaping source
+  exception identity and refuses later reads; Close is idempotent and never owns the caller TextReader.
+  Source callbacks cannot reenter reader read/navigation/close/ResolveEntity, even if errors are swallowed.
+  Existing base Skip, ReadSubtree and element-content helpers are exercised, not replaced by no-ops.
+- XML declaration policy deliberately accepts complete '1.' followed by ASCII digits (XML Fifth Edition
+  [26]), not native's legacy '1.0' prefix check. TextReader encoding names are syntax-only metadata;
+  Stream input instead enforces the supported byte-decoding/BOM/declaration consistency profile.
+  Markup line locations identify opening '<',
+  not native's exact name/value character positions.
+- External ENTITY declarations now store immutable PublicId/SystemId/NotationName metadata, with
+  empty Text rather than replacement data. Empty strings remain external by nullness. SYSTEM and
+  PUBLIC (which requires a system literal) and general-only whitespace-separated NDATA reuse the
+  notation literal/fragment scanners. Identifiers remain literal strings: no URI creation, escaping,
+  resolution, matching or I/O. Public spacing is retained; literal '#' in system IDs is rejected,
+  while '%23' stays literal. General/parameter namespaces are separate; first binding wins across
+  internal/parsed-external/unparsed kinds, but ignored duplicates still parse completely. All five
+  predefined general entities must be internal even on duplicates; same-named PEs are unaffected.
+- Inert declarations retain opening-markup DeclarationOrigin/BaseUri/Line/Column; internal entity
+  replacement locations keep their earlier value-origin semantics. Nested/reused PE metadata retains
+  the first declaration invocation, not a later ignored duplicate. Origin never authorizes resource access.
+- ParserInput.PushEntity is the shared authorization gate: unparsed references fail MalformedSubset
+  (parsed-entity well-formedness), otherwise external references fail ExternalResource. Checks precede
+  recursion/depth/budget/invocation/frame changes, including empty IDs/nonempty synthetic Text. This
+  covers PE expansion, content, explicit attributes and default expansion; no empty successful expansion.
+  Unused external/unparsed declarations are allowed only when DTD processing is explicitly enabled.
+  Default DTD prohibition and external-DOCTYPE denial remain unchanged. An external PE reference still
+  terminates; no unread-PE continuation state is entered. Full nonvalidating/standalone policy is pending.
+- XML [28b]/[29] enumerate all internal-subset dispatches: element/attribute/entity/notation
+  declarations, PI/comment, whitespace and top-level PE references. Stray tokens, unknown/case-wrong/
+  unseparated declaration keywords and conditional-section openers are MalformedSubset, not unsupported
+  features. Conditional sections require external context; external PE expansion is denied before a frame
+  exists. Legal keyword prefixes cut at entity EOF remain TruncatedToken and cannot join parent text.
+  The obsolete generic ParserInput.Unsupported path was removed after its three callers were corrected.
+- XML §4.4.9 EntityValue diagnostics use a flat ledger of general-reference tokens actually recognized
+  during declaration parsing, including ignored duplicates and unused GE/PE owners. Both model-publication
+  exits resolve each target against the completed first-binding GENERAL dictionary. An unparsed target
+  raises terminal MalformedSubset at the saved opening '&' (base/line/UTF16 column/invocation ID), even
+  after root EOF or PE pop. This section calls it an error, not a new mandatory WFC or validity check;
+  the candidate chooses to report it fatally. E55 remains TYPE=error in the unchanged catalog.
+  CharRef-produced '&' is not rescanned in the same pass; a later top-level PE invocation may recognize
+  new syntax. No replacement-text scan or dependency graph: direct recognized edges suffice. Lookup
+  neither expands nor reads nor charges quotas; memory is proportional to charged reference syntax,
+  not a fixed total memory cap. Missing/parsed-external/cyclic unused references stay deferred. Actual
+  expansion keeps the existing shared unparsed/external/recursion guards. No notation-existence or
+  ENTITY-typed membership validation, full PE/standalone policy or E13 fix is implied.
 
 Normative basis: [XML1.0 Fifth Edition](https://www.w3.org/TR/2008/REC-xml-20081126/) productions
-[9], [15]–[17], [66]–[69], §2.8/§2.11/§4.4.7–8/§4.5; and
+[4]–[7], [9]–[13], [15]–[17], [22]–[28], [39]–[43], [45]–[60], [66]–[76], [82]–[83],
+§2.8–2.9/§2.11/§3.2–3.3/§4.1/§4.2.2/§4.4.7–9/§4.5–4.7/§5.1; and
 [Namespaces1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance).
+
+## Parsed DTD/document policy metadata
+
+DtdModel.HasParameterEntityReferences records whether the internal-subset scanner successfully admitted
+at least one top-level PE reference (including nested replacement frames and empty PEs). It is set only
+after shared PushEntity succeeds, not by an unused PE declaration, a general-entity expansion, or percent
+text in comments/PIs/identifiers/defaults/unused replacement values. Both model-publication exits retain
+it; a DOCTYPE without a subset supplies false. No invocation list, positions/history, extra scanning or
+permission decision is added. Failed model publication returns no model.
+
+CandidateXmlReader.Standalone is nullable explicit XML-declaration metadata: null when omitted, true for
+yes, false for no. It commits only after complete declaration validation and successful Stream encoding
+selection. It is not an inferred standalone status or standalone-validity check. Like the existing Dtd
+property, committed metadata survives EOF, later errors and Close; live namespace/navigation state does
+not. Metadata describes successfully parsed portions, not a successfully completed document. Existing
+Dtd assignment before the enclosing DOCTYPE's final '>' check is unchanged.
+
+These scalar facts are dependencies for XML §4.1/§5.1 work, not an E13 fix. Missing entities in content,
+explicit attributes and defaults remain strict failures; missing/external PEs still terminate. No unread-PE
+continuation, successful unresolved-value representation, declaration-order classification or external access is added.
+Future policy must preserve reference/context/visibility and handle attributes/default normalization as
+well as content; neither a standalone=no shortcut nor silent empty replacement is correct.
+
+## Unresolved general-reference diagnostics (local milestone20)
+
+ReadValueReference now has explicit EntityValue/Content/AttributeValue/AttributeDefault contexts instead
+of a boolean that mislabeled content failures as attribute values. EntityValue retains its existing bypass
+ledger; other contexts still fail closed on absent general bindings. ParserFailure.UnresolvedReference
+retains immutable Name, Context, opening SourceLocation, HasParameterEntityReferences and
+IsInParameterEntity. The PE history is successful admissions **before this expansion occurrence**, not
+future source text; the second boolean describes only the current input frame, not declaration ancestry.
+Standalone remains separately available on the reader. These facts are not a WFC/validity classifier.
+
+A complete named reference must fail lookup before metadata is attached. Predefined/character references,
+syntax/truncation errors, missing PEs, external/unparsed bindings, quotas/recursion, decoding/source errors
+and deferred unparsed-target checks keep their own paths. Saved-location Throw constructs the exception
+before existing terminal cleanup. The exception points at '&'; the consumed cursor is not rewound.
+Inspecting the retained record does not read, expand, charge, resolve resources or revive the reader.
+Nested expansions keep their use-site context. Replacement-frame coordinates are still normalized-value
+origin coordinates with invocation IDs, **not a complete physical source map**.
+
+Original E13 is a content reference, not an attribute reference: ent2 at 7:6. The old shared message and
+post-reference position did not establish its actual context. It still fails MalformedSubset and remains
+an acceptance mismatch; no empty substitution, EntityReference value API, unread-PE continuation, external
+permission, complete declaration-order/standalone policy or production integration is introduced.
+See [source/test/evidence](../../docs/evidence/unresolved-reference-summary.json) and
+[verification checkpoint23](../../docs/VERIFICATION.md) for checks.
+
+## Standalone raw-EntityValue missing bindings (local milestone22)
+
+M22 adds only the missing-target branch to the completed-model check. For standalone=yes, recognized raw
+EntityValue references outside PE frames require a general binding unless predefined. Missing targets fail
+MalformedSubset at the saved opening '&', even in unused/losing root general or parameter owners. Lookup
+against final first bindings allows forward root declarations; parameter namespace, case folding and Unicode
+normalization cannot supply a different binding. Both existing publication exits and committed-Standalone
+plumbing are reused. Known-unparsed/M21 PE-origin diagnostics and same-token/ledger-order precedence stay.
+
+The declaration check does not expand, rescan, charge, read or call application code. It does not attach an
+UnresolvedReference record: those facts describe actual expanding-reference lookup, not a later publication
+check with no saved occurrence-time PE history. Raw EntityValue follows productions9/67/68 and §4.1; bypass
+in §4.4.7/§4.5 is unexpanded syntax, not permission to ignore the WFC. Existing budgets/terminal cleanup and
+external-resource denial remain. No new data collection or mutable policy state is added.
+
+M21 missing-target deferral is superseded only in this exact scope. Two M21 and six M20 expectations now
+require declaration-time failure with original inputs and IDs preserved; historical archives/results remain.
+Six M20 interactions surfaced in the first focused run, not initial review; that failure is retained. Four
+new direct-use controls retain content/attribute occurrence-record coverage after successful DTD publication.
+Non-yes/actual-PE-frame deferral, unused cycles/root external declarations and CharRef no-rescan remain;
+this does not complete Entity Declared WFC, standalone validity or expansion-time inclusion provenance.
+No E13 acceptance, native comparison/parity or production integration. See
+[evidence](../../docs/evidence/standalone-missing-entityvalue-summary.json) and
+[verification checkpoint25](../../docs/VERIFICATION.md).
+
+## Historical standalone raw-EntityValue binding check (local milestone21)
+
+XML productions [9]/[67]/[68] attach §4.1 Entity Declared to raw general references in EntityValue;
+§4.4.7/§4.5 bypass leaves syntax unexpanded but does not prohibit lookup. At both model-publication exits,
+standalone=yes now rejects a recognized non-predefined reference outside a PE if its final first-bound
+GENERAL declaration originates in a PE. Unused and ignored duplicate owners are still read; a parameter
+owner's literal in the root subset is not itself inside a PE. Internal-PE declaration origin is independent
+of whether the target is parsed internal or external; this check never accesses replacement resources.
+
+The existing token ledger now saves occurrence PE-frame status as well as name/location. ReadModel's
+optional standalone argument is operation-local; Candidate passes its already-validated/encoding-committed
+Standalone==true. ReadAll() keeps its existing arity/default context. Lookup neither expands nor rescans,
+charges nor reads; memory remains proportional to recognized charged tokens, with one added Boolean per
+entry—not fixed total memory. Unparsed-target diagnostics precede this check for the same token; otherwise
+the first offending recognized token wins. Failure uses the saved opening '&' and existing terminal cleanup.
+
+This is not complete WFC, standalone-validity, declaration-order or expanding-reference enforcement.
+Missing raw targets, unused cycles and root-declared unused external targets retain current deferral.
+CharRef-produced '&' is not syntax in that pass, and raw references actually recognized inside PE frames
+are exempt. No expansion-time current-frame guard is added: relayed general-in-PE inclusion context needs
+reviewed provenance handling across content AND explicit attributes/defaults. Native source bypass does
+perform name lookup, but is not proof of parity with this completed-model check. No native differential
+execution or production integration is claimed. See [evidence](../../docs/evidence/standalone-entityvalue-summary.json)
+and [verification checkpoint24](../../docs/VERIFICATION.md).
+
+## Cached value-chunk contract
+
+CandidateXmlReader now reports CanReadValueChunk=true and implements synchronous ReadValueChunk over
+already materialized strings. This is API compatibility, not incremental token scanning or lower peak memory.
+The pinned runtime's cached-value behavior guides validation order, UTF16 cursor, high-surrogate backoff,
+Value getter trimming of the current backing node/attribute/value-Text, and successful versus failed navigation.
+GetAttribute sees the whole stored attribute until Value commits a trimmed remainder; trimming value Text
+leaves its parent attribute unchanged. ReadAttributeValue success resets chunk offset, while false retains it.
+A one-character destination at a supplementary scalar raises XmlException-derived ValueChunkCapacity,
+terminally clearing scopes/input/owned decoder buffers, not mislabeling valid XML as malformed syntax.
+Invalid arguments are nonterminal, overflow-safe, and do not consume the cursor. Chunk calls neither read
+sources nor charge quotas nor change entity frames. Callers retain their Stream/TextReader ownership.
+The source-commented materialization ceiling and existing single-owner/reentry boundary remain explicit.
+Native differential checks cover cached values only, not the native partial-text streaming machinery,
+exact diagnostic columns, async/binary interoperation or exhaustive full XmlReader compatibility.
+
+## Namespace resolver contract
+
+CandidateXmlReader implements IXmlNamespaceResolver using its existing XmlNamespaceManager:
+GetNamespacesInScope and LookupPrefix delegate directly; the existing LookupNamespace remains the
+forward lookup with its existing null guard. This adds no namespace cache/stack or resource resolution.
+Scope results are detached mutable dictionaries; caller edits cannot rebind the reader. DTD-defaulted
+namespace attributes are already normalized/bound before publication; cached attribute Value trimming
+likewise does not alter bindings. Empty/end-node context survives until the next Read. Queries perform
+no source reads, charging or entity/cursor transitions. Fault/Close reset the live manager by existing
+candidate policy; detached snapshots survive. This is not native post-fault/Close-state parity.
+Bounded native differential checks cover active scopes, aliases, undeclarations, QName conversion and
+framework subtree reconstruction. A framework XmlSubtreeReader does not copy all unused inherited
+bindings: it preserves explicit root declarations and synthesizes inherited bindings as visited names
+need them. Drain and early-close traces match; no ReadSubtree override or parser workaround was added.
+Candidate-only Fifth Edition prefix samples do not establish native helper/DOM name compatibility.
 
 ## Still outside this milestone
 
-ATTLIST/defaults/typed normalization, ELEMENT/content models, notations, full nonvalidating DTD modeling,
-standalone/declaration-origin rules, external-PE contexts, parsed general entity expansion/markup nesting,
-encoding-aware Stream input, XML5 names, full XmlReader events, async, DOM/converter integration and
-production factory wiring. The unchanged four-file seed audit remains a separate failing baseline.
+Full nonvalidating DTD/PE policy, declaration validation/determinism/instance matching,
+public-ID matching/resolution, external resource access (policy denied), complete EntityValue reference diagnostics,
+standalone validity rules, external-PE contexts, additional encodings/aliases/transport overrides,
+coordinated production writer/contract/generator Fifth Edition names,
+full XmlReader/API/diagnostic-position equivalence, incremental value scanning/binary/async APIs, general DOM/converter
+integration and production factory wiring. Two bounded native DOM fixtures pass, not general DOM
+compatibility; native DOM consumers may perform their own DTD parsing and native writer/DOM/helper
+name validation can still reject Fifth Edition names. The decoded-name probe still passes313 cases
+at three refill sizes. A separate bounded Stream discovery now accounts for all2585 catalog IDs at
+buffers1/7/64, selecting1718 cases:1706 match per buffer, one E13 mismatch,11 external-policy outcomes,
+867 catalog skips. Policy/skips are not passes. All313 previously triaged name cases also accept through
+actual byte Stream input. The accounting test does not assert zero conformance mismatches; it checks
+coverage, no harness/unexpected failures and buffer-outcome consistency, persisting all results first.
+Original bytes are loaded through a bounded16MiB-plus-one-probe snapshot and hashed once; this bounds
+source consumption, not total memory. Trusted catalog metadata alone uses native parsing and the explicit
+path-only overlay. Manifest pin does not authenticate includes/cases; trusted stable files are required.
+No unrestricted external/validation/XML1.1, canonical-output/diagnostic-reason/differential-fuzz,
+performance or AOT conformance gate has run. The unchanged four-file seed audit remains a separate failing baseline.
 A passing lexical example cannot be reported as a W3C parser/conformance pass.

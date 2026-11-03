@@ -1,0 +1,431 @@
+{
+  "BaselineCommit": "5d590e8540b7a0c6a503020f2eb60566593f953e",
+  "Delivery": "Local uncommitted/unpushed goal-loop7 milestone9; no GitHub mutations or issue closure.",
+  "Scope": "Bounded full-catalog candidate Stream discovery/accounting plus genuine structured internal-DTD grammar rejection; not full conformance or production adoption.",
+  "PreviousLocalCheckpoint": {
+    "Archive": "artifacts/dtd-external-source-checkpoint.zip",
+    "Sha256": "8918002c8144ce03ee4164698ac65873a91acb4bb9a589e4c8ddb386c6926671",
+    "VerifiedSourceEntries": 27,
+    "EmbeddedSummaryByteIdentical": true,
+    "CrcVerified": true
+  },
+  "CurrentSourceCheckpoint": "artifacts/candidate-corpus-source-checkpoint.zip",
+  "CheckpointState": "Final source/test/security/evidence/claims review clear; scoped snapshot stored at CurrentSourceCheckpoint.",
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "7e6be40190495e5c7c4d8a7624370f3cd6f7aedbd5cc5dc613456a5b80cb804a"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "469f38bd3ff6a9ffc721803eec23cb0b6ca5e7bcdafae09fe7db6c155ce9da32"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "7f247b99469a01a74b7551084e3f084bfe0b023862282c4bd8d89eb0b3950399"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "Sha256": "182ffa3996efe692dd8ff2a120d844e1b9b32135fb6e56a952c1b36d1397f9a3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+      "Sha256": "6e67deba5d36acb8e50e60c851988d08b16da61234726411284ec6a6c03c1452"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+      "Sha256": "3bc4cf6eded1a1782068f6d25760fedcb70152cee921fac48305eecb7003f27d"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "52130e5fb79716052d3c18284a8a7d5b20252265701397bb49dee8d0e103113e"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "Sha256": "4e124675026428483df4095329eb4dd16c722fd1a7cb8d58104e8a462a16eb07"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "4bb571ba98369b9afb6c07dcc180307429727bac66cfe34c6cc5eca530e63649"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "6c8de09ba70cde07c81cfe634956b9a1832613ca95e822e6e8eb7a9a311e5946"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdModelTests.cs",
+      "Sha256": "28d83b43adc3c0a4b8ded7a4b8091c713e57f68833f173a39b17680aaf43615d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdDeclarationTests.cs",
+      "Sha256": "4349eed9db79c218b711629e067f3c45cc9422f1d9b31943d29fc989358b5e25"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+      "Sha256": "1ef985f6564582a93971e25f29485b93889e2806d1fc93f1e02a745bb3d37376"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+      "Sha256": "c7f5944d45b15c25ced2dfb7ea28a7ff9dbb040798e96ecb1d98e717cd860e61"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateDocumentTests.cs",
+      "Sha256": "32c42c021691cbfe1d84eebf478cdb36d97d3a8ca3aea45f5ce9f79dbaa7be7d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateXmlReaderNavigationTests.cs",
+      "Sha256": "e314fb84da5030d3c31efa6bad5613dac8107a716519404729d6434e1d191cb6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlNameCharacters.cs",
+      "Sha256": "74419d6a709d55649bc983e4b325da432c7f23b84202f359512efa8f93e48f42"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameTests.cs",
+      "Sha256": "80e2c43d76c99bb07541bf5b4cdd61424d814b692a700cefeb99397e5d326f70"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "Sha256": "689d5a439c684bfc40d710ea3faa7d6d9e9b7a1e182fc0eba7bbbb4c90fc6d9c"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+      "Sha256": "8c3fef5e96e0eefde6e253288a8cb7d7d9eed0888490922281f024b343e115ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamEncodingTests.cs",
+      "Sha256": "3afd5d8c4f95918f3fc675856152fe46b544b139fced7eb306d25cc350a876ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamInputTests.cs",
+      "Sha256": "2ea156b55ca339376d4cc6efec1792c006622e0d580f46a68934925a81442510"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+      "Sha256": "463f9ad4423595b69c6f2cb35afe7429031b0627440fe40f120119ac2ce7da65"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntityModelTests.cs",
+      "Sha256": "260dde97b84efb5377ba1352825e221707078bd08ded27b9396765c8666a11db"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntitySecurityTests.cs",
+      "Sha256": "decf22373c737af990f2b2325a681479ab42735d95a4c22ae656eeb26a694393"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs",
+      "Sha256": "1eb1818e8d999372dbe04e6672587099b330fdf0e9cd99b76d4055bf9bf1819b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateSubsetGrammarTests.cs",
+      "Sha256": "520e4af524527146a76b5fa928d655b631fa754afe8f1cd0397a7d44d8b3a4a6"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/PARSER-FEASIBILITY.md",
+      "Sha256": "63d215ea4185bc31c29ac2c3b455d0cf0e4ac695691f63060a7821e9a2503e76"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "fbf1a5851afd3714acdf34102e7f9e58d47d7b7d0eb34a5906284df7ba52c77e"
+    }
+  ],
+  "Gate": {
+    "Passed": 1144,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "AddedTestIds": 28,
+    "RetiredTestIds": 0,
+    "RetainedPriorIds": 1116,
+    "CombinedCandidateSideCases": 1018,
+    "AddedByClass": {
+      "CandidateStreamCorpusTests": 8,
+      "CandidateSubsetGrammarTests": 20
+    },
+    "NewCasesBreakdown": "20 grammar cases,7 always-on bounded-snapshot checks,1 optional full-catalog discovery/accounting case.",
+    "Trx": "artifacts/test-results/candidate-corpus-final.trx",
+    "Log": "artifacts/candidate-corpus-final-tests.log",
+    "CorpusEnvironment": "STX_XML5_CORPUS_ROOT=<repo>/corpus/w3c-20130923/xmlconf"
+  },
+  "DiscoveryCheckGate": {
+    "Passed": 8,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "Trx": "artifacts/test-results/candidate-corpus-discovery.trx",
+    "Log": "artifacts/candidate-corpus-discovery-tests.log",
+    "Meaning": "Accounting/discovery checks passed while reporting1 mismatch17unsupported11policy867skip perbuffer; NOT a zero-mismatch conformance gate."
+  },
+  "AffectedRerun": {
+    "Passed": 281,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "Trx": "artifacts/test-results/candidate-corpus-affected.trx",
+    "Log": "artifacts/candidate-corpus-affected-tests.log"
+  },
+  "SeparateReleaseBuild": {
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0,
+    "Log": "artifacts/candidate-corpus-build.log"
+  },
+  "FunctionalGateFailures": [],
+  "CandidateStreamDiscovery": {
+    "CasesAccounted": 2585,
+    "Buffers": [
+      1,
+      7,
+      64
+    ],
+    "Rows": 7755,
+    "CatalogSkipsPerBuffer": 867,
+    "AttemptedCasesPerBuffer": 1718,
+    "CandidateParseAttempts": 5154,
+    "PerBuffer": {
+      "Pass": 1706,
+      "Mismatch": 1,
+      "PolicyNotPass": 11,
+      "CatalogSkipNotPass": 867,
+      "Unsupported": 0,
+      "HarnessError": 0,
+      "UnexpectedError": 0
+    },
+    "Totals": {
+      "pass": 5118,
+      "catalog-skip": 2601,
+      "policy/quota": 33,
+      "mismatch": 3
+    },
+    "MatchedPerBuffer": {
+      "ValidAccept": 594,
+      "InvalidValidityOnlyAccept": 172,
+      "NotWellFormedReject": 940
+    },
+    "MismatchIds": [
+      "rmt-e3e-13"
+    ],
+    "MismatchReason": "E13 validity-only invalid document uses undeclared general entity after an internal PE reference; current strict handler rejects. Correct unresolved-reference reporting remains incomplete; no empty expansion or expectation change.",
+    "PolicyIds": [
+      "not-wf-sa-085",
+      "ibm-not-wf-P11-ibm11n01.xml",
+      "ibm-not-wf-P11-ibm11n02.xml",
+      "ibm-not-wf-P11-ibm11n03.xml",
+      "ibm-not-wf-P11-ibm11n04.xml",
+      "ibm-not-wf-P41-ibm41n10.xml",
+      "ibm-not-wf-P41-ibm41n11.xml",
+      "ibm-not-wf-P75-ibm75n07.xml",
+      "ibm-not-wf-P75-ibm75n09.xml",
+      "ibm-not-wf-P75-ibm75n10.xml",
+      "rmt-e3e-12"
+    ],
+    "Report": "artifacts/candidate-stream-corpus-20261102T234548584Z-d99daabf44444e959678be5541ad6d4b.json",
+    "Sha256": "759e99932c680106cc0bab89ced0cdb82392eac5423b542c3a4cc748fa50a461",
+    "InitialReport": "artifacts/candidate-stream-corpus-20261102T233914087Z-f64a323c4fdf4f639ecb417a801f7af1.json",
+    "InitialPerBuffer": {
+      "Pass": 1689,
+      "Mismatch": 1,
+      "Unsupported": 17,
+      "PolicyNotPass": 11,
+      "CatalogSkipNotPass": 867
+    },
+    "AffectedReport": "artifacts/candidate-stream-corpus-20261102T234545938Z-740eefbad50042aa9cc55ea5b059ff7d.json",
+    "Meaning": "ONE xUnit accounting/discovery case; all rows retained, policy/skips not passes. Assert accounting, no harness/unexpected errors, buffer-outcome consistency; no assertion of zero mismatches/canonical output/diagnostic reasons."
+  },
+  "GrammarFix": {
+    "RootCause": "Three old unsupported fallbacks were genuinely invalid XML internal-subset grammar under[28b]/[29], not missing features.",
+    "SourceChange": "Stray tokens,unknown/case-wrong/unseparated keywords and internal conditional sections now Throw(MalformedSubset). Legal keyword-prefix EOF remains TruncatedToken. Deleted dead ParserInput.Unsupported, tightened existing malformed-doc assertion without changing inputs.",
+    "ChangedCorpusCases": 17,
+    "ChangedCaseBufferOutcomes": 51,
+    "ChangedIds": [
+      "ibm-not-wf-P04-ibm04n11.xml",
+      "ibm-not-wf-P28-ibm28n04.xml",
+      "ibm-not-wf-P28-ibm28n06.xml",
+      "ibm-not-wf-P45-ibm45n08.xml",
+      "ibm-not-wf-P45-ibm45n09.xml",
+      "ibm-not-wf-P52-ibm52n02.xml",
+      "ibm-not-wf-P52-ibm52n04.xml",
+      "ibm-not-wf-P71-ibm71n01.xml",
+      "ibm-not-wf-P71-ibm71n06.xml",
+      "ibm-not-wf-P72-ibm72n07.xml",
+      "ibm-not-wf-P82-ibm82n01.xml",
+      "ibm-not-wf-P82-ibm82n05.xml",
+      "not-wf-sa-063",
+      "not-wf-sa-107",
+      "o-p29fail1",
+      "o-p45fail1",
+      "o-p71fail4"
+    ],
+    "AllInputHashesCategoriesExpectationsUnchanged": true,
+    "Before": "unsupported/not-run",
+    "After": "structured reject matching not-wf",
+    "NoCorpusFilesOrExpectedOutcomesChanged": true
+  },
+  "ProbeSafety": {
+    "ManifestSha256": "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52",
+    "Metadata": "Native reader for trusted catalog metadata only, confined LocalCatalogResolver,32MiB document/16MiB entities. Explicit existing path-only overlay. Root hash is not authentication of includes/cases; stable trusted files required.",
+    "Input": "Original bytes via one opened bounded snapshot per selected case, SHA256 once then three candidate MemoryStreams; no predecode,rewrite,parser/native retry. Physical source reads stop<=16MiB+1 detection byte; oversized inputs policy/not-pass without full hash.",
+    "AllocationLimit": "Source-consumption bound is not total allocation cap; backing snapshot and ToArray copy can each reach16MiB plus scratch/parser storage.",
+    "CandidateSettings": {
+      "DocumentCharacters": 16777216,
+      "EntityCharacters": 1048576,
+      "ElementDepth": 1024,
+      "EntityDepth": 64,
+      "ContentModelDepth": 64
+    },
+    "Classification": "Only genuine XML syntax/encoding/recursive-entity ParserFailure codes reject; policy/quota and unsupported never negative passes, unexpected exceptions fail accounting. File-load failures separate from candidate parsing.",
+    "Report": "FileMode.CreateNew UTC+GUID report persisted before final accounting assertions and linked from TRX; catalog setup failures occur before report creation."
+  },
+  "OptionalConfigurationProbes": {
+    "Unset": {
+      "Passed": 0,
+      "Failed": 0,
+      "Skipped": 1,
+      "ExitCode": 0,
+      "Trx": "artifacts/test-results/candidate-corpus-unset.trx"
+    },
+    "InvalidRoot": {
+      "Passed": 0,
+      "Failed": 1,
+      "Skipped": 0,
+      "ExitCode": 1,
+      "ExpectedFailure": true,
+      "Trx": "artifacts/test-results/candidate-corpus-invalid-root.trx"
+    },
+    "NotFullSuiteReruns": true
+  },
+  "IndependentReview": "Initial probe source/security review found P2 unbounded ReadAllBytes before size check; corrected before execution. Focused safety review and grammar-source/acceptance reviews approved within scope. Final read-only source/test/security/evidence/claims review found no remaining actionable finding: verified29 source/provenance hashes,2 documentation hashes,17 artifact hashes, preserved M8 archive/CRC/summary,1144 passing IDs/1116 retained/28 added, affected/discovery/build logs,7755 unique report rows,51 changed outcomes across17 hash-matched XML inputs,939 Stream name accepts and unchanged production/seed comparisons. E13 remains a real mismatch; accounting pass is not full-conformance approval. Process exits are coordinator observations, not independently authenticated.",
+  "PostGateDocumentationOnly": "Only documentation/provenance/evidence changed after the passing final behavioral gate and separate build. Final review recording, archive creation and focused hash/CRC checks are not renewed runtime verification.",
+  "PreExecutionCorrections": [
+    "Replaced unbounded case/root-manifest snapshot loading with bounded opened-stream reads plus one excess-byte probe;7 direct size checks.",
+    "Coordinator fixed report pass/mismatch classification, separate catalog/candidate quota settings, parser exceptions must not be harness failures, RecursiveEntity WFC rejection and report output path in TRX."
+  ],
+  "NameEvidence": {
+    "ActualStreamNameSubsetIds": 313,
+    "ActualStreamNameSubsetAccepts": 939,
+    "DecodedProbeCases": 313,
+    "DecodedProbeAccepts": 939,
+    "DecodedReport": "artifacts/candidate-name-corpus-20261102T234548277Z-2ba314df2df64ad0bcb9dc5979e10469.json",
+    "Scope": "Stream name subset is part of full-catalog discovery; separate existing decoded name probe unchanged. Neither adds939 separately counted xUnit cases."
+  },
+  "ProductionComparison": {
+    "NativeMismatchToCandidateMatch": 319,
+    "NativeNegativePassToCandidatePolicy": 11,
+    "NativeMismatchRetained": 1,
+    "Scope": "Case-ID profile comparison, not general performance or conformance superiority."
+  },
+  "ProductionCorpus": {
+    "Pass": 1398,
+    "Mismatch": 320,
+    "NotRun": 867,
+    "HarnessError": 0,
+    "ExitCode": 1,
+    "All2585ResultsUnchanged": true,
+    "ByteIdenticalToM8": true,
+    "Report": "artifacts/conformance-candidate-corpus.json"
+  },
+  "UnchangedSeedAudit": {
+    "EmitSuccess": false,
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "ByteIdenticalToM8AndOriginal": true,
+    "Report": "artifacts/parser-audit-candidate-corpus.json"
+  },
+  "Isolation": {
+    "PublicCandidateTypes": 0,
+    "Packable": false,
+    "ProductionWired": false,
+    "SrcToolsChanged": false,
+    "NewDependencies": []
+  },
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/test-results/candidate-corpus-discovery.trx",
+      "Sha256": "4c794ee0bbb23512b5f74594a660db2506749bca9306a764fab916183083deba"
+    },
+    {
+      "Path": "artifacts/candidate-corpus-discovery-tests.log",
+      "Sha256": "512a8b342e25fbf29c3968f710ca3045e7e5f0acd62da419a52a15ba2f7a0897"
+    },
+    {
+      "Path": "artifacts/test-results/candidate-corpus-affected.trx",
+      "Sha256": "df0bad20857f97824c263783589613d3e5c94bbcd35788e8c6226e4299091cd0"
+    },
+    {
+      "Path": "artifacts/candidate-corpus-affected-tests.log",
+      "Sha256": "2bf71f218bfc4a798b506574de236225ea9493b7aefc8014ad209d878c198dfd"
+    },
+    {
+      "Path": "artifacts/test-results/candidate-corpus-final.trx",
+      "Sha256": "33c490e7cf4ed5019d062ae475abece7f8d5aae7a4c20bf37d3864b2da448130"
+    },
+    {
+      "Path": "artifacts/candidate-corpus-final-tests.log",
+      "Sha256": "c983061d87aed4e3b8136d03151d868fc19a73c5e1201868a182cae8f954b0c6"
+    },
+    {
+      "Path": "artifacts/candidate-corpus-build.log",
+      "Sha256": "004485fe69b7273861a516902c7162ce36782c467c68dd2ab2c8259684378cf4"
+    },
+    {
+      "Path": "artifacts/test-results/candidate-corpus-unset.trx",
+      "Sha256": "b88888d33f017dd6df6b04bc6c86044221c8b9b6dacb853f0cce823da26a8596"
+    },
+    {
+      "Path": "artifacts/candidate-corpus-unset.log",
+      "Sha256": "c40739ea145c0e1fd4958073203ae10772a3a947e6d628c3f26cb5d8c442b068"
+    },
+    {
+      "Path": "artifacts/test-results/candidate-corpus-invalid-root.trx",
+      "Sha256": "07d94629257f6e558d0913220f800849adaedea77632f1ea68946f81a5ad0c81"
+    },
+    {
+      "Path": "artifacts/candidate-corpus-invalid-root.log",
+      "Sha256": "ea0424fc6560c67fef5f9fa7f125a52045208a11f18bfe05ab02ce7c4f302357"
+    },
+    {
+      "Path": "artifacts/conformance-candidate-corpus.json",
+      "Sha256": "0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb"
+    },
+    {
+      "Path": "artifacts/parser-audit-candidate-corpus.json",
+      "Sha256": "acadaeb40193f113a8cd430c4356d4d6847321dc3d8e206aea44162dcee7df1a"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261102T233914087Z-f64a323c4fdf4f639ecb417a801f7af1.json",
+      "Sha256": "11574f1ee0c0bf611a97ef2043a0467d9a35f2500b479c63ca925711c5cfbfb9"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261102T234545938Z-740eefbad50042aa9cc55ea5b059ff7d.json",
+      "Sha256": "759e99932c680106cc0bab89ced0cdb82392eac5423b542c3a4cc748fa50a461"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261102T234548584Z-d99daabf44444e959678be5541ad6d4b.json",
+      "Sha256": "759e99932c680106cc0bab89ced0cdb82392eac5423b542c3a4cc748fa50a461"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261102T234548277Z-2ba314df2df64ad0bcb9dc5979e10469.json",
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    }
+  ],
+  "Limitations": [
+    "E13/unresolved entity references, full PE/unread-PE/standalone semantics remain incomplete. No silent empty replacement or policy relaxation.",
+    "867 catalog-excluded cases and11 actual external-policy cases perbuffer are not passes; no unrestricted external/validating/XML1.1/namespace-disabled profile.",
+    "No canonical OUTPUT/OUTPUT3 or diagnostic-reason certification, event-trace equality across buffers, fuzz/performance/AOT/full public API/DOM/converter adoption.",
+    "Writer/helper/contract/generator Fifth Edition and production factories unchanged; all remaining project work stays open."
+  ]
+}

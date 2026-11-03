@@ -1,13 +1,22 @@
 using System.Text.Json;
 using XmlParserAudit;
 
-if (args.Length is < 3 or > 4 || (args.Length == 4 && args[3] != "--fetch"))
+bool inventoryMode = args.Length > 0 && args[0] == "--api-inventory";
+if (inventoryMode ? args.Length != 3 : args.Length is < 3 or > 4 || (args.Length == 4 && args[3] != "--fetch"))
 {
     Console.Error.WriteLine("Usage: XmlParserAudit <source-directory> <net10-reference-directory> <report.json> [--fetch]");
+    Console.Error.WriteLine("   or: XmlParserAudit --api-inventory <net10-reference-directory> <fresh-report.json>");
     return 2;
 }
 try
 {
+    if (inventoryMode)
+    {
+        var inventory = ApiInventory.Write(args[1], args[2]);
+        Console.WriteLine(JsonSerializer.Serialize(new { inventory.Surface.AssemblyIdentity, ApiCount = inventory.Surface.Entries.Length, ForwardedTypeCount = inventory.Surface.ForwardedTypes.Length }));
+        Console.WriteLine($"Report: {Path.GetFullPath(args[2])}");
+        return 0;
+    }
     string reportPath = Path.GetFullPath(args[2]);
     foreach (string input in args.Take(2))
         if (Auditor.IsWithin(input, reportPath))
@@ -20,7 +29,7 @@ try
     Console.WriteLine($"Report: {reportPath}");
     return report.EmitSuccess && report.WarningCount == 0 ? 0 : 1;
 }
-catch (Exception error) when (error is IOException or ArgumentException or JsonException or HttpRequestException or BadImageFormatException or OperationCanceledException)
+catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException or HttpRequestException or BadImageFormatException or OperationCanceledException)
 {
     Console.Error.WriteLine(error.Message);
     return 2;

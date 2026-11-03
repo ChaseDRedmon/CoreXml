@@ -1,0 +1,852 @@
+{
+  "BaselineCommit": "5d590e8540b7a0c6a503020f2eb60566593f953e",
+  "Delivery": "Local uncommitted/unpushed goal-loop9/10 milestone21, bounded issue#7 standalone raw-EntityValue declaration-origin WFC slice. Overall goal incomplete; no GitHub mutation or issue closure. E13 and expansion-time standalone enforcement remain open.",
+  "IssueObservation": {
+    "Number": 7,
+    "Title": "Blocker: native System.Xml does not establish XML 1.0 Fifth Edition conformance",
+    "ReadOnlyStateObserved": "OPEN",
+    "ReadOnlyCommand": "gh issue view 7 --repo ChaseDRedmon/System.Text.Xml --json number,title,state",
+    "Limit": "Coordinator-observed read, no mutation."
+  },
+  "PreviousLocalCheckpoint": {
+    "Path": "artifacts/unresolved-reference-source-checkpoint.zip",
+    "Sha256": "4017f8d6cef9d6914c0a36404857bce3a5abd560296f251cc3633fb0639aa6ec",
+    "Entries": 63,
+    "SelectedSources": 62,
+    "AllArchivedBytesMatchedBeforeM21Edits": true,
+    "CurrentlyUnchangedSelectedSources": 59,
+    "ChangedSelectedSources": [
+      "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs"
+    ],
+    "Meaning": "Original archive untouched. Two behavior C# inputs and source-inventoried provenance documentation change;59 other selected inputs unchanged."
+  },
+  "PreEditBaseline": {
+    "Path": "artifacts/standalone-entityvalue-baseline.zip",
+    "Sha256": "c3ea0470c9f34b88356d20421c413b53f3be150b4544493126bbed79fee08024",
+    "Entries": 2,
+    "Meaning": "Actual two C# behavior inputs saved before edits; both equal M20 originals. Provenance original remains in M20. Not whole-repository preservation."
+  },
+  "CurrentSourceCheckpoint": "artifacts/standalone-entityvalue-source-checkpoint.zip",
+  "CheckpointState": "Reviewed functional gates passed after a fixture correction; final integrated source/test/security/concurrency/evidence/claims review clear. CurrentSourceCheckpoint is the selected-input archive recorded separately; archival checks do not renew runtime verification or source approval.",
+  "SDK": "10.0.300",
+  "Runtime": "10.0.8",
+  "SourceFiles": [
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+      "Sha256": "668e8fa6c33532351fd38033c60bc1132ab4d558540454d70c367f34fc62ac25"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/ParserInput.cs",
+      "Sha256": "14637057d4c7b21bd721fdcfb803166804dd0a6f6a84d6c44114332f09bd45f6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "Sha256": "2132e595564794fd538564c3a9b8076740a2549a9bf6fb1184dfcbbd0ee7acaf"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+      "Sha256": "c06b551dfd07831c6c9f8b2698010d097e0c8fd067d20b7e45c439ba02a8e4ca"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+      "Sha256": "6e67deba5d36acb8e50e60c851988d08b16da61234726411284ec6a6c03c1452"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+      "Sha256": "3bc4cf6eded1a1782068f6d25760fedcb70152cee921fac48305eecb7003f27d"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+      "Sha256": "52130e5fb79716052d3c18284a8a7d5b20252265701397bb49dee8d0e103113e"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DtdModel.cs",
+      "Sha256": "b2ecd730d5a5fe9c9536900211c2e44b4a037bb5cf1efb3de6f426ae07c56eb2"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+      "Sha256": "0bdb4a1fbb218634223e58feb059c89b082af05d1a8fb1094c8763f112303ba3"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+      "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "d5ee4e95391eb0747a8cd96e3080e91ee6da16a02677feb2e1963a91e2634053"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateReaderTests.cs",
+      "Sha256": "6c8de09ba70cde07c81cfe634956b9a1832613ca95e822e6e8eb7a9a311e5946"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdModelTests.cs",
+      "Sha256": "28d83b43adc3c0a4b8ded7a4b8091c713e57f68833f173a39b17680aaf43615d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdDeclarationTests.cs",
+      "Sha256": "4349eed9db79c218b711629e067f3c45cc9422f1d9b31943d29fc989358b5e25"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+      "Sha256": "1c8ccf5a044fe4e78a8e056edf4aef2901168beae9a25f667a71f0c2eb0d20da"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+      "Sha256": "67b3f5f528e13bb625f4b08161a419c143405df99ed24bde34b8d246d871656d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateDocumentTests.cs",
+      "Sha256": "32c42c021691cbfe1d84eebf478cdb36d97d3a8ca3aea45f5ce9f79dbaa7be7d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateXmlReaderNavigationTests.cs",
+      "Sha256": "e314fb84da5030d3c31efa6bad5613dac8107a716519404729d6434e1d191cb6"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlNameCharacters.cs",
+      "Sha256": "74419d6a709d55649bc983e4b325da432c7f23b84202f359512efa8f93e48f42"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameTests.cs",
+      "Sha256": "80e2c43d76c99bb07541bf5b4cdd61424d814b692a700cefeb99397e5d326f70"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs",
+      "Sha256": "689d5a439c684bfc40d710ea3faa7d6d9e9b7a1e182fc0eba7bbbb4c90fc6d9c"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+      "Sha256": "8c3fef5e96e0eefde6e253288a8cb7d7d9eed0888490922281f024b343e115ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamEncodingTests.cs",
+      "Sha256": "3afd5d8c4f95918f3fc675856152fe46b544b139fced7eb306d25cc350a876ce"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamInputTests.cs",
+      "Sha256": "2ea156b55ca339376d4cc6efec1792c006622e0d580f46a68934925a81442510"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+      "Sha256": "463f9ad4423595b69c6f2cb35afe7429031b0627440fe40f120119ac2ce7da65"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntityModelTests.cs",
+      "Sha256": "260dde97b84efb5377ba1352825e221707078bd08ded27b9396765c8666a11db"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdExternalEntitySecurityTests.cs",
+      "Sha256": "decf22373c737af990f2b2325a681479ab42735d95a4c22ae656eeb26a694393"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs",
+      "Sha256": "1eb1818e8d999372dbe04e6672587099b330fdf0e9cd99b76d4055bf9bf1819b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateSubsetGrammarTests.cs",
+      "Sha256": "520e4af524527146a76b5fa928d655b631fa754afe8f1cd0397a7d44d8b3a4a6"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdEntityValueReferenceTests.cs",
+      "Sha256": "310cda0c68118ceb661b5a8579c00d17824572ac60fe1f46c675ed4fe63c0a4b"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateValueChunkTests.cs",
+      "Sha256": "7f31c04bfac758bea4013fb82448427c491eaca9783ab66bcefa438abf004f0c"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateValueChunkSecurityTests.cs",
+      "Sha256": "f1c1b27212117431c2073bfd7325760a43e2de725376684c8a22f471f25a8dd2"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/CandidateNamespaceResolverTests.cs",
+      "Sha256": "7e8fd442136863a3d798db5b770920521ee7b8b8eb47db32b61280218aefc102"
+    },
+    {
+      "Path": "src/System.Text.Xml/DepthLimitedXmlReader.cs",
+      "Sha256": "a52ee7ca3c3b84005371672d6fad876439d7698bbd4b3eb6beb70efe85028af2"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Sha256": "66c293b40e399ebc36406d32da0247999eccd0858d5f18dc8271bbfdfde2c79f"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Sha256": "07ac78fbf0cb2d1a5c9a7f788b09f0009b15f759b5b9c422721a592cae363b10"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/PublicReaderNamespaceTests.cs",
+      "Sha256": "62d108990b2b3700910da8fff763f55b8c9c8993828f5720e395d440c4c59a97"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdPolicyMetadataTests.cs",
+      "Sha256": "4c1a3acc1d8e65990ff8aa64837dec708c644517dcaeb5ddebd8d35ce68478e5"
+    },
+    {
+      "Path": "tools/XmlParserAudit/Auditor.cs",
+      "Sha256": "119330bb0b1d85aebb9732b29b940ed0d5e1846018ccf8dc05e703d187ac4c8d"
+    },
+    {
+      "Path": "tools/XmlParserAudit/ApiInventory.cs",
+      "Sha256": "40ac7c8eb544f4a5b513fe2a1faace91b25ab15e1a570763facb9d75af610013"
+    },
+    {
+      "Path": "tools/XmlParserAudit/Program.cs",
+      "Sha256": "4545d7822c0c0cf9cee297e212c31bf0dc5c9b4d888a0b86e4b8bc5c0f24b0da"
+    },
+    {
+      "Path": "tools/XmlParserAudit/XmlParserAudit.csproj",
+      "Sha256": "3d1f11dd23993cc1826931f823a3340ed331c0fa0e2325c6d7f4475cf331ff53"
+    },
+    {
+      "Path": "tools/XmlParserAudit/reference-pins.json",
+      "Sha256": "e7a4b7570575a565dce197a9bc066b912d80ad3e47fbeb1463e3633677cd7c3f"
+    },
+    {
+      "Path": "tools/XmlParserAudit/source-pins.json",
+      "Sha256": "dd2aaad539c6027a1df82674f1c2b50341a9d35053ca5932403cf2722d5009ea"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ApiInventoryTests.cs",
+      "Sha256": "338039dad0716bffc16e02a2f3fbc00dff91bbafa919d03b74d45c8bc399cf27"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+      "Sha256": "096c926d1e11e173a363953f2f3a07341d2705a5d40fa7115e58433ea963ee84"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+      "Sha256": "e10d6ce9be8c888448bb21daf58f678db14ff57af8d8986e0f28d307b053eb6c"
+    },
+    {
+      "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+      "Sha256": "d318f8c32225afa6f495b64667ab1338520306caa2e7d98a6b534222eec48a24"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratedMetadataPropertyTests.cs",
+      "Sha256": "fd6d2f13240c746b3762975875091897fe54eade7c1c30b6139cf15d2367969d"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Sha256": "4b8579facdb2aeea0cbe8f1f3e0419d9215f5e5d3dfa91be63a82821c304dea8"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/Models.cs",
+      "Sha256": "710db934a05e81678b76406e43178e921d73dd01f9433e1b8e9ea665b4bef6d3"
+    },
+    {
+      "Path": "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
+      "Sha256": "62f4698ee4dfd8c0c452401f72e1d11a49da0628b41c0dd39c94d39761fda0cc"
+    },
+    {
+      "Path": "src/System.Text.Xml/System.Text.Xml.csproj",
+      "Sha256": "8c6583377b70539bc5520264d54161b94fb725cd555a7e5a6595bf439892fc8e"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+      "Sha256": "fd4ece002eeaf7c44282158c8d4e29c6d1066194993c1964377e3b0623221d5e"
+    },
+    {
+      "Path": "Directory.Build.props",
+      "Sha256": "08f40a1d4d1572765d62b084a101b80810ff4279dc980c309324224db3fb11de"
+    },
+    {
+      "Path": "global.json",
+      "Sha256": "11d846be81b07bbf45f443510fe1107add3a9a9afe08cf2b1f277a97ff4e5cff"
+    },
+    {
+      "Path": "benchmarks/System.Text.Xml.Benchmarks/Program.cs",
+      "Sha256": "f8e2e4ccb5fcb73ee05c20e4438ca4f0f9533a4d676d926048e4cb08c619fab1"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratedContextDefaultTests.cs",
+      "Sha256": "9bc944081dcae0f84b3983335c3f19f5cb023095a10f8a6b6396ec1aa992d9df"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ContextOptionsTests.cs",
+      "Sha256": "0c56e4bfd334cd098c0ccb435ecc0368e2cf9f6de5bf87447e858e66a5f6dbc0"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/RuntimeTests.cs",
+      "Sha256": "a30101900689adb3fd7f5e3235c961c21257d0100912551d785af26c28824579"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ContextSerializerOverloadsTests.cs",
+      "Sha256": "270fc65ea64d1dabd4c66b4c7114c1bfdde10c7f14d97dbcc65cfafd74c6c9b6"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdUnresolvedReferenceTests.cs",
+      "Sha256": "53e9ad23e53ddde7c914566c073f4b70f8ae411a35179dd91e5e2d5b50501214"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/DtdStandaloneEntityValueTests.cs",
+      "Sha256": "b3dc8d12e5216399c078a253932f4a10396c98bbd71bd95172ce7c411d841d4f"
+    }
+  ],
+  "Documentation": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Sha256": "7a2129b1dc26031bd317517a7adaa07bb7b3b3fb90b382abcfdb6fc70d214751"
+    },
+    {
+      "Path": "docs/PARSER-FEASIBILITY.md",
+      "Sha256": "51631450d05836140961e61436f55ff316fa2132a632fc0c6b950fb0e07fa8ce"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "05999d4ba82f6a3ecb05f68501d0c1a976e5a5193f44c2883188411f8994eb0d"
+    },
+    {
+      "Path": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "Sha256": "d5ee4e95391eb0747a8cd96e3080e91ee6da16a02677feb2e1963a91e2634053"
+    }
+  ],
+  "NormativeResearch": {
+    "Source": "/tmp/stx-xml10-spec.html",
+    "Sha256": "f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec",
+    "URL": "https://www.w3.org/TR/2008/REC-xml-20081126/",
+    "Sections": [
+      "2.9 internal-PE declarations are external markup declarations; standalone validity remains separate",
+      "4.1 WFC Entity Declared on raw Reference syntax via productions9/67/68",
+      "4.2 first entity declaration binds",
+      "4.4.7/4.5 bypass means unexpanded, not exempt from binding lookup"
+    ],
+    "Finding": "For standalone=yes, recognized raw non-predefined EntityValue references outside PE must not use a target declared in a PE, even if their owner is unused or ignored. Name/provenance lookup leaves replacement syntax unexpanded.",
+    "Correction": "Initial predefined-whitespace finding was withdrawn: ReadValueReference appends directly to StringBuilder and the attribute loop immediately continues; no rescanning occurs. Pinned native ScanLiteral calls VerifyEntityReference (it does perform lookup), but does not prove parity with this completed-model standalone check. No native differential execution."
+  },
+  "Implementation": {
+    "BehaviorFiles": [
+      "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs"
+    ],
+    "NewTests": "tests/System.Text.Xml.Tests/DtdStandaloneEntityValueTests.cs",
+    "ExistingTests": "All32 prior C# test files unchanged;28 previously inventoried source hashes match M20, four other tracked sources match HEAD and were unchanged before/through this milestone. No old expectation retired.",
+    "Policy": "ReadModel(bool stopAtEndBracket=false,bool standalone=false) passes operation-local standalone into both PublishModel exits; existing ReadAll() arity/default context unchanged. Candidate passes already-committed Standalone==true after existing XML declaration and Stream encoding validation. No mutable lexer policy property or duplicate commit.",
+    "Ledger": "Existing recognized EntityValue ledger adds occurrence IsInParameterEntity; raw token's source frame, not owner IsParameter. It retains ignored/unused owner references and source order. No additional ledger, target replacement scan, graph or rescan of CharRef output.",
+    "Check": "For each recognized token, look up final first-bound GENERAL dictionary. Missing target continues unchanged. Existing unparsed-target error first for same token; then standalone && !reference.IsInParameterEntity && non-predefined && target.Origin.IsExternalMarkupDeclaration rejects MalformedSubset at saved opening ampersand. Parsed external targets included without resource access. First offending recognized token wins; no global legacy unparsed-first pass.",
+    "StateAndSecurity": "Failure precedes model construction/reader Dtd assignment; saved-location Throw uses existing terminal cleanup. Publication neither reads nor charges nor expands target/owner. No callbacks or permission changes. Source buffering and already-read PE frames are charged normally; only no extra publication charge is claimed.",
+    "Limits": "Declaration-time-only known-binding slice. Missing raw targets/cycles/root-declared unused parsed externals stay deferred. Actual PE-frame occurrences and five predefined names exempt; CharRef output not rescanned. Expansion-time standalone checks in content/explicit attributes/defaults remain unimplemented pending relayed inclusion-context design. Not full WFC/standalone validity/declaration-order/native-parity or production adoption."
+  },
+  "InitialGate": {
+    "Trx": "artifacts/test-results/standalone-entityvalue-affected.trx",
+    "Log": "artifacts/standalone-entityvalue-affected-tests.log",
+    "ProcessExits": "artifacts/standalone-entityvalue-process-exits.json",
+    "Passed": 274,
+    "Failed": 24,
+    "Skipped": 0,
+    "ExitCode": 1,
+    "ExpectedExitCode": 0,
+    "Cause": "All24 matrix fixtures expected DOCTYPE immediately after XML declaration, but next Read returned the original intervening CRLF as a whitespace node. No semantic guard defect identified.",
+    "FailedSource": {
+      "Path": "artifacts/standalone-entityvalue-initial-source.zip",
+      "Sha256": "8946ff3f2a05d893b9a31e9056753e18af6c8d84fe8b61d9211d9f6357db1ace",
+      "Entries": 3
+    },
+    "Preservation": "Failed TRX/log/exit/source retained unchanged. Coordinator stopped runner after failure; no initial full/build run claimed."
+  },
+  "FixtureCorrection": {
+    "Change": "One positive Read/Whitespace/LF assertion added before the unchanged next-read rejection. XML, storage/type/binding/order/quotas, diagnostics, terminal assertions and behavior sources unchanged.",
+    "IndependentReview": "Read-only correction review clear before reruns; archived behavior files byte-identical, fixture differs by one added line.",
+    "Trx": "artifacts/test-results/standalone-entityvalue-fixture-fix.trx",
+    "Log": "artifacts/standalone-entityvalue-fixture-fix-tests.log",
+    "Passed": 24,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0
+  },
+  "AffectedGate": {
+    "Trx": "artifacts/test-results/standalone-entityvalue-reviewed-affected.trx",
+    "Log": "artifacts/standalone-entityvalue-reviewed-affected-tests.log",
+    "Filter": "FullyQualifiedName~DtdStandaloneEntityValueTests|FullyQualifiedName~DtdUnresolvedReferenceTests|FullyQualifiedName~DtdPolicyMetadataTests|FullyQualifiedName~DtdModelTests|FullyQualifiedName~DtdEntityValueReferenceTests",
+    "Passed": 298,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "NewFixtureCases": 52,
+    "PreviousCases": 246,
+    "InitialIdsRetained": 298
+  },
+  "Gate": {
+    "Trx": "artifacts/test-results/standalone-entityvalue-reviewed-final.trx",
+    "Log": "artifacts/standalone-entityvalue-reviewed-final-tests.log",
+    "Command": "dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-restore --logger trx;LogFileName=standalone-entityvalue-reviewed-final.trx --results-directory artifacts/test-results",
+    "Environment": {
+      "STX_XML5_CORPUS_ROOT": "<repository>/corpus/w3c-20130923/xmlconf"
+    },
+    "Passed": 1630,
+    "Failed": 0,
+    "Skipped": 0,
+    "ExitCode": 0,
+    "PreviousIdsRetained": 1578,
+    "Added": 52,
+    "Retired": 0,
+    "CandidateSideCases": 1306,
+    "Accounting": "TRX testId; all additions DtdStandaloneEntityValueTests.52=50 rows across10 theories+2 facts.144 matrix source/buffer trials are not additional xUnit cases. Earlier274/24 failure is retained, not a pass."
+  },
+  "SeparateReleaseBuild": {
+    "Log": "artifacts/standalone-entityvalue-reviewed-build.log",
+    "Command": "dotnet build System.Text.Xml.slnx -c Release --no-restore",
+    "ExitCode": 0,
+    "Warnings": 0,
+    "Errors": 0
+  },
+  "IDEObservation": {
+    "Artifact": "artifacts/standalone-entityvalue-ide-diagnostics.json",
+    "State": "No errors in three queried touched C# files after reviewed gate; info/hints remain. Not solution-wide IDE-clean or resolution of prior generated-member diagnostics."
+  },
+  "Coverage": {
+    "RejectionMatrix": "24 rows =3 storage kinds(internal/SYSTEM/PUBLIC) ×2 declaration orders ×2 general/parameter owners ×2 duplicate-owner states. Each TextReader/UTF8 Stream with actual source chunk limits and parser buffers1/7/64. Positive source-call counts and actual multi-byte returns for stream chunk>1; XML declaration then explicit whitespace node then fatal DTD publication. PE-only charging, saved BaseUri/UTF16 line/column/entityId0, committed standalone, null Dtd, stable budgets/terminal ownership.",
+    "Publication": "EOF/bracket exits with exact document/entity quotas and target PE already popped; bracket consumes its probe character but not tail. Legacy ReadAll() and unspecified context retained; single-use terminal reuse fails without source access.",
+    "BindingAndPasses": "Absent/no controls across target storage; forward root targets, deferred missing/cyclic/unused root external references; CharRef-produced ampersand not recognized, actual PE-frame raw reference exempt; separate PE/general namespaces, first bindings and all5 predefined exemptions with real legal PE-origin declarations/exact PE charges.",
+    "Failures": "Same-token unparsed precedence and first offending raw token left-to-right; document/entity quota, malformed syntax and original source EOF IOException before publication; Stream invalid/unsupported encoding before standalone commit; actual-use external denial still ExternalResource.",
+    "ReentryAndNativeLimits": "No new callback boundary. Direct swallowed-reentry injection at this new publication point not added; existing M20 case reran in focused/full suite. No native differential/parity, deterministic overlap/stress, performance or memory-bound proof."
+  },
+  "CandidateStreamDiscovery": {
+    "Report": "artifacts/candidate-stream-corpus-20261103T041747959Z-cbcd568ebbe3447a8699a986fabc7c98.json",
+    "CasesAccounted": 2585,
+    "Buffers": [
+      1,
+      7,
+      64
+    ],
+    "Rows": 7755,
+    "PerBuffer": {
+      "Pass": 1706,
+      "Mismatch": 1,
+      "PolicyNotPass": 11,
+      "CatalogSkipNotPass": 867,
+      "Unsupported": 0,
+      "HarnessError": 0,
+      "UnexpectedError": 0
+    },
+    "Totals": {
+      "pass": 5118,
+      "catalog-skip": 2601,
+      "policy/quota": 33,
+      "mismatch": 3
+    },
+    "MismatchIds": [
+      "rmt-e3e-13"
+    ],
+    "Meaning": "All7755 discovery rows, including diagnostic Reason, remain byte-identical M20. Same perbuffer1706 matches/1E13 mismatch/11 policy/867 skips; no new acceptance passes.",
+    "ByteIdenticalToM20": true
+  },
+  "NameEvidence": {
+    "StreamSubsetIds": 313,
+    "StreamSubsetAccepts": 939,
+    "DecodedProbeIds": 313,
+    "DecodedProbeAccepts": 939,
+    "DecodedReport": "artifacts/candidate-name-corpus-20261103T041747446Z-d51962f1efce42fa9a9ff0b8b70201fa.json",
+    "ByteIdenticalToM20": true
+  },
+  "ProductionCorpus": {
+    "Report": "artifacts/conformance-standalone-entityvalue.json",
+    "Log": "artifacts/conformance-standalone-entityvalue.log",
+    "Pass": 1398,
+    "Mismatch": 320,
+    "NotRun": 867,
+    "HarnessError": 0,
+    "ExitCode": 1,
+    "ByteIdenticalToM20": true
+  },
+  "UnchangedSeedAudit": {
+    "Report": "artifacts/parser-audit-standalone-entityvalue.json",
+    "Log": "artifacts/parser-audit-standalone-entityvalue.log",
+    "Errors": 736,
+    "Warnings": 12,
+    "Hidden": 9,
+    "ExitCode": 1,
+    "Meaning": "Unchanged four-file seed failure, not adapted reader build.",
+    "ByteIdenticalToM20": true
+  },
+  "APIInventoryReverification": {
+    "Report": "artifacts/json-api-inventory-standalone-entityvalue.json",
+    "Log": "artifacts/api-inventory-standalone-entityvalue.log",
+    "ExitCode": 0,
+    "Declarations": 1086,
+    "AllDeclarationsNotAssessed": true,
+    "Forwarders": 1,
+    "ByteIdenticalToPinnedEvidence": true,
+    "Sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee"
+  },
+  "ProcessExits": {
+    "InitialArtifact": "artifacts/standalone-entityvalue-process-exits.json",
+    "ReviewedArtifact": "artifacts/standalone-entityvalue-reviewed-process-exits.json",
+    "ToolArtifact": "artifacts/standalone-entityvalue-tool-exits.json",
+    "Limit": "Coordinator-observed exit recording, not independent historical process witnessing."
+  },
+  "IndependentReview": {
+    "Investigation": "False normalization finding rejected after actual shared-helper flow and existing tests traced; researcher withdrew it. Current-frame expansion guard not approved: general-in-PE inclusion context not normatively settled. No source based on either suggestion.",
+    "Design": "Revised declaration-time-only design approved after direct production9/67/68 and XML4.1/4.4.7/4.5/first-binding review. Bypass preserves syntax unexpanded but allows lookup. Native performs lookup, not this completed-model provenance proof. No current-frame inference for expanding contexts.",
+    "FunctionalSource": "Read-only two-input baseline comparison clear before test writing: operation-local flag through both exits, raw occurrence versus owner kind, first general binding, predefined exemptions, unparsed same-token priority, no expansion/I/O/charging or production changes.",
+    "Acceptance": "Read-only52-case fixture/source/security review clear before execution. It did not catch whitespace navigation flaw; first run failed24. Correction independently reconciled against failed-source archive and cleared before24/298/1630 reruns and separate build; no behavior source change.",
+    "Final": "Clear: independent read-only integrated source/security/concurrency/test/TRX/log/evidence/claims reconciliation found no actionable issues;63 source+4 documentation+23 artifact hashes/47 links and32 prior test sources reconcile. Initial274/24, corrected24/298/1630 and separate0-warning/error build records reconcile; discovery/policy/skip and NotAssessed limitations retained. Stored-artifact reconciliation, not historical execution/environment/edit chronology/network or remote-effect witnessing. Subsequent archive review is narrow archival verification, not renewed source/runtime approval.",
+    "Limits": "Stored source/artifact reconciliation, not independent witnessing of process exits, edit chronology, network or absence of remote effects."
+  },
+  "PostGateDocumentationOnly": {
+    "Meaning": "Documentation/hash/link/CRC/byte recording does not renew runtime verification or source approval. PROVENANCE is both a selected input and documentation record; labels are not disjoint.",
+    "LocalLinks": [
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "evidence/json-api-inventory-net10.json",
+        "Target": "docs/evidence/json-api-inventory-net10.json"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "RESEARCH.md",
+        "Target": "docs/RESEARCH.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/FEATURES.md",
+        "Link": "PARSER-FEASIBILITY.md",
+        "Target": "docs/PARSER-FEASIBILITY.md"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/standalone-entityvalue-summary.json",
+        "Target": "docs/evidence/standalone-entityvalue-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/unresolved-reference-summary.json",
+        "Target": "docs/evidence/unresolved-reference-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/dtd-policy-metadata-summary.json",
+        "Target": "docs/evidence/dtd-policy-metadata-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/reader-namespace-bridge-summary.json",
+        "Target": "docs/evidence/reader-namespace-bridge-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/candidate-namespace-resolver-summary.json",
+        "Target": "docs/evidence/candidate-namespace-resolver-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/candidate-value-chunks-summary.json",
+        "Target": "docs/evidence/candidate-value-chunks-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/entity-value-references-summary.json",
+        "Target": "docs/evidence/entity-value-references-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/candidate-corpus-summary.json",
+        "Target": "docs/evidence/candidate-corpus-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/dtd-external-summary.json",
+        "Target": "docs/evidence/dtd-external-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/candidate-stream-summary.json",
+        "Target": "docs/evidence/candidate-stream-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/candidate-names-summary.json",
+        "Target": "docs/evidence/candidate-names-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/candidate-document-summary.json",
+        "Target": "docs/evidence/candidate-document-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/dtd-declarations-summary.json",
+        "Target": "docs/evidence/dtd-declarations-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/dtd-model-summary.json",
+        "Target": "docs/evidence/dtd-model-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "../experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "Target": "experiments/System.Text.Xml.Reader/PROVENANCE.md"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/dtd-references-summary.json",
+        "Target": "docs/evidence/dtd-references-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "../experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "Target": "experiments/System.Text.Xml.Reader/PROVENANCE.md"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/controlled-reader-summary.json",
+        "Target": "docs/evidence/controlled-reader-summary.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "../tools/XmlParserAudit/source-pins.json",
+        "Target": "tools/XmlParserAudit/source-pins.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "../tools/XmlParserAudit/reference-pins.json",
+        "Target": "tools/XmlParserAudit/reference-pins.json"
+      },
+      {
+        "Document": "docs/PARSER-FEASIBILITY.md",
+        "Link": "evidence/parser-feasibility-summary.json",
+        "Target": "docs/evidence/parser-feasibility-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "PARSER-FEASIBILITY.md",
+        "Target": "docs/PARSER-FEASIBILITY.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/standalone-entityvalue-summary.json",
+        "Target": "docs/evidence/standalone-entityvalue-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "PARSER-FEASIBILITY.md",
+        "Target": "docs/PARSER-FEASIBILITY.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/unresolved-reference-summary.json",
+        "Target": "docs/evidence/unresolved-reference-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/context-overloads-summary.json",
+        "Target": "docs/evidence/context-overloads-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/context-options-summary.json",
+        "Target": "docs/evidence/context-options-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/generated-default-summary.json",
+        "Target": "docs/evidence/generated-default-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "NEXT-DESIGN-STAGE.md",
+        "Target": "docs/NEXT-DESIGN-STAGE.md"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/generated-metadata-summary.json",
+        "Target": "docs/evidence/generated-metadata-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/json-api-inventory-net10.json",
+        "Target": "docs/evidence/json-api-inventory-net10.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/api-inventory-summary.json",
+        "Target": "docs/evidence/api-inventory-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/dtd-policy-metadata-summary.json",
+        "Target": "docs/evidence/dtd-policy-metadata-summary.json"
+      },
+      {
+        "Document": "docs/VERIFICATION.md",
+        "Link": "evidence/reader-namespace-bridge-summary.json",
+        "Target": "docs/evidence/reader-namespace-bridge-summary.json"
+      },
+      {
+        "Document": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "Link": "../../docs/evidence/unresolved-reference-summary.json",
+        "Target": "docs/evidence/unresolved-reference-summary.json"
+      },
+      {
+        "Document": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "Link": "../../docs/VERIFICATION.md",
+        "Target": "docs/VERIFICATION.md"
+      },
+      {
+        "Document": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "Link": "../../docs/evidence/standalone-entityvalue-summary.json",
+        "Target": "docs/evidence/standalone-entityvalue-summary.json"
+      },
+      {
+        "Document": "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "Link": "../../docs/VERIFICATION.md",
+        "Target": "docs/VERIFICATION.md"
+      }
+    ]
+  },
+  "Isolation": {
+    "M20SelectedInputsUnchanged": 59,
+    "M20SelectedInputsChanged": [
+      "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+      "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+      "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs"
+    ],
+    "NewSelectedInputs": [
+      "tests/System.Text.Xml.Tests/DtdStandaloneEntityValueTests.cs"
+    ],
+    "All32PriorCSharpTestFilesUnchanged": true,
+    "AdditionalPriorTestSourcesNotInInventory": [
+      "tests/System.Text.Xml.Tests/ConformanceTests.cs",
+      "tests/System.Text.Xml.Tests/ReaderConformanceTests.cs",
+      "tests/System.Text.Xml.Tests/CatalogOverlayTests.cs",
+      "tests/System.Text.Xml.Tests/ParserAuditTests.cs"
+    ],
+    "NewDependenciesOrProjects": 0,
+    "ProductionGeneratorToolsProjectsAndPinsUnchangedInM21": true,
+    "NoCommitPushGitHubMutationClosureDeploymentHostedExecutionOrSpending": true
+  },
+  "ArtifactHashes": [
+    {
+      "Path": "artifacts/test-results/standalone-entityvalue-affected.trx",
+      "Sha256": "e34eeb0c105328675f5698dd03ec6ee3171ecef36d07cbdee4a77fcbaddff5e6"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-affected-tests.log",
+      "Sha256": "b27cc256819c51764f89fe0d7969725e3cf38cd7e01e672a173add7e1e29ea70"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-process-exits.json",
+      "Sha256": "aba442da56ae395650f184042b4755eac0af6be296cabfdaf4931fecc62bed9d"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-initial-source.zip",
+      "Sha256": "8946ff3f2a05d893b9a31e9056753e18af6c8d84fe8b61d9211d9f6357db1ace"
+    },
+    {
+      "Path": "artifacts/test-results/standalone-entityvalue-fixture-fix.trx",
+      "Sha256": "cb5f6d0c2d248edb986879531cd30bd3a6a3d2d1038287c7db3ff70b85e4aafe"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-fixture-fix-tests.log",
+      "Sha256": "44410875e25abd9b150206264d80acca5a67aa2eef0ce82204412ef1350bf338"
+    },
+    {
+      "Path": "artifacts/test-results/standalone-entityvalue-reviewed-affected.trx",
+      "Sha256": "3fbd0b7a4f8ccdb1e1c19d47bbe746d08727f1d13cbb1c401bb21288ded2b480"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-reviewed-affected-tests.log",
+      "Sha256": "afc63013a74ccbbd0d2cfae2b7a966e859118df5e57032869ef170c7e60f91ea"
+    },
+    {
+      "Path": "artifacts/test-results/standalone-entityvalue-reviewed-final.trx",
+      "Sha256": "8ffa9a485c6c5d7d4315b0e321b8bec1af01bf0f0bd6ed8addf3beaa937c80ae"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-reviewed-final-tests.log",
+      "Sha256": "a90a8df991ce1f0f2e7528e0a54e135d07dba6c0fb1b885f64e5a885f333169d"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-reviewed-build.log",
+      "Sha256": "4837db4a73a89529720cee3358dd1af3253b03f11a216314f54b2ff74220a511"
+    },
+    {
+      "Path": "artifacts/conformance-standalone-entityvalue.json",
+      "Sha256": "0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb"
+    },
+    {
+      "Path": "artifacts/conformance-standalone-entityvalue.log",
+      "Sha256": "2be4f53ff109fb2522973450e6d873321442135ac358e51dca925d0221c64e3d"
+    },
+    {
+      "Path": "artifacts/parser-audit-standalone-entityvalue.json",
+      "Sha256": "acadaeb40193f113a8cd430c4356d4d6847321dc3d8e206aea44162dcee7df1a"
+    },
+    {
+      "Path": "artifacts/parser-audit-standalone-entityvalue.log",
+      "Sha256": "60755efd29cd69c53d5c954d355a1e976e95f81b9138fbd95c14f996784fb2e3"
+    },
+    {
+      "Path": "artifacts/json-api-inventory-standalone-entityvalue.json",
+      "Sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee"
+    },
+    {
+      "Path": "artifacts/api-inventory-standalone-entityvalue.log",
+      "Sha256": "71f62c25849e924ceb790a26718ccb7657939622535b39a40e1a86b35ffcb7e8"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-reviewed-process-exits.json",
+      "Sha256": "30d90daee15d5a30c3d9f3860e855787256ed04d691cff4774094591e00796a7"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-tool-exits.json",
+      "Sha256": "484eeb2979ffe2bb4055ae1d74de503bbc39bca79938c8cb451142865f165193"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-baseline.zip",
+      "Sha256": "c3ea0470c9f34b88356d20421c413b53f3be150b4544493126bbed79fee08024"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T041747959Z-cbcd568ebbe3447a8699a986fabc7c98.json",
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T041747446Z-d51962f1efce42fa9a9ff0b8b70201fa.json",
+      "Sha256": "d867f519219e1316e3a47b84eb85ae7a36320d5ed841f1df2933f9b408d80afe"
+    },
+    {
+      "Path": "artifacts/standalone-entityvalue-ide-diagnostics.json",
+      "Sha256": "b2a83b9708f3da165dd04c7e847d48ddd85046db0d8349754cbcdeea4cd41abe"
+    }
+  ],
+  "Limitations": [
+    "Narrow raw-EntityValue known-binding WFC enforcement only; missing raw targets and expanding-reference standalone enforcement remain incomplete. No full §4.1/§2.9/declaration-order/visibility classifier.",
+    "E13 unresolved content AND attribute/default representation, unread-PE policy, normalization/name/writer/helper/DOM/API breadth, hosting/tokens/performance/NativeAOT/adoption and overall goal stay open. Production still native System.Xml; candidate internal/nonpackable/test-only.",
+    "No native behavioral differential or parity proof. The rejected expansion-time guard cannot be justified solely from current-frame PE status; later inclusion provenance design needs independent review.",
+    "All1086 API inventory declarations remain NotAssessed; generation settings/modes/typed-metadata serialization/packaging and advanced contracts remain incomplete.",
+    "No new optional unset/bad-root probes, canonical/diagnostic corpus certification, fuzz, unrestricted conformance, benchmarks, trim/AOT or hosted execution. Accounting/policy/skip outcomes are not passes.",
+    "Selected-input archives are not whole-repository snapshots; hashes assume trusted stable local files, not authentication or symlink/race-proof isolation. Existing reference-ledger memory remains proportional to charged recognized syntax, not fixed total memory."
+  ]
+}
