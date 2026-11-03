@@ -3,6 +3,53 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 55: public definition query (#6, A4-O34/O041)
+
+- Parent is local `5b46acd9fb6843d5157f9e511273af26e2d44f6b`; prior local checkpoints remain
+  unpushed. Independent design review admitted only public non-generic GetTypeInfo(Type), preserving
+  A7-T's immutable definitions and Type-only resolver. Generic/Try APIs and owner/chain migration are held.
+- Two production files: a guarded, conservatively annotated wrapper over the unchanged renamed Core;
+  exactly two serializer callsite substitutions; shared root validator private-to-internal only. Reversing
+  those edits reproduces parent source bytes. Null and six root predicates reject before freezing; normal
+  queries freeze and share serializer success/fault caching. No new cache, fallback, metadata owner or
+  converter-strategy/preflight approval. Selected resolver/discovery code may have arbitrary user effects.
+- Actual independent production/security/concurrency review was clear. The worker fixture was archived
+  unexecuted; coordinator corrected private-model reflection, converter-bypass expectations, typed/base
+  overload misuse, generated-symbol dependencies, disconnected counters and weak value/security proofs.
+  Actual full fixture review was clear, but fresh diagnostics found xUnit2013. Execution stopped; the
+  same input uses Assert.Single, narrow review was clear, and all three selected file diagnostics then
+  had zero errors/warnings. Static review is not compiler or behavior proof.
+- Actual first runtime gates: **2 Python checks**, **1,012 focused tests**, and **2,748 full unfiltered,
+  corpus-opt-in tests** passed, zero failed/skipped. All 2,699 parent IDs and 56 C# test-source bytes remain;
+  49 cases were added in one file: 22 Facts plus 27 rows across 6 Theories, now 57 C# files. The function-
+  pointer guard is exercised by a real unsafe external Type, not a fake Type or unsafe test-project change.
+- Separate Release solution build: **zero warnings/errors**. First external compiler epoch stopped after
+  two compilations: legacy success and intended parent query rejection with actual CS1501/CS1744 rather
+  than the assumed CS1061/CS0122. Original consumer/helper/logs are archived. No runtime/package/benchmark
+  success is credited to that failed epoch. The pinned IntrospectionExtensions.GetTypeInfo(Type) declaration
+  was inspected. Only helper expectations changed, now requiring both observed IDs by membership; this
+  is not an exact-multiset assertion. Independent narrow review and fresh helper diagnostics were clear.
+- Corrected complete external gate: **six compilations, four successes and two intentional negatives**
+  (parent CS1501 plus CS1744; current CS8625). **Eight runtime processes total** comprise six behavior runs
+  and two selected Options API extractions, not xUnit cases. Real 11/17 assignments, delegate identity,
+  factory once, lifecycle order/values, cache/context/copy isolation and borrowed streams pass. All 35
+  selected old API rows remain with one new method. The same parent-compiled legacy and extension PEs
+  run on both libraries; recompiling the extension consumer binds the new instance method. Explicit static
+  extension invocation remains a migration. No blanket source/ABI/host/TFM/trim/AOT approval follows.
+- Existing nine-command local package profile passed again with fresh feed/cache and an external consumer,
+  retaining two expected negative builds and DLL equality to the selected tested Release bytes. The new
+  query consumer uses built Core separately; this is not a new combined package-query scenario. Runtime,
+  production/test C# and consumer inputs stayed unchanged for the helper-only correction; earlier focused/
+  full/build gates are not claimed as reruns. Benchmark verify-only succeeded with `Trials=[]`, no timing.
+- Candidate/DTD count remains 1,440. Fresh name/Stream corpus bytes match checkpoint 54, including E13;
+  candidate isolation, unsupported standalone/PE profile, native production conformance gaps, all 1,086
+  NotAssessed declarations and A9–A25 owner/host holds remain. Late A25-K and its index were read in
+  full: native documentation-comment generation is not XML payload generation or query/owner approval;
+  linked H/P/G/E/D cohorts were not newly reviewed here. No push, closure, workflow dispatch,
+  package publication, deployment or spending. See the [selected summary](evidence/metadata-query-summary.json).
+  Hashes/CRC/archives establish selected stored-byte consistency under trusted filesystem assumptions,
+  not authentication, chronology, independent execution witnessing or full-repository attestation.
+
 ## Checkpoint 54: mutable configuration copies (#6, A4-O03)
 
 - Parent is local `7a8be9ae324d9d8a01a888e7b3136f2d112807a7`; its checkpoint 53 commit remains

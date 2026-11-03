@@ -1,0 +1,1048 @@
+{
+  "Checkpoint": 55,
+  "Parent": "5b46acd9fb6843d5157f9e511273af26e2d44f6b",
+  "Scope": "Issue #6 A4-O34/O041 non-generic public definition query under the separately reviewed compatible immutable A7-T Type-only resolver policy. No generic/Try API or owner migration.",
+  "Environment": {
+    "Sdk": "10.0.300",
+    "Runtime": "10.0.8",
+    "Platform": "Linux x64"
+  },
+  "Production": {
+    "Files": 2,
+    "AddedLines": 16,
+    "RemovedLines": 4,
+    "Policy": "Public required non-null Type -> non-null immutable XmlTypeInfo; null and unchanged six root predicates before freeze; conservative RUC/RDC; unchanged old Core and two internal callsite substitutions preserve nested timing and one shared cache.",
+    "ParentSourceReconstruction": true,
+    "Effects": "No model-operation delegate dispatch by lookup engine; selected resolver/modifier/discovery code can itself execute arbitrary user effects. No binding/converter/strategy/preflight approval."
+  },
+  "Gates": {
+    "PythonPassed": 2,
+    "FocusedPassed": 1012,
+    "FullPassed": 2748,
+    "Failed": 0,
+    "Skipped": 0,
+    "UnfilteredCorpusOptIn": true,
+    "BuildWarnings": 0,
+    "BuildErrors": 0,
+    "Benchmark": "verify-only exit0 / Trials=[]; no new timing"
+  },
+  "Tests": {
+    "Retained": 2699,
+    "Added": 49,
+    "Retired": 0,
+    "Facts": 22,
+    "Theories": 6,
+    "TheoryRows": 27,
+    "ParentCSharpSourcesByteUnchanged": 56,
+    "CurrentCSharpSources": 57,
+    "CandidateDtd": 1440,
+    "FunctionPointer": "Actual unsafe external typeof(delegate*<void>), not fake Type or test-project unsafe change."
+  },
+  "External": {
+    "CorrectedCompileRows": 6,
+    "CompileSuccesses": 4,
+    "IntentionalNegatives": [
+      {
+        "Command": "compile-QueryParent",
+        "ExitCode": 1,
+        "ActualDiagnosticIds": [
+          "CS1501",
+          "CS1744"
+        ]
+      },
+      {
+        "Command": "compile-NullabilityNegative",
+        "ExitCode": 1,
+        "ActualDiagnosticIds": [
+          "CS8625"
+        ]
+      }
+    ],
+    "DiagnosticCheck": "Every expected ID membership, not exact multiset.",
+    "RuntimeProcessesTotal": 8,
+    "BehaviorProcesses": 6,
+    "SelectedApiExtractions": 2,
+    "OldSelectedOptionsApiRows": 35,
+    "NewSelectedOptionsApiRows": 36,
+    "PinnedReferenceDlls": 167,
+    "Compatibility": "Same parent-compiled legacy and extension consumer PEs execute old/new libraries. Current-recompiled extension source binds new instance method; explicit static extension invocation remains available. Not universal source compatibility or full assembly ABI.",
+    "Result": "artifacts/loop3-20261103T211628Z/compiler-corrected/result.json"
+  },
+  "FailedCompilerEpoch": {
+    "Commands": 2,
+    "Completed": "LegacyParent success; intended QueryParent rejection; no external runtime, remaining four compilations, package or benchmark in failed epoch.",
+    "WrongExpected": [
+      "CS1061",
+      "CS0122"
+    ],
+    "Actual": [
+      "CS1501",
+      "CS1744"
+    ],
+    "Fix": "Only helper expectations changed, all observed IDs now required. Original consumer and negative probes retained; actual pinned IntrospectionExtensions declaration inspected.",
+    "VerificationCadence": "Focused/full/build preceded helper-only correction and are not claimed rerun; corrected external/package/benchmark ran afterward."
+  },
+  "Packages": {
+    "Commands": 9,
+    "ExpectedNegativeBuilds": 2,
+    "WorkDirectory": "/tmp/stx-package-consumer-9vqutz1m",
+    "Packages": [
+      {
+        "Id": "System.Text.Xml",
+        "Sha256": "c86954e9d2796faa0dd3ad6bb1afb9d9aa3909ba89e6ea2379222742d2287eff"
+      },
+      {
+        "Id": "System.Text.Xml.SourceGeneration",
+        "Sha256": "10d19d73bb632a510bcf1cfb499b078f43055bf1d45c9dbc1e8ac4e0280bfabd"
+      }
+    ],
+    "PayloadsEqualSelectedTestedBuild": true,
+    "Scope": "Existing local package profile rerun; new query consumer separately uses built Core, not a combined package-query/host matrix approval."
+  },
+  "Reviews": {
+    "Design": "Actual DESIGN CLEAR, bounded non-generic query only, not implementation/ABI approval.",
+    "Production": "Actual CLEAR after tracing source/cache/context/serializer/security/concurrency; archive-check assumption corrected during review.",
+    "Fixture": "Actual full fixture CLEAR after coordinator corrections; static review missed fresh xUnit2013, STOP before.NET honored; assertion correction narrowly re-reviewed CLEAR and fresh three-file diagnostics0errors/warnings.",
+    "CompilerFix": "Actual narrow CLEAR verifies only two helper edits and retained original consumers/diagnostics.",
+    "Limits": "Independent source/stored-evidence consistency, not independently witnessed execution/authentication/chronology."
+  },
+  "PreservedMisses": [
+    "Original unexecuted worker fixture and coordinator findings retained. Worker case-count wording corrected from 40 theory rows to original40cases; only actual final49cases credited.",
+    "First targeted test edit failed exact-text matching, no changes; corrected batch succeeded.",
+    "Fresh xUnit2013 after static fixture CLEAR, exact original assertion retained.",
+    "First external compiler epoch rejected wrong expected IDs; no manufactured consumer changes.",
+    "One codemode documentation script failed parsing before any tool call, then corrected.",
+    "Coordinator diagnostic-display regex was overescaped and printed empty diagnostic lists; actual compiler result stdout and corrected extraction are authoritative."
+  ],
+  "Corpus": [
+    {
+      "current": "artifacts/candidate-name-corpus-20261103T213716136Z-f227dd3efd934ba18ae6b8d69ebddca7.json",
+      "parent": "artifacts/candidate-name-corpus-20261103T210517865Z-75bd219498ee444c8cd177772b554398.json",
+      "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+      "byte_equal": true
+    },
+    {
+      "current": "artifacts/candidate-stream-corpus-20261103T213716671Z-b9e9906573654599bf9e060ca903fc61.json",
+      "parent": "artifacts/candidate-stream-corpus-20261103T210518410Z-29b7c4fcacf54c3b885f60f8748aedd8.json",
+      "sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a",
+      "byte_equal": true
+    }
+  ],
+  "Remaining": [
+    "Generic/Try/GetConverter APIs, mutable chains and owner-bound metadata migration separately gated.",
+    "Presets, construction, true async, token/DOM/schema/host, direct handlers and controlled performance remain open.",
+    "All 1,086 baseline API declarations remain NotAssessed; candidate isolation, E13, unsupported standalone/PE and native production conformance gaps preserved.",
+    "Broader compiler/IDE/TFM/package distribution/release metadata/trim/NativeAOT acceptance remains open."
+  ],
+  "EvidenceLimits": [
+    "Selected stored-byte consistency under trusted stable-filesystem assumptions; not authentication, chronology, independent execution witness or full-repository attestation.",
+    "Endpoint comparisons not atomic CAS; parallel loops not forced contention or arbitrary collaborator safety.",
+    "No push, closure, workflow dispatch, package publication, deployment or spending."
+  ],
+  "SourceInputs": [
+    {
+      "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "Sha256": "43129fc4a84666d77e223e7f03395166fcb829404decf1b96ae6b8c309f1d92f"
+    },
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Sha256": "39f7dabcc2b9b75413336ee0763b38df7a6aa0407dc7660e8889e3dee8958062"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/MetadataQueryTests.cs",
+      "Sha256": "f6274ab912b35641232315640b6fc12568193672e2f50f5f353b0fd9a4f6d96a"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "README.md",
+      "Sha256": "7d81108cd6e8f7f66c33bf3d052704308b542e3ddd41582630ffc59872ec29af"
+    },
+    {
+      "Path": "docs/FEATURES.md",
+      "Sha256": "9da73e789ca5c7e374182eb752f56bfd157f89e9aa8ece40d1d60be1c14070b3"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Sha256": "acc8ada669d8abe6549c2b771ddb8c65e24bb7c37513c263b3992eb9ac5aee1d"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Sha256": "02535a81948d0cc5cd4b2ba4c775729d28c53d4eadbe4e3461612628be5089fe"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T213716136Z-f227dd3efd934ba18ae6b8d69ebddca7.json",
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T213716671Z-b9e9906573654599bf9e060ca903fc61.json",
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/ExtensionConsumer.cs",
+      "Sha256": "e017ac959ff34539db5c3a443b06f73cf939ef08175547da3ed1b3986b853123"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/LegacyConsumer.cs",
+      "Sha256": "2a937b6ec666229c974665c399d9884702744a1ef71c2b706958fb00514e5e2b"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/NullabilityNegative.cs",
+      "Sha256": "6ccb58428d1681ad587039abf459e43717c90e8a22c16d0992aac6537e6397cb"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/QueryConsumer.cs",
+      "Sha256": "8a51e954efaa6b5c8e20d4a7f79b0e28b08c9e0136c3ff8cec7695777620b246"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/baseline.json",
+      "Sha256": "bc96b5049bc1108e9f40508a9a18a7c13444c02cc098ae46f037113027c4a0c2"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/baseline.zip",
+      "Sha256": "cc7dd1904e6190e876a4ed89fcaab7e6fa8c7d7aa983cd81d0ae94670bb4a673"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/benchmark-attempt.json",
+      "Sha256": "1b49bd734e5941f28250dc8c8f4f919fa480172ab84cd9deea1242faddc0fa5e"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/benchmark-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/benchmark.log",
+      "Sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/build-attempt.json",
+      "Sha256": "3e590a1a7629e5f639b320d22ff084623272e5a73ea0052905c3c434c8464d42"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/build-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/build.log",
+      "Sha256": "e5cb9842811ef3650a51a26287e4387fae6c815dfcfecc9887a0083a9d26ed0c"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/comparison.json",
+      "Sha256": "5eef48b35721d9198fcb1be1874487263b7312b9a02b1584aa5f3330f5228a5c"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-check-attempt.json",
+      "Sha256": "de37426f1c499ed4753e8f4434afa69540f9305b96a72a2142ece9c0b350b980"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-check-exit.json",
+      "Sha256": "2618b95f1f6be6bfde8537756f85b83845d039001563135b9d59d817446733eb"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-check.log",
+      "Sha256": "64385801de5e409399371dc97f86d2f373ac5350906edff7dbd037139ff53c55"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-checks.py",
+      "Sha256": "7b6689dbcf72aa51e0a6eb1ec6087841bf02cdf3d0496da46c19c3ca36437c80"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-corrected/result.json",
+      "Sha256": "82c0424809c88742c6ab47d5af4ad68403d9d75dcad4d4768a0c28707474626f"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-failure.json",
+      "Sha256": "efc5d86bd62df2f3d6e5b6d5bc8a0a1243a35a44fb75cb75ff203afbf84fa995"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/compiler-fix-review.json",
+      "Sha256": "28f0ba58470713771bd8946e3a30db0b16f9cafbfa9de0a2797d520d262a1641"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-compiler-check-attempt.json",
+      "Sha256": "431858fae30a5e74bc959bd2fa7e9a519c2fe1911e1134876c5838e02c087a5c"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-compiler-check-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-compiler-check.log",
+      "Sha256": "38721dbd6ae3182ad7d1eb9ab72f470f02c389eb08a46374103b9e329f2d0861"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-gate-inputs.json",
+      "Sha256": "eba708a8d4e7240ae3379a763a874a7c5c03679485f2230c98d82bdc2f66019b"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-gate-inputs.zip",
+      "Sha256": "88b7acb2c115cf127a36c6923af493bb7c9994bbed16b95ce464ddfb6aee56f2"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-helper-diagnostics.json",
+      "Sha256": "8a1eebd20830f854a4d468ceae139fa291fd789543f22af7e97a64a9ebf99046"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-ide-diagnostics.json",
+      "Sha256": "cbc8a912dd0c3c3e69e9ef8f477b1b3f55c7cc221793cac2c15017d9b7306188"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/dotnet-info-attempt.json",
+      "Sha256": "c92988ccf9bb1af4e2834dcc6aa07d0cf472983bbd0acf5e7cd5debeaeaef7b0"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/dotnet-info-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/dotnet-info.log",
+      "Sha256": "5f549ad61fd53aae604c394a88f6392ffc0171942cf275ddd9519ca9c5cf7c1b"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/external-outputs.zip",
+      "Sha256": "9f90d4ed00fff7b28317faab791ec7f1cbc2432b4fb7d628e4035f32aca4e9d6"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/failed-compiler-epoch.zip",
+      "Sha256": "a29c6a3aa004416edf394998eab7229e3fee32f99dc3348bd16f28a898439849"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/final-gate-inputs.json",
+      "Sha256": "a2ec04a2c0fd40156acdcaf97d6efad2b97500360245cfc6c0151f06e11ddc2d"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/final-gate-inputs.zip",
+      "Sha256": "0b2e3d6d73b16d25a722a6a90a99a48acb4aec564d80e666a927d6b902de4027"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/fixture-diagnostic-fix-review.json",
+      "Sha256": "41441fd05a796bec8bdd6f3622ce85af87baf3c884e458c74469efe143ec247b"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/fixture-review.json",
+      "Sha256": "e3de10864dc050c32102887724b935245c844e223a2112cb4a3d9ccbba11b07c"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/focused-attempt.json",
+      "Sha256": "b9f0cc17c570d210cd6fe0b819ef495afb28028ba717af52306bdedfe1303949"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/focused-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/focused.log",
+      "Sha256": "fdfcb0039c101f2e1887b5074f58a67b51b977a07a133866096d8743345fb248"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/full-attempt.json",
+      "Sha256": "540aaee817f314394f840b20657f1fbf46c928e6ef7f5a7fba95ae71ec578404"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/full-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/full.log",
+      "Sha256": "e2141a6a4ef75821bae9b22bf56a204a5cd6db9f7c67e888cf17dbb8434b72e6"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/gate-inputs.json",
+      "Sha256": "3bbb14020677e029243bff57a0ebfd45bc8ef4cd0999f57e4133edf891b4eb6d"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/gate-inputs.zip",
+      "Sha256": "04c996707adecbcf6b5384e1af2dc308281d9c264163357b766d8743b32efe48"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/ide-diagnostics.json",
+      "Sha256": "1f1f1dc7c2515f051e9da13e8b1d4db6cbf1cbddc40eb0fed24889909713c2b4"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue1-body.md",
+      "Sha256": "1baa9dd73f57e830b5c79eaa365348fa19e76505dc2b03cb4357c193227a8cb0"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue3-body.md",
+      "Sha256": "370702ba266c337f3d3cde8dcca921df101721c28d0d4f8a8f8cef533c4b6a57"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue4-body.md",
+      "Sha256": "a9b44ba7ccba5a378043228d2f3d3f288254ae46b954d295621e6e037ae6ddd1"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue5-body.md",
+      "Sha256": "29c60891f3f526734196b16114f96694cd68ac015495b0fbe2e61918140c0c12"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue6-body.md",
+      "Sha256": "a3002c9af49fee3664fe4d4a7047e4ffeab6f6a5b1f075ef4b5a804e21585192"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue7-body.md",
+      "Sha256": "face4a3787cb5212324e5c238324b72336f0c9b80fd0f7aa23430f474f866847"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issue9-body.md",
+      "Sha256": "28148a071a85a82f3996830f6482e6a255eb8c6385b2a2af80c3f14dd42c9bfa"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/issues-before.json",
+      "Sha256": "43260a82d0a68d624902c91b74fdc1adde2e793d575970cebd480f8251d51531"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/package-check-attempt.json",
+      "Sha256": "d522a148b0f4351d904ab4785f567976758d5f2bc934813141347e3439b7b8ec"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/package-check-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/package-check.log",
+      "Sha256": "44b4c4447e64afd66a7ea0e3ab0d45ba799e469d8d273e53ec759b379f1fab80"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/packages-final/feed/System.Text.Xml.0.0.0-local.nupkg",
+      "Sha256": "c86954e9d2796faa0dd3ad6bb1afb9d9aa3909ba89e6ea2379222742d2287eff"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/packages-final/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+      "Sha256": "10d19d73bb632a510bcf1cfb499b078f43055bf1d45c9dbc1e8ac4e0280bfabd"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/packages-final/result.json",
+      "Sha256": "2ddc011bfbc691fc4979ecd234f092d789d14db0cc753dff2b9c7ebf9690e413"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/parent-core.dll",
+      "Sha256": "1461c07d61875c21302627f54bba8b54e581731b2e78a6a501635a834b042e7c"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/parent-generator.dll",
+      "Sha256": "adfdb8b05202f523ea5d913bf9ab2d9221f756ceea4c92c211ff6fbbd57b6ba6"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/pre-execution-notes.json",
+      "Sha256": "5d6b2fdbe8fc8541f7001a440737d901c519a4ae7a0e69e5cb885f4b8bdccba6"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/production-review.json",
+      "Sha256": "b16e4c65d6d3cdb93e3bfda712d8b14721a834e21d66063b1f96d9e4691695fc"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/python-tests-attempt.json",
+      "Sha256": "111e79debfeb564e9b70d029e4af841d427b888c3a05bd493bebac0748426733"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/python-tests-exit.json",
+      "Sha256": "124fd50cb6d223cdd18fedc166d00af7254199b6e6dedf9be82f71db87af6d01"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/python-tests.log",
+      "Sha256": "6f283ee6225d2cef4c0127d95456a6f954c45141c92b97dd89016cb1c630e8f4"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/semantic-usages-before.json",
+      "Sha256": "942404c65a2eeb61c851642307ce10c889108d01e2cc6260759eec678a2d3062"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/unexecuted-worker-fixture.zip",
+      "Sha256": "df1a7df7917067d8b13d42426799452c31a9b9321933c8296b6487b9a23ebe27"
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/worker-fixture-findings.json",
+      "Sha256": "ff447cd9fe32535c4da3717743e0e661c23fc5dd6fabbcf904c9dd496c46508e"
+    },
+    {
+      "Path": "artifacts/test-results/metadata-query-focused.trx",
+      "Sha256": "fe785541a3c856f763e179df05ee0d5cf217f111fa738b9d3556a5c76a6741ad"
+    },
+    {
+      "Path": "artifacts/test-results/metadata-query-full.trx",
+      "Sha256": "fb0a4f7649c0a3c0f883b751a1bac332d0ebc5f639b1625a22e032d10ad4ccc7"
+    },
+    {
+      "Path": "artifacts/test-results/options-copy-full.trx",
+      "Sha256": "07607d6788f2b134c43d3d9565415bfcdf97ce855c281de570e23227fabf9f1f"
+    }
+  ],
+  "Archives": [
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/baseline.zip",
+      "Sha256": "cc7dd1904e6190e876a4ed89fcaab7e6fa8c7d7aa983cd81d0ae94670bb4a673",
+      "Members": [
+        {
+          "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+          "Sha256": "bdc68935e14163f3ef8d11dcbd44023c0842c7bf2cf4ed4c9fc6077df42788c7"
+        },
+        {
+          "Path": "src/System.Text.Xml/XmlSerializer.cs",
+          "Sha256": "d8d42826fb5a353cc3ac8515a2909c9e19c1ff92fc3550362ccb68d07fcdf75c"
+        },
+        {
+          "Path": "README.md",
+          "Sha256": "3a7d70d48e7bb6c6e480409c0ea80102effe79ab0ddce97f9b567ff740b8fdfd"
+        },
+        {
+          "Path": "docs/FEATURES.md",
+          "Sha256": "4bff65eba1c0d777e9b3885d94078199ff58645fe56922455e7a78219f531c78"
+        },
+        {
+          "Path": "docs/NEXT-DESIGN-STAGE.md",
+          "Sha256": "7088e659144ebad3cec7101889a98e771a8d2bbbcead13a695683ba712f82e36"
+        },
+        {
+          "Path": "docs/VERIFICATION.md",
+          "Sha256": "b7ba12ca25ac48f53b05556876a481feddfe7fb1c31006aacfc59d5af0abc303"
+        }
+      ]
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/corrected-gate-inputs.zip",
+      "Sha256": "88b7acb2c115cf127a36c6923af493bb7c9994bbed16b95ce464ddfb6aee56f2",
+      "Members": [
+        {
+          "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+          "Sha256": "43129fc4a84666d77e223e7f03395166fcb829404decf1b96ae6b8c309f1d92f"
+        },
+        {
+          "Path": "src/System.Text.Xml/XmlSerializer.cs",
+          "Sha256": "39f7dabcc2b9b75413336ee0763b38df7a6aa0407dc7660e8889e3dee8958062"
+        },
+        {
+          "Path": "tests/System.Text.Xml.Tests/MetadataQueryTests.cs",
+          "Sha256": "f6274ab912b35641232315640b6fc12568193672e2f50f5f353b0fd9a4f6d96a"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/compiler-checks.py",
+          "Sha256": "511bed33175c85b0541f5cd3d7e6fb81e4909c68dce34d15b0ce6691576c9adc"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/LegacyConsumer.cs",
+          "Sha256": "2a937b6ec666229c974665c399d9884702744a1ef71c2b706958fb00514e5e2b"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/QueryConsumer.cs",
+          "Sha256": "8a51e954efaa6b5c8e20d4a7f79b0e28b08c9e0136c3ff8cec7695777620b246"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/ExtensionConsumer.cs",
+          "Sha256": "e017ac959ff34539db5c3a443b06f73cf939ef08175547da3ed1b3986b853123"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/NullabilityNegative.cs",
+          "Sha256": "6ccb58428d1681ad587039abf459e43717c90e8a22c16d0992aac6537e6397cb"
+        }
+      ]
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/external-outputs.zip",
+      "Sha256": "9f90d4ed00fff7b28317faab791ec7f1cbc2432b4fb7d628e4035f32aca4e9d6",
+      "Members": [
+        {
+          "Path": "compiler/ExtensionCurrent.dll",
+          "Sha256": "e0c0370a6a86897a44f06683cf4edea64c73d589aeda802178c6eea900da10af"
+        },
+        {
+          "Path": "compiler/ExtensionParent.dll",
+          "Sha256": "dd36f2e46da2eed2e351614ec6843368f944ab78760ab35fd7a23dbe592c3818"
+        },
+        {
+          "Path": "compiler/LegacyParent.dll",
+          "Sha256": "a3909e189844dcbf0e26ef917435581b842c429d7ad51c167e1909379db32756"
+        },
+        {
+          "Path": "compiler/QueryCurrent.dll",
+          "Sha256": "4f5946a6f019d3cc650ca440c10aff7ad906adcdcf47dd1a3290fb97575dda23"
+        },
+        {
+          "Path": "compiler/api-legacy-binary-current-attempt.json",
+          "Sha256": "01ca5734f61f423d55bd15461802bee7cf11edd1f0235986adb030b3b6189ab3"
+        },
+        {
+          "Path": "compiler/api-legacy-binary-current-result.json",
+          "Sha256": "f60c49e5e083d9c8db7a8224f35468f6bf5701fbbac97c1782c7d6e3b806debc"
+        },
+        {
+          "Path": "compiler/api-legacy-parent-attempt.json",
+          "Sha256": "93df0f2d956f390aef07a39c8f93d3419310a480c31ebcdd204dacd19394188b"
+        },
+        {
+          "Path": "compiler/api-legacy-parent-result.json",
+          "Sha256": "e2d7bcc49b44409fb8f413fe88ddf37e0d148d13c79820f1e4a9d5f5fb26a952"
+        },
+        {
+          "Path": "compiler/compile-ExtensionCurrent-attempt.json",
+          "Sha256": "789873ed863806d23c24e94ced2dc3d2883382218ee19138ac31af4b39871786"
+        },
+        {
+          "Path": "compiler/compile-ExtensionCurrent-result.json",
+          "Sha256": "2958b5cc281be0baa804fdaed4616b9486f97669c6caa289294e98a1d557d4df"
+        },
+        {
+          "Path": "compiler/compile-ExtensionParent-attempt.json",
+          "Sha256": "28a2db1f732d2d4ada0c105e1c8ec55c03b3b36b9be08cd933a8278cd4d0de70"
+        },
+        {
+          "Path": "compiler/compile-ExtensionParent-result.json",
+          "Sha256": "efd6d82a3d91e708ac49c4f654aac1da07152001e77c526d877ee81aa65c0857"
+        },
+        {
+          "Path": "compiler/compile-LegacyParent-attempt.json",
+          "Sha256": "da40f6c3cf22c3822622a86c1810095d372234185809c25ec456c341fb5ebbd7"
+        },
+        {
+          "Path": "compiler/compile-LegacyParent-result.json",
+          "Sha256": "ed491129502af75c421ac41e1e6b80979d53c950ae57335768cab959a393a01b"
+        },
+        {
+          "Path": "compiler/compile-NullabilityNegative-attempt.json",
+          "Sha256": "0db8d1d5957618e3232b17e34b7c420e19cce01cad7d075afb996d79bf55498b"
+        },
+        {
+          "Path": "compiler/compile-NullabilityNegative-result.json",
+          "Sha256": "0491d112a5fb02338339fd00d36263416dea7aa90b8dbce4e7e823117f12652a"
+        },
+        {
+          "Path": "compiler/compile-QueryCurrent-attempt.json",
+          "Sha256": "765aa722ecd06f44edef8f5cebae168d4c00761f56a24415de25fde6c9a2ebc5"
+        },
+        {
+          "Path": "compiler/compile-QueryCurrent-result.json",
+          "Sha256": "b90d9f3936258f49580b528f3bf415630f7770ce23f8fc524d3e0f36c8d434d2"
+        },
+        {
+          "Path": "compiler/compile-QueryParent-attempt.json",
+          "Sha256": "614b54c13ef32f1e8a0d13363c6dda062d30dc16a9b3bbc3ad92074cd8ce28ea"
+        },
+        {
+          "Path": "compiler/compile-QueryParent-result.json",
+          "Sha256": "c8b544dd11f4a59d6675d630148cea62ba4fda13b29e1792b7a42057ba63050c"
+        },
+        {
+          "Path": "compiler/extension-binary-current/ExtensionParent.dll",
+          "Sha256": "dd36f2e46da2eed2e351614ec6843368f944ab78760ab35fd7a23dbe592c3818"
+        },
+        {
+          "Path": "compiler/extension-binary-current/ExtensionParent.runtimeconfig.json",
+          "Sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+        },
+        {
+          "Path": "compiler/extension-binary-current/System.Text.Xml.dll",
+          "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+        },
+        {
+          "Path": "compiler/extension-parent/ExtensionParent.dll",
+          "Sha256": "dd36f2e46da2eed2e351614ec6843368f944ab78760ab35fd7a23dbe592c3818"
+        },
+        {
+          "Path": "compiler/extension-parent/ExtensionParent.runtimeconfig.json",
+          "Sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+        },
+        {
+          "Path": "compiler/extension-parent/System.Text.Xml.dll",
+          "Sha256": "1461c07d61875c21302627f54bba8b54e581731b2e78a6a501635a834b042e7c"
+        },
+        {
+          "Path": "compiler/extension-source-current/ExtensionCurrent.dll",
+          "Sha256": "e0c0370a6a86897a44f06683cf4edea64c73d589aeda802178c6eea900da10af"
+        },
+        {
+          "Path": "compiler/extension-source-current/ExtensionCurrent.runtimeconfig.json",
+          "Sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+        },
+        {
+          "Path": "compiler/extension-source-current/System.Text.Xml.dll",
+          "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+        },
+        {
+          "Path": "compiler/legacy-binary-current/LegacyParent.dll",
+          "Sha256": "a3909e189844dcbf0e26ef917435581b842c429d7ad51c167e1909379db32756"
+        },
+        {
+          "Path": "compiler/legacy-binary-current/LegacyParent.runtimeconfig.json",
+          "Sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+        },
+        {
+          "Path": "compiler/legacy-binary-current/System.Text.Xml.dll",
+          "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+        },
+        {
+          "Path": "compiler/legacy-parent/LegacyParent.dll",
+          "Sha256": "a3909e189844dcbf0e26ef917435581b842c429d7ad51c167e1909379db32756"
+        },
+        {
+          "Path": "compiler/legacy-parent/LegacyParent.runtimeconfig.json",
+          "Sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+        },
+        {
+          "Path": "compiler/legacy-parent/System.Text.Xml.dll",
+          "Sha256": "1461c07d61875c21302627f54bba8b54e581731b2e78a6a501635a834b042e7c"
+        },
+        {
+          "Path": "compiler/query-current/QueryCurrent.dll",
+          "Sha256": "4f5946a6f019d3cc650ca440c10aff7ad906adcdcf47dd1a3290fb97575dda23"
+        },
+        {
+          "Path": "compiler/query-current/QueryCurrent.runtimeconfig.json",
+          "Sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+        },
+        {
+          "Path": "compiler/query-current/System.Text.Xml.dll",
+          "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+        },
+        {
+          "Path": "compiler/result.json",
+          "Sha256": "82c0424809c88742c6ab47d5af4ad68403d9d75dcad4d4768a0c28707474626f"
+        },
+        {
+          "Path": "compiler/run-extension-binary-current-attempt.json",
+          "Sha256": "f06b3c93887fbc1cdb01272a2fe3506f269414bd176503c19a1865b18ee4ca67"
+        },
+        {
+          "Path": "compiler/run-extension-binary-current-result.json",
+          "Sha256": "2bb0411982b86c3ee21286c146d24527ca602f67966d2f1d8fe853800fcbf881"
+        },
+        {
+          "Path": "compiler/run-extension-parent-attempt.json",
+          "Sha256": "dde05f1262e411bb862aca411c8e91fcd46fdc505fa7ae539b6213fd91696761"
+        },
+        {
+          "Path": "compiler/run-extension-parent-result.json",
+          "Sha256": "fd3fab5bbb29f0b6a0b6b26f37dcaa8cb228845b8df4b2155387b52927aa8ff9"
+        },
+        {
+          "Path": "compiler/run-extension-source-current-attempt.json",
+          "Sha256": "d7bdf540a7674eed574add2106b771175c42a956f8cf0a6b380e02c07093bd7f"
+        },
+        {
+          "Path": "compiler/run-extension-source-current-result.json",
+          "Sha256": "ef73f87409d5d39726578473e66bb5b1d0b1fa600d1a2d6e09b5adde8d946d4d"
+        },
+        {
+          "Path": "compiler/run-legacy-binary-current-attempt.json",
+          "Sha256": "918243f584200d5b016258e0f884067e5f3fb4fea8b9509d8e3ee1ce1c7533b2"
+        },
+        {
+          "Path": "compiler/run-legacy-binary-current-result.json",
+          "Sha256": "743c56de69d7ebd82d25a15ec46de7f1a070cacf6f03d95b3fca2e870610c59a"
+        },
+        {
+          "Path": "compiler/run-legacy-parent-attempt.json",
+          "Sha256": "8cb7c1fc43062e88a8d9eef38485d56acc8a7a995e9a0f8e7f3da02f35f0dc6b"
+        },
+        {
+          "Path": "compiler/run-legacy-parent-result.json",
+          "Sha256": "9c2303ba088f0ccc1a5c211986e2a61735cd02e694c64b87c00ec32f61fc48b9"
+        },
+        {
+          "Path": "compiler/run-query-current-attempt.json",
+          "Sha256": "39327ea73d827d08cca06335707a89160fff6360ef2b75bcd307dc1e671c8b38"
+        },
+        {
+          "Path": "compiler/run-query-current-result.json",
+          "Sha256": "e8e11170f15beaf96bf0cb32ed275406c14e2c10ed47557b2c977b07019696f0"
+        },
+        {
+          "Path": "packages/commands.json",
+          "Sha256": "a97ad339011dc8aba843faf232b3e519a4137ca9d0357c3309766a051931e9eb"
+        },
+        {
+          "Path": "packages/consumer-build.log",
+          "Sha256": "18f649f78c82648840527f55899a68d3ac528ba90b5c6b65963cc2523d994c17"
+        },
+        {
+          "Path": "packages/consumer-restore.log",
+          "Sha256": "e7a2a7c428114e7ef5e76805c4432bbbd0913f238126433f3a451a9d5db332a0"
+        },
+        {
+          "Path": "packages/consumer-run.log",
+          "Sha256": "7ee631f1db55f50d4bfbc6d7b92923137fd8e218beb176983a8cbb8b3d3788b9"
+        },
+        {
+          "Path": "packages/feed/System.Text.Xml.0.0.0-local.nupkg",
+          "Sha256": "c86954e9d2796faa0dd3ad6bb1afb9d9aa3909ba89e6ea2379222742d2287eff"
+        },
+        {
+          "Path": "packages/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+          "Sha256": "10d19d73bb632a510bcf1cfb499b078f43055bf1d45c9dbc1e8ac4e0280bfabd"
+        },
+        {
+          "Path": "packages/invalid-setting-build.log",
+          "Sha256": "767f08200e87e23f223ca20794288c1ce26382333a25b66c369bfeefba140739"
+        },
+        {
+          "Path": "packages/invalid-setting-restore.log",
+          "Sha256": "e2df7860e1e685beb5dc92537d8f9f3e39b598830b5a95c4a2b83c3cc7fd5adf"
+        },
+        {
+          "Path": "packages/missing-analyzer-build.log",
+          "Sha256": "8490e51e662241d83ab5b108d8a74d82ba25eff435703a369b750e48ad8efdbe"
+        },
+        {
+          "Path": "packages/missing-analyzer-restore.log",
+          "Sha256": "8ed4d0d312c1d7254707bfc9fc58363c2b8970e17556ace320455718e3fcd92a"
+        },
+        {
+          "Path": "packages/pack-System.Text.Xml.SourceGeneration.log",
+          "Sha256": "cd900c08a23847a3a407b4008ce5efe2449c52a8bcbc42bc1d11375e1a86206e"
+        },
+        {
+          "Path": "packages/pack-System.Text.Xml.log",
+          "Sha256": "46bd32aa98af3b640df682af91d8178edaba498f400621c0fe26639dec0f9002"
+        },
+        {
+          "Path": "packages/result.json",
+          "Sha256": "2ddc011bfbc691fc4979ecd234f092d789d14db0cc753dff2b9c7ebf9690e413"
+        },
+        {
+          "Path": "packages/work-directory.txt",
+          "Sha256": "5da362925c736f78ad09bed7cf983bc15326646b167f42b2c1b9104be3d1bc5b"
+        },
+        {
+          "Path": "consumer/NuGet.Config",
+          "Sha256": "b01f1efeca8832a9caa963acc4ee98e7da4e659a35d2e351e75101ab836e8648"
+        },
+        {
+          "Path": "consumer/consumer/Consumer.csproj",
+          "Sha256": "91f2ce507798d4b2d59d0c4d0554e87c93caad9a7cea923f79d067bdf74c0b22"
+        },
+        {
+          "Path": "consumer/consumer/Program.cs",
+          "Sha256": "256282c25ba5ee392465ba9c9ac34211d38d1fd5357028c382d59e10ae63d629"
+        },
+        {
+          "Path": "consumer/consumer/bin/Release/net10.0/Consumer.dll",
+          "Sha256": "c8675b8e79683d76d9b99440c7adf1ceccb0b8597969928d5946061c59cae2af"
+        },
+        {
+          "Path": "consumer/consumer/bin/Release/net10.0/Consumer.runtimeconfig.json",
+          "Sha256": "9950d4583cfc9a106857c0d5b8a75b53e8774852b57b80bc3823a74d44a4d87f"
+        },
+        {
+          "Path": "consumer/consumer/bin/Release/net10.0/System.Text.Xml.dll",
+          "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+        },
+        {
+          "Path": "consumer/consumer/obj/Release/net10.0/.NETCoreApp,Version=v10.0.AssemblyAttributes.cs",
+          "Sha256": "f79c1ad9a9fc76110b3655f5bfb5ff4e3168e9addceff05b937c0796f0ec34eb"
+        },
+        {
+          "Path": "consumer/consumer/obj/Release/net10.0/Consumer.AssemblyInfo.cs",
+          "Sha256": "2325f5eb3c50bff1b9afc856eee2b8efe97c37f5a966a5f84c29443ae5ab3b74"
+        },
+        {
+          "Path": "consumer/consumer/obj/Release/net10.0/Consumer.GlobalUsings.g.cs",
+          "Sha256": "8f86a2cbf00ff3eee0bda2bc0eb5e1fc19c8544d5dc650c53d0132325956b592"
+        },
+        {
+          "Path": "consumer/consumer/obj/Release/net10.0/Consumer.dll",
+          "Sha256": "c8675b8e79683d76d9b99440c7adf1ceccb0b8597969928d5946061c59cae2af"
+        },
+        {
+          "Path": "consumer/consumer/obj/Release/net10.0/ref/Consumer.dll",
+          "Sha256": "a4a7f6f4fa638c89fb02d5516b0ac78fe714498946270ecb2bbab6dd3f7dbe9b"
+        },
+        {
+          "Path": "consumer/consumer/obj/Release/net10.0/refint/Consumer.dll",
+          "Sha256": "a4a7f6f4fa638c89fb02d5516b0ac78fe714498946270ecb2bbab6dd3f7dbe9b"
+        },
+        {
+          "Path": "consumer/consumer/obj/generated/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.XmlSerializerGenerator/005000610063006B0061006700650043006F006E0074006500780074.XmlSerializer.g.cs",
+          "Sha256": "80c8e8da09e7e2400d6dbaf35686f16f10412e6e63ecbebbee9a1d0f37d2c1b9"
+        },
+        {
+          "Path": "consumer/consumer/obj/project.assets.json",
+          "Sha256": "887f7a45bda9d3332ed622dc7f4d08c77e227f0ec4c1412e181280f1876d40cb"
+        },
+        {
+          "Path": "consumer/invalid-setting/Consumer.csproj",
+          "Sha256": "91f2ce507798d4b2d59d0c4d0554e87c93caad9a7cea923f79d067bdf74c0b22"
+        },
+        {
+          "Path": "consumer/invalid-setting/Program.cs",
+          "Sha256": "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8"
+        },
+        {
+          "Path": "consumer/invalid-setting/obj/Release/net10.0/.NETCoreApp,Version=v10.0.AssemblyAttributes.cs",
+          "Sha256": "f79c1ad9a9fc76110b3655f5bfb5ff4e3168e9addceff05b937c0796f0ec34eb"
+        },
+        {
+          "Path": "consumer/invalid-setting/obj/Release/net10.0/Consumer.AssemblyInfo.cs",
+          "Sha256": "2325f5eb3c50bff1b9afc856eee2b8efe97c37f5a966a5f84c29443ae5ab3b74"
+        },
+        {
+          "Path": "consumer/invalid-setting/obj/Release/net10.0/Consumer.GlobalUsings.g.cs",
+          "Sha256": "8f86a2cbf00ff3eee0bda2bc0eb5e1fc19c8544d5dc650c53d0132325956b592"
+        },
+        {
+          "Path": "consumer/invalid-setting/obj/project.assets.json",
+          "Sha256": "c3660c7e8dd79650171ca8d55bba164a0743216b1c09ad8a9a8cbb7c3d0a2c9c"
+        },
+        {
+          "Path": "consumer/missing-analyzer/Consumer.csproj",
+          "Sha256": "c8258a0c097209b6ffc3a08bf02f6100838833f94fec2c40208e394ddcdbd916"
+        },
+        {
+          "Path": "consumer/missing-analyzer/Program.cs",
+          "Sha256": "256282c25ba5ee392465ba9c9ac34211d38d1fd5357028c382d59e10ae63d629"
+        },
+        {
+          "Path": "consumer/missing-analyzer/obj/Release/net10.0/.NETCoreApp,Version=v10.0.AssemblyAttributes.cs",
+          "Sha256": "f79c1ad9a9fc76110b3655f5bfb5ff4e3168e9addceff05b937c0796f0ec34eb"
+        },
+        {
+          "Path": "consumer/missing-analyzer/obj/Release/net10.0/Consumer.AssemblyInfo.cs",
+          "Sha256": "2325f5eb3c50bff1b9afc856eee2b8efe97c37f5a966a5f84c29443ae5ab3b74"
+        },
+        {
+          "Path": "consumer/missing-analyzer/obj/Release/net10.0/Consumer.GlobalUsings.g.cs",
+          "Sha256": "8f86a2cbf00ff3eee0bda2bc0eb5e1fc19c8544d5dc650c53d0132325956b592"
+        },
+        {
+          "Path": "consumer/missing-analyzer/obj/project.assets.json",
+          "Sha256": "cd4c1dad3146350a4f77d6a907336d7163a3a9d2c8e812ce66b311424b577136"
+        },
+        {
+          "Path": "consumer/packages/system.text.xml/0.0.0-local/lib/net10.0/System.Text.Xml.dll",
+          "Sha256": "5f1b17b898055e8611227eeab75b7e12e2b204b7d4af09e509ed854afe8b6b8c"
+        }
+      ]
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/failed-compiler-epoch.zip",
+      "Sha256": "a29c6a3aa004416edf394998eab7229e3fee32f99dc3348bd16f28a898439849",
+      "Members": [
+        {
+          "Path": "compiler-checks.py",
+          "Sha256": "511bed33175c85b0541f5cd3d7e6fb81e4909c68dce34d15b0ce6691576c9adc"
+        },
+        {
+          "Path": "QueryConsumer.cs",
+          "Sha256": "8a51e954efaa6b5c8e20d4a7f79b0e28b08c9e0136c3ff8cec7695777620b246"
+        },
+        {
+          "Path": "compiler-check.log",
+          "Sha256": "64385801de5e409399371dc97f86d2f373ac5350906edff7dbd037139ff53c55"
+        },
+        {
+          "Path": "compiler-check-exit.json",
+          "Sha256": "2618b95f1f6be6bfde8537756f85b83845d039001563135b9d59d817446733eb"
+        },
+        {
+          "Path": "compiler-final/LegacyParent.dll",
+          "Sha256": "4376cf1cd8023b76ffdc2f734396d9e8a55a60ebaf7f716a6b4aae441f99dd15"
+        },
+        {
+          "Path": "compiler-final/compile-LegacyParent-attempt.json",
+          "Sha256": "35078442ba4db76f2b794ce5c2b139281706625904e1d3c74a349cc3d5454265"
+        },
+        {
+          "Path": "compiler-final/compile-LegacyParent-result.json",
+          "Sha256": "4c25da5b7c0055c4ccb2d8b959b8848146573ac60fceab38d50d1848d77eaf4d"
+        },
+        {
+          "Path": "compiler-final/compile-QueryParent-attempt.json",
+          "Sha256": "2df34b0a319710afba05db49993392fd3355d0ae5a3e3d5e677806ced5e391bb"
+        },
+        {
+          "Path": "compiler-final/compile-QueryParent-result.json",
+          "Sha256": "2471b90b20c6fd3e81f623f08835fbd2b7f6c7ba437368bb2b023385f85143b7"
+        }
+      ]
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/final-gate-inputs.zip",
+      "Sha256": "0b2e3d6d73b16d25a722a6a90a99a48acb4aec564d80e666a927d6b902de4027",
+      "Members": [
+        {
+          "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+          "Sha256": "43129fc4a84666d77e223e7f03395166fcb829404decf1b96ae6b8c309f1d92f"
+        },
+        {
+          "Path": "src/System.Text.Xml/XmlSerializer.cs",
+          "Sha256": "39f7dabcc2b9b75413336ee0763b38df7a6aa0407dc7660e8889e3dee8958062"
+        },
+        {
+          "Path": "tests/System.Text.Xml.Tests/MetadataQueryTests.cs",
+          "Sha256": "f6274ab912b35641232315640b6fc12568193672e2f50f5f353b0fd9a4f6d96a"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/compiler-checks.py",
+          "Sha256": "7b6689dbcf72aa51e0a6eb1ec6087841bf02cdf3d0496da46c19c3ca36437c80"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/LegacyConsumer.cs",
+          "Sha256": "2a937b6ec666229c974665c399d9884702744a1ef71c2b706958fb00514e5e2b"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/QueryConsumer.cs",
+          "Sha256": "8a51e954efaa6b5c8e20d4a7f79b0e28b08c9e0136c3ff8cec7695777620b246"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/ExtensionConsumer.cs",
+          "Sha256": "e017ac959ff34539db5c3a443b06f73cf939ef08175547da3ed1b3986b853123"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/NullabilityNegative.cs",
+          "Sha256": "6ccb58428d1681ad587039abf459e43717c90e8a22c16d0992aac6537e6397cb"
+        }
+      ]
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/gate-inputs.zip",
+      "Sha256": "04c996707adecbcf6b5384e1af2dc308281d9c264163357b766d8743b32efe48",
+      "Members": [
+        {
+          "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+          "Sha256": "43129fc4a84666d77e223e7f03395166fcb829404decf1b96ae6b8c309f1d92f"
+        },
+        {
+          "Path": "src/System.Text.Xml/XmlSerializer.cs",
+          "Sha256": "39f7dabcc2b9b75413336ee0763b38df7a6aa0407dc7660e8889e3dee8958062"
+        },
+        {
+          "Path": "tests/System.Text.Xml.Tests/MetadataQueryTests.cs",
+          "Sha256": "e6d0a642d6cc36ff786af77efbe8f0d685405b1da35fefbb024400b07331bebb"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/compiler-checks.py",
+          "Sha256": "511bed33175c85b0541f5cd3d7e6fb81e4909c68dce34d15b0ce6691576c9adc"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/LegacyConsumer.cs",
+          "Sha256": "2a937b6ec666229c974665c399d9884702744a1ef71c2b706958fb00514e5e2b"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/QueryConsumer.cs",
+          "Sha256": "8a51e954efaa6b5c8e20d4a7f79b0e28b08c9e0136c3ff8cec7695777620b246"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/ExtensionConsumer.cs",
+          "Sha256": "e017ac959ff34539db5c3a443b06f73cf939ef08175547da3ed1b3986b853123"
+        },
+        {
+          "Path": "artifacts/loop3-20261103T211628Z/NullabilityNegative.cs",
+          "Sha256": "6ccb58428d1681ad587039abf459e43717c90e8a22c16d0992aac6537e6397cb"
+        }
+      ]
+    },
+    {
+      "Path": "artifacts/loop3-20261103T211628Z/unexecuted-worker-fixture.zip",
+      "Sha256": "df1a7df7917067d8b13d42426799452c31a9b9321933c8296b6487b9a23ebe27",
+      "Members": [
+        {
+          "Path": "tests/System.Text.Xml.Tests/MetadataQueryTests.cs",
+          "Sha256": "6159aef44e9a06f6e93dbe85e086f140b0479c03eb4e8f6d8e9eb41e6276e4bb"
+        }
+      ]
+    }
+  ],
+  "IntegratedReview": {
+    "Status": "Actual independent integrated review CLEAR: eight tracked paths, 3 source inputs, 4 documents, 74 selected artifact records, seven ZIPs / 132 members. Local record: artifacts/loop3-20261103T211628Z/integrated-review.json. Source/stored-evidence consistency only.",
+    "NotAnExecutionWitness": true
+  }
+}
