@@ -4,7 +4,29 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 No replacement parser was adopted; production still uses native System.Xml. Later wrapper/API changes are recorded below.
 
-## Local follow-up: milestone22 — standalone raw-EntityValue missing-binding check (#7)
+## Held local follow-up: milestone23 — internal/no-PE binding and CDATA regression (#7)
+
+M23 extends the missing-binding predicate to `standalone || !HasParameterEntityReferences` at completed
+model publication. Initial544 focused/1726 full cases and separate clean Release build passed, but the
+full Stream report comparison exposed **valid-sa-114** acceptance→rejection at all three buffers. Its
+GENERAL entity contains `<![CDATA[&foo;]]>`; the unchanged valid corpus and native reader produce literal
+`&foo;`, while the eager raw-EntityValue ledger rejects it at3:22 before inclusion. This is not E13 or a
+PE-owner exemption problem. Corpus inputs, hashes and expectations remain untouched.
+
+A separately reviewed pinned-original acceptance check now **fails (1 case, exit1)** after the native
+oracle succeeds. M23 is NOT complete; initial passing tests were insufficient because discovery checks
+accounting/buffer consistency, not zero or no-new mismatches. Independent triage found no authoritative
+erratum resolving literal §4.1 versus bypass §4.4.7/§4.5/corpus/native behavior. Request mapper guidance;
+do not infer a CDATA-specific shortcut or weaken external denial. Revisit M21/M22 eager standalone policy
+under that same distinction. Preloaded fragments also do not establish whole-document PE-history facts.
+
+Stream discovery now reports1705 matches/2 mismatches/11 policy/867 skips per buffer, with E13 retained;
+only not-wf-sa-077 additionally changes diagnostics. Decoded-name report is byte-identical M22. Preserved
+initial source/gates and current failing check: [evidence](evidence/internal-subset-entityvalue-summary.json),
+VERIFICATION.md checkpoint28. No production adoption, final green gate or renewed production/seed/API/
+performance/AOT/CI verification is claimed. Further mapped issue work can proceed independently.
+
+## Historical local follow-up: milestone22 — standalone raw-EntityValue missing-binding check (#7)
 
 M22 supersedes M21's missing-target deferral ONLY for standalone=yes recognized raw EntityValue references
 outside actual PE frames, excluding the five predefined names. Completed first-GENERAL-binding lookup now

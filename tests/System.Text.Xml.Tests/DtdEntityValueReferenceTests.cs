@@ -148,6 +148,24 @@ public sealed class DtdEntityValueReferenceTests
     }
 
     [Fact]
+    public void Forward_bound_counterpart_preserves_unparsed_token_order_and_CRLF_location()
+    {
+        const string subset = "<!ENTITY owner '&missing;\r\n &v;&u;'><!ENTITY u SYSTEM 'u' NDATA n><!ENTITY v SYSTEM 'v' NDATA n><!ENTITY missing 'bound'>";
+        foreach (int buffer in new[] { 1, 7, 64 })
+        {
+            using var source = new RecordingReader(subset, 1);
+            using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
+            var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
+            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+            Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
+            Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
+            Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
+            Assert.Equal(subset.Length, source.Supplied); Assert.Equal(subset.Length, input.Budget.DocumentCharacters);
+            Assert.Equal(0, input.Budget.EntityCharacters); AssertTerminal(input, source);
+        }
+    }
+
+    [Fact]
     public void Reused_PE_keeps_the_first_reference_invocation_location_after_frames_are_popped()
     {
         const string subset = "<!ENTITY % p \"<!ENTITY owner '&#38;u;'>\">%p;%p;<!ENTITY u SYSTEM 'u' NDATA n>";
