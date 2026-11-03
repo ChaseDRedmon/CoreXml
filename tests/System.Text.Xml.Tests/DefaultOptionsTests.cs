@@ -45,7 +45,7 @@ public sealed class DefaultOptionsTests
         var options = XmlSerializerOptions.Default;
         Action[] mutations = [
             () => options.WriteIndented = true, () => options.IgnoreNullValues = true,
-            () => options.AllowDtd = true, () => options.MaxDepth = 1,
+            () => options.AllowDtd = true, () => options.PropertyNameCaseInsensitive = true, () => options.MaxDepth = 1,
             () => options.MaxCharactersInDocument = 1, () => options.MaxCharactersFromEntities = 1,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
             () => options.TypeInfoResolver = TestContext.Default

@@ -13,7 +13,7 @@ public sealed class XmlSerializerOptions
 {
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
-    private bool _writeIndented, _ignoreNullValues, _allowDtd;
+    private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive;
     private int _maxDepth = 64;
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
@@ -34,6 +34,7 @@ public sealed class XmlSerializerOptions
         _writeIndented = options._writeIndented;
         _ignoreNullValues = options._ignoreNullValues;
         _allowDtd = options._allowDtd;
+        _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _maxDepth = options._maxDepth;
         _maxCharactersInDocument = options._maxCharactersInDocument;
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
@@ -55,6 +56,8 @@ public sealed class XmlSerializerOptions
     public bool WriteIndented { get => _writeIndented; set { VerifyMutable(); _writeIndented = value; } }
     public bool IgnoreNullValues { get => _ignoreNullValues; set { VerifyMutable(); _ignoreNullValues = value; } }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
+    /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
+    public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
     public int MaxDepth
     {
         get => _maxDepth;

@@ -12,6 +12,10 @@ public static class XmlSerializer
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
+    private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =
+        EqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)>.Create(
+            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && x.NamespaceUri == y.NamespaceUri && x.Kind == y.Kind,
+            static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
     internal static readonly XmlSerializerOptions DefaultOptions = CreateDefault();
 
     private static XmlSerializerOptions CreateDefault()
@@ -476,6 +480,15 @@ public static class XmlSerializer
     private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
+        var lookup = info.Lookup;
+        if (options.PropertyNameCaseInsensitive)
+        {
+            // ponytail: per-object O(n) map; bind/cache per operation if measured hot.
+            lookup = new(info.Lookup.Count, CaseInsensitiveMemberComparer);
+            foreach (var (key, index) in info.Lookup)
+                if (!lookup.TryAdd(key, index))
+                    throw new InvalidOperationException($"Case-insensitive XML member name '{key.Item1}' is ambiguous.");
+        }
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         var value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
         if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
@@ -486,7 +499,7 @@ public static class XmlSerializer
             do
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
-                if (info.Lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
+                if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
                     Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index);
                 else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
@@ -502,7 +515,7 @@ public static class XmlSerializer
                 if (reader.EOF) throw Error(reader, "Unexpected end of XML.");
                 if (reader.NodeType == XmlNodeType.Element)
                 {
-                    if (info.Lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
+                    if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
                     {
                         if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
