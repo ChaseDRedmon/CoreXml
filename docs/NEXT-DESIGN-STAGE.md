@@ -254,6 +254,42 @@ they do not change O08, nor admit generated-default hooks, copy/query/chain migr
 routes or modifiers. Those retain their separate design/compiler/runtime gates; the following checkpoint
 implements only the reviewed immutable replacement-modifier candidate.
 
+## Ignore/required contract conflicts (#12)
+
+Reflection and generator admission now reject effective XmlIgnore+XmlRequired on an otherwise
+admitted public-instance/public-getter/nonindexer property, before ordinary ignore filtering.
+Reflection throws property-specific InvalidOperationException; generation reports STXG002 and
+emits no source for that invalid context. Inherited and split override markers in either direction
+count together using existing reflection/Find semantics, without a new inheritance helper.
+Previously required could silently disappear; this is an intentional configuration rejection.
+
+Plain ignore still excludes unsupported types, init-only/throwing accessors and invalid mappings
+without graph discovery/type validation/emission. Static/private-getter/indexer/private properties
+remain outside admission. Earlier type/constructor/C# required-member rejection retains precedence;
+XmlRequired remains a presence marker, not non-nullability, C# required or a new ignore-condition API.
+
+Rejection is contract-local: no factory/member accessor/member-converter Read/Write for the invalid
+admitted contract. Runtime parent construction/previous operations can precede nested admission,
+and nested null/nil can bypass it. Generated closure validation rejects reachable invalid types
+before emission. Existing root converters and explicit resolver/replacement metadata remain
+authoritative; this is not CLR-source inspection of overrides or whole-graph runtime prevalidation.
+Converter selection still uses converter.Type (not a CanConvert API); no new selection-side-effect
+or rollback guarantee. Existing per-options/type Lazy success/failure caching is unchanged.
+
+New29 cases:15 runtime and14 driver cases. Nine negative driver rows in both source orders assert
+STXG002 and ordinary CS0534 on rejected BadContext; only that original syntax tree is then removed,
+without regeneration, to execute the independently emitted good sibling. This is not an ordinary
+successful build of an invalid project. Four positive rows in both orders execute reflection/generated
+metadata equivalence, ordinary ignore/required/nil and all8 API routes x3profiles. The reused collectible
+ALC requests unload only; no package/compiler-host/forced-GC/trim/AOT claim. One C# required driver
+fact is separate. Twenty-seven driver invocations and26 emitted consumers per run are not extra cases.
+
+First351 focused and2016 full UNFILTERED passed; separate Release build0 warnings/errors. All1987
+prior IDs retained+29/0 retired;39 of40 prior test sources identical, only GeneratorTests expanded.
+Fresh candidate report bytes match checkpoint36. See checkpoint37 and
+[evidence](evidence/ignore-required-summary.json). S1 defaults/hooks, typed-metadata ownership and
+other #3/#6/conformance gates remain open. New A9 DOM maps do not implement or reopen this slice.
+
 ## Host-specific protocol attributes (#13)
 
 The serializer's shared attribute validator now requires independent explicit key/nil admission
@@ -285,7 +321,7 @@ These are loops, not extra discovered tests. Stream ownership is checked on succ
 First270 focused and1987 full UNFILTERED passed; separate Release build0 warnings/errors.
 All1922 prior IDs and39 prior test sources retained unchanged. Candidate reports are byte-identical
 to checkpoint35; broader conformance/API/trim/AOT gates are not renewed.
-See checkpoint36 and [evidence](evidence/entry-nil-summary.json). #12 remains the next corrective task.
+See checkpoint36 and [evidence](evidence/entry-nil-summary.json). The subsequent #12 correction is above.
 
 ## Immutable contract replacement modifiers (#6, A7-T1)
 
@@ -337,7 +373,7 @@ an equivalent Assert.Single predicate overload before first .NET;17 generated-me
 See checkpoint35 and [evidence](evidence/resolver-modifier-summary.json). A7 typed-route/manual-root/factory
 and mutable metadata gates remain open. Newly mapped #12 required/ignore and #13 Entry-nil defects were
 not fixed or accepted by that modifier gate; the separate #13 correction above is now delivered.
-#12 remains an independent corrective priority.
+The subsequent #12 correction above is separately reviewed and verified, not part of that modifier gate.
 
 ## Runtime contract follow-up: resolver composition (#6, M25)
 

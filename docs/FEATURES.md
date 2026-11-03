@@ -32,7 +32,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | Null/default ignore conditions | xsi:nil; IgnoreNullValues only | Partial #6 | missing vs empty vs nil tests |
 | Fields/read-only/populate | properties only; getter-only writes, no populate | Open #6 | explicit supported/rejected cases |
 | Property ordering | CLR metadata order, attributes before content | Partial #6 | deterministic order API/tests |
-| Required properties | XmlRequired presence, not C# required or nullability | Partial #6 | omitted/duplicate/null tests |
+| Required properties | XmlRequired presence, not C# required or nullability; conflicting XmlIgnore rejected at contract admission | Partial #6 | omitted/duplicate/nil/ignore/inheritance tests ([scope](NEXT-DESIGN-STAGE.md#ignore-required-contract-conflicts-12)) |
 | Constructor/immutable binding | public parameterless classes only | Open #6 | constructor binding and diagnostics |
 | Nullable annotations/required constructor params | unsupported; C# required rejected | Open #6 | static/runtime enforcement |
 | Scalar built-ins | XML lexical values via XmlConvert; dates, enums, bytes | Implemented subset | invariant lexical boundary tests |

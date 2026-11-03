@@ -480,6 +480,112 @@ public sealed class GeneratorTests
         }
         """;
 
+    [Theory]
+    [InlineData("public class Model { [XmlIgnore,XmlRequired] public string? Value {get;set;} }", "Model")]
+    [InlineData("public class Base { [XmlIgnore,XmlRequired] public string? Value {get;set;} } public class Model:Base {}", "Model")]
+    [InlineData("public class Base { [XmlIgnore,XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { public override string? Value {get;set;} }", "Model")]
+    [InlineData("public class Base { [XmlIgnore] public virtual string? Value {get;set;} } public class Model:Base { [XmlRequired] public override string? Value {get;set;} }", "Model")]
+    [InlineData("public class Base { [XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { [XmlIgnore] public override string? Value {get;set;} }", "Model")]
+    [InlineData("public class Base { [XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { [XmlIgnore,XmlRequired] public override string? Value {get;set;} }", "Model")]
+    [InlineData("public class Model { [XmlIgnore,XmlRequired] public object? Value {get;init;} }", "Model")]
+    [InlineData("public class Model { [XmlIgnore,XmlRequired] public string? Value => throw new Exception(\"getter\"); }", "Model")]
+    [InlineData("public class Model { public Bad? Child {get;set;} } public class Bad { [XmlIgnore,XmlRequired] public string? Value {get;set;} }", "Bad")]
+    public void Ignore_required_conflicts_diagnose_before_filtering_and_good_sibling_executes(string model, string badType)
+    {
+        model = "#nullable enable\nusing System; using System.Text.Xml.Serialization; " + model.Replace("public class Model", "public partial class Model", StringComparison.Ordinal) +
+            " public static class Probe { public static int Calls; } public partial class Model { public Model(){Probe.Calls++;} } public class GoodModel { [XmlRequired] public string? Value {get;set;} }";
+        const string badContext = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model))] public partial class BadContext:XmlSerializerContext {}";
+        const string goodContext = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(GoodModel))] public partial class GoodContext:XmlSerializerContext {}";
+        string consumer = "using System; using System.Text.Xml; using System.Text.Xml.Serialization.Metadata; public static class Consumer { public static string Run() { if(Probe.Calls!=0) throw new Exception(\"construction\"); try {ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(" + badType + ")); throw new Exception(\"missing reflection rejection\");} catch(InvalidOperationException e){if(e.Message!=\"Conflicting XmlIgnore and XmlRequired on property 'Value'.\") throw;} if(Probe.Calls!=0) throw new Exception(\"factory\"); var context=GoodContext.Default; var value=new GoodModel {Value=\"ok\"}; if(XmlSerializer.Deserialize<GoodModel>(XmlSerializer.Serialize(value,context),context)?.Value!=\"ok\") throw new Exception(\"sibling roundtrip\"); return \"ok\"; } }";
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] sources = [model, badContext, goodContext, consumer];
+            var (output, run) = GenerateSources(reverse ? sources.Reverse().ToArray() : sources);
+            Assert.Null(Assert.Single(run.Results).Exception);
+            Assert.Contains(run.Diagnostics, d => d.Id == "STXG002" && d.Severity == DiagnosticSeverity.Error && d.GetMessage().Contains("property 'Value' has conflicting XmlIgnore and XmlRequired attributes", StringComparison.Ordinal));
+            Assert.DoesNotContain(run.Diagnostics, d => d.Id != "STXG002");
+            Assert.Contains("partial class GoodContext", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+            Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534"); // rejected BadContext has no generated abstract-method implementation.
+            // Assert the negative project first. Only remove its rejected declaration to execute the independently emitted sibling.
+            var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == badContext));
+            Assert.Equal("ok", EmitHintConsumer(sibling));
+        }
+    }
+
+    [Theory]
+    [InlineData("direct")] [InlineData("inherited")] [InlineData("hiding")] [InlineData("excluded")]
+    public void Ordinary_ignore_required_and_effective_admission_execute_in_public_generated_consumers(string shape)
+    {
+        const string required = "[XmlElement(\"required\",Namespace=\"urn:member\"),XmlRequired] public virtual string? Value {get;set;}";
+        string model = shape switch {
+            "inherited" => "public class Base {" + required + "} public partial class Model:Base { public override string? Value {get;set;} }",
+            "hiding" => "public class Base { [XmlRequired] public string? Secret {get;set;} } public partial class Model:Base {" + required + "[XmlIgnore] public new string? Secret {get=>throw new Exception(\"ignored hidden\");set=>throw new Exception(\"ignored hidden\");} }",
+            "excluded" => "public partial class Model {" + required + "[XmlIgnore,XmlRequired] public static int Static {get=>throw new Exception();set=>throw new Exception();} [XmlIgnore,XmlRequired] public int this[int i] {get=>throw new Exception();set=>throw new Exception();} [XmlIgnore,XmlRequired] public string? PrivateGetter {private get=>throw new Exception();set=>throw new Exception();} [XmlIgnore,XmlRequired] private string? Private {get=>throw new Exception();set=>throw new Exception();} }",
+            _ => "public partial class Model {" + required + "}"
+        };
+        model = "#nullable enable\nusing System; using System.Collections.Generic; using System.Text.Xml.Serialization; " + model + """
+            public static class Probe { public static int Calls; }
+            [XmlRoot("wire",Namespace="urn:root")] public partial class Model {
+                public Model(){Probe.Calls++;}
+                [XmlIgnore] public object? Unsupported {get=>throw new Exception("ignored");init=>throw new Exception("ignored");}
+                [XmlIgnore] public Dictionary<int,object>? BadDictionary {get=>throw new Exception("ignored");set=>throw new Exception("ignored");}
+                [XmlIgnore] public int[,]? Matrix {get=>throw new Exception("ignored");set=>throw new Exception("ignored");}
+                [XmlIgnore,XmlElement("bad:name"),XmlAttribute("xmlns")] public object? BadMapping {get=>throw new Exception("ignored");set=>throw new Exception("ignored");}
+            }
+            """;
+        const string context = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model))] public partial class Context:XmlSerializerContext {}";
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] sources = [model, context, IgnoreRequiredConsumer];
+            var (output, run) = GenerateSources(reverse ? sources.Reverse().ToArray() : sources);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+            Assert.DoesNotContain("BadDictionary", source); Assert.DoesNotContain("BadMapping", source); Assert.DoesNotContain("Unsupported", source);
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Fact]
+    public void CSharp_required_rejection_precedes_XML_ignore_required_conflict()
+    {
+        var (_, run) = Generate("public class Model { [XmlIgnore,XmlRequired] public required string Value {get;set;} }");
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal("STXG002", diagnostic.Id); Assert.Contains("required member 'Value'", diagnostic.GetMessage());
+        Assert.DoesNotContain("conflicting XmlIgnore", diagnostic.GetMessage()); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+    }
+
+    private const string IgnoreRequiredConsumer = """
+        #nullable enable
+        using System; using System.IO; using System.Text; using System.Text.Xml; using System.Text.Xml.Serialization; using System.Text.Xml.Serialization.Metadata;
+        public static class Consumer {
+            public static string Run() {
+                var generated=Context.Default.Model; var reflected=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                if(Probe.Calls!=0 || generated.Properties.Count!=1 || reflected.Properties.Count!=1 || !generated.Properties[0].IsRequired || !reflected.Properties[0].IsRequired || generated.Properties[0].Name!="required" || reflected.Properties[0].Name!="required" || generated.Properties[0].NamespaceUri!="urn:member" || reflected.Properties[0].NamespaceUri!="urn:member") throw new Exception("metadata/factory");
+                for(int profile=0;profile<3;profile++) {
+                    var options=new XmlSerializerOptions {IgnoreNullValues=true}; XmlSerializerContext? context=null;
+                    if(profile==1) options.TypeInfoResolver=Context.Default; else if(profile==2) context=new Context(options);
+                    var value=new Model {Value="ok"};
+                    string xml=context is null?XmlSerializer.Serialize(value,options):XmlSerializer.Serialize(value,context);
+                    string runtime=context is null?XmlSerializer.Serialize(value,typeof(Model),options):XmlSerializer.Serialize(value,typeof(Model),context);
+                    byte[] bytes=context is null?XmlSerializer.SerializeToUtf8Bytes(value,options):XmlSerializer.SerializeToUtf8Bytes(value,context);
+                    using(var output=new MemoryStream()) {if(context is null) XmlSerializer.Serialize(output,value,options);else XmlSerializer.Serialize(output,value,context);if(!output.CanWrite || Encoding.UTF8.GetString(output.ToArray())!=xml) throw new Exception("write ownership");}
+                    if(runtime!=xml || Encoding.UTF8.GetString(bytes)!=xml) throw new Exception("wire");
+                    Check(context is null?XmlSerializer.Deserialize<Model>(xml,options):XmlSerializer.Deserialize<Model>(xml,context),"ok");
+                    Check((Model?)(context is null?XmlSerializer.Deserialize(xml,typeof(Model),options):XmlSerializer.Deserialize(xml,typeof(Model),context)),"ok");
+                    using(var input=new MemoryStream(bytes)){Check(context is null?XmlSerializer.Deserialize<Model>(input,options):XmlSerializer.Deserialize<Model>(input,context),"ok");if(!input.CanRead) throw new Exception("read ownership");}
+                    Check(context is null?XmlSerializer.Deserialize<Model>(bytes.AsSpan(),options):XmlSerializer.Deserialize<Model>(bytes.AsSpan(),context),"ok");
+                    value.Value=null; string nil=context is null?XmlSerializer.Serialize(value,options):XmlSerializer.Serialize(value,context);
+                    if(!nil.Contains("nil=\"true\"")) throw new Exception("required omitted");
+                    Check(context is null?XmlSerializer.Deserialize<Model>(nil,options):XmlSerializer.Deserialize<Model>(nil,context),null);
+                    try {if(context is null) XmlSerializer.Deserialize<Model>("<wire xmlns='urn:root'/>",options);else XmlSerializer.Deserialize<Model>("<wire xmlns='urn:root'/>",context);throw new Exception("required missing accepted");}catch(System.Xml.XmlException){}
+                    if(!options.IsReadOnly || !object.ReferenceEquals(generated,Context.Default.Model)) throw new Exception("ownership");
+                }
+                return "ok";
+            }
+            private static void Check(Model? value,string? expected){if(value is null || value.Value!=expected) throw new Exception("roundtrip");}
+        }
+        """;
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {
