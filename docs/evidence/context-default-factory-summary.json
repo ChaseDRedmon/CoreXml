@@ -1,0 +1,336 @@
+{
+  "Checkpoint": 39,
+  "Task": "#3 A5-P S1 optional runtime defaults factory/publication, not complete settings or source-generator defaults",
+  "Parent": "76291955ea9c5afa329e983e4dde00efa5fde921",
+  "Authority": {
+    "Issue": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3",
+    "S1": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6597489880"
+  },
+  "API": "protected virtual XmlSerializerOptions? CreateGeneratedOptions() => null;",
+  "APIDecision": "Independent preimplementation review chose XML-specific fresh factory method, not upstream protected abstract GeneratedSerializerOptions prototype property. P019 responsibility only, no signature/parity approval. Existing subclasses have no mandatory override. Manual opt-in independent of settings attribute.",
+  "Behavior": {
+    "Deferred": "Zero/null use hook lazily on Options; null fallback General. Neither base constructor calls virtual code.",
+    "OwnedOptions": "Returnfreshmutable/unbound options adopted by identity,selfresolver/frozen,notcloned oroverlay; frozen/resolvedresultrejectsbeforebindingmutation.",
+    "Supplied": "Non-null options eagerbind/freeze andcompletehookbypassunchanged,privatebindinghelperreusesexactvalidationmessage. Nontransactional derived failure remains.",
+    "Publication": "Per-context winning Lazy selected/published BEFORE executing userfactory. Standard ExecutionAndPublication. Losingwrapperspossible, notsingleallocation/performanceguarantee.",
+    "Failure": "Uncaught factory/validation errors and escaping same-thread recursive access cached; caught nested recursion may return valid options and succeed. No separate terminal/poison flag.",
+    "Concurrency": "Safelypublished concurrent reads sharecallback/result; concurrentconfigure/sharedinstancebindingunsupported/non-atomic. Sequentialreuse rejects. No global lock; arbitrarycrosscontextcallbackcycles/deadlock unsupported. Callersowncollaboratorsynchronization; no deepfreeze/sandbox/rollback.",
+    "Metadata": "Staticsharedoption-independentdefinitionsunchanged. GetTypeInfo/externaloptionsdonotinvoke/adoptfactory. No metadata-boundview/resolver/cache-key/typedroute/converter/factorymigration.",
+    "Unimplemented": "All7 runtimeattribute settings, presets, generatedfactoryoverrides/defaultemission, theirpresence/precedence/conditionalcollisionadmission; existingmode-onlyattributeunchanged."
+  },
+  "SourceCompatibility": {
+    "ManualHiding": "Recompiling oldsame-signaturemethodcanwarnCS0114, actualwarnings-as-errorsfails. Explicitnewretainsbase/nullhook; overrideoptsintofreshfactory. Notblanketsourcecompatibility.",
+    "Metadata": "Existinginheritedprotected-namechecksautomaticallyrejectmetadataCreateGeneratedOptions(STXG003), chooseTypeInfoPropertyNameEntry. No productiongeneratorcodechange.",
+    "PositiveNames": "ContextclassnamedCreateGeneratedOptions andmetadataget_CreateGeneratedOptionsremainlegal(no phantomgetterforamethod).",
+    "Constructors": "DefaultactualzeroCtor/userbody andoptionsCtorbypass/primary/required/obsoleteexistingbehavior retained; baseprotectedctors/Optionspublicnonvirtualsurfaceunchanged."
+  },
+  "Reviews": {
+    "Design": "Independent API/security/concurrency review clear Bmethodonly beforeproduction.",
+    "Production": "Independentactualdiff/flow/security/concurrencyreview clear before anytestedit.",
+    "Acceptance": "P2testcleanupfoundbeforefirst.NET; initial3sourceZIP/JSONpreservedUNEXECUTED.",
+    "ActionableFindingFixed": "InitialjoinAssertinsidefinallyskippedremainingjoins/maskedprimary; startupunprotected. Fixtrackedstartedcount, startupintry, alwaysreleasebothgates, attemptalljoins10secPERworker, aggregateprimaryfirst/timeoutslater. Factorywaitsonlyreleaseavoidsmissingattemptcountonpartialstartup.",
+    "NarrowFollowup": "Independentcleanupfixreviewclearbeforefirst.NET. Normalgatedexecutionpassed; partial-start/timeoutfailurepathnotinjectedbehaviourally.",
+    "FinalIntegrated": "Clear: independent final review checked all3 source/3 document/24 artifact length/SHA records, all3ZIPs, actual source/evidence epochs, retained IDs/source bytes/all corpus bytes, fixture/negative-compiler boundaries, ownership/security/concurrency and bounded claims. No actionable findings. Stored evidence/source review, not witnessed execution/authentication/chronology.",
+    "Boundary": "Read-onlysource/stored-evidencereviewnotwitnessedexecution,authentication,chronologyorsignatureverification."
+  },
+  "Tests": {
+    "NewRuntime": {
+      "Cases": 21,
+      "Methods": 12,
+      "Coverage": "exactnullableprotectedvirtualAPI, zero/null/deferred/constructed, returnedidentity/allsettings/converters/14mutations, suppliedbypass,invalidstate&cache/default/sequentialreuse, cachedsentinelall8routesbeforeIO/metadata, caught/uncaughtrecursion,8dedicatedthreadgatedcoldentry, metadata/externaldefaults/miss,6securednativepolicies\u00d7Stream/TextReader, UTF16/sourceownership."
+    },
+    "NewDriver": {
+      "Cases": 7,
+      "Methods": 4,
+      "DriversPerRun": 14,
+      "ExecutedConsumersPerRun": 12,
+      "ExpectedWarningAsErrorEmits": 2,
+      "Coverage": "bothpartialorders manualoverridewith/withoutmodeattribute,Default/zero/null/supplied4profiles\u00d7all8routes,2userzeroCtors/3factories, sharedmetadata/externalbypass; explicit/implicitmetadatareservednegativewithCS0534beforeONLYremoveBadTree(no regeneration)executegoodsibling,warningmigrationnew/override,andlegalclass/get_prefixnames.",
+      "NegativeBoundary": "Notordinarysuccessfullybuiltinvalidproject; diagnosticseparatelyasserted. No suppression/shadow/newdriverframework.",
+      "ConsumerBoundary": "CollectibleALCUnLoadrequestednotforcedGC/unload/package/otherhost/AOT proof; innerdrivers/routesnotextraxUnitcases."
+    },
+    "ConcurrencyBoundary": "Gatescoordinatecoldentry,not forcedmonitorcontention,oneallocation,arbitrarycollaboratorSafety/performance proof."
+  },
+  "Verification": {
+    "SDK": "10.0.300",
+    "Runtime": "10.0.8/Linuxx64",
+    "Focused": {
+      "Passed": 359,
+      "Failed": 0,
+      "Skipped": 0,
+      "ExitCode": 0
+    },
+    "Full": {
+      "Unfiltered": true,
+      "CorpusOptIn": true,
+      "Passed": 2044,
+      "Failed": 0,
+      "Skipped": 0,
+      "ExitCode": 0
+    },
+    "SeparateReleaseBuild": {
+      "Warnings": 0,
+      "Errors": 0,
+      "ExitCode": 0
+    },
+    "FirstAttemptPass": true,
+    "NoFailedDotnetGateOrGateTimeCorrection": true,
+    "BenchmarkCheck": {
+      "VerifyOnlyExit": 0,
+      "TimingTrials": 0,
+      "PerformanceMeasurementsRenewed": false
+    },
+    "IDE": "3pregatequeries. ProductionAttributes/GeneratorTestsinfohints only; newfixture2CS0117OwnedOptionsContext.Defaultgeneratedmembererrors+infohints. No matchedpre-edit/globalcleanclaim; CLIgatesdonoterasepriorIDEdiscrepancies.",
+    "SourceEvidence": "All3gateinputendpointbytehashesmatchfocused/full/build; selectedsnapshot3inputsnotwhole-repositoryexecutionattestation."
+  },
+  "Retention": {
+    "ParentCount": 2016,
+    "FinalCount": 2044,
+    "Retained": 2016,
+    "Added": 28,
+    "Retired": 0,
+    "PriorCSharpFiles": 41,
+    "ByteIdenticalPriorFiles": 40,
+    "ChangedPriorFiles": [
+      "tests/System.Text.Xml.Tests/GeneratorTests.cs"
+    ],
+    "PriorGeneratorBytesRestoredByRemovingOnlyInsertion": true,
+    "UnchangedReferenceInputs": [
+      {
+        "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+        "Length": 28861,
+        "Sha256": "3e5f4534eb7ac30c4cbf7450d49780a2279c01db4f53c19423c682d058822606"
+      },
+      {
+        "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+        "Length": 6666,
+        "Sha256": "2e3b487071d5310d7368c43356a0966c032f2d109487d2dc8f2760eae0281560"
+      },
+      {
+        "Path": "src/System.Text.Xml/XmlSerializer.cs",
+        "Length": 20241,
+        "Sha256": "21754884e9099b43fae92b15550361da7f2aba8e79d13ca9c214dc63ac445186"
+      }
+    ],
+    "CandidateDtdCount": 1440,
+    "NewCases": [
+      "SystemTextXml.Tests.GeneratorTests.Existing_hidden_factory_method_needs_explicit_new_and_is_not_an_override(modifier: \"\")",
+      "SystemTextXml.Tests.GeneratorTests.Existing_hidden_factory_method_needs_explicit_new_and_is_not_an_override(modifier: \"new \")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_options_preserve_bounded_native_reader_security_and_source_ownership(policy: \"dtd\")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Invalid_factory_result_is_unchanged_and_failure_is_cached(frozen: False, resolved: True)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Zero_and_null_construction_defer_null_factory_and_preserve_general_defaults(explicitNull: False)",
+      "SystemTextXml.Tests.GeneratorTests.Manual_default_factory_works_in_generated_partials_without_settings_and_with_mode_only(modeAttribute: True)",
+      "SystemTextXml.Tests.GeneratorTests.Factory_method_name_is_reserved_for_metadata_by_existing_inherited_member_checks(implicitName: True)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_options_preserve_bounded_native_reader_security_and_source_ownership(policy: \"external-subset\")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Escaping_factory_exception_is_cached_across_all_eight_routes_before_metadata_or_IO",
+      "SystemTextXml.Tests.GeneratorTests.Context_named_factory_and_metadata_named_get_prefix_are_not_falsely_reserved",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Standard_lazy_recursion_distinguishes_escaping_and_caught_nested_failure(catchNested: True)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_options_preserve_bounded_native_reader_security_and_source_ownership(policy: \"document\")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Returned_options_are_adopted_by_identity_with_settings_and_collaborators_then_frozen",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Metadata_and_external_options_do_not_trigger_or_adopt_factory_defaults",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Shared_default_and_sequential_reuse_reject_without_rebinding_or_retry",
+      "SystemTextXml.Tests.GeneratorTests.Manual_default_factory_works_in_generated_partials_without_settings_and_with_mode_only(modeAttribute: False)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_options_preserve_bounded_native_reader_security_and_source_ownership(policy: \"entities\")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Standard_lazy_recursion_distinguishes_escaping_and_caught_nested_failure(catchNested: False)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Optional_factory_is_nullable_protected_virtual_and_not_a_prototype_property",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Invalid_factory_result_is_unchanged_and_failure_is_cached(frozen: True, resolved: True)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Zero_and_null_construction_defer_null_factory_and_preserve_general_defaults(explicitNull: True)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Nonnull_supplied_options_bind_eagerly_and_never_call_or_merge_factory",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_options_preserve_bounded_native_reader_security_and_source_ownership(policy: \"depth\")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_options_preserve_bounded_native_reader_security_and_source_ownership(policy: \"external\")",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Invalid_factory_result_is_unchanged_and_failure_is_cached(frozen: True, resolved: False)",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Factory_reader_keeps_stream_encoding_detection_and_text_reader_decoding_boundary",
+      "SystemTextXml.Tests.ContextDefaultFactoryTests.Gated_cold_first_access_runs_one_factory_and_publishes_one_identity",
+      "SystemTextXml.Tests.GeneratorTests.Factory_method_name_is_reserved_for_metadata_by_existing_inherited_member_checks(implicitName: False)"
+    ],
+    "CorpusReports": [
+      {
+        "Current": "artifacts/candidate-name-corpus-20261103T105402089Z-8674c3542ec048969c07125d79905f2a.json",
+        "Baseline": "artifacts/candidate-name-corpus-20261103T101628334Z-49136eb92ba0496a8828e5612a7cb244.json",
+        "Length": 275834,
+        "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+        "ByteEqual": true
+      },
+      {
+        "Current": "artifacts/candidate-stream-corpus-20261103T105402537Z-98d074149b2d46098b7e9ade335cc43b.json",
+        "Baseline": "artifacts/candidate-stream-corpus-20261103T101629182Z-868cae182e1b42aa8e5ce88431f938a7.json",
+        "Length": 2380855,
+        "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a",
+        "ByteEqual": true
+      }
+    ],
+    "Pinned114UnchangedAndPassed": true
+  },
+  "MapperMonitoring": {
+    "Initial": "Full#1/#3/#6/#10; A5-P/A5-G/A6-H/A7-H/A8-G/A9-H/A10-Hsourcecontextreview.",
+    "New": "A11P/G/C/H/indexreadforblockers;coordinatorcompleteH/indexindependently. No hookblocker/newAPIadmission.",
+    "ResearchCaveat": "Researchertranscribedfocused3594incorrectly;NOTcredited(actualrecord359). No independent1051row/94typepreviewmapinventoryaudit.",
+    "ApiLedger": "All1086.NET10declarationsremainNotAssessed; previewmapperinventoryseparate."
+  },
+  "UnchangedLimits": "E13/profile/inclusion-provenance/nativeproduction/candidatenonadoption, hintfilepathceiling, defaultsgetterRUC/RDCandlegacyIDEdiscrepancies remain.",
+  "Unrenewed": [
+    "production-conformance CLI",
+    "seed/API CLI",
+    "performance measurements",
+    "package/oldercompiler-host/trim/AOT",
+    "hostedCI",
+    "parseradoption"
+  ],
+  "Delivery": "Completed-subtasklocalcommit/commentonlywhenfinalreviewclear. No push/bodyedit/closure/workflow/deploy/spending/packagepublication. Full#3/#6/overallgoalopen.",
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+      "Length": 6571,
+      "Sha256": "875b70d52bcbc2f704550dc369fee2b0fa76bedfb3f3823c65df294ab935a3f7"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ContextDefaultFactoryTests.cs",
+      "Length": 16560,
+      "Sha256": "ef720dd8fa8f3a68c057d905e03bf01dd0fc1c2579bcb4e8b35eab5ad60bfad3"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Length": 57497,
+      "Sha256": "fd5924e0593008312472ba796fc5fb57ec7c3da59fa81daa89a91dd2793cc618"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 7976,
+      "Sha256": "ad185c36058167f0c426b7bc4ffd3704d3d08fda32f03e904ab6beb8d152cc2d"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 47211,
+      "Sha256": "50c54b3d27c875c8c57f81f52597326cda3d849a8a6ec8c78992eb247ffabec6"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 160544,
+      "Sha256": "0c9c596b5e575c9ece98683a1ea41846be0d5595bbb7357f4462c940cefd12b2"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/context-default-factory-affected-tests.log",
+      "Length": 1453,
+      "Sha256": "792974fee9557f1f501929ef55af09cad74e245ca40504246a8094a64b40c403"
+    },
+    {
+      "Path": "artifacts/context-default-factory-baseline.json",
+      "Length": 6394,
+      "Sha256": "1439f58ef23e101ff642f5d6f7459ccb3874b76a3534a1917d0c7bba7858e22d"
+    },
+    {
+      "Path": "artifacts/context-default-factory-baseline.zip",
+      "Length": 11564,
+      "Sha256": "bdd1b4da28bc8e63438e8b3f0c8a4500ad6f0a14c0a79f55fb095881e30d283d"
+    },
+    {
+      "Path": "artifacts/context-default-factory-benchmark-verify-exit.json",
+      "Length": 1409,
+      "Sha256": "b7da961dd52a3f9becebbc4a1da014f42e2338c4516a6b68992668bb4440518f"
+    },
+    {
+      "Path": "artifacts/context-default-factory-benchmark-verify.json",
+      "Length": 5662,
+      "Sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "Path": "artifacts/context-default-factory-build-exit.json",
+      "Length": 1384,
+      "Sha256": "141cefe9e9d559b5186d7ff18fbe92cec91365dc189746cd9adf4dd7b73ffea4"
+    },
+    {
+      "Path": "artifacts/context-default-factory-build.log",
+      "Length": 1221,
+      "Sha256": "b81357543e0f7601a9f0d599d59f1a7075e00eeffab0466911972615699dfe94"
+    },
+    {
+      "Path": "artifacts/context-default-factory-comparison.json",
+      "Length": 5687,
+      "Sha256": "0b35ee446cc190238ed65b1b3ed841b42b27a9d167d7f5b6a0f6c7c4e8ddf540"
+    },
+    {
+      "Path": "artifacts/context-default-factory-final-tests.log",
+      "Length": 1450,
+      "Sha256": "44c1a9f1659d0934cfbd681a0b21145c0c3b7bb71395dc50fd0ad87c00a06620"
+    },
+    {
+      "Path": "artifacts/context-default-factory-focused-exit.json",
+      "Length": 2299,
+      "Sha256": "6e9fe4fa4a0668aadd35c27de5a55d346b85420587991a6d5fa401ddd5be00aa"
+    },
+    {
+      "Path": "artifacts/context-default-factory-full-exit.json",
+      "Length": 2220,
+      "Sha256": "89c32b76f7e40612f28da2aa73f94e8e64d84c986f1ebe8b2e8bef43edb4925f"
+    },
+    {
+      "Path": "artifacts/context-default-factory-gate-source.json",
+      "Length": 581,
+      "Sha256": "21841011138370993f767e0f494cfc2a09a5e6d48953dad0c0257d3647bcee14"
+    },
+    {
+      "Path": "artifacts/context-default-factory-gate-source.zip",
+      "Length": 17600,
+      "Sha256": "1cf58ae544ce9bdb72ed1e56deb335becbf197fff6403ec56e61def1a85c8b18"
+    },
+    {
+      "Path": "artifacts/context-default-factory-generator-fragment.txt",
+      "Length": 9618,
+      "Sha256": "58eaf0008251df87cb27f68a47c21852b9004dcd0ba689785b6881ae25b7d4b1"
+    },
+    {
+      "Path": "artifacts/context-default-factory-ide-diagnostics.json",
+      "Length": 8404,
+      "Sha256": "24c7889ffcfbce80bada32f586c6fbeeddef41c0b212da81af8718883fa565b4"
+    },
+    {
+      "Path": "artifacts/context-default-factory-mapper-refresh.json",
+      "Length": 1179908,
+      "Sha256": "6d00a9906c47cad6cea0d650a02a5c7139e0fdb10649012f53516deec08a101f"
+    },
+    {
+      "Path": "artifacts/context-default-factory-unexecuted-source.json",
+      "Length": 751,
+      "Sha256": "80e714d615193da796a049a661392c57e696d80d11cd5cfe57243fd48f21ca95"
+    },
+    {
+      "Path": "artifacts/context-default-factory-unexecuted-source.zip",
+      "Length": 17486,
+      "Sha256": "3eb590f3d1583c88cd40d8a7e6072214b036cb47de54b4c62eec0c22e126b86d"
+    },
+    {
+      "Path": "artifacts/generated-defaults-issue-observation.json",
+      "Length": 1093616,
+      "Sha256": "df85c0933397a49fc911749ecd9ba7e8d1ff25c1249ee44a68d2800934e03f58"
+    },
+    {
+      "Path": "artifacts/generated-defaults-A5-P.md",
+      "Length": 39101,
+      "Sha256": "8439a074dbfed88d165d61b864a94f2bc1ce392f261c5af73cbb3a923223a5ed"
+    },
+    {
+      "Path": "artifacts/test-results/context-default-factory-affected.trx",
+      "Length": 559784,
+      "Sha256": "f131435326d50d01ca42cf5553d76c1928e8d98d7a2dd51ef61929d789482f83"
+    },
+    {
+      "Path": "artifacts/test-results/context-default-factory-final.trx",
+      "Length": 3242059,
+      "Sha256": "cd540ae4b5e31549d4b8f37c17b7d117571927cfaae85b7b8af28f67a6fe9d14"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T105402089Z-8674c3542ec048969c07125d79905f2a.json",
+      "Length": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T105402537Z-98d074149b2d46098b7e9ade335cc43b.json",
+      "Length": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  ]
+}

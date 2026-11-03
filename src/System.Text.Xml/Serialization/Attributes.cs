@@ -62,7 +62,7 @@ public sealed class XmlRequiredAttribute : Attribute;
 
 public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 {
-    private XmlSerializerOptions? _options;
+    private Lazy<XmlSerializerOptions>? _options;
 
     protected XmlSerializerContext() { }
 
@@ -74,21 +74,32 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     protected XmlSerializerContext(XmlSerializerOptions? options)
     {
         if (options is null) return;
-        if (options.IsReadOnly || options.TypeInfoResolver is not null)
-            throw new InvalidOperationException("Context options must be mutable and must not already specify a type-info resolver.");
-        options.TypeInfoResolver = this;
-        options.MakeReadOnly();
-        _options = options;
+        var bound = BindOptions(options);
+        _options = new Lazy<XmlSerializerOptions>(() => bound);
     }
 
     /// <summary>Gets this context's frozen options, created lazily if none were supplied; the resolver is this context.</summary>
-    /// <remarks>Concurrent reads are supported after safe publication. Custom converters and user context state
+    /// <remarks>Concurrent reads are supported after safe publication. Uncaught factory/binding failures are cached.
+    /// Uncaught same-thread recursive access fails; a factory that catches that nested exception may still succeed.
+    /// Arbitrary cross-thread callback cycles are not supported. Custom converters and user context state
     /// remain responsible for their own thread safety. Generated metadata remains option-independent.</remarks>
-    public XmlSerializerOptions Options => System.Threading.LazyInitializer.EnsureInitialized(ref _options, CreateOptions);
+    public XmlSerializerOptions Options => System.Threading.LazyInitializer.EnsureInitialized(ref _options,
+        () => new Lazy<XmlSerializerOptions>(CreateOptions, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
-    private XmlSerializerOptions CreateOptions()
+    /// <summary>Creates optional defaults on first Options access; null uses General defaults.</summary>
+    /// <remarks>Override to opt in even without a settings attribute. Return fresh, mutable options with no resolver;
+    /// the exact instance is bound to this context and frozen, not cloned. Neither base constructor calls this method.
+    /// Non-null supplied constructor options bypass it entirely. Configure before publication; concurrent binding
+    /// or reuse of the returned instance by another context is unsupported. User effects are not rolled back.</remarks>
+    protected virtual XmlSerializerOptions? CreateGeneratedOptions() => null;
+
+    private XmlSerializerOptions CreateOptions() => BindOptions(CreateGeneratedOptions() ?? new XmlSerializerOptions());
+
+    private XmlSerializerOptions BindOptions(XmlSerializerOptions options)
     {
-        var options = new XmlSerializerOptions { TypeInfoResolver = this };
+        if (options.IsReadOnly || options.TypeInfoResolver is not null)
+            throw new InvalidOperationException("Context options must be mutable and must not already specify a type-info resolver.");
+        options.TypeInfoResolver = this;
         options.MakeReadOnly();
         return options;
     }

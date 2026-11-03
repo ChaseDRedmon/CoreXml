@@ -3,6 +3,63 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint39: optional lazy context defaults factory (#3, S1 runtime slice)
+
+- Started clean76291955ea9c5afa329e983e4dde00efa5fde921, preserving12 unpushed commits; refreshed full
+  #1/#3/#6/#10. Actual baselineZIP2 entries (Attributes/GeneratorTests) matches parent, plus41 test hashes
+  and3 unchanged reference inputs (generator/options/serializer). Reviewed A5-P/S1 and related handoffs.
+- Independent API/security/concurrency design review chose protected virtual nullable
+  CreateGeneratedOptions() factory, NOT upstream's abstract GeneratedSerializerOptions prototype property.
+  Real manual-context opt-in, not a mandatory override or exact P019 signature/parity claim. Defaultnull
+  yields General; fresh mutable/unbound result adopted by identity/bound/frozen. Non-null supplied options
+  bind eagerly and completely bypass the hook; base constructors never invoke virtual code. No new7
+  settings, presets, generated overrides, typed metadata, bound-view/registry/cache-key or converter API.
+- Only production change: Attributes.cs private per-context Lazy field, winning wrapper selected before
+  callback, existing validation/binding shared by private helper. Reject frozen/resolved before mutation;
+  uncaught factory/validation/reentry errors cached. Caught nested same-thread recursion can still succeed
+  under standard Lazy semantics, NOT parser terminal poisoning. Losing wrappers may allocate; arbitrary
+  cross-thread callback cycles/deadlocks, shared-instance concurrent binding/configuration, deep collaborator
+  safety and use during construction remain unsupported. Sequential reuse safely rejects; no rollback.
+- Actual-production independent review cleared functionality/security before tests. Acceptance review found
+  P2 cold-test cleanup: first join assertion skipped remaining joins/masked primary failure, partial startup
+  unprotected. Preserved3-input unexecuted ZIP/JSON; no .NET ran on it. Fixed only test cleanup: protected
+  startup/tracked started workers, finally release both gates, bounded10seconds PER worker join, aggregate
+  primary exception first plus join timeouts after all attempts. Factory waits only release so partial
+  startup cannot wait for absent attempt counts. Narrow follow-up cleared before first .NET command.
+- New ContextDefaultFactoryTests:21 cases/12 methods; API/nullability/defer/null paths/identity/allsettings/
+  converter and14 mutations; supplied bypass; invalid state/cache/default/shared reuse; sentinel cached
+  across all8 routes before metadata/I/O; uncaught/caught recursion;8 dedicated gated cold-entry workers;
+  metadata/external options independence/miss;6 reader policies×Stream/TextReader and UTF16 source ownership.
+  Cold-entry coordination is not proof of forced monitor contention or single-allocation/performance.
+- GeneratorTests insertion7 cases/4 methods reuses actual driver/collectible consumer. Both source orders:
+  manual override with/without mode-only attribute, Default/zero/null/supplied four profiles/all8 routes,
+  exact2 user-zero-ctor/3 factory counts, shared metadata and external defaults. Protected inherited method
+  already reserves metadata CreateGeneratedOptions, no production generator edit. Explicit/implicit bad
+  metadata emits STXG003 and ordinary CS0534; only rejected original tree removed WITHOUT regeneration to
+  execute emitted sibling, not ordinary successful invalid build. Existing hiding warns CS0114 and fails
+  actual warning-as-error emit; explicit new executes base defaults. Context named factory/get_prefix
+  metadata positive. Per successful run14 drivers/12 executed consumers/2 expected warning-as-error emits;
+  these are not extra discovered cases, package/compiler-host/AOT or forced ALC unloading proof.
+- First359 focused passed; first2044 full UNFILTERED passed,0 failed/skipped, corpus opt-in; separate
+  Release build0 warnings/errors, all exits0. Benchmark --verify-only0 with no timing rounds; no new smoke
+  measurements or performance baseline. Three gate input source endpoints stable focused/full/build.
+- All2016 parent IDs retained+28 new/0 retired. All41 prior C# paths retained,40 byte-identical; removing
+  only GeneratorTests insertion restores parent bytes. One new file=>42 total. Generator/options/serializer
+  production reference files byte-identical. Candidate/Dtd1440; complete7755 Stream/939 name reports
+  byte-identical checkpoint38, unchanged original11496bytes/hash/ID passes. E13/profile/inclusion-provenance/
+  native-production/nonadoption limits and all1086 NotAssessed .NET10 declarations unchanged.
+- Three pregate file-scoped IDE queries: Attributes/GeneratorTests info/hints only; new fixture2 CS0117
+  generated OwnedOptionsContext.Default errors plus info/hints. No matched pre-edit/global-clean claim;
+  clean CLI doesn't erase these or earlier diagnostics. SourceZIP/hash records prove selected stored bytes
+  under trusted stable-filesystem assumptions, not independent execution witnessing/authentication/chronology.
+- Monitored A11-P/G/C/H/index: researcher source-review assessment/no blocker, coordinator completeH/index;
+  focused count transcription3594 in researcher response NOT credited (actual359). Source facade completion
+  remains mapper-only, not independently audited/API admission; schema/DOM/metadata ownership gates intact.
+- [Evidence](evidence/context-default-factory-summary.json); actual settings/default emission/presets and
+  their collision/precedence/diagnostic acceptance remain next #3 work. #3/#6/overall goal not complete.
+  No production-conformance/seed/API CLI, package/older compiler-host/trim/AOT, hosted CI or adoption gate
+  renewed; no push/body edit/closure/workflow/deployment/spending/package publication.
+
 ## Checkpoint38: equivalent-XML benchmark correctness foundation (#5)
 
 - Started clean at429f66272119170c6e166df846afa4ec00bfe813; preserved eleven unpushed commits.
