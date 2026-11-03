@@ -90,6 +90,19 @@ public static class XmlSerializer
         return stream.ToArray();
     }
 
+    /// <summary>Serializes to UTF-8 without a BOM using metadata.Type as the root and required explicit options.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static byte[] SerializeToUtf8Bytes(object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        _ = MetadataRootType(typeInfo);
+        using var stream = new MemoryStream();
+        Serialize(stream, value, options, typeInfo);
+        return stream.ToArray();
+    }
+
     /// <summary>Writes UTF-8 without a BOM with explicit options and operation-local metadata; leaves the stream open. Errors may leave partial output.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -101,6 +114,20 @@ public static class XmlSerializer
         options = Prepare(options);
         using var writer = XmlWriter.Create(utf8Xml, options.WriterSettings());
         WriteRoot(writer, value, typeof(T), options, typeInfo);
+    }
+
+    /// <summary>Writes UTF-8 without a BOM using metadata.Type as the root; leaves the stream open. Failure may leave partial output.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(Stream utf8Xml, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = MetadataRootType(typeInfo);
+        options = Prepare(options);
+        using var writer = XmlWriter.Create(utf8Xml, options.WriterSettings());
+        WriteRoot(writer, value, type, options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM; leaves the caller's stream open. Errors may leave partial output.</summary>
@@ -176,6 +203,20 @@ public static class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
+    /// <summary>Reads using metadata.Type as the root and explicit options, honoring native XML BOMs/declarations; leaves the stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = MetadataRootType(typeInfo);
+        options = Prepare(options);
+        using var reader = options.CreateReader(xml);
+        return ReadRoot(reader, type, options, typeInfo);
+    }
+
     /// <summary>Contiguous input convenience API. Currently copies to an owned stream; no zero-copy claim.</summary>
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
@@ -190,6 +231,18 @@ public static class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        return Deserialize(stream, options, typeInfo);
+    }
+
+    /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with native XML encoding detection. No zero-copy or total-memory bound is implied.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        _ = MetadataRootType(typeInfo);
         using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         return Deserialize(stream, options, typeInfo);
     }

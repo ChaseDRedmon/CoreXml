@@ -3,6 +3,75 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint44: non-generic metadata.Type byte/stream/span routes (#3 / #6, A7-T)
+
+- Started clean73ddc5a89a9f8e030c99caf52fdf2f16035852cf, preserving17unpushed commits. Initial GraphQL
+  open-issue query HTTP504/exit1 failed before observation-file creation; complete REST open/full
+  #1/#3/#6/#8/#10 issue/comments retry succeeded. Failure retained in observation metadata, not stale
+  success. Late REST refresh found no new body/comments. Actual pre-edit3-source ZIP/46test hashes/
+  four production reference hashes and saved real parent DLL retained. No applicable repository AGENTS.
+- Exactly FOUR non-generic synchronous APIs: byte[] SerializeToUtf8Bytes(object?,options,typeInfo),
+  void Serialize(Stream,object?,options,typeInfo), object? Deserialize(Stream,options,typeInfo),
+  object? Deserialize(ReadOnlySpan<byte>,options,typeInfo). Required actual non-null options, base
+  metadata LAST; conservative RUC/RDC. Root is metadata.Type, not object/value.GetType. Only production
+  change53inserted lines,0deletions. All24previous public methods/privateMetadataRootType->EOF unchanged;
+  options/metadata/attributes/generator unchanged. Shared root/self authority and other-Type lookup,
+  no root rediscovery/owner guess/cache insertion/reflection fallback/second engine.
+- Independent design and actual production/security/ownership/concurrency reviews clear. Stream guards
+  stream/typeInfo/options/root guard before Prepare/resources/stream access. Byte/span wrappers guard
+  metadata/options/root before allocation/copy, delegate public stream method which revalidates; this
+  repetition is intentional, no validation-once promise for trusted custom Type implementations. Existing
+  root guard rejects void/byref/pointer/byreflike/functionpointer/open roots before payload/nil bypass.
+  No graph scan/old runtime-Type/options unsupported-root gap repair or metadata constructor change.
+- Writer disposal finishes UTF8/no-BOM output before byte extraction. Borrowed streams remain open on
+  success/failure; options/user effects/input/output may be partial. Span input copies into owned stream,
+  BOTH input routes honor native BOM/declaration UTF16/Latin1 as well as UTF8; no UTF8-only/zero-copy/
+  total-memory or input-byte-quota/async/cancellation/rollback/transport exception-identity claim. Existing
+  native UTF8 quota bootstrap behavior unchanged. Reuses native reader security/budgets/external denial.
+- Two old implicit wrong-write Gen expressions remain EXACT inputs/IDs: SerializeToUtf8Bytes(model,
+  options,wrong), Serialize(stream,model,options,wrong), wrong=XmlTypeInfo<string>. Now non-generic symbols
+  and successful CompileOnly emit, not compiler rejection; runtime exact-shaped Node/string mismatches
+  reject ArgumentException. New explicit <Model> negatives still fail compilation; other6old negatives
+  unchanged. Non-generic String reads with null/default first input or named xml:null nowCS0121 across
+  new read shapes; casts disambiguate, named xml alone insufficient. Old runtime xml null guard adds
+  ONLY(string)cast, retaining actual null/ANE xml/ID. Removing insertion/reversing exact migrations
+  restores both parent files; previous generic null-input ambiguities remain. No blanket compatibility.
+- Added62cases/17methods:38runtime/12methods +24driver/5methods. New fixture adapts existing typed I/O
+  pattern but all normal metadata definitions/scalars are base XmlTypeInfo, binding NON-generic routes;
+  original generic fixtures/helpers untouched. API4new/6base total/NRT/RUC/RDC/requiredguards;10nullrows/
+  combined stream nulls/noaccess; exact Unicode wire/rootself/borrowed one-byte nonseekable sources;
+  five encoding cases; stackalloc/default-emptyspan; six reader policy rows/four valid relaxed controls
+  NEVER external permission; four malformed/trailing negatives/strict decoder/internalDTD; getter partial
+  output/transport failures;32parallel manual roots retaining normal cache fault;6unsupported-root rows
+  x4routes beforetouch/freeze and null/nil/boxednullable tests. Functionpointer actual unsafe emitted
+  consumer x4routes/no project unsafe edit. Guard-before-allocation is source-inspected, not an allocation
+  benchmark. Internal loops do not add xUnit cases/forced contention or collaborator thread-safety proof.
+- Driver executes two source orders x3owners x3definitions x4routes, direct/list/dict self recursion,
+  converter offsets/unused-origin hook0/exactwire/ownership.12positive symbol probes are CompileOnly;
+  six expected negatives, three old-source CS0121 rows and one unsafe runtime consumer are distinct.
+  Independent actual fixture review clear. Fresh four-file diagnostic results explicitly inspected
+  zeroerrors/warnings BEFORE gate ZIP/first .NET; hints are not global cleanliness or behavioral proof.
+- FIRST613focused and FIRST2327full UNFILTERED passed,0failed/skipped/corpus opt-in/exits0. No failed
+  .NET gate in this slice. Separate Release solution build0warnings/errors. Benchmark verify-only0/
+  Trials=[], no new timing. All2265parent IDs retained+62/0retired;46old paths44byte-identical, two exact
+  migrations as above, new fixture=>47. Candidate/Dtd1440; complete7755stream/939name reports byte-identical
+  checkpoint43;114same96bytes/hash/ID/pass. E13/profile/provenance/adoption/1086NotAssessed unchanged.
+- Actual pinned SDK10csc/167reference DLL hashes+FrameworkList:33expressions x saved parent/candidate=
+ 66compilations,31successes/35deliberate negatives,0csc warnings. Three original untyped null/default/
+  namedxml calls parent0->newCS0121; two implicit wrong writes parenterror->newemit; selected typed,
+  explicitgenericnegative/legacyambiguity outcomes preserved. Actual parent-compiled consumer runs all
+ 24prior options/context/generic metadata/untypedstring routes against candidate/.NET10.0.8 exit0.
+ 202source/response/log/output/config refpack files ZIP/manifest; finite not exhaustive ABI/source,
+  other-host/package/trim/AOT evidence. Stored review does not independently witness command execution.
+- Evidence: [untyped-root-io-summary.json](evidence/untyped-root-io-summary.json), three local ZIPs
+  (3baseline/4gate/202refpack entries), diagnostics/logs/TRXs/commands/source endpoints/exact migrations/
+  complete corpus/ID/refpack records. Hashes mean stored bytes under trusted stable filesystem, not
+  authentication, chronology, continuous monitoring, full-repository attestation or independent execution.
+  Actual-owner/one-engine A7/A15 guidance compatible, not mapper approval. A12 upload and A13–A15 server
+  host/trueasync/lease/strictDTD/DI/RDG/factorygrids/package/AOT HOLDs unchanged. Ref-reader/owner-bound/
+  copy/query/chain/richer definitions/handlers/DOM/schema/async/token/adapters/packaging remain open.
+  No push/body edit/closure/workflow/publication/deployment/spending/production access.
+
 ## Checkpoint43: non-generic metadata.Type string routes (#3 / #6, A7-T)
 
 - Started clean7a8d073aea8ed407ec6139813b57d27ace351ca0; preserved16existing unpushed commits. Open
