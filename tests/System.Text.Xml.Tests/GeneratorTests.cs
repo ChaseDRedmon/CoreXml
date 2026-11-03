@@ -1347,6 +1347,43 @@ public sealed class GeneratorTests
         Assert.Equal("ok", EmitHintConsumer(output));
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Runtime_function_pointer_root_precedes_generated_context_options(bool reverse)
+    {
+        const string model = "public class Model { public int Value { get; set; } }";
+        const string source = """
+            #nullable enable
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model))] public partial class C : XmlSerializerContext {
+                public int FactoryCalls;public XmlSerializerOptions Produced {get;}=new();
+                protected override XmlSerializerOptions? CreateGeneratedOptions(){FactoryCalls++;return Produced;}
+            }
+            public static class Consumer {public static unsafe string Run(){
+                Type type=typeof(delegate*<void>);var options=new XmlSerializerOptions();var context=new C();
+                for(int route=0;route<4;route++){
+                    try{if(route==0)S.Serialize((object?)null,type,options);else if(route==1)S.Deserialize("<malformed",type,options);else if(route==2)S.Serialize((object?)null,type,context);else S.Deserialize("<malformed",type,context);throw new Exception("accepted pointer");}
+                    catch(NotSupportedException ex){if(ex.Message!=$"'{type}' cannot be used as an XML metadata root."||options.IsReadOnly||context.Produced.IsReadOnly||context.FactoryCalls!=0)throw;}
+                }
+                string xml=S.Serialize(new Model{Value=7},typeof(Model),context);
+                if(((Model?)S.Deserialize(xml,typeof(Model),context))?.Value!=7||context.FactoryCalls!=1||!ReferenceEquals(context.Options,context.Produced))throw new Exception("valid generated owner");
+                return "ok";
+            }}
+            """;
+        var (output, run) = GenerateSources(reverse ? [model, source] : [source, model]); Assert.Empty(run.Diagnostics);
+        output = output.WithOptions(((CSharpCompilationOptions)output.Options).WithAllowUnsafe(true));
+        var tree = output.SyntaxTrees.Single(t => t.GetText().ToString() == source);
+        var calls = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Where(n => n.Expression.ToString() is "S.Serialize" or "S.Deserialize").ToArray();
+        Assert.Equal(6, calls.Length);
+        foreach (var call in calls)
+        {
+            var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(call).Symbol);
+            Assert.False(method.IsGenericMethod); Assert.Equal("System.Type", method.Parameters[1].Type.ToDisplayString());
+        }
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {

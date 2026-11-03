@@ -21,7 +21,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 
 | STJ area | XML equivalent / decision | State | Acceptance |
 |---|---|---|---|
-| Serialize/Deserialize generic + runtime type | XmlSerializer, root contracts and eight context-taking entry points | Implemented subset | owned-options delegation; string/runtime-type/bytes/stream round trips; [source migration](NEXT-DESIGN-STAGE.md) |
+| Serialize/Deserialize generic + runtime type | XmlSerializer, root contracts and eight context-taking entry points; runtime-Type roots validated before preparation/context defaults | Implemented subset | owned-options delegation; representable-root/null-priority/round-trip checks; [validation scope](NEXT-DESIGN-STAGE.md#runtime-type-root-validation-6-a7-t1) and source migrations |
 | UTF-8 byte/string/stream | UTF-8 writer, encoding-aware stream reader | Implemented | Unicode/BOM/declaration/ownership tests |
 | Async, cancellation, async enumerable | async XML streaming | Open #6 | partial-read and cancellation tests |
 | ReadOnlySpan / ReadOnlySequence / incremental state | byte span currently COPIES; no sequence reader | Partial #5 | segmentation/allocation tests |
