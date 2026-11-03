@@ -89,7 +89,19 @@ public sealed class XmlSerializerOptions
         if (_isReadOnly) throw new InvalidOperationException("Options are read-only after their first use.");
     }
 
-    internal XmlTypeInfo GetTypeInfo(Type type)
+    /// <summary>Gets the selected immutable definition, freezing these options and caching success or failure.</summary>
+    /// <remarks>This is definition lookup, not converter/binding approval. Resolver and discovery code may run;
+    /// no model-operation delegates are dispatched by the lookup engine. Definitions do not acquire an options owner.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public XmlTypeInfo GetTypeInfo(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        _ = XmlSerializer.ValidateRootType(type);
+        return GetTypeInfoCore(type);
+    }
+
+    internal XmlTypeInfo GetTypeInfoCore(Type type)
     {
         MakeReadOnly();
         return _contracts.GetOrAdd(type, static (t, self) => new Lazy<XmlTypeInfo>(() =>

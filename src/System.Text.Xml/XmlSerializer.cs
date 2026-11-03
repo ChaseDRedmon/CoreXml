@@ -300,7 +300,7 @@ public static class XmlSerializer
         return Deserialize<T>(utf8Xml, context.Options);
     }
 
-    private static Type ValidateRootType(Type type)
+    internal static Type ValidateRootType(Type type)
     {
         if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)
             throw new NotSupportedException($"'{type}' cannot be used as an XML metadata root.");
@@ -308,7 +308,7 @@ public static class XmlSerializer
     }
 
     private static XmlTypeInfo ResolveTypeInfo(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo) =>
-        rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfo(type);
+        rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
 
     private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
@@ -321,7 +321,7 @@ public static class XmlSerializer
             if (tick >= 0) name = name[..tick];
             return new XmlQualifiedName(XmlConvert.EncodeLocalName(name));
         }
-        return options.GetTypeInfo(type).RootName;
+        return options.GetTypeInfoCore(type).RootName;
     }
 
     private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)

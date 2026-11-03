@@ -13,6 +13,40 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Public definition query (#6, A4-O34/O041)
+
+`public XmlTypeInfo GetTypeInfo(Type type)` returns the exact selected immutable definition. Null
+(`ArgumentNullException`, parameter `type`) and the existing six unrepresentable-root categories reject
+before freezing or lookup: void, by-ref, pointer, by-ref-like, function pointer and open-generic roots.
+Valid queries freeze these options before invoking the selected resolver. Query and serializer share the
+same per-options Lazy success/failure cache. Missing definitions, wrong-Type results and user exceptions
+throw and remain cached; an explicit resolver miss never falls back to reflection. A copied options
+instance has its own fresh cache, not a repaired or inherited source cache.
+
+A null resolver retains the existing reflection-discovery profile. This does not synthesize all-kind
+metadata: a built-in scalar can serialize even when reflection metadata lookup rejects it. Lookup is not
+converter/binding, construction, dependency, security or conformance approval. The engine does not dispatch
+model factories/getters/setters/predicates/lifecycle/converter operations during lookup; selected resolver,
+modifier or attribute-discovery code can itself perform arbitrary user effects. Frozen options and shared
+immutable definitions do not synchronize collaborator captures.
+
+Definitions acquire no owner. A retained context still owns its original `Options`; external options may
+cache the same context definition. Explicit metadata remains operation-local and does not populate or
+replace this cache. The serializer's two internal lookups use the unchanged Core directly, preserving
+nested-resolution timing rather than adding graph-wide validation. The shared root guard only changes
+accessibility, not its predicates, order, message or body.
+
+The XML method deliberately carries the existing conservative RUC/RDC messages because default lookup
+may reflect; the mapped upstream A4-O041 declaration is unannotated. Neither annotations nor generated
+metadata establish trim/AOT acceptance. A new instance method can shadow an existing same-name extension
+when source is recompiled. Parent-compiled extension calls retain their static binding; callers needing
+that behavior should invoke their extension class explicitly, such as `Extensions.GetTypeInfo(options, type)`.
+The external gate records both binary retention and the changed source binding, not universal compatibility.
+
+This admits only the non-generic query under A7-T's compatible immutable/Type-only model. Generic and Try
+queries, GetConverter, mutable chains, owner migration and presets remain separate. [Checkpoint 55](VERIFICATION.md#checkpoint-55-public-definition-query-6-a4-o34o041)
+records the runtime/compiler/package evidence and preserved failed compiler epoch; all broader gates remain open.
+
 ## Mutable configuration copies (#6, A4-O03)
 
 `XmlSerializerOptions(XmlSerializerOptions options)` rejects null with parameter name `options` and
