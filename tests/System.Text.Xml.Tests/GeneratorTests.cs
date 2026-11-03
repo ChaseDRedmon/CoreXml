@@ -1550,6 +1550,59 @@ public sealed class GeneratorTests
         finally { System.Globalization.CultureInfo.CurrentCulture = originalCulture; }
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Generated_definitions_accept_immutable_predicate_replacements_under_actual_owners(bool reverse)
+    {
+        const string models = """
+            #nullable enable
+            using System.Text.Xml.Serialization;
+            [XmlRoot("g")] public class Model {
+                [XmlPropertyOrder(10)] public int Tail {get;set;}
+                [XmlPropertyOrder(-10),XmlAttribute("stamp")] public int Stamp {get;set;}
+                public string? Drop {get;set;}
+                [XmlRequired] public string? Required {get;set;}
+            }
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;using System.Linq;using System.Xml.Linq;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
+            [XmlSerializable(typeof(Model))] public partial class C : XmlSerializerContext {public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            [XmlSerializable(typeof(Model))] public partial class D : XmlSerializerContext {public int Hooks;protected override XmlSerializerOptions? CreateGeneratedOptions(){Hooks++;return new();}}
+            public static class Consumer {
+                sealed class Counts {public int Predicates;}
+                static XmlTypeInfo<Model> Replace(XmlTypeInfo<Model> source,Counts counts)=>new XmlTypeInfo<Model>(source.RootName.Name,()=> (Model)source.CreateObject!(),source.Properties.Select(p=>new XmlPropertyInfo(p.Name,p.PropertyType,p.Get,p.Set,p.Kind,p.NamespaceUri,p.IsRequired,p.Order,(o,v)=>{counts.Predicates++;return p.Name!="Drop";})),source.RootName.Namespace);
+                static void Payload(Model? m){if(m?.Tail!=11||m.Stamp!=12||m.Drop!="read"||m.Required!="readkeep")throw new Exception("payload");}
+                static void Check(XmlSerializerOptions options,XmlTypeInfo<Model> source){
+                    var counts=new Counts();var replacement=Replace(source,counts);var value=new Model{Tail=1,Stamp=2,Drop="omit",Required="keep"};string original=S.Serialize(value,options);
+                    if(XElement.Parse(original).Element("Drop")?.Value!="omit"||source.Properties.Any(p=>p.ShouldSerialize!=null))throw new Exception("default predicate/cache");
+                    string typed=S.Serialize(value,options,replacement),untyped=S.Serialize((object)value,options,(XmlTypeInfo)replacement);
+                    if(typed!=untyped||XElement.Parse(typed).Element("Drop")!=null||XElement.Parse(typed).Element("Required")?.Value!="keep"||!XElement.Parse(typed).Elements().Select(e=>e.Name.LocalName).SequenceEqual(new[]{"Required","Tail"})||counts.Predicates!=8)throw new Exception("replacement phases");
+                    const string input="<g stamp='12'><Required>readkeep</Required><Drop>read</Drop><Tail>11</Tail></g>";
+                    Payload(S.Deserialize(input,options,replacement));Payload((Model?)S.Deserialize(input,options,(XmlTypeInfo)replacement));if(counts.Predicates!=8||S.Serialize(value,options)!=original)throw new Exception("read/operation-local isolation");
+                }
+                public static string Run(){
+                    foreach(XmlSerializerContext origin in new XmlSerializerContext[]{new C(),new D()}){
+                        var source=(XmlTypeInfo<Model>)origin.GetTypeInfo(typeof(Model))!;Check(new XmlSerializerOptions{TypeInfoResolver=origin},source);
+                        if((origin is C c?c.Hooks:((D)origin).Hooks)!=0)throw new Exception("external adopted owner");
+                        var suppliedOptions=new XmlSerializerOptions();XmlSerializerContext supplied=origin is C?new C(suppliedOptions):new D(suppliedOptions);
+                        if(!ReferenceEquals(supplied.Options,suppliedOptions)||!ReferenceEquals(supplied.GetTypeInfo(typeof(Model)),source))throw new Exception("owner identity");Check(suppliedOptions,source);Check(origin.Options,source);
+                        if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
+                        var counts=new Counts();int modifiers=0;var replacement=Replace(source,counts);var modified=new XmlSerializerOptions{TypeInfoResolver=origin.WithAddedModifier(_=>{modifiers++;return replacement;})};
+                        var tree=XElement.Parse(S.Serialize(new Model{Tail=7,Stamp=8,Drop="omit",Required="keep"},modified));if(tree.Element("Drop")!=null||tree.Element("Tail")?.Value!="7"||modifiers!=1||counts.Predicates!=4)throw new Exception("modifier consumption");
+                        if(S.Deserialize<Model>("<g stamp='12'><Drop>read</Drop><Tail>11</Tail><Required>readkeep</Required></g>",modified) is not Model copy)throw new Exception("modifier read");Payload(copy);if(modifiers!=1||counts.Predicates!=4||source.Properties.Any(p=>p.ShouldSerialize!=null))throw new Exception("modifier cache");
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? [consumer, models] : [models, consumer]); Assert.Empty(run.Diagnostics);
+        var constructions = output.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Select(n => (Tree: t, Node: n)))
+            .Where(p => p.Node.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo").ToArray(); Assert.Equal(8, constructions.Length);
+        foreach (var (tree, node) in constructions) { var symbol = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(node).Symbol); Assert.Equal(8, symbol.Parameters.Length); }
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {

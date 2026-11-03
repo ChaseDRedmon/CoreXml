@@ -38,6 +38,13 @@ public sealed class XmlPropertyInfo
         XmlMemberKind kind, string namespaceUri, bool isRequired, int order)
         : this(name, propertyType, get, set, kind, namespaceUri, isRequired) => Order = order;
 
+    /// <summary>Constructs an immutable member with a write predicate evaluated after its getter.</summary>
+    public XmlPropertyInfo(string name, Type propertyType, Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order) => ShouldSerialize = shouldSerialize;
+
+    /// <summary>Optional write predicate; false omits optional members and rejects suppression of required members.</summary>
+    public Func<object, object?, bool>? ShouldSerialize { get; }
     /// <summary>Output order within the attribute/content phases; equal values retain definition-list order.</summary>
     public int Order { get; }
     public string Name { get; }

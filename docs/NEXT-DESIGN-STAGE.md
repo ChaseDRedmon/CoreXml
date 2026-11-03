@@ -516,6 +516,54 @@ Runtime sorting adds generated-contract construction cost versus checkpoint46's 
 Lazy publication is not a speedup or allocation gate. Full corpus/114/E13/profile/1086NotAssessed and
 A12–A17 HOLDs remain unchanged. Complete late thread refresh had no body/comment architecture delta.
 
+## Immutable member write predicates (#6 / #3, A7-P114/P2)
+
+XmlPropertyInfo adds getter-only `Func<object, object?, bool>? ShouldSerialize` and a new nine-REQUIRED-
+argument constructor `(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize)`.
+The old seven/eight constructors, defaults/nullability/validation bodies remain unchanged and leave it
+null. New construction delegates through both; explicit null is valid. No mutable setter, new source
+attribute, ShouldSerializeFoo convention, owner/option property, field or nullable-getter admission.
+Reflection and generation still emit eight arguments; their default predicates remain null. Immutable
+WithAddedModifier and explicit operation-local metadata can supply replacement definitions carrying it.
+
+For each reached ordinary object member: existing getter ONCE, then optional predicate ONCE with the
+same containing object/captured value, then existing null/ignore/write rules when true or absent. False
+omits optional attributes/elements/text. False required ALWAYS throws XmlException:
+`Required member '{name}' cannot be suppressed by ShouldSerialize.` This happens before existing null/
+nil/IgnoreNullValues handling, even when nil would otherwise be legal. No required presence disappears
+silently. Predicate decisions never affect reads: setters, required/duplicate/unmapped/DTD/EOF validation
+remain authoritative. Order and attribute-before-content phases remain unchanged. Failed getters prevent
+their predicate; false still requires the getter. No retry/refetch or predicate-result cache.
+
+Current-contract metadata validation still precedes member access; this is NOT whole-graph preflight.
+False optional can avoid an unreached element dependency, converter, cycle/depth check or null-text
+write failure; it cannot legalize malformed attribute/text/mixed metadata. Root nil/scalar/collection/
+converter dispatch stays opaque. A callback can replace a property without changing its already captured
+value; referenced mutable values are NOT deep-frozen. Closures/callbacks are trusted and need caller
+synchronization. Bounded new public-operation reentry is exercised, not same-writer/resolver/modifier
+cycle support. Options/output/user effects may be partial; no rollback, writer/transport-disposal exception
+identity, model thread-safety, performance or global-cycle guarantee. Member predicates are not HTTP
+endpoint filters, host admission or generated-graph closure.
+
+Checkpoint48 / [evidence](evidence/should-serialize-summary.json): FIRST642focused/2481full UNFILTERED
+passes, separate Release build0warnings/errors, benchmark verify-only0/Trials=[]/no timing.41newcases
+(39runtime/2driver), all2440parentIDs retained/0retired. One prior constructor-count assertion2->3 changed,
+preserving its five signed-order rows; removing exact Gen insertion restores its parent. External review
+found weak owner identity and missing stored MaxValue assertions BEFORE execution; two original inputs
+archived, corrected and narrowly re-reviewed. Five fresh project-file diagnostics0errors/warnings before
+first .NET. No failed .NET epoch; one codemode quoting parse error made no tool calls and was recovered.
+
+ActualSDK10.0.300/167pinned references/FrameworkList:10csc compiles,5success/5intentionalnegative/0warnings;
+17external process runs. Parent-compiled28route and eight-argument order consumers execute both actual
+Core versions;28invalid-root observations each unchanged. New API consumer checks exact owner/value,
+omission, read binding and required rejection. Six actual checkpoint47 compiled generated DLLs (verified
+against its saved archive, NOT regenerated) execute on both versions (12binary runs). Generated producer
+source remains unchanged. Finite source/binary checks, not full ABI/package/host/trim/AOT/unload acceptance.
+Complete939name/7755stream reports/original114 unchanged; E13 STILL has expected-accept/actual-reject
+undefined ent2 at7:6 in all3buffers, not an acceptance pass.1086declared inventory rows remainNotAssessed.
+Late A18-H/K/index read in full: native RDG/default JSON startup/filter/owner/async/lease/registration/
+actual-host/package/AOT HOLDs are separate source-architecture work, not approval of core or host APIs.
+
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 
 The independently reviewed optional hook is an XML-specific **factory method**, not upstream's
