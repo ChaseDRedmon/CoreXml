@@ -11,7 +11,7 @@ public static class XmlSerializer
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
-    private static readonly XmlSerializerOptions DefaultOptions = CreateDefault();
+    internal static readonly XmlSerializerOptions DefaultOptions = CreateDefault();
 
     private static XmlSerializerOptions CreateDefault()
     {

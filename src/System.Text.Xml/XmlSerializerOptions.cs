@@ -24,6 +24,15 @@ public sealed class XmlSerializerOptions
 
     public XmlSerializerOptions() => _converters = new(this);
 
+    /// <summary>Gets the shared frozen options used when serializer options are omitted or null.</summary>
+    /// <remarks>Uses the existing reflection-capable defaults and their caches; not context-owned options.</remarks>
+    public static XmlSerializerOptions Default
+    {
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Default XML serialization may reflect over members removed by trimming.")]
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Default XML serialization may require runtime code generation.")]
+        get => XmlSerializer.DefaultOptions;
+    }
+
     public bool IsReadOnly => _isReadOnly;
     public bool WriteIndented { get => _writeIndented; set { VerifyMutable(); _writeIndented = value; } }
     public bool IgnoreNullValues { get => _ignoreNullValues; set { VerifyMutable(); _ignoreNullValues = value; } }
