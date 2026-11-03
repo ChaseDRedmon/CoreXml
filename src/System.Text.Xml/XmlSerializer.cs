@@ -246,7 +246,7 @@ public static class XmlSerializer
         if (nil is not null && XmlConvert.ToBoolean(nil))
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
-            ValidateAttributes(reader, options, false);
+            ValidateAttributes(reader, options, allowKey: false, allowNil: true);
             if (!string.IsNullOrWhiteSpace(reader.ReadElementContentAsString())) throw Error(reader, "A nil element must not contain text.");
             return null;
         }
@@ -265,7 +265,7 @@ public static class XmlSerializer
         }
         if (Scalar.IsSupported(type))
         {
-            ValidateAttributes(reader, options, false);
+            ValidateAttributes(reader, options, allowKey: false, allowNil: true);
             return Scalar.Parse(reader.ReadElementContentAsString(), type);
         }
         var shape = options.GetCollection(type);
@@ -342,7 +342,7 @@ public static class XmlSerializer
 
     private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options)
     {
-        ValidateAttributes(reader, options, false);
+        ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         var target = shape.IsArray ? new ArrayList() : shape.Create!();
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
@@ -361,7 +361,7 @@ public static class XmlSerializer
                 if (shape.IsDictionary)
                 {
                     var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
-                    ValidateAttributes(reader, options, true);
+                    ValidateAttributes(reader, options, allowKey: true, allowNil: false);
                     reader.ReadStartElement();
                     if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
                         throw Error(reader, "A dictionary entry needs one Value element.");
@@ -382,13 +382,18 @@ public static class XmlSerializer
         return array;
     }
 
-    private static void ValidateAttributes(XmlReader reader, XmlSerializerOptions options, bool allowKey)
+    private static void ValidateAttributes(XmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil)
     {
         if (!reader.MoveToFirstAttribute()) return;
         do
         {
-            if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")
-                || (allowKey && reader.NamespaceURI.Length == 0 && reader.LocalName == "key")) continue;
+            if (reader.NamespaceURI == Xmlns) continue;
+            if (reader.NamespaceURI == Xsi && reader.LocalName == "nil")
+            {
+                if (!allowNil) throw Error(reader, "The xsi:nil attribute is not supported on this element.");
+                continue;
+            }
+            if (allowKey && reader.NamespaceURI.Length == 0 && reader.LocalName == "key") continue;
             Unknown(reader, options);
         } while (reader.MoveToNextAttribute());
         reader.MoveToElement();

@@ -254,6 +254,39 @@ they do not change O08, nor admit generated-default hooks, copy/query/chain migr
 routes or modifiers. Those retain their separate design/compiler/runtime gates; the following checkpoint
 implements only the reviewed immutable replacement-modifier candidate.
 
+## Host-specific protocol attributes (#13)
+
+The serializer's shared attribute validator now requires independent explicit key/nil admission
+flags at all four callers. Value hosts allow nil only after ReadElement has parsed its XML Boolean;
+the structural dictionary Entry path forbids exact `{http://www.w3.org/2001/XMLSchema-instance}nil`.
+Entry nil now throws XmlException in **both Skip and Disallow**, including false/0 and malformed
+lexicals. Previously these were silently ignored on Entry; this is an intentional compatibility
+correction, not a new interpretation of nullable entries or generic schema validation. Put nil on
+Value (or another supported value host), never on structural Entry.
+
+True/false/1/0 and malformed-Boolean FormatException behavior remain unchanged on supported value
+hosts, as do nullability/content, required presence, namespace declarations, unqualified Entry key,
+duplicate keys and ordinary Skip/Disallow policy. Prefix aliases are irrelevant: wrong-namespace,
+unqualified or uppercase Nil remains an ordinary attribute. Other xsi:* names are not automatically
+protocol metadata. Object contracts can still map ordinary attributes; converter-owned content and
+skipped unknown subtrees are not globally control-scanned.
+
+The guard runs before that Entry's Value resolver/factory/converter/setter and dictionary Add.
+It is not before container construction or previous-entry effects, and does not roll them back.
+Missing key, earlier unknown attributes under Disallow, or native parser failures may win first.
+The object attribute loop and converter subtree handling are unchanged; converters still see the
+raw attribute after a false value-host nil is parsed, while true nil bypasses the converter.
+No public API, metadata, parser adoption, I/O permission or cache changes.
+
+New65 cases (4facts+61rows/8methods) exercise reflection options, generated-resolver external options
+and bound-context overloads over generic string, runtime-Type string, Stream and byte-span input.
+The Entry matrix has960 inner rejections; the seven-value-host matrix has840 inner exercises.
+These are loops, not extra discovered tests. Stream ownership is checked on success/failure.
+First270 focused and1987 full UNFILTERED passed; separate Release build0 warnings/errors.
+All1922 prior IDs and39 prior test sources retained unchanged. Candidate reports are byte-identical
+to checkpoint35; broader conformance/API/trim/AOT gates are not renewed.
+See checkpoint36 and [evidence](evidence/entry-nil-summary.json). #12 remains the next corrective task.
+
 ## Immutable contract replacement modifiers (#6, A7-T1)
 
 ```csharp
@@ -302,8 +335,9 @@ Those standalone libraries are NOT executed/package/compiler-host-matrix/ABI/tri
 and full unfiltered1922 pass; separate Release build0 warnings/errors. Initial IDE xUnit2031 was corrected to
 an equivalent Assert.Single predicate overload before first .NET;17 generated-member IDE errors remain.
 See checkpoint35 and [evidence](evidence/resolver-modifier-summary.json). A7 typed-route/manual-root/factory
-and mutable metadata gates remain open. Newly mapped #12 required/ignore and #13 Entry-nil defects remain
-separate corrective priorities; this green bounded gate does not establish their acceptance.
+and mutable metadata gates remain open. Newly mapped #12 required/ignore and #13 Entry-nil defects were
+not fixed or accepted by that modifier gate; the separate #13 correction above is now delivered.
+#12 remains an independent corrective priority.
 
 ## Runtime contract follow-up: resolver composition (#6, M25)
 

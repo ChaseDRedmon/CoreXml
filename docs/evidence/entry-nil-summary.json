@@ -1,0 +1,280 @@
+{
+  "Checkpoint": 36,
+  "Task": "#13 host-specific protocol-attribute admission; structural Entry forbids nil in both modes",
+  "Authority": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/13",
+  "Parent": "05712a4a0013b934dd44f2d98824802fd6fb2381",
+  "Scope": {
+    "ProductionFiles": 1,
+    "PublicApiChanges": false,
+    "Policy": "Required independent allowKey/allowNil at all four shared-validator callers. Exact XSI/lowercase nil is unsupported on structural Entry in Skip and Disallow; three value-host callers retain already-consumed nil.",
+    "Compatibility": "Previously ignored Entry nil now throws even false/0. Put nil on Value or another supported value host. Not nullable Entry semantics or generic schema validation.",
+    "Preserved": "Value-host true/false/1/0/malformed FormatException, nullability/content/required presence, namespace declarations, key admission/duplicates, ordinary unknown-member policy, converter subtree handling, metadata, caches and native reader security/ownership.",
+    "Timing": "Before this Entry Value processing/Add, not earlier container construction or previous-entry effects. Missing key/earlier unknown attribute/parser errors may precede nil. No global scan of skipped unknown subtrees/converter-owned content."
+  },
+  "Review": {
+    "Design": "Independent reviewer cleared full issue contract and four-caller design before implementation.",
+    "FunctionalSecurity": "Independent reviewer cleared actual production diff, pre-edit archive and 39 prior source hashes before test edits.",
+    "Acceptance": "Independent reviewer cleared complete fixtures before .NET; xUnit1042 untyped-data suggestion is Info, retained existing repository pattern.",
+    "ActionableFindings": [],
+    "FinalIntegrated": "Clear: independent integrated review checked all 2 source/3 document/18 artifact byte records, both ZIPs, actual recorded gates, retention and complete corpus-byte equality; no actionable must-fix. Stored-evidence review, not independently witnessed execution.",
+    "ReviewIsNotExecutionWitnessing": true
+  },
+  "Verification": {
+    "SDK": "10.0.300",
+    "Configuration": "Release/net10.0",
+    "Focused": {
+      "total": "270",
+      "executed": "270",
+      "passed": "270",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    },
+    "FullUnfiltered": {
+      "total": "1987",
+      "executed": "1987",
+      "passed": "1987",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    },
+    "Build": {
+      "ExitCode": 0,
+      "Warnings": 0,
+      "Errors": 0,
+      "Separate": true
+    },
+    "FirstAttemptsPassed": true,
+    "FailedDotnetAttempts": 0,
+    "GateTimeCorrections": 0,
+    "SourceEndpointsMatch": true,
+    "Cases": {
+      "New": 65,
+      "Facts": 4,
+      "TheoryRows": 61,
+      "Methods": 8,
+      "EntryInnerRejections": 960,
+      "ValueHostInnerExercises": 840,
+      "InnerLoopsAreNotAdditionalCases": true,
+      "Profiles": [
+        "reflection options",
+        "generated-resolver external options",
+        "configured-context overloads"
+      ],
+      "InputRoutes": [
+        "generic string",
+        "runtime-Type string",
+        "Stream",
+        "byte span"
+      ],
+      "TextReaderSerializerClaim": false
+    },
+    "Retention": {
+      "ParentCount": 1922,
+      "FinalCount": 1987,
+      "Retained": 1922,
+      "Added": 65,
+      "Retired": 0,
+      "PriorTestPaths": 39,
+      "ByteIdenticalPriorTests": 39,
+      "ChangedTestPaths": [],
+      "NewTestPaths": [
+        "tests/System.Text.Xml.Tests/ProtocolAttributeTests.cs"
+      ],
+      "Pinned114SameBytesAndPassed": true,
+      "CandidateDtdCount": 1440
+    },
+    "Security": "Fresh focused Runtime/ResolverComposition tests include reader DTD/external-denial/quotas; no permission changes. Stream CanRead checked in finally across successful/failed protocol routes.",
+    "Effects": "Local Value resolver/factory/setter/converter counters assert zero at first bad Entry and one prior success retained; no fallback, retry or whole-document rollback claim.",
+    "Location": "Public native IXmlLineInfo attribute-location oracle; no byte-offset or full diagnostic parity claim.",
+    "IDE": "Two file-scoped pre-gate queries: production info only; new test CS0117 TestContext.Default and CS1729 generated options ctor (2 errors), other info including 2 xUnit1042 suggestions. No warning suppression, matched pre-edit/causal/global-cleanliness claim. CLI success does not erase IDE records.",
+    "SourceHashBoundary": "Endpoint equality is not continuous monitoring or whole-repository execution attestation."
+  },
+  "Corpus": {
+    "Rows": {
+      "Stream": 7755,
+      "DecodedName": 939
+    },
+    "Reports": [
+      {
+        "Current": "artifacts/candidate-name-corpus-20261103T092008165Z-4b2898400ae04a96920e5675c7889193.json",
+        "Baseline": "artifacts/candidate-name-corpus-20261103T085044549Z-afa6a2ada948480e9b54b1d671008209.json",
+        "ByteEqual": true,
+        "Length": 275834,
+        "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+      },
+      {
+        "Current": "artifacts/candidate-stream-corpus-20261103T092008726Z-8512b215037d47348f76fc424a8951fe.json",
+        "Baseline": "artifacts/candidate-stream-corpus-20261103T085045115Z-1e416128b5a94467be535ac9c092b7b3.json",
+        "ByteEqual": true,
+        "Length": 2380855,
+        "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+      }
+    ],
+    "Pinned114": {
+      "Path": "corpus/w3c-20130923/xmlconf/xmltest/valid/sa/114.xml",
+      "Length": 96,
+      "Sha256": "90bf2a83c85d898c2fa631aea149a44dd8621feeb37dfaea4e2a30a2fbc7488d"
+    },
+    "Pinned114Id": "c057f43d-e758-0f72-14be-6ab7ce28e176",
+    "Pinned114Passed": true,
+    "CandidateDtdCount": 1440,
+    "Limits": "Unchanged E13 mismatch, UnsupportedDtdProfile/inclusion-provenance policy and non-adoption limitations; not full conformance certification."
+  },
+  "Monitoring": "Full #3/#6/#12/#13 refreshed before edits and after gates; bodies unchanged and no new comments. #12 remains next independent corrective task.",
+  "Unrenewed": [
+    "production conformance CLI",
+    "seed/API inventory CLI",
+    "ref-pack standalone compiler",
+    "benchmark/performance",
+    "package/compiler-host matrix",
+    "trim/AOT",
+    "physical generated hint paths",
+    "hosted CI",
+    "parser adoption"
+  ],
+  "ApiInventory": "All1086 pinned .NET10 declarations remain NotAssessed.",
+  "EvidenceBoundary": "Local ignored raw files; SHA/ZIP/TRX record consistency under trusted stable-filesystem assumptions, not authentication, chronology or independent witnessing. Selected source ZIP is not full repository snapshot.",
+  "AuthorizedDelivery": "Completed-subtask local commit and exact issue13 progress comment. No push/body edit/closure/workflow/deployment/publication/spending. Overall goal remains open.",
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Length": 20241,
+      "Sha256": "21754884e9099b43fae92b15550361da7f2aba8e79d13ca9c214dc63ac445186"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/ProtocolAttributeTests.cs",
+      "Length": 14769,
+      "Sha256": "9df99f1070c990ec4217f3dd8dead72940e397c48adea675b7e0c1663fbf5e38"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 7791,
+      "Sha256": "ef7ccbb2215aaa0488017c0d0f77b2a3706feae1d3e42d423e9b903150ff8e0e"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 40271,
+      "Sha256": "a7aa96be7e5ad8ccf0dc482e621429b26e81476f145c557ef8a73341ed3990c3"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 144293,
+      "Sha256": "24de0c3d47dfacd9e5f8a2e2b1835cb19cee15d86c794c65cea89dae4f6c04fb"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/entry-nil-baseline.zip",
+      "Length": 4470,
+      "Sha256": "e5259e8c3244f0b19b5bdf2143da8a38eb34726ea2389d7caece9eada3c18e18"
+    },
+    {
+      "Path": "artifacts/entry-nil-baseline.json",
+      "Length": 5369,
+      "Sha256": "f08f05d64987e6281284cf5d5b055b7253f854ef1d437b8492aca1ef88a9b0e8"
+    },
+    {
+      "Path": "artifacts/entry-nil-reviewed-source.zip",
+      "Length": 8158,
+      "Sha256": "40a9075b077adb37f9311eebadacfcc174a797a202a2558ce3089644469dd1a1"
+    },
+    {
+      "Path": "artifacts/entry-nil-reviewed-source.json",
+      "Length": 385,
+      "Sha256": "811331f16c6baeebea48d649fc8e7cf1478e3962c3295c83053da37f0ffa2430"
+    },
+    {
+      "Path": "artifacts/entry-nil-ide-diagnostics.json",
+      "Length": 3931,
+      "Sha256": "e105103c91ac371ffafaebdb571d8d87e396bf4549d52397535b14c50991a804"
+    },
+    {
+      "Path": "artifacts/entry-nil-affected-tests.log",
+      "Length": 1439,
+      "Sha256": "563278a4846ddc461803d6aeccda2baca90b2119abfbb1ea5f9055294ad46da2"
+    },
+    {
+      "Path": "artifacts/entry-nil-focused-exit.json",
+      "Length": 1843,
+      "Sha256": "232b340a55092ac66c09ee8f55310e6711320cd65d4f3b0a995aad5a0c1f99b2"
+    },
+    {
+      "Path": "artifacts/entry-nil-final-tests.log",
+      "Length": 1436,
+      "Sha256": "7a8978209602d5898fc145ed162cbc371006b161948ea4ed56a54e74fb934e59"
+    },
+    {
+      "Path": "artifacts/entry-nil-full-exit.json",
+      "Length": 1856,
+      "Sha256": "68082f04f95a85d7a7de4cb2f070337b234f5111b3f2bf437125301481593621"
+    },
+    {
+      "Path": "artifacts/entry-nil-build.log",
+      "Length": 1221,
+      "Sha256": "2248a0faab8d40c0f943c6640e5e16144f717ffdc9e01c0e9585ffaf0bd09914"
+    },
+    {
+      "Path": "artifacts/entry-nil-build-exit.json",
+      "Length": 647,
+      "Sha256": "1b5c34eed2c41cb56645f0cb9d9d82102027d357664ef2ceaf2b3494e49f8081"
+    },
+    {
+      "Path": "artifacts/entry-nil-comparison.json",
+      "Length": 42196,
+      "Sha256": "de21b8dd8c1d7b256b8b6fad5a49e1affba77bf128ba64c1dbdff2fccd76effa"
+    },
+    {
+      "Path": "artifacts/entry-nil-issue-observation.json",
+      "Length": 632988,
+      "Sha256": "f1c478da669ea7f46fba3392593d54cea72418c7bf9cb824159033f8e9900cdf"
+    },
+    {
+      "Path": "artifacts/entry-nil-mapper-refresh.json",
+      "Length": 632988,
+      "Sha256": "f1c478da669ea7f46fba3392593d54cea72418c7bf9cb824159033f8e9900cdf"
+    },
+    {
+      "Path": "artifacts/test-results/entry-nil-affected.trx",
+      "Length": 416959,
+      "Sha256": "b67de9d8795f99077ef54246c4d842d942ff0782882f3ebade4ac7066652df6c"
+    },
+    {
+      "Path": "artifacts/test-results/entry-nil-final.trx",
+      "Length": 3151916,
+      "Sha256": "7d485b94e53b69690347513ecf992bec3a3a6a22f456d7c4b7e6f96e2f2a74e4"
+    },
+    {
+      "Path": "artifacts/candidate-name-corpus-20261103T092008165Z-4b2898400ae04a96920e5675c7889193.json",
+      "Length": 275834,
+      "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "Path": "artifacts/candidate-stream-corpus-20261103T092008726Z-8512b215037d47348f76fc424a8951fe.json",
+      "Length": 2380855,
+      "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    }
+  ]
+}
