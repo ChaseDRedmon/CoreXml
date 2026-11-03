@@ -1,0 +1,333 @@
+{
+  "Issue": 3,
+  "CoordinatesWith": 6,
+  "Parent": "84b71aef48aecc18fecd7fba2a8fe367447cc3b1",
+  "Scope": "A7-T/H explicit-options alternative, TWO generic string routes only; metadata last",
+  "API": [
+    "string Serialize<T>(T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)",
+    "T? Deserialize<T>(string xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)"
+  ],
+  "Sources": [
+    {
+      "Path": "src/System.Text.Xml/XmlSerializer.cs",
+      "Length": 22949,
+      "Sha256": "af9b962d5a3a269583239736781384f573c31097531f4d281937769d9c40fbfe"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/GeneratorTests.cs",
+      "Length": 84601,
+      "Sha256": "363162635eb81f871b28cadddc198b5cc2b2d6e22d6328de39520f0bc69cdb4e"
+    },
+    {
+      "Path": "tests/System.Text.Xml.Tests/TypedMetadataStringTests.cs",
+      "Length": 25014,
+      "Sha256": "1587972d220f564d0a4171b6e1a9fdbbe768899959dffb96ab66f5cf84d00c3c"
+    }
+  ],
+  "Documents": [
+    {
+      "Path": "docs/FEATURES.md",
+      "Length": 8047,
+      "Sha256": "7138c02e47b7b5b4563e60bc175e5e31588dc27e2c1301f1a632803c451e6313"
+    },
+    {
+      "Path": "docs/NEXT-DESIGN-STAGE.md",
+      "Length": 55888,
+      "Sha256": "1b3c1a023024c8197d52ab10b3174c1738b9b9521fec09b69631a89d6d06d56c"
+    },
+    {
+      "Path": "docs/VERIFICATION.md",
+      "Length": 172929,
+      "Sha256": "9a36e8f34b95937747dc719f5f5c5af16dd45cea72e7e6045ab3568dc71aa1d6"
+    }
+  ],
+  "Artifacts": [
+    {
+      "Path": "artifacts/typed-root-string-A13-I.md",
+      "Length": 11833,
+      "Sha256": "f639bbbc1e06209be4db279e14c2b4138203fb91ab873d6f1d8457949e95f62c"
+    },
+    {
+      "Path": "artifacts/typed-root-string-A13-K.md",
+      "Length": 4705,
+      "Sha256": "95780196c30f5fd9db49f2231a686de69e7050c3aaa0e2cc408abe969c975133"
+    },
+    {
+      "Path": "artifacts/typed-root-string-affected-tests.log",
+      "Length": 2764,
+      "Sha256": "0d391d7444477d4eb50888a36501f2eb39a0463e1425f56f2452f52104a0771f"
+    },
+    {
+      "Path": "artifacts/typed-root-string-baseline-assembly.dll",
+      "Length": 45568,
+      "Sha256": "42efcc25d56b055e42df2efc30c689de74c9ef4457f80cc9c040b63a59b4f10a"
+    },
+    {
+      "Path": "artifacts/typed-root-string-baseline.json",
+      "Length": 7045,
+      "Sha256": "6523d687fa6485327ea3a60ed2457cdec8213d048f7d6b57f052c95664898ba0"
+    },
+    {
+      "Path": "artifacts/typed-root-string-baseline.zip",
+      "Length": 18647,
+      "Sha256": "be8ec0df7638ad8c7f4eb8e14a53d75b61e38094bb15e998ec9d263887553a17"
+    },
+    {
+      "Path": "artifacts/typed-root-string-benchmark-verify-exit.json",
+      "Length": 1385,
+      "Sha256": "3bed0d316b102aa054260491f313dae3a13cbfaf9eb8e073d0f9529d6fcfba98"
+    },
+    {
+      "Path": "artifacts/typed-root-string-benchmark-verify.json",
+      "Length": 5662,
+      "Sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "Path": "artifacts/typed-root-string-binary-consumer.cs",
+      "Length": 2220,
+      "Sha256": "bdf93fc7ede7d363c09a88d92220a65dd6234df529686d1c5c72071833ab6fc2"
+    },
+    {
+      "Path": "artifacts/typed-root-string-build-exit.json",
+      "Length": 1360,
+      "Sha256": "53802ad0bd13742d1f9311194db3b7261375584aa8da7ee4c5d03ba913ca4d4d"
+    },
+    {
+      "Path": "artifacts/typed-root-string-build.log",
+      "Length": 1221,
+      "Sha256": "a401935877cb953cffc1fc276715d3e3858b948c804577961f9ea16598c14d11"
+    },
+    {
+      "Path": "artifacts/typed-root-string-comparison.json",
+      "Length": 1905,
+      "Sha256": "44638ec2ad4c4d888405cd7ed379e6e03cca4c353f363aef5dc83849bf8f4e5b"
+    },
+    {
+      "Path": "artifacts/typed-root-string-corrected-affected-tests.log",
+      "Length": 1458,
+      "Sha256": "03c9d1838c461d9d1f3229b781a1ea37c7526808edc3753c3a364abe58c527fc"
+    },
+    {
+      "Path": "artifacts/typed-root-string-corrected-focused-exit.json",
+      "Length": 2279,
+      "Sha256": "483c295b30a41e68658ec3fcba00e000c5996932d9ff9f9e00617df3eabc7d8f"
+    },
+    {
+      "Path": "artifacts/typed-root-string-corrected-ide-diagnostics.json",
+      "Length": 8750,
+      "Sha256": "fda1dc82d46c6b87a01957770f3d3feee9db9113d529e69d460f437140c7dcbc"
+    },
+    {
+      "Path": "artifacts/typed-root-string-corrected-source.json",
+      "Length": 569,
+      "Sha256": "8eed8a91f83d598ff906b2f83b7795440e25c6b38c5726d09d3ad29af858f4ff"
+    },
+    {
+      "Path": "artifacts/typed-root-string-corrected-source.zip",
+      "Length": 25741,
+      "Sha256": "f793626409e79967a5874af1e033afb447e3768e33452a417f06d8bcbab9c2b6"
+    },
+    {
+      "Path": "artifacts/typed-root-string-final-tests.log",
+      "Length": 1445,
+      "Sha256": "381c3174fac311722365ba7dae05185c7ab77228f4df1cb759c4d99850ead1b0"
+    },
+    {
+      "Path": "artifacts/typed-root-string-focused-exit.json",
+      "Length": 1934,
+      "Sha256": "0e4c699f534d930621d73bac0600f86c7d433d41d056db87ab91ae181878eb81"
+    },
+    {
+      "Path": "artifacts/typed-root-string-full-exit.json",
+      "Length": 2190,
+      "Sha256": "7dca5821ccab9657ea9a6c46520d2615f790059a6d0483dadad97966866a7a56"
+    },
+    {
+      "Path": "artifacts/typed-root-string-gate-source.json",
+      "Length": 569,
+      "Sha256": "cc49bd02b7db6fa8a4c3df3a827ebc25adcc8d73a35f972c162ea7af7ccbcf05"
+    },
+    {
+      "Path": "artifacts/typed-root-string-gate-source.zip",
+      "Length": 25712,
+      "Sha256": "84359d5e9a31035e3ec0489002a4523bf77dcf2e9359d89b107f78a233400a51"
+    },
+    {
+      "Path": "artifacts/typed-root-string-generator-fragment.txt",
+      "Length": 7735,
+      "Sha256": "955d676042d6cc070918fe7d0cdf6f3c371dfade8b8ea0cc9c0b562fdd927e30"
+    },
+    {
+      "Path": "artifacts/typed-root-string-ide-diagnostics.json",
+      "Length": 18673,
+      "Sha256": "d406ff6cbecff465d8e62b66bdd15711c55ac45220fcb989359c3a6a69b8bcf0"
+    },
+    {
+      "Path": "artifacts/typed-root-string-mapper-refresh.json",
+      "Length": 1400105,
+      "Sha256": "84f1a4a3ce7245c1c0927c48991e89ae0d62476d1569503f3de0c57537c59a4b"
+    },
+    {
+      "Path": "artifacts/typed-root-string-refpack-archive.json",
+      "Length": 18687,
+      "Sha256": "001ca1aaa04ec924229ab9fd6ca465dbeb7976eb600c55d400fd18bbf34aacbe"
+    },
+    {
+      "Path": "artifacts/typed-root-string-refpack-output.zip",
+      "Length": 133662,
+      "Sha256": "deee1093da03489654040df9e2d6393891e84e893e840d51164fbba0f2a1a4e8"
+    },
+    {
+      "Path": "artifacts/typed-root-string-refpack-result.json",
+      "Length": 29372,
+      "Sha256": "8467d83a02132caed3bf2624aa8c3414669813e25f19c18ef1348154dadbe609"
+    },
+    {
+      "Path": "artifacts/typed-root-string-revised-worker-unexecuted.json",
+      "Length": 1066,
+      "Sha256": "e85c5078baef465eb00573ef75de96b19a543d1226987ff457da91c40160f2c1"
+    },
+    {
+      "Path": "artifacts/typed-root-string-revised-worker-unexecuted.zip",
+      "Length": 24649,
+      "Sha256": "84af275bc8a9c48f1d2fbddaf03acd5519f9dcacde069b37b5c22cdcb7b76a1f"
+    },
+    {
+      "Path": "artifacts/typed-root-string-semantic-usages.json",
+      "Length": 1748,
+      "Sha256": "b86c5023bd4df22c3dd1245730063bed6075d91ca892d607489901fd1b8e6bf4"
+    },
+    {
+      "Path": "artifacts/typed-root-string-worker-unexecuted.json",
+      "Length": 817,
+      "Sha256": "5a6ea20cd1724e913471c92b967f44a9e5ce5665be709bf08d9a219564672d54"
+    },
+    {
+      "Path": "artifacts/typed-root-string-worker-unexecuted.zip",
+      "Length": 3418,
+      "Sha256": "760068e0ec79801afeab20b201154751b993ef61709f5202ac9543b9577c1c62"
+    },
+    {
+      "Path": "artifacts/test-results/typed-root-string-corrected-affected.trx",
+      "Length": 726741,
+      "Sha256": "d777b9ce314b6b83f43a44ed54da6d340e5dadd8d88311d2f105a79f23a04f52"
+    },
+    {
+      "Path": "artifacts/test-results/typed-root-string-final.trx",
+      "Length": 3432822,
+      "Sha256": "b203c3e0fa5a92f5f6bf7a8b9175dd02be586c31fec705f0db23bdbe3c460d4a"
+    }
+  ],
+  "Authority": [
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6598652137",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6598701131",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6597117551"
+  ],
+  "Decisions": {
+    "Order": "Metadata LAST recommended by independent API review to avoid common runtime-Type/stream collisions; not mapper illustrative metadata-middle or owner-bound two-argument API",
+    "Guards": "Serialize typeInfo/options; Deserialize xml/typeInfo/options; before caller freeze/callbacks, null payload remains supported",
+    "Authority": "Provided root expanded name; provided object definition on EXACT declared root Type at root/all reached self-recursion (foreign objects/lists/dicts); host names preserved. Other types existing options resolver/cache, no fallback after explicit miss/error.",
+    "Dispatch": "Converters/scalars/collections retain payload semantics, supplied metadata only changes their root name; no new shape/factory capability",
+    "Lifetime": "Nullable root definition threaded operation-locally in existing engine; no options Type-cache insertion or shared metadata mutation/new owner/cache/registry/AsyncLocal. Existing nested/collection cache activity and collaborator obligations unchanged.",
+    "Annotations": "Both new methods conservatively RUC/RDC; no linker/AOT run or global repair"
+  },
+  "Verification": {
+    "Focused": 464,
+    "FullUnfiltered": 2163,
+    "Failed": 0,
+    "Skipped": 0,
+    "CorpusOptIn": true,
+    "Build": "Separate Release solution build exit0/0warnings/0errors",
+    "Benchmark": "verify-only0/Trials[] no timings",
+    "AddedRuntime": 25,
+    "AddedDriver": 23,
+    "AddedMethods": 25,
+    "CompileOnly": "10 positive selected-symbol probe expressions compile only; Run returns ok. Real generated consumer in both source orders executes the new routes. Six expected compiler-error rows/five nullable-warning successful emits.",
+    "Parallel": "32 write/read iterations, not forced contention/performance"
+  },
+  "FailedAndUnexecuted": {
+    "WorkerEpochs": "Initial and revised worker ZIPs never executed; coordinator identified substantial reflection/null/namespace/cache/effect/coverage mistakes and took over. Worker14/24 case claims not credited.",
+    "FirstGate": "Exit1 compilation errors, noTRX/no actual tests: twoCS1503 DerivedModel helper inference, CS0121 triple untyped null, CS8604 nullable writer boxing. Failed3source ZIP/manifest/log/exit retained, no full/build for failed epoch.",
+    "ReviewAndBatchMiss": "Prior fixture review missed all4; initial IDE reported SAME4 but coordinator batch still ran .NET. Explicit verification mistake, not initial compiler clearance.",
+    "OnlyGateCorrection": "Three fixture lines: Info<Model> still returns DerivedModel; all named null args; writer int value or throw. No XML/data/assertion changes; production and GeneratorTests byte-identical. Independent narrow review and inspected zero-error/warning fresh diagnostic preceded corrected ZIP/gate.",
+    "IDE": "Initial production/GeneratorTests no errors/warnings; runtime4. Corrected runtime no errors/warnings. File-scoped, no global/older-discrepancy/causal claims."
+  },
+  "PinnedCompilerBinary": {
+    "SDK": "10.0.300",
+    "Runtime": "10.0.8",
+    "References": 167,
+    "FrameworkList": "SHA matched pinned manifest",
+    "Matrix": "20 expressions x actual saved parent/candidate assemblies =40 compilations;18 successes22deliberate negatives,0warnings.12 finite legacy outcomes unchanged,4 new positive forms,4 metadata rejection forms. Not universal compatibility proof.",
+    "Binary": "Real 16-route consumer compiled against actual saved parent DLL executes on exact candidate DLL (.NET10.0.8), exit0; no package/full ABI/other-host/trim/AOT inference.",
+    "Archive": "refpack-output.zip plus124-entry per-file length/hash manifest; no borrowed shadows/stubs."
+  },
+  "Preservation": {
+    "ParentIDs": 2115,
+    "FinalIDs": 2163,
+    "Retained": 2115,
+    "Added": 48,
+    "Retired": 0,
+    "AddedRuntime": 25,
+    "AddedDriver": 23,
+    "PriorTestSources": 43,
+    "ByteIdenticalPriorSources": 42,
+    "GeneratorInsertionRemovalRestoresExactParent": true,
+    "CurrentTestSourceFiles": 44,
+    "UnchangedReferenceInputs": [
+      {
+        "Path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+        "Length": 6666,
+        "Sha256": "2e3b487071d5310d7368c43356a0966c032f2d109487d2dc8f2760eae0281560"
+      },
+      {
+        "Path": "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+        "Length": 4295,
+        "Sha256": "d318f8c32225afa6f495b64667ab1338520306caa2e7d98a6b534222eec48a24"
+      },
+      {
+        "Path": "src/System.Text.Xml/Serialization/Attributes.cs",
+        "Length": 7339,
+        "Sha256": "34964c1b4c38b6867a5a9df2d13f4c601b6f3d89029a8b3551a5271e2376a294"
+      },
+      {
+        "Path": "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+        "Length": 32357,
+        "Sha256": "4da3a328d408b5d0457fcf9b7ca030eb77b407c9210ccfc512d4aadbc1d027a2"
+      }
+    ],
+    "CandidateDtdCount": 1440,
+    "CorpusReports": [
+      {
+        "Current": "artifacts/candidate-name-corpus-20261103T121433624Z-dc9517668a8b44ca8aa7caab158792f7.json",
+        "Baseline": "artifacts/candidate-name-corpus-20261103T112809308Z-61ce47c08400480fbd1a2100cfdd291b.json",
+        "Length": 275834,
+        "Sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+        "ByteEqual": true
+      },
+      {
+        "Current": "artifacts/candidate-stream-corpus-20261103T121434171Z-58e511f3984641d2846167fb7d2549cf.json",
+        "Baseline": "artifacts/candidate-stream-corpus-20261103T112809872Z-7b1e2ad668364687afb91d526dcb700c.json",
+        "Length": 2380855,
+        "Sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a",
+        "ByteEqual": true
+      }
+    ],
+    "Pinned114UnchangedAndPass": true
+  },
+  "MapperRefresh": "Full new A13-K/I read; ASP.NET explicit-helper/DI actual-owner/no-fallback/no-Web guidance compatible; strict host DTD/trueasync/borrowed-body and A12 client write-helper holds untouched. Mapping attribution is not implementation approval.",
+  "Reviews": {
+    "Preimplementation": "Independent API/security/sourcecompat conditional operation-local clear; required metadata-last order and real compiler acceptance",
+    "Production": "Independent actual functional/security/concurrency/ownership review clear before tests",
+    "Fixture": "Independent source acceptance clear, later missed 4 actual compile diagnostics (retained)",
+    "Correction": "Independent actual three-line fix clear before fresh inspected diagnostics/ZIP/rerun",
+    "FinalIntegrated": "Independent read-only integrated review CLEAR: 3source/3doc/35artifact records, all6ZIPs/124refpack entries, parent preservation/correction, current contracts/security/ownership, stored gates/IDs/corpus and finite compiler/binary probes reconciled. Failed/unexecuted epochs and review/batch misses retained. Not execution witnessing, authentication/chronology or blanket ABI/AOT proof."
+  },
+  "Remaining": [
+    "Other typed runtime-Type/UTF8/Stream/ref-reader routes; no owner-bound two-argument API",
+    "Copy/query/chain and broader metadata owner/mutable/richer dependency migration gates not opened",
+    "Presets/optimized handlers/schema/DOM/adapters trueasync/token APIs/package/compiler-host/trim/AOT/full API parity",
+    "E13, standalonePE unsupported profile/provenance/parseradoption/fullconformance and1086NotAssessed unchanged"
+  ],
+  "EvidenceLimits": "ZIP/hash checks establish stored bytes under trusted stable FS, not authentication/chronology/independent execution/continuous monitoring/full repo snapshots. Raw artifacts local/ignored; internal compile trials not extra xUnit cases.",
+  "SideEffects": "Only approved local implementation/completed-subtask commit/existing-issue progress. No push/body edit/closure/workflow/publication/spending/production access."
+}

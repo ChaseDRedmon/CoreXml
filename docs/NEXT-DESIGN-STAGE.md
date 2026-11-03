@@ -35,7 +35,7 @@ text and document-order rules remain XML-specific.
 | JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | GenerationMode plus seven runtime settings and fresh-default emission implemented; presets remain pending. No invented XML trailing-comma/number-handling semantics. |
 | JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; optional CreateGeneratedOptions factory supports manual defaults and generated explicit runtime settings. Presets remain missing. |
 | Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Typed properties implemented in local M16; lazy Default implemented in M17, with context-owned Options added in M18. Existing XmlTypeInfo is now nonsealed with unchanged constructor/nonvirtual getters; sealed XmlTypeInfo<T> binds typeof(T) and a typed constructor factory. |
-| Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Typed-metadata overloads remain missing. |
+| Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Two required-options, metadata-last generic string routes are implemented; other typed-metadata routes remain pending. |
 
 Historical local M16 scope and migration ([evidence](evidence/generated-metadata-summary.json)); M17 addition follows:
 - Every supported root/transitive model gets a typed property, defaulting to the model's simple CLR name.
@@ -177,6 +177,56 @@ Design exit requirements:
   missing registrations, concurrency, collisions and reflection/generated equivalence.
 - Require an external analyzer-package consumer and real trimmed/NativeAOT publish/run evidence before
   advertising those capabilities. Current reflection-backed collections are still a limitation.
+
+## Typed-metadata string routes (#3 / #6, A7-T explicit-options slice)
+
+```csharp
+string xml = XmlSerializer.Serialize(value, options, context.Entry);
+var copy = XmlSerializer.Deserialize(xml, options, context.Entry);
+```
+
+The two generic string methods require **value/xml, non-null options, typed metadata**, in that order.
+Metadata is last deliberately: this reduces collisions with existing runtime-Type and stream overloads.
+This is an XML-specific API, not STJ's owner-bound two-argument shape or the mapper's illustrative
+metadata-middle ordering. No two-argument metadata overload/default-options guess was added.
+
+- Metadata remains a reusable, immutable, option-independent definition. Its root expanded name is
+  authoritative, even for scalar/converter/collection payloads. Those payloads retain their existing
+  dispatch; a collection definition does not introduce new factory/member/shape semantics.
+- Object binding uses the supplied definition at every reached EXACT declared root Type, including
+  self-recursion through another object, list or dictionary. Member namespaces/names and fixed Item/
+  Entry/Value hosts stay unchanged; root names are not baked into child hosts. Other types follow the
+  actual options' existing resolver/cache policy. No explicit member-dependency field currently exists.
+- The reference travels only through this operation's shared payload engine; it is NOT inserted into
+  the options Type cache or stored on shared metadata. Existing nested-contract/collection cache activity
+  remains. Multiple definitions of one Type can use the same frozen options independently. A previous
+  cached resolver failure is neither repaired nor overwritten. Converter callbacks receive the exact
+  caller options; public calls made by a callback start independent operations.
+- Options do not come from the metadata's generating context. Two contexts' shared definitions work
+  with different explicit owners; external options need not invoke/adopt the originating context's
+  defaults hook. No copying/merging, mutable metadata, owner-bound views, resolver-interface migration,
+  global cache/registry/AsyncLocal or deep-freeze/callback synchronization was added.
+- Serialize rejects null typeInfo then options; Deserialize rejects null xml then typeInfo then options,
+  before freezing the caller options or engine callbacks. The payload may be null. Typed metadata is
+  sealed and fixes typeof(T); wrong typed metadata is a compiler error, not a fake runtime Type check.
+  Explicit named arguments can disambiguate all-null calls. No whole-graph preflight/CLR reinspection.
+- Native string readers/writers, XML namespaces, DTD/external denial, UTF16 quotas, nil, required and
+  unmapped policy, converter subtree consumption, cycle/depth checks and trailing-content checks are
+  reused. Factory calls are per reached payload, not cached; failures retain partial user effects.
+  New methods conservatively carry RUC/RDC for reachable nested/collection/collaborator behavior; no
+  linker/NativeAOT guarantee or global annotation repair is implied.
+
+Checkpoint41 / [evidence](evidence/typed-root-string-summary.json):464 corrected focused/2163 full
+UNFILTERED passes, separate clean Release build, verify-only/no timings. All2115 parent IDs+48 retained;
+25 runtime and23 driver cases. Real emitted consumers exercise supplied owner differences/manual root;
+compile-only positive symbol probes do not execute their expressions. All167 pinned reference DLLs/
+FrameworkList verified;40 actual parent/candidate compilations matched finite expected outcomes, with
+18 successes and22 deliberate negative failures, no warnings. Sixteen old routes compiled against the
+actual saved parent ran against the candidate. This is not exhaustive source/binary/package/host proof.
+The first gate failed at compilation with four fixture errors/no TRX; unexecuted worker defects, review
+misses and the IDE-before-command batch mistake remain recorded. Remaining typed stream/UTF8/runtime-Type/
+ref-reader routes, owner-bound migration/copy/query/chain, richer member dependencies, handlers and
+package/trim/AOT remain separate gates.
 
 ## Lazy context defaults factory (#3, A5-P S1 runtime slice)
 

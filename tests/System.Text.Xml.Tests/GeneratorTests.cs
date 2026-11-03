@@ -890,6 +890,123 @@ public sealed class GeneratorTests
         }
         """;
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Typed_string_consumers_use_explicit_options_not_metadata_context_ownership(bool reverse)
+    {
+        const string models = """
+            #nullable enable
+            using System;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            [XmlRoot("wire", Namespace="urn:wire")] public class Model { public int Value {get;set;} public string? Label {get;set;} }
+            [XmlSerializable(typeof(Model), TypeInfoPropertyName="Entry")]
+            [XmlSourceGenerationOptions(WriteIndented=true, IgnoreNullValues=true)]
+            public partial class Context : XmlSerializerContext { }
+            [XmlSerializable(typeof(Model), TypeInfoPropertyName="Entry")]
+            public partial class UnusedOwner : XmlSerializerContext {
+                public static int Calls;
+                protected override XmlSerializerOptions? CreateGeneratedOptions() { Calls++; throw new Exception("owner factory"); }
+            }
+            """;
+        const string consumer = """
+            #nullable enable
+            using System;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using S=System.Text.Xml.XmlSerializer;
+            public class Offset : XmlConverter<int> {
+                readonly int amount; public Offset(int value) {amount=value;}
+                public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt()-amount;
+                public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options) => writer.WriteValue(value+amount);
+            }
+            public static class Consumer {
+                public static string Run() {
+                    var ao=new XmlSerializerOptions{IgnoreNullValues=true};ao.Converters.Add(new Offset(100));
+                    var bo=new XmlSerializerOptions{WriteIndented=true};bo.Converters.Add(new Offset(200));
+                    var a=new Context(ao);var b=new Context(bo);var info=a.Entry;var value=new Model{Value=7};
+                    if(!ReferenceEquals(info,b.Entry)||!ReferenceEquals(info,a.GetTypeInfo(typeof(Model))))throw new Exception("definition identity");
+                    string ax=S.Serialize(value,ao,info),bx=S.Serialize(value,bo,info);
+                    if(!ax.Contains(">107<")||ax.Contains("Label")||!bx.Contains(">207<")||!bx.Contains("nil=")||!bx.Contains("\n"))throw new Exception("options isolation");
+                    if(S.Deserialize(ax,ao,info)!.Value!=7||S.Deserialize(bx,bo,info)!.Value!=7)throw new Exception("roundtrip");
+                    var external=new XmlSerializerOptions{TypeInfoResolver=a};external.Converters.Add(new Offset(300));
+                    var foreignInfo=UnusedOwner.Default.Entry;
+                    string ex=S.Serialize(value,external,foreignInfo);
+                    if(!ex.Contains(">307<")||S.Deserialize(ex,external,foreignInfo)!.Value!=7||UnusedOwner.Calls!=0)throw new Exception("external owner");
+                    var manual=new XmlTypeInfo<Model>("manual",()=>new Model(),info.Properties,"urn:manual");
+                    string mx=S.Serialize(value,ao,manual);
+                    if(!mx.Contains("<manual")||!mx.Contains("urn:manual")||S.Deserialize(mx,ao,manual)!.Value!=7)throw new Exception("manual root");
+                    if(S.Serialize(value,ao)!=ax||!ReferenceEquals(a.Entry,info)||!ReferenceEquals(ao.TypeInfoResolver,a))throw new Exception("cache or owner mutation");
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(reverse ? new[] { consumer, models } : new[] { models, consumer });
+        Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("S.Serialize(model, info)")]
+    [InlineData("S.Deserialize<Model>(\"<wire/>\", info)")]
+    [InlineData("S.Serialize(model, info, options)")]
+    [InlineData("S.Deserialize<Model>(\"<wire/>\", info, options)")]
+    [InlineData("S.Serialize(model, options, wrong)")]
+    [InlineData("S.Deserialize<Model>(\"<wire/>\", options, wrong)")]
+    public void Typed_string_metadata_requires_correct_definition_and_explicit_options(string expression)
+    {
+        var (output, run) = GenerateSources(TypedStringProbe(expression));
+        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+    }
+
+    [Theory]
+    [InlineData("S.Serialize(model, options, info)", true)]
+    [InlineData("S.Deserialize(\"<wire/>\", options, info)", true)]
+    [InlineData("S.Serialize(value:model, typeInfo:info, options:options)", true)]
+    [InlineData("S.Deserialize<Model>(typeInfo:info, options:options, xml:\"<wire/>\")", true)]
+    [InlineData("S.Serialize(model, null, options)", false)]
+    [InlineData("S.Serialize(model, (System.Type)null, options)", false)]
+    [InlineData("S.Serialize<object>(stream, null, options)", false)]
+    [InlineData("S.Serialize<System.IO.Stream>(stream, null, options)", false)]
+    [InlineData("S.Serialize(stream, options, (XmlSerializerOptions)null)", false)]
+    [InlineData("S.Deserialize(\"<wire/>\", (System.Type)null, options)", false)]
+    public void Typed_string_and_legacy_consumer_symbols_are_explicit(string expression, bool typed)
+    {
+        var (output, run) = GenerateSources(TypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
+        var syntax = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(syntax.SyntaxTree).GetSymbolInfo(syntax).Symbol);
+        Assert.Equal(typed, method.Parameters[^1].Name == "typeInfo");
+        if (typed) { Assert.Equal("options", method.Parameters[1].Name); Assert.All(method.Parameters, p => Assert.False(p.IsOptional)); }
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("S.Serialize(model, null, info)")]
+    [InlineData("S.Serialize(model, options, null)")]
+    [InlineData("S.Deserialize<Model>(\"<wire/>\", null, info)")]
+    [InlineData("S.Deserialize<Model>(\"<wire/>\", options, null)")]
+    [InlineData("S.Deserialize<Model>(null, options, info)")]
+    public void Typed_string_required_reference_arguments_expose_nullable_warnings(string expression)
+    {
+        var (output, run) = GenerateSources("#nullable enable\n" + TypedStringProbe(expression).Replace("#nullable disable", ""));
+        Assert.Empty(run.Diagnostics); Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS8625");
+        using var pe = new MemoryStream(); Assert.True(output.Emit(pe).Success);
+    }
+
+    private static string TypedStringProbe(string expression) => """
+        #nullable disable
+        using System.Text.Xml;
+        using System.Text.Xml.Serialization.Metadata;
+        using S=System.Text.Xml.XmlSerializer;
+        public class Model { public int Value {get;set;} }
+        public static class Consumer {
+            public static string Run()=>"ok";
+            public static void CompileOnly(Model model,System.IO.Stream stream,XmlSerializerOptions options,XmlTypeInfo<Model> info,XmlTypeInfo<string> wrong) {
+        """ + expression + ";}}";
+
     [Fact]
     public void Inherited_ignore_and_mapping_are_preserved()
     {
