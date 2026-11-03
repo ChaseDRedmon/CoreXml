@@ -26,7 +26,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | Async, cancellation, async enumerable | async XML streaming | Open #6 | partial-read and cancellation tests |
 | ReadOnlySpan / ReadOnlySequence / incremental state | byte span currently COPIES; no sequence reader | Partial #5 | segmentation/allocation tests |
 | Utf8JsonReader/Writer token APIs | Planned Utf8XmlReader/Utf8XmlWriter; current dependency is System.Xml | Open #9 (parent #5) | segmented token/state/conformance tests, measured throughput/allocations |
-| Serializer options and cache | frozen options + Lazy contracts + collection shape cache | Implemented | mutation and concurrency tests |
+| Serializer options and cache | frozen options + shared XmlSerializerOptions.Default exposing existing implicit defaults + Lazy contracts + collection shape cache | Implemented subset #6 | mutation/ownership/security tests; getter carries conservative reflection/trim warnings ([scope](NEXT-DESIGN-STAGE.md#shared-runtime-default-options-6-a4-o08)) |
 | Naming policies/case-insensitive properties | XML is case-sensitive; naming policy optional future | Open #6 | expanded-name collision tests |
 | Custom property names/ignoring | XmlElement, XmlAttribute, XmlText, XmlIgnore | Implemented | reflection/generated equivalence |
 | Null/default ignore conditions | xsi:nil; IgnoreNullValues only | Partial #6 | missing vs empty vs nil tests |

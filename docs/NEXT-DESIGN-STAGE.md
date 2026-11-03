@@ -221,6 +221,38 @@ The simple reversible encoding grows filenames to4×qualified-name UTF16 units+1
 paths are required. This is not a disk-emission/path-limit/package/other compiler-host guarantee. No new
 public options, settings/modes/handlers, mutable metadata ownership, parser adoption or AOT claim.
 
+## Shared runtime default options (#6, A4-O08)
+
+`XmlSerializerOptions.Default` exposes the exact frozen owner already used for omitted/typed-null
+serializer options, not a second singleton or cache. The existing private serializer field becomes
+internal readonly so the getter can return it; initialization, freezing, Prepare and all eight options
+routes are unchanged. Explicit Default calls now intentionally share implicit serialization's existing
+per-options contract successes/failures and collection cache. No global equivalent-options registry,
+cache copy, metadata mutation or new process-wide configuration is introduced.
+
+Defaults remain WriteIndented/IgnoreNullValues/AllowDtd=false, MaxDepth64, document16MiB,
+entities1MiB, UnmappedMemberHandling.Skip, empty converters and null resolver (the existing implicit
+reflection path). The getter performs no metadata lookup/reflection/I/O; it may initialize the existing
+owner earlier. Configuration setters and actual converter-list mutations reject changes. Existing
+Collection<T> IsReadOnly reporting and absent-item Remove no-ops are not changed or advertised as uniform
+read-only-list semantics. Default/long-lived caches may retain Types; no eviction/unload guarantee.
+
+Getter-level RequiresUnreferencedCode/RequiresDynamicCode are a conservative API warning policy for
+subsequent reflection-capable serialization. Corresponding analyzers can warn even when Default is only
+retrieved or used to create a reader. Attribute placement is tested; actual ILLink diagnostics, package,
+trimming and NativeAOT are not verified, and existing unannotated engine paths are not thereby repaired.
+Use a fresh `new XmlSerializerOptions()` for configuration; no copy constructor or preset is added.
+Context-owned options stay distinct/self-resolving. Passing frozen Default into an options-taking context
+constructor still rejects it; use mutable unbound options instead.
+
+Independent design/functional/acceptance review and public-assembly checks cover all eight options
+routes, cached-failure identity, ownership, native decoding, DTD prohibition and default quotas. The64
+parallel iterations are warm checks, not cold-publication contention or a performance claim.
+Full unfiltered1892 tests and a separate zero-warning/error Release build are recorded in checkpoint34
+and [evidence](evidence/options-default-summary.json). New A7-T/A7-H proposals were observed during work;
+they do not change O08, nor admit generated-default hooks, copy/query/chain migration, typed-metadata
+routes or modifiers. Those retain their separate design/compiler/runtime gates.
+
 ## Runtime contract follow-up: resolver composition (#6, M25)
 
 Local M25 implements the Combine slice of mapper A1's XmlTypeInfoResolver row, not modifiers or

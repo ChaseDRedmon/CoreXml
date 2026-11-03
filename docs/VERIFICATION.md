@@ -3,6 +3,47 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint34: expose existing shared runtime defaults (#6, A4-O08)
+
+- Started clean at f6ab28aeb3507a78a10d803bb706ec28778bb595; preserved the actual two-source baseline
+  before editing and all38 prior test-source hashes. Refreshed full #3/#6 threads and A4-O mapping.
+  O03 copy/query/chain and S1 generated-defaults/ownership gates were not bypassed. Newly published
+  A7-T/A7-H were read during delivery; their proposals do not change this independent O08 slice.
+- Additive public static getter-only XmlSerializerOptions.Default returns the exact formerly private
+  implicit serializer owner. Only other production change is that field's private-to-internal readonly
+  visibility. Existing CLR initialization/CreateDefault/freeze/Prepare and all eight options routes remain;
+  no second owner/cache/lazy factory/global registry, metadata lookup, reflection or I/O at the getter.
+  Explicit Default shares existing implicit per-owner cached successes/failures; fresh options stay separate.
+- Initial design review considered a separate lazy owner; coordinator read the existing private defaults
+  and rejected that unimplemented duplication. Revised independent design review caught a proposed direct
+  internal test assertion's missing core friend access. No friend access/project change was added: public
+  cached-contract-exception identity proves sharing instead. Neither discarded plan was executed.
+- Independent functional review preceded tests, then acceptance review checked actual fixtures. New15cases
+  =7facts+8rows in two theories: exact defaults/getter/annotations, eight guarded setters and retained
+  converter views, all8 options routes×4profiles (typed-null/fresh/Default/generated-resolver external),
+  implicit/generated wire comparisons, shared cached-failure identity/fresh separation, context ownership,
+  default DTD/external-DOCTYPE prohibition, depth65/document16MiB+7 quota failures for both readers,
+  UTF16 BOM/decoded-text declaration behavior and caller-input/output ownership.64 warm parallel iterations
+  are inner trials, not extra cases, cold-publication contention or arbitrary-collaborator/performance proof.
+- Getter RUC/RDC are deliberately conservative accessor warnings for subsequent reflection-capable use,
+  including warning cost for mere retrieval/reader use. Public API reflection checks placement/messages;
+  no actual ILLink diagnostic/trim/AOT gate ran, nor was the existing unannotated engine repaired.
+  Existing converter-list IsReadOnly reporting/absent Remove no-op semantics remain, without mutation escape.
+- First focused255 passed; full UNFILTERED1892 passed,0 failed/skipped, corpus opt-in; separate Release
+  solution build0 warnings/errors, all exits0. No failed .NET attempt or gate-time correction. All1877 parent
+  IDs retained+15 added/0 retired; all38 prior C# test files byte-identical, one new file (39 total).
+  Candidate/Dtd1440 unchanged. All7755 Stream/all939 decoded-name report bytes identical checkpoint33;
+  pinned96-byte original114/hash/ID still passes. E13/profile/provenance/adoption limits unchanged.
+- Three file-scoped pre-gate IDE queries retained6 generated-member errors in the new test file
+  (four missing TestContext.Default, two missing generated options constructors); production files had
+  info/hints only. Clean CLI gates do not erase/resolve those diagnostics or establish global IDE cleanliness.
+  Three source hashes match focused/full endpoints, not continuous monitoring or whole-repository attestation.
+- [Evidence](evidence/options-default-summary.json). No benchmark, production-corpus/seed/API CLI,
+  package/compiler-host, trim/AOT, physical hint-path, hosted-CI/adoption or API-parity gate renewed;
+  all1086 pinned .NET10 declarations remain NotAssessed. No push, body edit/closure, workflow,
+  deployment, spending or publication. Generated defaults/settings, copy/query/chain ownership and
+  A7 typed-metadata/modifier/factory proposals remain separate unfinished scopes.
+
 ## Checkpoint33: metadata-mode admission and generation diagnostics (#3, A5-P S2 slice)
 
 - Refreshed existing #1/#3/#6/#7/#11 threads from clean parentbaa12da015531a1aaa46f812c998009a8316f98f.
