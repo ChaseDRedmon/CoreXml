@@ -3,6 +3,52 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 54: mutable configuration copies (#6, A4-O03)
+
+- Parent is local `7a8be9ae324d9d8a01a888e7b3136f2d112807a7`; its checkpoint 53 commit remains
+  unpushed. Independent design review admitted only the compatible copy constructor against A4-O03
+  and A7-T's immutable, option-independent definitions, not the owner/query/chain migration bundle.
+- Production is 18 added lines in `XmlSerializerOptions.cs`: required non-null `options`, seven settings,
+  exact resolver, and ordered shared converter references in a new collection. Existing field initializers
+  supply fresh gate/freeze state/caches. No source freeze/query, callback, metadata discovery, deep clone,
+  automatic context rebinding, new dependency, or engine/generator change.
+- Actual independent production/security/concurrency review was clear. The worker's early test draft was
+  archived unexecuted; the coordinator rewrote it after production review. Static fixture review was clear,
+  but fresh diagnostics then found eight errors: unavailable generated Entry/Default symbols in the new
+  file and conditional throw/null inference. Execution stopped. The fix uses the real existing context's
+  public GetTypeInfo and actual typed metadata, with no stubs/fallback/shadows, and deliberate wrong-type
+  metadata. Follow-up review was clear; fresh selected diagnostics had zero errors or warnings.
+- The external worker explicitly returned an incomplete draft, preserved before rewriting. Independent
+  review found an invalid typed-factory identity expectation: the existing typed constructor adapts its
+  factory. The corrected check proves base Func<object> identity and typed factory counts/assigned values.
+  Narrow follow-up was clear before execution. A premature coordinator pin-schema finding is retained
+  and corrected: the actual defect was comparing the wrong file to the FrameworkList manifest hash.
+- Actual first execution gates: **2 Python checks**, **922 focused tests**, and **2,699 full unfiltered,
+  corpus-opt-in tests** passed, zero failed/skipped. All 2,664 parent test IDs and 55 C# test-source bytes
+  are retained; 35 new cases in one file (9 Facts plus 26 rows in 7 Theories), none retired, now 56 files.
+  Checks include all settings/list mutations, source success/fault caches, fresh collection inspection,
+  context ownership, all eight legacy options and twelve explicit metadata routes, specific security
+  reasons and relaxed controls on Stream/TextReader, UTF-16, borrowed inputs, and frozen-source copies.
+  Parallel loops do not prove forced contention or arbitrary collaborator safety.
+- Separate Release solution build: **zero warnings/errors**. External pinned-reference checks completed
+  five compilations: three successes and intentional parent CS1729 / current CS8625 controls. Six external
+  runtime processes comprise four behavior runs and two selected Options API extractions, not xUnit cases.
+  The same parent-compiled PE runs on parent/current libraries; nondefault 11/17 assignments, factories,
+  callbacks, identity and ownership pass. All 34 selected old Options API rows are preserved, with one
+  added constructor row including required/non-null parameter checks; this is not full assembly ABI proof.
+- Existing local package verification passed again with fresh feed/cache and external consumer, retaining
+  all nine commands and two intentional negative builds. Both package DLLs equal the selected tested
+  Release bytes. The new copy consumer uses the built Core directly; the package app retains checkpoint
+  53's profile. No claim that this is a new combined package-copy or broader compiler-host acceptance.
+- Benchmark verify-only succeeded with `Trials=[]`, no timing. Candidate/DTD count stays 1,440; fresh
+  name/Stream corpus reports are byte-identical to checkpoint 53, including E13. Candidate isolation,
+  unsupported standalone/PE profile, native production conformance gaps and all 1,086 NotAssessed
+  declarations remain unchanged. Broader owners/queries/chains/presets/construction/async/token/host/
+  package-distribution/trim/AOT work stays open. No push, closure, workflow dispatch or publication.
+- The [selected evidence summary](evidence/options-copy-summary.json) records inputs, preserved misses,
+  actual execution and review limits. Hashes/CRC/archives are stored-byte consistency under trusted stable
+  filesystem assumptions, not authentication, chronology, witnessed execution or repository attestation.
+
 ## Checkpoint 53: local runtime/analyzer package consumption (#3 / #6)
 
 - Started from clean `9622be18e3314c8cba0f278e061c97c54cb48132`. The refreshed issue bodies and

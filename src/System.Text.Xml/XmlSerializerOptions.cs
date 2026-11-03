@@ -24,6 +24,24 @@ public sealed class XmlSerializerOptions
 
     public XmlSerializerOptions() => _converters = new(this);
 
+    /// <summary>Copies configuration and registrations into fresh, mutable options with empty caches.</summary>
+    /// <remarks>Resolver and converter instances are shared, not cloned or synchronized. A context resolver
+    /// still belongs to its original context; copying does not rebind that context's Options.
+    /// Concurrent mutation of the source while copying is unsupported.</remarks>
+    public XmlSerializerOptions(XmlSerializerOptions options) : this()
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _writeIndented = options._writeIndented;
+        _ignoreNullValues = options._ignoreNullValues;
+        _allowDtd = options._allowDtd;
+        _maxDepth = options._maxDepth;
+        _maxCharactersInDocument = options._maxCharactersInDocument;
+        _maxCharactersFromEntities = options._maxCharactersFromEntities;
+        _unmapped = options._unmapped;
+        _resolver = options._resolver;
+        foreach (var converter in options._converters) _converters.Add(converter);
+    }
+
     /// <summary>Gets the shared frozen options used when serializer options are omitted or null.</summary>
     /// <remarks>Uses the existing reflection-capable defaults and their caches; not context-owned options.</remarks>
     public static XmlSerializerOptions Default

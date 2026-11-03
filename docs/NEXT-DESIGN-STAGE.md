@@ -13,6 +13,31 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Mutable configuration copies (#6, A4-O03)
+
+`XmlSerializerOptions(XmlSerializerOptions options)` rejects null with parameter name `options` and
+copies all seven runtime settings plus the exact resolver reference. Converter references retain their
+order and duplicates in a separately owned collection. The destination is mutable even when the source
+is frozen, default, or context-associated. Its gate, freeze state, contract cache and collection cache are
+fresh; successful and failed source lookups are not copied. Construction does not freeze, prepare, query,
+or repair the source, execute model callbacks, or discover metadata.
+
+This is a shallow configuration copy. Collaborators are not cloned, deep-frozen or synchronized;
+concurrent mutation of mutable source configuration is unsupported, not an atomic-snapshot promise.
+A retained context resolver still belongs to its original context: `context.Options` remains the original
+options. Passing the copy to a new context still rejects its non-null resolver unless the caller explicitly
+clears it first. Copying does not silently clear registrations or rebind a context.
+
+A4's dependency is resolved only for this compatible slice by A7-T's existing option-independent immutable
+definitions and Type-only resolver. The twelve explicit metadata routes still require actual non-null
+options with metadata last; non-generic root authority remains `typeInfo.Type`. No owner-bound metadata,
+public query API, mutable resolver chain, presets, or richer construction migration is admitted here.
+This supersedes only the copy-constructor portion of earlier pending lists, not their wider holds.
+
+[Checkpoint 54](VERIFICATION.md#checkpoint-54-mutable-configuration-copies-6-a4-o03) records 35 new runtime
+cases, selected external source/binary/API checks and the local package rerun. Those checks do not approve
+a compiler/IDE/TFM matrix, full assembly ABI, package publication, trimming or NativeAOT.
+
 ## 1. Like-for-like source-generation attributes and context
 
 Adopt the System.Text.Json developer model: attribute-register types on a partial context deriving from
