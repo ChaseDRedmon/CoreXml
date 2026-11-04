@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/verify-packages.py"
@@ -244,6 +245,9 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertFalse((work / "missing-analyzer").exists())
                 self.assertFalse((output / "consumer-run.log").exists())
                 self.assertFalse((output / "result.json").exists())
+                project = ET.parse(work / "consumer/Consumer.csproj").getroot()
+                self.assertEqual(["10.0.8"], [p.text for p in project.findall("PropertyGroup/RuntimeFrameworkVersion")])
+                self.assertEqual(["Disable"], [p.text for p in project.findall("PropertyGroup/RollForward")])
 
 
 if __name__ == "__main__":

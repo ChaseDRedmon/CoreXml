@@ -3,6 +3,70 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 67: manual package workflow and verification runtime pins (#3)
+
+- Clean parent `fdf80124638aa89bf828066757a2a05403639e13`, eight local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh #1/#3/#6 and actual independent design/security
+  admission scope this to workflow source wiring and verification-app runtime selection, not hosted CI.
+- Existing workflow remains `workflow_dispatch` only. Native Release/Debug matrix, `fail-fast: false`,
+  read-only contents token, checkout credentials not persisted; existing checkout/setup-dotnet v4 tags
+  and pinned global.json retained. Setup step uses a runner-temp private SDK root. Each job runs six
+  Python checks, restore, selected-configuration tests, separate build, then both consumer configurations.
+  No new action/tool/dependency/cache/upload, automatic trigger, dispatch or spending.
+- Saved exact observed setup-dotnet/checkout source references establish current input/environment
+  behavior, not immutable action provenance or execution. Setup installs latest-LTS runtime before the
+  pinned SDK: a private root alone does not pin app runtime. No actual hosted failure is claimed.
+- Helper adds only native `RuntimeFrameworkVersion=10.0.8` / `RollForward=Disable` to its shared project
+  map for all three verification apps. Existing actual-runtime assertion becomes explicit host policy;
+  package users' runtime policy, runtime/generator C#, API, CLI/runner/ledger/timeout/guards and both C#
+  literals stay unchanged. Fresh **77-file baseline**, 61 C# tests; four pre-edit DLLs match CP66 payloads.
+- Production/security review precedes fixture adaptation. Six Python method names retained, five ASTs
+  unchanged. One existing two-row timeout method appends a parse and two exact XML assertions; removing
+  those three statements plus the new stdlib import restores the whole old module AST. No old assertion,
+  mock payload or failure guard is removed. Coordinator's first preservation inspector removed statements
+  from the wrong nesting level and stopped before snapshots/IDE/.NET; original failure retained, correct
+  nested check passed without source changes. Reviewer step-count and AST inspection corrections are
+  retained, not product/.NET failures. Later coordinator inventory assembly shadowed a Path variable and
+  stopped before writing summary/commit inputs; corrected without production/README changes or .NET reruns.
+  Initial read-only pipe-pattern search returned no matches; actual
+  action-source reads establish the facts. Actionlint unavailable, not credited or installed.
+- Existing local PyYAML **6.0.3 BaseLoader** checks workflow shape, supported expressions, matrix/token/
+  checkout/environment and all run argv; it is an ignored inspector, not a new project dependency or
+  GitHub validator. README changed/frozen **before gates** as package input SHA-256
+  `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`; no after-pack edit.
+- Fresh serial **13-file diagnostics: zero errors/warnings, 14 info/31 hints** before .NET. All **six
+  unchanged method IDs** run once per local configuration (**12 method executions**, not 12 methods).
+  **1,144 focused Release**, **2,858 full unfiltered corpus-opt-in tests each Release/Debug**, zero failed/
+  skipped. All 2,858 parent IDs retained in each, zero added/retired; all 61 C# sources byte-preserved.
+  Candidate/DTD **1,440 each**; four fresh corpus reports equal parent bytes. Separate final Release/
+  Debug builds: **zero warnings/errors each**; captured post-full DLLs equal final-build/package bytes.
+- All **12 workflow run-step commands** replay locally in configuration order, redirecting only package
+  evidence operands, adding fresh TRX arguments and local corpus opt-in. This does not execute checkout,
+  setup-dotnet provisioning/private-root installation, Ubuntu, concurrent matrix scheduling, GitHub
+  validation or hosted CI. Future CI does not receive the ignored local corpus automatically.
+- Four actual RTK-free RR/RD/DR/DD profiles: **36 commands, 28 zero exits, eight intentional CS0534/
+  STXG005 negative builds without DLLs, four positive consumers**, all three existing markers. Twelve
+  project pin pairs and four emitted positive runtimeconfigs agree. Actual PackageReferences/local-only
+  outside caches/feed, no projectrefs/imports/fallback, matching selected DLL/cache/runtime/README bytes,
+  descriptive metadata and one identical generated context remain. SDK10.0.300/app runtime10.0.8/Linux x64.
+- Three separate runtime-probe commands: inventory and two derivative app processes. Original RR output
+  remains untouched; executable/dependency bytes identical in both copies. Both request absent 10.0.0:
+  retained Disable gives actual host exit **150**, missing-framework diagnostic/no app markers; removing
+  only rollForward defaults to installed higher patch 10.0.8, exit **0**, all three markers. Acceptance
+  requires nonzero/membership rather than assuming 150. This is not a future-patch/host/ABI/AOT proof,
+  executable shadow/fallback reference, original input rewrite or new xUnit case.
+- Release benchmark verify-only succeeds with `Trials=[]`; no timing. No fresh compiler/API/skew/invalid-
+  CLI/conformance/seed/trim/AOT/hosted runs. [Selected summary](evidence/manual-package-gate-summary.json):
+  **five evidence ZIPs/544 members**, eight nupkgs separately inspected. Raw evidence stays local/ignored;
+  final integrated review recorded there. Late #1/#3/#6 snapshots add no new comments.
+- All 1,086 declarations remain NotAssessed; existing A4/A3 formatting, owner/generic/chains, A28/A29
+  converter/collection/host/async, E13/inclusion provenance, real CI/SDK/compiler/IDE/TFM/layout/AOT,
+  release/licensing/rendering and controlled-performance holds remain. Selected source/stored-byte
+  checks under trusted stable-filesystem assumptions are not authentication, chronology, independent
+  execution witnessing, continuous monitoring, hostile-PATH/race-proof isolation or whole-repo attestation.
+  Repository/commit labels are descriptive, not dirty-tree source pins; endpoint checks are not CAS.
+  No push, issue-body edit/closure, dispatch, artifact upload, publication, deployment or spending.
+
 ## Checkpoint 66: native package runner without RTK (#3)
 
 - Clean parent `09ff5d87ee255863bf60b51e2f5a7202cb5efe7b`, seven local commits ahead of observed

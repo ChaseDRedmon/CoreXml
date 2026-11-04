@@ -1518,6 +1518,29 @@ unchanged. All 61 C# files and all 2,858 parent full-test IDs remain; both full 
 separate builds pass. The workflow remains unchanged and manual-dispatch only; CI integration,
 compiler-host/IDE/TFM/layout, trim/AOT, release and performance gates remain open.
 
+### Manual package verification workflow (#3)
+
+[Checkpoint 67](VERIFICATION.md#checkpoint-67-manual-package-workflow-and-verification-runtime-pins-3)
+configures the existing workflow with a native Release/Debug package-build/test matrix, six Python
+checks and two explicit package steps per job selecting Release/Debug consumers. It remains manual
+`workflow_dispatch` only, uses `contents: read`, disables persisted checkout credentials, and sets
+`fail-fast: false`. The unchanged setup-dotnet v4 action installs under a runner-temp private root.
+The selected action source exports that root but installs latest-LTS runtime before the pinned SDK;
+private SDK installation alone is **not** an application-runtime pin. Existing mutable action tags
+remain; neither action provisioning nor hosted/Ubuntu/concurrent-matrix behavior was executed.
+
+The helper now writes native `RuntimeFrameworkVersion=10.0.8` and `RollForward=Disable` only into
+its three verification applications. This makes the existing actual-runtime assertion explicit,
+without changing package users' runtime policy, library/generator C#, public API or consumer C#.
+One existing two-row Python method gains two exact XML assertions; all six method names and every
+old assertion remain. Local replay executes all twelve configured run-step commands with only fresh
+evidence operands/TRX arguments and local corpus opt-in differences. Four actual package profiles
+verify twelve project pin pairs and four positive runtimeconfigs. Separate derivative copies request
+missing 10.0.0: Disable rejects before app code, while default fallback selects installed 10.0.8 and
+passes all three markers. Original outputs/DLL/dependency bytes remain unchanged. These are finite
+local controls, not a future-patch or hostile-environment guarantee. No new tool/dependency/action,
+cache/upload, automatic trigger, dispatch or package publication; real CI and wider host gates stay open.
+
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
 other SDK/compiler/TFM/custom output layouts, package publication readiness, package versioning guarantees,
