@@ -101,7 +101,7 @@ public sealed class RuntimeTypeStreamTests
     public void Omitted_and_null_options_select_shared_defaults_without_changing_null_rules()
     {
         using var omitted = new Output(); using var explicitNull = new Output();
-        S.Serialize(omitted, 17, typeof(int)); S.Serialize(explicitNull, 17, typeof(int), null);
+        S.Serialize(omitted, 17, typeof(int)); S.Serialize(explicitNull, 17, typeof(int), (XmlSerializerOptions?)null);
         Assert.Equal("<Int32>17</Int32>", Encoding.UTF8.GetString(omitted.Bytes)); Assert.Equal(omitted.Bytes, explicitNull.Bytes);
         using var invalid = new Output();
         Assert.Equal("Null cannot represent 'System.Int32'.",

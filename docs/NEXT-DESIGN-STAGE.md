@@ -13,6 +13,37 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type context stream output (#6, A4-S062)
+
+Separately admitted A4-S062/W1/MC adds only
+`void Serialize(Stream utf8Xml, object? value, Type inputType, XmlSerializerContext context)`.
+Stream-null, Type-null, context-null and unchanged six root predicates run before lazy context.Options
+or any destination access. Direct delegation to existing runtime-Type/options Stream serialization
+preserves actual whole options, declared Type, selected immutable definitions/cache/converters and
+one writer/engine. Repeated guards are intentional; no generic-object detour, direct context lookup,
+reflection fallback, owner/producer migration or setting change. Conservative new-only RUC/RDC
+warnings do not establish reflection-disabled/trim/AOT acceptance.
+
+Borrowed output stays open/current-offset; write-only nonseekable sinks retain native support.
+Strict BOMless UTF-8, writer disposal/flush and existing errors remain native. Context freezing,
+model effects, partial output or cleanup masking can precede failure; hooks are not transport/durability
+receipts. No output cap, rollback, mandatory whole-document buffer, shared-destination safety or async.
+
+Actual Type with fourth null/default/initialized target-typed new now yields options/context CS0121.
+Explicit options/context preserve intent; saved parent PEs retain original default/new-options binding.
+Raw strongly typed two-null/default metadata calls retain strict CS8625 on both versions; separate
+null-forgiven controls retain typeInfo-first guards through paired source and saved PEs. Object-valued
+two-null/default CS0121 already existed. One old null-options positive has an independently admitted
+exact cast, all original assertions/IDs and uncast compiler source preserved. API33exactold+one=34 is
+finite compatibility evidence, not universal ABI or a new-feature PE running on old Core.
+
+[Checkpoint 74](VERIFICATION.md#checkpoint-74-runtime-type-context-stream-output-6-a4-s062) records29cases,
+the first compiler-plan CS8625 stop, original negatives and independently reviewed correction/fresh
+diagnostics before remaining gates. Earlier Core-only final compatibility build was not rerun or
+mistaken for either separate final solution build. Other context read/char/ref-reader/async/owner and
+generic-definition identity/A3/A4/A28–A32/E13/host/CI/trim/AOT/release/performance holds remain;
+all1,086 declarations stay NotAssessed. Architecture maps do not admit neighboring implementation.
+
 ## Runtime-Type context byte output (#6, A4-S100)
 
 Separately admitted A4-S100/W2/MC adds only

@@ -199,7 +199,16 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var allContexts = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        var includingContextStream = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(10, includingContextStream.Length);
+        var addedContextStream = Assert.Single(includingContextStream, m => m.GetDocumentationCommentId() ==
+            "M:System.Text.Xml.XmlSerializer.Serialize(System.IO.Stream,System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
+        Assert.True(addedContextStream.IsStatic); Assert.False(addedContextStream.IsGenericMethod); Assert.True(addedContextStream.ReturnsVoid);
+        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "context" }, addedContextStream.Parameters.Select(p => p.Name));
+        Assert.All(addedContextStream.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); });
+        Assert.Equal(new[] { NullableAnnotation.NotAnnotated, NullableAnnotation.Annotated, NullableAnnotation.NotAnnotated, NullableAnnotation.NotAnnotated },
+            addedContextStream.Parameters.Select(p => p.NullableAnnotation));
+        var allContexts = includingContextStream.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContextStream)).ToArray();
         Assert.Equal(9, allContexts.Length);
         var addedContext = Assert.Single(allContexts, m => m.GetDocumentationCommentId() ==
             "M:System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes(System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
