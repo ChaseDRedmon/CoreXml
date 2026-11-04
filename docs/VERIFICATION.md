@@ -3,6 +3,76 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 64: independent Release and Debug consumers (#3)
+
+- Clean parent `8eab6d5cc2e5acaeaea5d8b67a139bc03a4a4604`, five local commits ahead of observed
+  remote `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh #1/#3/#6 and independent design/security
+  admission address #3's remaining Debug-consumer gap on the same pinned host, not the wider matrix.
+- Native argparse adds independent `--consumer-configuration Release|Debug`, default Release.
+  Existing `--configuration` remains package-input-only, default Release. Consumer selection controls
+  all three build `-c` arguments, the positive analyzer-leak directory, executed DLL and result label.
+  Defaults and prior invocations are preserved. Both flags parse before evidence creation; no arbitrary
+  configuration paths, package rebuild/copy/opposite fallback, dependency, project, API, production/
+  generator C# source, parser, owner/cache or security-policy change.
+- README is changed package input, frozen **before all gates**, SHA-256
+  `8586749f7e42763e8967999369748336c8ed6a09530f38b82c0d4b6bcc1b52dd`; no after-pack edit.
+  Independent production/security and fixture reviews clear this scope. Original five Python method
+  ASTs, both embedded C# fixtures, all **60 C# test files** and package projects remain unchanged.
+- One new Python method has default-Release and explicit-Debug consumer iterations, only fake Release
+  package DLLs, two valid real mock-pack ZIPs, mocked local restore with the expected closure, then a
+  first-consumer-build timeout. It checks four attempts/exits `[0,0,0,null]`, exact forwarded/stored
+  configuration, retained partial output, no run/result/following consumer. This checks independence
+  and failure evidence, not real compilation/generation or successful binary-path/result behavior.
+- Fresh serial **seven-file diagnostics: zero errors/warnings, eight info/17 hints** before .NET;
+  ASTs and diff check pass. Separate actual invalid `../Debug` CLI invocations for each flag exit
+  **2**, report invalid choice and create no evidence directory. Parsing precedes the .NET path;
+  these checks are not independent process witnessing.
+- Actual **six Python methods**, **1,119 focused Release tests**, and separate full **unfiltered,
+  corpus-opt-in Release and Debug runs: 2,833 each**, zero failed/skipped. Each retains all **2,833
+  parent xUnit IDs**, **zero added/retired**; extra configuration executions are not new test cases.
+  Candidate/DTD remains **1,440 class-scoped cases per full run**. Each run creates its own fresh
+  name/stream report pair; all four files match corresponding parent bytes.
+- Separate final **Release and Debug solution builds: zero warnings/errors each**. These are ordinary
+  final gates after clear diagnostics, not reuse of the historical Debug bootstrap exception.
+
+  | Package inputs | Consumer build/run | Fresh outside work directory |
+  |---|---|---|
+  | Release (default) | Release (default) | `/tmp/stx-package-consumer-880qgt6k` |
+  | Release (default) | Debug | `/tmp/stx-package-consumer-dxa4huon` |
+  | Debug | Release (default) | `/tmp/stx-package-consumer-n9sgci3m` |
+  | Debug | Debug | `/tmp/stx-package-consumer-lf0bbpyn` |
+
+- Each actual isolated profile has its own feed/cache and real PackageReferences/local-only closure:
+  **nine commands** (two packs, three restores, three builds, one positive run), seven zero exits and
+  two intentional CS0534/STXG005 negative builds with output DLLs absent. Total **36 commands, 28 zero
+  exits, eight intentional negative builds, four positive consumers: two Release and two Debug**.
+  Both configurations control all positive/negative build arguments. The recorded executed path and
+  analyzer-leak inspection use the selected positive output directory. No import/project-reference/
+  fallback workaround or extra package-build step.
+- All eight package DLL payloads match their corresponding **final Release/Debug build** bytes;
+  runtime payloads match actual selected consumer outputs and cache DLLs. Frozen README/package/
+  restored-cache bytes and descriptive metadata hold in all four profiles. Opaque commit labels name
+  parent `8eab6d5`; they do not authenticate source or pin uncommitted package changes.
+  Actual C# inputs and both original/generated-case success markers retain exact wire, options
+  authority, callback/construction, borrowed ownership and security checks. One selected emitted
+  context is byte-identical across all four, not universal generated-output/ABI proof.
+- SDK **10.0.300**, actual package apps retain runtime **10.0.8** assertions, Linux x64. Release
+  benchmark verify-only passes with `Trials=[]`, no timing. [Selected summary](evidence/package-consumer-configurations-summary.json)
+  records selected inputs, actual command logs/TRXs, both full-run corpus pairs, mock timeouts,
+  four consumers and byte/CRC inventories: **four evidence ZIPs / 437 members**; eight actual nupkgs
+  separately checked. Raw data remains ignored/local. Final integrated review is recorded there.
+- Late A29 arrived during verification. H/K/index were fully read; L1/L2 were saved, not newly fully
+  reviewed. Bounded collection-factory/source-capability mapping does not admit new collection,
+  closed construction/direction, owner, converter, async, cache, ABI or AOT behavior. Its historical
+  CP63 Release-consumer-only and concurrent WIP snapshots remain accurate as-of observations.
+  No source/README/gate inputs changed during this reconciliation; no additional .NET rerun credited.
+- No old-binary/API/compiler matrix or native CLI conformance rerun. Other SDK/compiler/IDE/TFM/custom
+  output layouts, release rendering/license/provenance/publication, trim/AOT and performance remain
+  open. A4-O19/A3 IndentSize, A28/A29, E13 and all **1,086 NotAssessed** holds remain. Source/stored-byte
+  consistency under trusted stable-filesystem assumptions is not authentication, chronology,
+  independent execution witnessing, continuous monitoring or whole-repository attestation. Endpoint
+  checks are not atomic CAS. No push/body edit/closure/dispatch/package publication/deployment/spending.
+
 ## Checkpoint 63: Release and Debug package inputs (#3)
 
 - Parent `f889ea5719f882b6f1ff3aec447f268adaef2436` was clean, four local commits ahead of observed

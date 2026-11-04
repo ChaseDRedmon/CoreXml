@@ -167,7 +167,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New evidence directory (must not exist)")
     parser.add_argument("--configuration", choices=("Release", "Debug"), default="Release",
-                        help="Existing package DLL configuration; the external consumer stays Release")
+                        help="Existing package DLL configuration")
+    parser.add_argument("--consumer-configuration", choices=("Release", "Debug"), default="Release",
+                        help="External consumer build and run configuration")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -273,15 +275,16 @@ def main():
         require(set(assets["project"]["restore"]["sources"]) == {str(feed)}, "Nonlocal package source")
         require(all(not f.get("projectReferences") for f in assets["project"]["restore"]["frameworks"].values()),
                 "Consumer must not resolve project references")
-        run(name + "-build", ["build", str(project_path), "-c", "Release", "--no-restore", *properties], diagnostic)
+        run(name + "-build", ["build", str(project_path), "-c", args.consumer_configuration, "--no-restore", *properties], diagnostic)
         if not diagnostic:
             generated = list((directory / "obj/generated").rglob("*.XmlSerializer.g.cs"))
             require(len(generated) == 1 and "RecordInfo" in generated[0].read_text(), "Missing generated context")
-            require(not (directory / "bin/Release/net10.0" / (GENERATOR + ".dll")).exists(), "Analyzer leaked to runtime output")
-            log = run(name + "-run", [str(directory / "bin/Release/net10.0/Consumer.dll")])
+            binary = directory / "bin" / args.consumer_configuration / "net10.0"
+            require(not (binary / (GENERATOR + ".dll")).exists(), "Analyzer leaked to runtime output")
+            log = run(name + "-run", [str(binary / "Consumer.dll")])
             require("PACKAGE_CONSUMER_OK" in log, "Consumer did not finish")
     (output / "result.json").write_text(json.dumps({"packages": packages, "commands": commands,
-        "work_directory": str(work), "package_configuration": args.configuration, "consumer_configuration": "Release",
+        "work_directory": str(work), "package_configuration": args.configuration, "consumer_configuration": args.consumer_configuration,
         "consumer": "passed", "negative_controls": ["CS0534", "STXG005"],
         "scope": "Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}, indent=2) + "\n")
     print(f"Package verification passed; retained evidence: {output}; external consumer/cache: {work}")

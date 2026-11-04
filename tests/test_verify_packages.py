@@ -178,6 +178,73 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertFalse((work / "consumer").exists())
                 self.assertFalse((output / "result.json").exists())
 
+    def test_consumer_configuration_is_independent_and_retains_build_timeout(self):
+        for configuration in ["Release", "Debug"]:
+            with self.subTest(configuration=configuration):
+                directory = Path(tempfile.mkdtemp(prefix="stx-consumer-configuration-unit-"))
+                root = directory / "repository"
+                root.mkdir()
+                (root / "README.md").write_bytes(b"# Expected readme\n")
+                for name in [VERIFY.RUNTIME, VERIFY.GENERATOR]:
+                    dll = root / "src" / name / "bin/Release/net10.0" / (name + ".dll")
+                    dll.parent.mkdir(parents=True)
+                    dll.write_bytes(name.encode())
+                output = directory / "result"
+
+                def command_result(command, **kwargs):
+                    if command[3] == "pack":
+                        name = Path(command[4]).stem
+                        description = ("Source generator for System.Text.Xml contracts." if name == VERIFY.GENERATOR else
+                                       "XML-first serialization with cached and generated contracts.")
+                        package = output / "feed" / f"{name}.{VERIFY.VERSION}.nupkg"
+                        with zipfile.ZipFile(package, "w") as archive:
+                            archive.writestr(name + ".nuspec", '<package><metadata><readme>README.md</readme>' +
+                                             '<repository type="git" url="https://github.com/ChaseDRedmon/System.Text.Xml" />' +
+                                             f'<description>{description}</description></metadata></package>')
+                            archive.writestr("README.md", b"# Expected readme\n")
+                            payload = (f"analyzers/dotnet/cs/{name}.dll" if name == VERIFY.GENERATOR else
+                                       f"lib/net10.0/{name}.dll")
+                            archive.writestr(payload, name.encode())
+                    elif command[3] == "restore":
+                        assets = Path(command[4]).parent / "obj/project.assets.json"
+                        assets.parent.mkdir()
+                        assets.write_text(json.dumps({"libraries": {f"{name}/{VERIFY.VERSION}": {} for name in
+                                                                   [VERIFY.RUNTIME, VERIFY.GENERATOR]},
+                            "project": {"restore": {"sources": {str(output / "feed"): {}},
+                                "frameworks": {"net10.0": {"projectReferences": {}}}}}}))
+                    elif command[3] == "build":
+                        raise subprocess.TimeoutExpired(command, 180, output=b"consumer build timeout")
+                    else:
+                        self.fail(f"Unexpected mock command: {command}")
+                    return subprocess.CompletedProcess(command, 0, "mock success\n", "")
+
+                arguments = [str(SCRIPT), str(output)]
+                if configuration == "Debug":
+                    arguments += ["--consumer-configuration", configuration]
+                with patch.object(VERIFY, "ROOT", root), \
+                     patch.object(VERIFY.subprocess, "run", side_effect=command_result) as run, patch("sys.argv", arguments):
+                    with self.assertRaisesRegex(RuntimeError, "consumer-build timed out"):
+                        VERIFY.main()
+                self.assertEqual(4, run.call_count)
+                commands = json.loads((output / "commands.json").read_text())
+                self.assertEqual(["pack-" + VERIFY.RUNTIME, "pack-" + VERIFY.GENERATOR,
+                                  "consumer-restore", "consumer-build"], [c["name"] for c in commands])
+                for call, attempt in zip(run.call_args_list, commands):
+                    command = call.args[0]
+                    self.assertEqual(["rtk", "proxy", "dotnet"], command[:3])
+                    self.assertEqual(command[3:], attempt["arguments"])
+                    self.assertIsNone(attempt["expected_diagnostic"])
+                for attempt in commands[:2]:
+                    self.assertEqual("Release", attempt["arguments"][attempt["arguments"].index("-c") + 1])
+                self.assertEqual(configuration, commands[3]["arguments"][commands[3]["arguments"].index("-c") + 1])
+                self.assertEqual([0, 0, 0, None], [c["exit_code"] for c in commands])
+                self.assertTrue(commands[3]["timed_out"])
+                self.assertEqual("consumer build timeout", (output / "consumer-build.log").read_text())
+                work = Path((output / "work-directory.txt").read_text().strip())
+                self.assertFalse((work / "missing-analyzer").exists())
+                self.assertFalse((output / "consumer-run.log").exists())
+                self.assertFalse((output / "result.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
