@@ -199,7 +199,17 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var includingContextStream = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        var includingReadContextStream = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(11, includingReadContextStream.Length);
+        var addedReadContextStream = Assert.Single(includingReadContextStream, m => m.GetDocumentationCommentId() ==
+            "M:System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
+        Assert.True(addedReadContextStream.IsStatic); Assert.False(addedReadContextStream.IsGenericMethod);
+        Assert.Equal(SpecialType.System_Object, addedReadContextStream.ReturnType.SpecialType);
+        Assert.Equal(NullableAnnotation.Annotated, addedReadContextStream.ReturnNullableAnnotation);
+        Assert.Equal(new[] { "xml", "returnType", "context" }, addedReadContextStream.Parameters.Select(p => p.Name));
+        Assert.All(addedReadContextStream.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); });
+        Assert.All(addedReadContextStream.Parameters, p => Assert.Equal(NullableAnnotation.NotAnnotated, p.NullableAnnotation));
+        var includingContextStream = includingReadContextStream.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedReadContextStream)).ToArray();
         Assert.Equal(10, includingContextStream.Length);
         var addedContextStream = Assert.Single(includingContextStream, m => m.GetDocumentationCommentId() ==
             "M:System.Text.Xml.XmlSerializer.Serialize(System.IO.Stream,System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");

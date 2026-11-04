@@ -3,6 +3,100 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 75: runtime-Type context stream input (#6, A4-S004)
+
+- Parent `764486ff3ab55d19dd127d24b2aa68566bce6536`,16local commits beyond API-observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Actual independent separate A4-S004/D1/MC design/API/
+  security admission, production/API/security/concurrency CLEAR and fixture/compiler-plan/runner CLEAR.
+  Exactly13production lines add required-context nullable-object Stream input: xml-null→Type-null→
+  context-null→six unchanged root predicates **before lazy Options or any input access**, then existing
+  runtime-Type/options Stream reader/ReadRoot. Repeated guards intentional; actual whole options,
+  immutable definitions/cache/converters/declared Type authoritative. New-only conservative nested RUC/
+  RDC, no engine/settings/owner/producer/reflection-fallback migration or AOT acceptance.
+- Unexecuted worker fixture preserved ZIP/hash: **18Facts+37rows/10Theories=55cases/28methods**,
+  not reported39rows/57cases. Coordinator fixed wrong null-context/root priority and ambiguous rawnull,
+  wrong positional lazy-factory delegate, case-labelled test that tested only unmapped policy, unsupported
+  DTD document-length boundary, cached miss/wrong metadata identity and disposal-spy coverage.
+  Actual same-bytes supplied-false/caseDisallow rejection versus lazy-true/caseDisallow success; exact
+  complete/frozen option instance, generated factory bypass/identity. Final **59cases=18Facts+41rows/
+  10Theories/28methods**. Getter/write predicate throw if used on read; base Func identity is real, not
+  typed adapted-factory identity. No stubs/access widening/private framework reflection.
+- **IDE STOP before first .NET:** original30-file freeze plus fresh root+scoped diagnostics31requests:
+  **2errors/0warnings/133info49hints**, CS8506 and CS8131 at fixture223: direct switch deconstruction
+  had no target type. Static fixture CLEAR missed this. No Core/CSC/Python-unittest/xUnit/package/
+  benchmark or gate runner invocation. Original30-member input ZIP/source/runner/diagnostics retained.
+  Only typed `(object? Value, Type Type) profile = ...; var (value, type) = profile;` and ignored runner's
+  frozen-manifest selector changed; six shape rows/assertions unchanged,28other frozen files identical.
+  Actual narrow diagnostic-fix/selector CLEAR preceded corrected30-file freeze and **fresh31-request
+  root/scoped diagnostics0errors/0warnings/132info45hints**, then first .NET invocation. No waived or
+  failed execution epoch; static correction is not compiler proof.
+- **65of67 old C# test files byte-identical;68current**. Exact eleventh-context subtraction restores whole
+  ten-context parent, all prior9/8symbols/IDs/assertions and twelve-options partition. Separately admitted
+  third-null options cast in exactly one old positive restores its whole parent file when removed; original
+  ID/assertions/uncast source retained. Actual paired null-options parentpositive/currentCS0121 proof
+  completed before any xUnit. Six appended package C# lines removed restore whole parent helper.
+  README/INVALID/seven Python methods unchanged. Mandatory actual-AST TRX-validator regression:
+ 1positive/10negative mocked ET profiles, not xUnit or real malformed-TRX process credit.
+- First final-gate Core-only Release compatibility build0warnings/errors supplied current DLL for paired
+  compiler proof before xUnit, not implementation bootstrap or either separate final solution build.
+  **22compiles10positive/12strict negative;16behavior+2API=18runtime processes**. All strict negatives
+  exact error/warning diagnostic-ID sets/nonzero/noDLL. MissingAPIparentCS1503/currentpositive.
+  Actual Type+thirdnull/default/initialized-new newly options/contextCS0121; first null!/default!+actualType/
+  context newly string/StreamCS0121. Five saved parent PEs retain old options/string guard bindings over
+  both Core DLLs. Typed Stream+two null/default tails alreadyCS0121 on parent/current; no impossible PE
+  execution. Explicit options/metadata migrations leave options unfrozen and input untouched on guard;
+  named/base/concrete-context/exact Func method-group positives; named null-Type/contextCS8625.
+  **34exact old API rows+one=35** including nullable-object return, all3required NotNull parameters,
+  exact names and warning metadata; no universal ABI/new-feature PE over old Core.
+- **Seven Python tests;1,433focused Release;3,111full unfiltered corpus-opt-in tests each Release/Debug**,
+ 0fail/skip. Mandatory immediate rawTRX totals/Passed/nonempty/nonwhitespace/uniqueIDs/parent retention
+  accepts all1,374focused and3,052full parent IDs **+59/-0** each before downstream gates. Independent
+  comparison ties additions exactly to new fixture; Candidate/DTD1,440each/four fresh parent-byte-equal
+  corpus reports. Separate final Release/Debug solution builds0warnings/errors; tested/build/package
+  DLL bytes equal. No compiler/xUnit failure epoch after corrected diagnostics.
+- Finite cases cover exact signature/NRT/warnings,5null priorities/7invalid roots including real owned
+  public-field function-pointer Type before input properties/read/write/seek/flush/dispose/lazy factory;
+  generated11/17/Unicode/CRLF readback; selected base definition/factory identity/cache/repeat/cached
+  factory/resolver/miss/wrong-Type faults; actual-options converter Read1/Write0/no metadata query;
+  scalar/nullable/nil/array/list/dictionary; five encodings/malformed UTF-8/UTF-16; EOF/root/trailing/
+  truncated/control faults; internal DTD enabled/default-denied before model effects/external entity and
+  subset denied; UTF-8 and UTF-16 doc8/entity2 negatives with same-byte relaxed controls; UTF-16 positive
+  document26chars/54bytes and entity9expanded chars/128physical bytes. No exact UTF-8 bootstrap
+  boundary or source-byte/total-memory promise. Depth2 rejection/64same-model success; borrowed
+  current-offset/read-only/nonseekable one-byte short-read EOF; native transport error/open ownership;
+  required/duplicate/unmapped effects and completed model hooks before later document error. No
+  rollback, universal native timing/exception identity, arbitrary collaborator/concurrency/async proof.
+- Package consumer uses actual generated context/new method/same11/17Unicode wire/factory once/
+  exact read hooks/open input, tenth PACKAGE_RUNTIME_TYPE_CONTEXT_READ_STREAM_OK marker.
+  Four fresh RTK-free RR/RD/DR/DD profiles: **36native .NETcommands/28zero/eight intendedCS0534-
+  STXG005 negatives without DLLs/four positive consumers/all ten markers**. Twelve project runtime pin
+  pairs/four emitted10.0.8/Disable policies/local feed/cache/dependencies/analyzer-runtime absence/
+  metadata/README/runtime/source closure reconciled; selected generated context byte-equal all four.
+  SDK10.0.300/application10.0.8/Linuxx64; Releaseverify-only`Trials=[]`, no timing. Frozen README SHA
+  `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+- Coordinator preparation ReferenceError after two actual fixture/inventory edits: later helper/findings/
+  review/freeze/IDE/.NET calls uninvoked; record retained. Later arithmetic check stopped after13compiler
+  source writes, before compiler helper/runner/regression/environment writes:22rows correct, planned
+  behavior count corrected18→16 plus2API; no fictitious process credit. Neither was a zero-tool-call parse
+  failure. Existing32semantic usages and77-source/four CP74-package-equal DLL baseline saved.
+- [Selected summary](evidence/runtime-type-context-read-stream-summary.json), ignored/local raw
+  evidence not uploaded. Registry as-of excludes itself/later guard/reviews/commit/publication. Selected
+  hashes/ZIPCRC/source comparisons assume trusted stable filesystem; not authentication, chronology,
+  independent execution witnessing, packed-source provenance/global attestation/hostile filesystem-
+  PATH-race isolation or endpoint CAS. Package parent label is descriptive, not source provenance.
+- Before/late API issue/remote snapshots identical. A33 H/K/index fully read duringCP74 reconciliation;
+  canonical L only first12lines displayed, not newly fully reviewed. Six dictionary adapters/68targets×9
+  assessments are mapping, not this implementation's source-and-execution/ABI/adoption authority.
+  Actual operation owner/root/context.Options/cache-bypass/legacy collection/lifecycle/wire authority
+  preserved. Construction/populate/read-only/immutable/equality/struct receiver/same-pair/finalization/
+  physical-work/quiescent once-release adoption gates held; no reproduced local upstream-boxing or
+  every-host enumerator leak claim. All1,086NotAssessed/generic identity/A3/A4/A28–A33/E13/
+  conformance/host/CI/trim/AOT/release/performance holds persist. Prior runtime controls/manual workflow/
+  hosted/global API inventory/CLI/conformance/seed/AOT/timing not rerun. Historical CP73 first execution
+  remains UNACCEPTED; CP74 publication misinference/HTTP502/correction remain preserved as-of.
+  No SSH retry by this flow; remote observed via API only. No push/body edit/closure/dispatch/upload/
+  package publication/deploy/spending; overall board open.
+
 ## Checkpoint 74: runtime-Type context stream output (#6, A4-S062)
 
 - Parent `b54463eb165950e9dca3d12ee36288327c371a9e`, fifteen local commits beyond API-observed remote
