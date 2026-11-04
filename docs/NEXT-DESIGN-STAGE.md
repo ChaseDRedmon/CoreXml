@@ -13,6 +13,41 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Case-insensitive ordinary-member binding (#6, A4-O22/O024)
+
+`XmlSerializerOptions.PropertyNameCaseInsensitive` is a runtime bool, default false, copied into
+fresh options and guarded by the existing freeze boundary. It implements rule A4-O22's declaration
+A4-O024, not XML case-insensitivity or a naming policy. Enabled ordinary-object reads use
+OrdinalIgnoreCase for member local names; namespace URIs remain ordinal and member kinds exact.
+The selected immutable definition and its property indexes remain authoritative.
+
+Only the enabled ReadObject path builds an operation-local map. Folded same-kind/same-namespace
+contract collisions throw InvalidOperationException before this object's factory and read hooks,
+including an otherwise valid empty object host and either unmapped policy. Resolver/discovery,
+root/document processing, enclosing factories/hooks and prior assignments may already have effects.
+This is not whole-graph prevalidation or rollback. Alias inputs resolving to the same property retain
+the existing duplicate guards: a second element is rejected before another child read; attribute
+scalar parsing still precedes assignment's duplicate check. Required and unmapped policies remain.
+
+Disabled reads reuse the original map. Enabled binding currently costs an O(n) map per object;
+operation binding/cache work is deferred until measured. Definitions are not mutated or owner-bound;
+no Type-only or global policy cache is added. Exact root/parser/end-tag/namespace checks, Item/Entry/
+Value/key and nil structural rules do not inherit this flag. Writes keep original names, including
+case-distinct contracts that enabled ordinary-object reads reject. Nil/converter/scalar/collection
+paths do not force unselected object binding or collision preflight. Text retains index dispatch,
+including legacy null text-member names.
+
+Reflection, generated and explicit metadata routes use this one engine. Actual context Options stay
+authoritative; options copies do not rebind contexts, and explicit root/self metadata still bypasses
+rather than warms or repairs the query cache. There are **eight runtime settings but seven generated
+settings**: no new XmlSourceGenerationOptionsAttribute argument or generator source/output change.
+
+[Checkpoint 58](VERIFICATION.md#checkpoint-58-verified-case-insensitive-member-binding-6-a4-o22o024)
+records the resumed checks after checkpoint 57's preserved WIP and explicit IDE-bootstrap exception.
+Its finite compiler/runtime/API/generated-output checks are separate from the existing package
+profile; they do not establish a combined package-feature consumer, compiler/IDE/host/TFM matrix,
+universal ABI/source compatibility, trimming, NativeAOT, conformance or performance approval.
+
 ## Try definition query (#6, A4-O37/O045)
 
 `public bool TryGetTypeInfo(Type type, [NotNullWhen(true)] out XmlTypeInfo? typeInfo)` is the
@@ -86,7 +121,7 @@ records the runtime/compiler/package evidence and preserved failed compiler epoc
 ## Mutable configuration copies (#6, A4-O03)
 
 `XmlSerializerOptions(XmlSerializerOptions options)` rejects null with parameter name `options` and
-copies all seven runtime settings plus the exact resolver reference. Converter references retain their
+copies all eight runtime settings (the original seven plus PropertyNameCaseInsensitive) and the exact resolver reference. Converter references retain their
 order and duplicates in a separately owned collection. The destination is mutable even when the source
 is frozen, default, or context-associated. Its gate, freeze state, contract cache and collection cache are
 fresh; successful and failed source lookups are not copied. Construction does not freeze, prepare, query,

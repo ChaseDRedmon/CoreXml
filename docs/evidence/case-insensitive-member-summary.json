@@ -1,0 +1,748 @@
+{
+  "checkpoint": 58,
+  "status": "BOUNDED_SLICE_VERIFIED",
+  "parent": "4c7496dbfc7197860a4d4ed8c049029968175a48",
+  "source_baseline_parent": "41cb94d466696ab85109355ab4112d2306401c18",
+  "goal_loop": 5,
+  "issue": 6,
+  "scope": "A4-O22 rule/A4-O024 declaration PropertyNameCaseInsensitive: runtime ordinary-object member-local-name binding only. WIP source/test bytes unchanged; this commit is documentation/evidence after resumed verification.",
+  "contract": {
+    "default": false,
+    "enabled": "OrdinalIgnoreCase local names, ordinal namespace URI, exact kind, original property indexes. Enabled operation-local map rejects selected ambiguity before local factory/read hooks, not before resolver/document/enclosing/prior effects.",
+    "disabled": "Original lookup reused, no per-object folded map.",
+    "copy_freeze": "Eighth runtime setting copied; existing mutable-before-freeze guard. Resolver/converter sharing/cache/context ownership unchanged.",
+    "structural_and_write": "Roots/parser/end tags/namespaces/Item/Entry/Value/key/nil structural rules and writes unchanged. No generator attribute or output change: seven generated settings.",
+    "cost_ceiling": "O(n) map per enabled ordinary object; no persistent cache/performance improvement claim."
+  },
+  "diagnostic_recovery": {
+    "prior_wip": "Six errors retained in checkpoint57. User-confirmed scoped workspace and first native C# restart still showed errors; Debug generator output absent.",
+    "exception_authorization": "User explicitly approved one-time generator-only Debug bootstrap despite diagnostic-before-.NET hold. No general waiver.",
+    "bootstrap_result": "Actual generator project Debug build0warnings/0errors; original post-build diagnostics still6errors. Native C# restart then cleared them.",
+    "fresh_selected_gate": {
+      "errors": 0,
+      "warnings": 0,
+      "info": 17,
+      "hints": 12
+    },
+    "limits": "Observed prerequisite repair, not universal analyzer/IDE configuration/host acceptance; no source edits, DLL fallback/copy into Debug, stubs or suppressions."
+  },
+  "reviews": {
+    "design": "Actual bounded DESIGN CLEAR reused for identical source",
+    "production_api_security_concurrency": "Actual PRODUCTION CLEAR reused for identical source",
+    "runtime_external_fixtures": "Actual source reviews; original worker weaknesses and missed exhaustive-default guard retained",
+    "default_guard_fix": "Actual narrow additive coverage/admission CLEAR, assertions/input IDs preserved",
+    "compiler_layout_fix": "Actual narrow source CLEAR, no runtime credit from review",
+    "integrated": "ACTUAL INTEGRATED CLEAR; bounded source/stored-evidence review, not execution witnessing or whole-goal completion"
+  },
+  "actual_gates": {
+    "python_passed": 2,
+    "focused_passed": 1082,
+    "full_unfiltered_corpus_opt_in_passed": 2818,
+    "failed": 0,
+    "skipped": 0,
+    "separate_recorded_release_solution_build": "Passed0warnings/0errors",
+    "runtime_and_build_epoch": "After default guard correction and diagnostic recovery, before ignored compiler-helper correction; not claimed as post-helper reruns.",
+    "corrected_external": {
+      "compile_rows": 6,
+      "successes": 4,
+      "intentional_negatives": 2,
+      "runtime_processes_total": 8,
+      "behavior_runs": 6,
+      "api_extractions": 2,
+      "old_api_rows": 37,
+      "current_api_rows": 40,
+      "same_parent_pes": [
+        {
+          "binary": "LegacyParent",
+          "sha256": "810f2acb08a5361f07eb80e9e68080675d39e82af4f808caf0578fd5e47fef4a",
+          "old_new_equal": true
+        },
+        {
+          "binary": "LegacyTryParent",
+          "sha256": "c0ef4f0c89cd3bfbc2cfcc1ce5af8cc9ec9a4fe6ef25795b5df503238557b5b6",
+          "old_new_equal": true
+        }
+      ],
+      "generated_source_files_per_case": 1,
+      "generated_sources_identical": true
+    },
+    "package": {
+      "commands": 9,
+      "intentional_negative_builds": 2,
+      "work_directory": "/tmp/stx-package-consumer-wjmzdprn",
+      "payloads": [
+        {
+          "path": "artifacts/loop5-bootstrap-20261104T003955Z/packages-resumed/feed/System.Text.Xml.0.0.0-local.nupkg",
+          "bytes": 26912,
+          "sha256": "b7491f03d13f2a39770cef555b6176a60a7b68fe2a0e2977fdc9e24383dccabe",
+          "dll_sha256": "6d1368ec9844d4e4af1cb16d766a3b7b41fb2dde69e7e35979485fbf99117c99",
+          "tested_release_dll_equal": true
+        },
+        {
+          "path": "artifacts/loop5-bootstrap-20261104T003955Z/packages-resumed/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+          "bytes": 21421,
+          "sha256": "ac23547d036fe0ad87c3a451e3af00cead052f98cd32c3212b0787609eb40de5",
+          "dll_sha256": "798d1e255c2d45466e917ab486022c7e9db6b13f3a0659e974dbc75c5159165f",
+          "tested_release_dll_equal": true
+        }
+      ]
+    },
+    "benchmark": {
+      "verify_only": true,
+      "trials": []
+    }
+  },
+  "preservation": {
+    "parent_full_ids": 2780,
+    "retained": 2780,
+    "added": 38,
+    "retired": 0,
+    "old_sources_unchanged": 57,
+    "parent_sources": 58,
+    "changed_source": [
+      "tests/System.Text.Xml.Tests/DefaultOptionsTests.cs"
+    ],
+    "single_addition_reversal_restores_parent": true,
+    "current_csharp_sources": 59,
+    "new_facts": 9,
+    "new_theories": 7,
+    "new_theory_rows": 29,
+    "candidate_dtd": 1440,
+    "corpus": [
+      {
+        "path": "artifacts/candidate-name-corpus-20261104T004351793Z-60a417d3af8b4c299f2a384fbc85e79d.json",
+        "bytes": 275834,
+        "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+        "parent": "artifacts/candidate-name-corpus-20261103T221750125Z-a314156e85184b799b93ed77663c0088.json",
+        "byte_equal": true
+      },
+      {
+        "path": "artifacts/candidate-stream-corpus-20261104T004352400Z-d98413a56a2646a7a5e985b9fbc9b40b.json",
+        "bytes": 2380855,
+        "sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a",
+        "parent": "artifacts/candidate-stream-corpus-20261103T221750711Z-d5ed866391f741e4b9ab88f07aed8295.json",
+        "byte_equal": true
+      }
+    ]
+  },
+  "failed_and_superseded_epochs": {
+    "original_focused": "1082=1081passed/1failed; all38newpassed. Existing exhaustive defaults guard8delegatesvs9properties. Added one genuine mutation, kept assertions; original archive retained.",
+    "ide_hold": "Original six errors, unanswered workspace switch, later proper solution/restart retries and explicit user bootstrap approval retained. Initial parallel retry was aborted with completed/cancelled diagnostic calls, not a complete gate.",
+    "release_recording": "A Release solution process ran before log open collided with existing Debug build.log; outcome not retained, no acceptance credit. Separate fresh-path recorded rerunpassed.",
+    "first_external": "3compiles:2legacy successes thenCS8034loadingrenamedsavedgenerator. Intended feature negative not established;0runtime/package/benchmarkprocesses. Earlier static review missed layout requirement.",
+    "external_fix": "Only ignored helper changed: exact saved baseline generator copied under canonical assembly filename in fresh output, both hashes/endpoints checked. All C# inputs and expected negatives unchanged; no rebuilt baseline/alternate reference/fallback.",
+    "coordinator_evidence": "Initial comparison1447bydisplay-name substring corrected to1440actualclassprefix; original comparison archived. Initial archive missed actual consumer directory; command-derived supplement preserves it. One beyond-end A27-H read corrected. None is an extra runtime test or erased epoch.",
+    "historical_registry_limit": "Checkpoint57 blocked summary/55records are an as-of-review snapshot, not permanent current-path attestation. The helper workpath now contains the correction; original bytes remain exact in original/failed ZIP epochs."
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "application_runtime": "10.0.8",
+    "launcher_host_reported_by_dotnet_info": "11.0.0-rc.2.26504.105",
+    "platform": "Linux x64",
+    "csc_references": "167 pinned10.0.8referenceDLLs+FrameworkList, warnings-as-errors/nullable/unsafe, runtime rollForwardDisable"
+  },
+  "compatibility_limits": "Corrected gate6compiles4success2intentionalnegative,8consumerprocessesTOTAL6behavior2API. Negative expectations use membership.37selectedoldOptionsrows retained+property/getter/setter=40; not whole-assembly ABI/universal compiler/source/TFM/host compatibility. Actual feature app14readroutes is built-Core and generated against saved/current generator; existing package app is separate, not combined package-feature acceptance.",
+  "architecture": {
+    "fully_read_latest_comments": [
+      6618815358,
+      6618839908,
+      6618920605
+    ],
+    "not_full_cohort_review": "Original I/replacement P2 partially displayed; G/V/D saved, not newly reviewed in full. A27scalar profiles remain proposals, no changes to Scalar or enum codecs.",
+    "all_prior_holds_preserved": "E13/standalonePE/candidate isolation/native conformance/1086NotAssessed/owner/genericqueries/mutablechains/presets/richerconstruction/async/hosts/trimAOT/performance."
+  },
+  "authorization": {
+    "local_progress_commit": "Authorized; exact commit recorded separately after reviewed inputs",
+    "existing_issue_comments": "Authorized append-only; pending reviewed publication",
+    "push": false,
+    "body_edits_or_closures": false,
+    "workflow_or_package_publication": false,
+    "deployment_or_spending": false
+  },
+  "evidence_limits": "Selected source/stored-byte consistency under trusted stable-filesystem assumptions only; not authentication, chronology, independent execution witnessing, continuous monitoring or whole-repository attestation. Endpoint checks not atomic CAS.",
+  "source_records": [
+    {
+      "path": "src/System.Text.Xml/XmlSerializerOptions.cs",
+      "bytes": 10181,
+      "sha256": "7c30f06f87f53f10fed2c33b6e4572da4d709cb1af7dc047c0f36364f39b8f76"
+    },
+    {
+      "path": "src/System.Text.Xml/XmlSerializer.cs",
+      "bytes": 34394,
+      "sha256": "0b3b9e0dba011fdde208b8f133d8d811b17438473433f9fa9448ca6acb4de499"
+    },
+    {
+      "path": "tests/System.Text.Xml.Tests/CaseInsensitiveMemberTests.cs",
+      "bytes": 22434,
+      "sha256": "1164fb5c36cef501a8a7984a6eeef307e12a7333b15637ff3b9ecd89783cbd5d"
+    },
+    {
+      "path": "tests/System.Text.Xml.Tests/DefaultOptionsTests.cs",
+      "bytes": 10993,
+      "sha256": "f11410f5a33209b68e73dddc3adb36240be020a913bd2bb6d7c4e70b1dc4cdc8"
+    }
+  ],
+  "document_records": [
+    {
+      "path": "README.md",
+      "bytes": 8586,
+      "sha256": "be1e9c173be03b36daf1c63165567d4091ca539b1c5de3974b64345bbc88b2bc"
+    },
+    {
+      "path": "docs/FEATURES.md",
+      "bytes": 10973,
+      "sha256": "97e45f0f03bad503370db8b3f00fed97367fcdfcff42ff8c434f46bf1e4d267c"
+    },
+    {
+      "path": "docs/NEXT-DESIGN-STAGE.md",
+      "bytes": 117831,
+      "sha256": "6b846c463449a9fbe6938f5b4285de76babfbf8843dc8f28bfbd4ac4125bc2a2"
+    },
+    {
+      "path": "docs/VERIFICATION.md",
+      "bytes": 269951,
+      "sha256": "7a145eaea44a196f6cd07608ab0f2553bb925f469852ee5f00cba5dec164d632"
+    }
+  ],
+  "artifact_records": [
+    {
+      "path": "artifacts/candidate-name-corpus-20261104T004351793Z-60a417d3af8b4c299f2a384fbc85e79d.json",
+      "bytes": 275834,
+      "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+    },
+    {
+      "path": "artifacts/candidate-stream-corpus-20261104T004352400Z-d98413a56a2646a7a5e985b9fbc9b40b.json",
+      "bytes": 2380855,
+      "sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/CaseConsumer.cs",
+      "bytes": 11975,
+      "sha256": "98e4d01676f50b8ebbfa3193b31d7443ed822ddf89433e6a5218c249f6b71f34"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/LegacyConsumer.cs",
+      "bytes": 4967,
+      "sha256": "b196292aa04f12fb89701b5794d4d197c90d3cecb2d5879afb288e3f95c91dac"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/LegacyTryConsumer.cs",
+      "bytes": 11432,
+      "sha256": "9b47a80ef3c56187b17e4e1d4d4f7f904ec43911b73cdd43419cf5fdc74bf129"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/NullabilityNegative.cs",
+      "bytes": 351,
+      "sha256": "14d5c772e3b8feee27426b15572fa5dd82ff7f80afbbeaeefdfd0e4dc9cd8d31"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/baseline.json",
+      "bytes": 11866,
+      "sha256": "add2204ff38c0aa8bd87502aec47cc172815cee210fa4498fd13fa5e734292b4"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/baseline.zip",
+      "bytes": 196375,
+      "sha256": "34491381899ab3e6eb0450f3a6d5908d03068c4d08761112ca76d45ae379953c"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/blocked-gate-inputs.json",
+      "bytes": 1790,
+      "sha256": "2c1b04cdecaa0f5f38c57fac9051368e640650364033a3bd3239789b520a8729"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/blocked-gate-inputs.zip",
+      "bytes": 30254,
+      "sha256": "e982b68118669300adc74e5c981a0e805a28170d650bad36b2e286b64a1e9400"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/commit-result.json",
+      "bytes": 685,
+      "sha256": "1d53827e1c7b2133542d9e78fa7d67455d585d37ca6ad44b536d4188dd8af6bc"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/compiler-checks.py",
+      "bytes": 8321,
+      "sha256": "6a5389668c470975e23fb8567f889aeb14d8489fff5c5742a727a16e6c12f8c1"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/compiler-corrected-20261104T003955Z/generated-comparison.json",
+      "bytes": 710,
+      "sha256": "9cecc2cf137d8d89a8eb55531b446949035df4292438e34a5a0a4dde259b1898"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/compiler-corrected-20261104T003955Z/result.json",
+      "bytes": 172948,
+      "sha256": "ae36fdbae8d533e5c25a35488e5e37daa59e60ac4bc25a088ba5627731b8b42a"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/completion.json",
+      "bytes": 1665,
+      "sha256": "916eb3fdda664ed4d943f9e50231413a26386504468a652119ad10c3d3887735"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/default-guard-fix-review.json",
+      "bytes": 2312,
+      "sha256": "31a6d01ffa20b0381de8f75178269e63d0cd44df6be408fa00428c078a9cd26c"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/design-review.json",
+      "bytes": 6638,
+      "sha256": "12901d5b54de2342ee929410fb2943d8ddc6fa614da1c45e1b38137313b51d26"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/first-focused-epoch.json",
+      "bytes": 2820,
+      "sha256": "c3867e5770bf1417f4a500c1aad03485142078ea5d53757d20d86babce273fc1"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/first-focused-epoch.zip",
+      "bytes": 315741,
+      "sha256": "64d5c382f7726854d500ad99bb4b1a918d5e83f17eaba609578a7353931d63ba"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/fixture-reviews.json",
+      "bytes": 9433,
+      "sha256": "6dd2b767205e03bcc50f0978f28158a6db67b169c5bec9ec743bfe17df8b1cae"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/focused-attempt.json",
+      "bytes": 1978,
+      "sha256": "eab5f0b886debcc7d8546868b449d165f60529a7bca3a75d6a0cf87fe2798654"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/focused-exit.json",
+      "bytes": 53,
+      "sha256": "b80da61fb5761c6f5e06421702154391ebc9367ae556dd4fa33608dd852c299f"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/focused.log",
+      "bytes": 2241,
+      "sha256": "bbdf574bb9c4c7040366292a117772766e9ff0282a31d77bee984e2632e57c68"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/gate-inputs.json",
+      "bytes": 1324,
+      "sha256": "d0084ad220eaec52de53f15873f1874b6da093104161d8d5613197b526f7581e"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/gate-inputs.zip",
+      "bytes": 27337,
+      "sha256": "88503fc20704f2ed68ca280a49984b55ba6c24d0f8304c5adaaf5fa3e2e1379a"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/ide-stop.zip",
+      "bytes": 5225,
+      "sha256": "4ca15802163760666253465fdfa695bf73d4bc083f8db815c4fc1aa506e38738"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/integrated-wip-review.json",
+      "bytes": 3764,
+      "sha256": "36cd9390c4c5bedfc91c90c3fed7d199ff207e12ef87d08790632c14ce892f7f"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/parent-core.dll",
+      "bytes": 55296,
+      "sha256": "01907fe05aadb9b4fa23ad52a8dc635bf958db2da96f1be316d623505ba9e7e9"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/parent-generator.dll",
+      "bytes": 48128,
+      "sha256": "7cd5bb2a937a3315d7a7dcf10b77e13cf3477aa07dca0dc2cf5ec7c3ab47a33e"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/production-review.json",
+      "bytes": 3028,
+      "sha256": "f7cbe326ef6f4ae158fccf7945f28a4fe10863f8aec0bff3700b82b510fa08bc"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/research.json",
+      "bytes": 6145,
+      "sha256": "f09dce20e08d4c4d0341c3b3a899dc51ea8e1d17bb74642de6b4ac7b2bfd63a5"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/unexecuted-worker-fixture.zip",
+      "bytes": 2254,
+      "sha256": "1fb90b022348a371b7286be0c04f032ca8403b8b8a6827f8a99e30a1165c4d69"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/worker-fixture-findings.json",
+      "bytes": 1208,
+      "sha256": "255d6080a47189c5fd99387de4d637a1ad5ee4c315a2f51ba0263b713e2d374b"
+    },
+    {
+      "path": "artifacts/loop5-20261103T223418Z/worker-fixture-result.json",
+      "bytes": 1059,
+      "sha256": "e2c7663262c017a6134955d600334a5bcb5781f193065e2a3372f6460e1e6698"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/archive-manifest-final.json",
+      "bytes": 51919,
+      "sha256": "b649f1ee4112b002e184335b514a11eed520cb86dcb3bb6c62434c85d46ce596"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/archive-manifest.json",
+      "bytes": 47381,
+      "sha256": "b0cda30b3892ae3163d81c75403e06b977722e2465b510cdb493f2b3b32d3dcd"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/attempt.json",
+      "bytes": 493,
+      "sha256": "cfb19b9416b40620edf8351a9c638c16ffba4276be44aa7127ec30c27b6bc328"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/benchmark-attempt.json",
+      "bytes": 328,
+      "sha256": "d1f95121e0831935b1c1e71a8393ea0d5dd0cbcef2edbcae1d3f4a03d7aec75d"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/benchmark-exit.json",
+      "bytes": 71,
+      "sha256": "ddd92b4ffe4639445145ee654ce2d32796fc184024d9424de987b61805950d4d"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/benchmark.log",
+      "bytes": 5662,
+      "sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/build-attempt.json",
+      "bytes": 348,
+      "sha256": "052a63d655a4e10fd862dc1efc520a0460bc82d68fde1d38267871269714fb52"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/build.log",
+      "bytes": 267,
+      "sha256": "f9b6a2ebe41ae4d38d0a500a032b5c7f484738382bcaa2dbd29ac101f7155dca"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/comparison-first.zip",
+      "bytes": 1613,
+      "sha256": "fd2baadc9cde6ae17c320957f35f2d848a76be0fda13c155e9ec5753963a44e4"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/comparison.json",
+      "bytes": 3804,
+      "sha256": "47fa97c218e12c84b33e2b35ee2e5ebc5d57e69504fabf7a962a3d6398091726"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-check-attempt.json",
+      "bytes": 427,
+      "sha256": "96b8eda50b50e59fc849f31c2158368b38cdefd098b3d214952951f39d8997d1"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-check-exit.json",
+      "bytes": 71,
+      "sha256": "540492da1c6457862d28ad10cae618ab6916c61461b8c4e399ecd354aea133a9"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-check.log",
+      "bytes": 952,
+      "sha256": "7c9ed0beaa05ecb00925d66b717a27b03484e219368d4c24139b2275cd6ea3ba"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-corrected-attempt.json",
+      "bytes": 429,
+      "sha256": "9f76d47bd9797f45ae0917fb7710657e56befd1f945ff30084a9c6500add9cb7"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-corrected-exit.json",
+      "bytes": 71,
+      "sha256": "5188c2183227677ce61af9f3cca325349b32e47cf1541ed527cf320f67c898f3"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-corrected.log",
+      "bytes": 164,
+      "sha256": "13ddabd0baa1f4c6bad13ecdce88cecf72a252b2221837d4ae90cc89fc74d1af"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/compiler-layout-fix-review.json",
+      "bytes": 2132,
+      "sha256": "5ebfa7b98907fd3d429ff7b68735944349eac76bb47b69f9210d9f67576ca7a3"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/coordinator-comparison-corrections.json",
+      "bytes": 1814,
+      "sha256": "82d16c33bfbac8f1d6f4aa0800b639a2d353ce4ad9a5d828c3459294dd9925e4"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/coordinator-read-failure.json",
+      "bytes": 338,
+      "sha256": "f3a33c01161432f7ac71c8deb4ddbdf35b4af8dc888b0ffa751460ecdf2b8076"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/corrected-external-source-diagnostics.json",
+      "bytes": 7510,
+      "sha256": "e43f98f883e7f4b300db8ad1453c90efdcab5945e2fa0d5f80fa1bf8f25cc5ea"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/corrected-gate-inputs.json",
+      "bytes": 1840,
+      "sha256": "075d4c3d8cf661963e42e88a9fec16f3d60d8c2f5832be72780332ce92a22ea2"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/corrected-gate-inputs.zip",
+      "bytes": 30318,
+      "sha256": "fea78bf9d201da6fde106faf6258955b76b1cd1e3e1647745a772c86ef42bb75"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/corrected-helper-diagnostics.json",
+      "bytes": 76,
+      "sha256": "8a1eebd20830f854a4d468ceae139fa291fd789543f22af7e97a64a9ebf99046"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/current-binaries-before-external.json",
+      "bytes": 551,
+      "sha256": "e0af9c5f9f65997602df33278c9dc8cef8e3253217a1196db37766d636ec4105"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/diagnostic-retry-epoch.zip",
+      "bytes": 6203,
+      "sha256": "a6b3c8bea4495c78929dadb2f2dee577ce35eaa11659104293de5de50d77b503"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/dotnet-info-attempt.json",
+      "bytes": 276,
+      "sha256": "1f11db99ea953c88c7b52081d2b126dd979c5c32ded16d4ed9c0ded6f5694672"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/dotnet-info-exit.json",
+      "bytes": 65,
+      "sha256": "17e96e34655c352bda0b0143ab4c896b91b6f64b085784e55de108cf18ba8396"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/dotnet-info.log",
+      "bytes": 2349,
+      "sha256": "5f549ad61fd53aae604c394a88f6392ffc0171942cf275ddd9519ca9c5cf7c1b"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/external-outputs.zip",
+      "bytes": 390929,
+      "sha256": "b6cc12e536dca30dff3498de0a792dc1a14cc78429c3e396e91706e1c3f38038"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/failed-compiler-epoch.json",
+      "bytes": 3994,
+      "sha256": "713606e52b698ad401f3f70e9212b014d653041e3f8668117cd186b6c31b2e4b"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/failed-compiler-epoch.zip",
+      "bytes": 45074,
+      "sha256": "4967e534aa4b857292d0816aaaf7dec6ae1abf3c3b13f3a2e46890d3db68ffed"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/final-gate-diagnostics.json",
+      "bytes": 7510,
+      "sha256": "e43f98f883e7f4b300db8ad1453c90efdcab5945e2fa0d5f80fa1bf8f25cc5ea"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/focused-attempt.json",
+      "bytes": 1986,
+      "sha256": "ceba8bd7ba1a342eb6f1cdba9108b7e98445921798a351989284f02c611f354e"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/focused-exit.json",
+      "bytes": 65,
+      "sha256": "423869e3cd0b941b29da9b3a54140a8499aa2c211004e40c9729c913abba2777"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/focused.log",
+      "bytes": 1454,
+      "sha256": "2f2961f9f0de8955a3ff8c1531ebc0f2fe1a3599a29dd9b44e3cf9b666f6c10b"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/full-attempt.json",
+      "bytes": 513,
+      "sha256": "5ff6d4b765ee5b384e0ef453566f7d50adfc08e2d5389bcaf88b14e6c1f3244b"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/full-exit.json",
+      "bytes": 65,
+      "sha256": "f50de98ffcd4f1d07e887751ced0e8fed7f5b9de5f2949153e5cd5787bce9aa7"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/full.log",
+      "bytes": 1451,
+      "sha256": "e9184ce52108df277f8b8f0fb27e43e44863e806d7af62466fbd48c01254da7a"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/issues-before.json",
+      "bytes": 2064406,
+      "sha256": "36907f8597fd7f2e7fd91574bc49fc7f33c4f9965fd79155cf161ecda6524dc2"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618815358.md",
+      "bytes": 20307,
+      "sha256": "4c7b18055257cc0061d7e5884a4a259a4c8e841b699ae0d03862b47db1c8c42c"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618822242.md",
+      "bytes": 33111,
+      "sha256": "30f2cb037984a60d88b312dcf05c158b80f584b16951385b6b1f1f169ddcbf6a"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618824314.md",
+      "bytes": 45536,
+      "sha256": "db358c3400c21c78f1c8a91d75bca08601ebbc841c3507c38f1fbd4ebf2e0846"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618826976.md",
+      "bytes": 46428,
+      "sha256": "48a443462983482849603e3ce10f69c2cf56cffa545b8dc0656203f5ef406f9c"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618829438.md",
+      "bytes": 37108,
+      "sha256": "870d96faf14fcee11c12e9db467fa1ec1e520885689102aef9370924d1d5893e"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618831490.md",
+      "bytes": 32333,
+      "sha256": "202ecded46bb5b4d2aa1db7faaceb4f6e60b00d783e1192fc3373c7d1da5c213"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618833364.md",
+      "bytes": 31700,
+      "sha256": "5febce59cc876b21c3872d6913985599e0d327c1ae8a47ef68b868dafec6ea3a"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618839908.md",
+      "bytes": 5427,
+      "sha256": "627ed80ac0418f260a112173dcb66a48e3905850630d8cf92a145fe2a976df3d"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618841921.md",
+      "bytes": 3742,
+      "sha256": "da84bcbd0f77d9c78484effe04bc243b637c169938651d733aa6564a6e7ca7eb"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618918477.md",
+      "bytes": 33700,
+      "sha256": "a65770d012e4e495a413b27f4ac043c65ad7e07daa6517a08ff97814f5ac59a9"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/late-6618920605.md",
+      "bytes": 4615,
+      "sha256": "2512532d3c868b0633d027d5f579c973e548b4dc7ed0a314deecbddeaa24dfa4"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/package-check-attempt.json",
+      "bytes": 332,
+      "sha256": "39305ea2aab3b695334901800795ae0fae04a25cd78ee1689df03425e136d59b"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/package-check-exit.json",
+      "bytes": 71,
+      "sha256": "908596838660c757f7e758120802733ccf3f71e2a8b1ae304fc9b06c1337742a"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/package-check.log",
+      "bytes": 230,
+      "sha256": "4557c91138a178856bcfc3c3b5dbfe21d60c9bcf7be5f5fdde089b577ed65f75"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/package-consumer-supplement.zip",
+      "bytes": 56208,
+      "sha256": "7f0e546ec8f9fdec1af656d608f8f22feb44b8e7eb7407dad6ac848d0fe9c617"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/packages-resumed/result.json",
+      "bytes": 6087,
+      "sha256": "aa6223e107c3825057dd91e58df8e54e3d48650614930c835dc84b713487af37"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/post-bootstrap-diagnostics.json",
+      "bytes": 2760,
+      "sha256": "2069f6c2dad0fae9cbed3a82e65640c671c5b7a881173d7a6a480ddf86deaeee"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/post-bootstrap-server-restart.json",
+      "bytes": 101,
+      "sha256": "0bd24f11ef22f71e51669f3d32b4e3a91f99a9dc318d595034e180255cec8095"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/post-restart-diagnostics.json",
+      "bytes": 1483,
+      "sha256": "b91b65d5d62228c27377ff868e868da8e91e7ade0d5edfd5aeb9d8d683624666"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/python-tests-attempt.json",
+      "bytes": 379,
+      "sha256": "7b1e6df294cca3ce42e1dd9201efd7fd15231a4042ff4237ec3e390bf3981203"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/python-tests-exit.json",
+      "bytes": 65,
+      "sha256": "a9bf74ce2e505af98310f1b20277693c21b8d1302110a30dcb61cd86adfc1ea7"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/python-tests.log",
+      "bytes": 100,
+      "sha256": "6f283ee6225d2cef4c0127d95456a6f954c45141c92b97dd89016cb1c630e8f4"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/release-build-attempt.json",
+      "bytes": 270,
+      "sha256": "c5cd82d9320637716cfcdde4535c23e313b6cfa854f79c97d92396fe5346fb10"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/release-build-exit.json",
+      "bytes": 71,
+      "sha256": "dfd9f37e134b20e59dffa136e68907c9217d080e1a1d0a9d2b581d19565e67b0"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/release-build.log",
+      "bytes": 1221,
+      "sha256": "19815de7d76c2aa50a0fcdb9c21e61b82d3b6fd985913d5bf8076ad75af97d41"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/release-recording-failure.json",
+      "bytes": 645,
+      "sha256": "99a28f991c9b8c98717cdccae014fdc1c83f6439dac8229d72fe653f0fa8a340"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/result.json",
+      "bytes": 424,
+      "sha256": "00f29e65c1210fe5f25e97ef19ab5ba6957f7949cd45725e8170c20038c1e49b"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/resumed-gate-inputs.json",
+      "bytes": 1864,
+      "sha256": "06be4ea18e0e6624ca15925dffa2d05aacab339745450e3746823daa21916fc5"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/resumed-gate-inputs.zip",
+      "bytes": 30254,
+      "sha256": "07f55d2f1c6349d2a964148f8aebe2eb868fbb5da78a2847ca42f80455d3e01d"
+    },
+    {
+      "path": "artifacts/loop5-bootstrap-20261104T003955Z/source-recheck.json",
+      "bytes": 414,
+      "sha256": "d0edfc2c79591b2ddecfe64b58f3bf0890f594cd847d300b2f604761e631fa43"
+    },
+    {
+      "path": "artifacts/test-results/case-insensitive-focused.trx",
+      "bytes": 1692856,
+      "sha256": "68db48178488ff77058c43f163bcb07aa48f2ced3574dd59b2d92c40144f8b47"
+    },
+    {
+      "path": "artifacts/test-results/case-insensitive-resumed-focused.trx",
+      "bytes": 1691197,
+      "sha256": "cca788d8f6764f40e7ecea3d1914e6f31f7183b8800aac97c5bc012021a8d02d"
+    },
+    {
+      "path": "artifacts/test-results/case-insensitive-resumed-full.trx",
+      "bytes": 4455039,
+      "sha256": "1a2524d6d13765532c9e7911d77accb4df3b53bde9f19b452708218a6dc77d57"
+    },
+    {
+      "path": "artifacts/test-results/metadata-try-query-full.trx",
+      "bytes": 4395939,
+      "sha256": "56b574d71b1d4bbdb2190506fa9ed84295d02d2894049f4f97a40b33aecd98a1"
+    }
+  ],
+  "archive_counts": {
+    "archives": 13,
+    "members": 187
+  }
+}
