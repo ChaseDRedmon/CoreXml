@@ -379,6 +379,18 @@ public static class XmlSerializer
         return Deserialize(xml, returnType, context.Options);
     }
 
+    /// <summary>Reads a complete decoded XML document using the declared type and the context's actual options.</summary>
+    /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, Type returnType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(returnType);
+        return Deserialize(xml, returnType, context.Options);
+    }
+
     /// <summary>Honors BOMs and encoding declarations using the context's options; leaves the input stream open.</summary>
     public static T? Deserialize<T>(Stream xml, XmlSerializerContext context)
     {
