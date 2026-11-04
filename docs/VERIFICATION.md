@@ -3,6 +3,66 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 79: generic decoded character-span input (#6, A4-S048)
+
+- Parent `41f7c2785478b0dec9dae0da6bc2752b5653ff32`; pushed base remains
+  `c42614c536539cd0e480b20a3327f8ae970a3317`. Only A4-S048/D3/MO is admitted.
+  Seven production lines, including separator, forward unconstrained generic T/actual options to
+  the existing runtime-Type span/string/native-reader engine. Exact StringSyntax(Xml), nullable
+  optional options=null, nullable reference return and matching nested RUC/RDC pairs; no new engine,
+  owner guessing, context/metadata form, setting, generator or README change.
+- Actual independent design/API/security, production, complete fixture and compiler/runner reviews.
+  Initial gate HOLDs for a stale API key, exit persistence before decoding and explicit25DLL cardinality
+  were fixed and independently cleared before execution; all unexecuted originals remain.
+  First118diagnostics/24bounded batches:0errors/0warnings/744info290hints preceded .NET.
+- Core compatibility build0warnings/errors; **80compiles=42positive/38strict negative,
+  15behavior+2API=17runtime processes**, before xUnit. All97attempt/result/completed-exit/raw-stream
+  receipt sets,220input pins/42positivePE/45runtime pins/169reference endpoints retained.
+  Eight new generic probes are parent-negative/current-positive; context/owner-bound metadata stay
+  negative on both, nullable reference return requiresCS8603, old ambiguities remainCS0121.
+  Selected API **38exact old rows+one=39**. Saved generic-string and CP78 context-feature PEs run
+  unchanged over both Cores; only the new generic feature runs current-only.
+- Seven unchanged Python methods passed. First focused run: **1565passed/1failed/1566total**,
+  suffix `tail` expected an after-read callback that native advancement had not reached.
+  Original source/assertions/XML/IDs/rawTRX remain; that overall attempt stays FAILED.
+  Two archive-preparation SyntaxErrors occurred; the first caller improperly continued the fixture
+  edit. The dedicated19-member failure ZIP was created afterward using the already-existing pre-edit
+  freeze for original source, not retroactively credited as a pre-edit ZIP. An ambiguous exact edit
+  was rejected before changes. All preparation failures/order deviation are explicitly recorded.
+- Actual corrective admission/review preserves the same three EOF arguments/XML/method/IDs, exact
+  factory1/before1 and read-only checks. Independent string/options and direct native-reader controls
+  establish after0 for trailing text versus after1 for the other two suffixes. No production change,
+  weakened exception, retired negative or rollback promise. A first integrity review was incomplete/
+  HOLD, not CLEAR; actual complete read-only closure checked643retained files/173fresh frozen inputs/
+ 117diagnostic file pins and all archived originals before continuation.
+- Fresh corrected **118diagnostics/24batches:0errors/0warnings/744info291hints** preceded new .NET.
+  Completed compiler/Python/mock producers were not rerun; opening/closing pins explicitly compose
+  those actual successful subgates with a fresh corrected continuation.
+  **1566focused Release;3244full unfiltered corpus-opt-in Release;3244full Debug**, allPassed/no skips.
+  Immediate rawTRX checks retain1537focused/3215full parent IDs and class/method identities, exactly
+ 29new cases/+0retirements, including the same29IDs as the failed first run. FullR/D IDs equal;
+  Candidate/Dtd1440per configuration, each name/stream corpus pair byte-equal to its own parent.
+  Each rawTRX has16counters:three principal plus13other counters zero except the retained failed=1.
+  Fixture:9Facts+20rows/sevenTheories=29cases/16methods. Native/string subcontrols are not extra cases.
+- Separate final Release/Debug solution builds0warnings/errors;23test-outputDLLs+two sourceDLLs=
+ 25unique pins/configuration, tested/final/package bytes equal. Four native RTK-free RR/RD/DR/DD
+  profiles:36commands/28zero/eight intended negatives/four positive consumers, all14markers;
+  eightnupkgs/48members,12project runtime-pin pairs/four emitted10.0.8 Disable configs, local assets/
+  cache/runtime/generated source closure checked. Release benchmark verify-only,`Trials=[]`, not timing.
+- Comparison ran once: **11evidence ZIPs/2040members**, plus eight actual nupkgs/48members separately.
+  Captures:632compiler/346mock/272package=1250source rows. Finite mocks retain30roots/258rootfiles,
+ 18populated external workdirs/88files,11empty workdirs and one rejected repository marker with commands
+  absent; the repository is never walked as an external fixture.
+  **70of71old C# fixtures unchanged;one exact14th-options partition;72current**,13contexts unchanged.
+  Only five CONSUMER lines added; seven Python methods/INVALID/README/eightsettings/generator unchanged.
+- Final diagnostics, archive/registry review and integrated status are recorded in the
+  [selected summary](evidence/generic-char-span-summary.json), with explicit as-of exclusions.
+  Evidence is selected source/stored-byte consistency under trusted stable-filesystem assumptions,
+  not authentication, chronology, independent execution witnessing, source-to-PE provenance,
+  hostile-filesystem/PATH isolation, atomic persistence/CAS or global attestation. No .NET rerun follows
+  accepted final gates. No push, hosted dispatch, issue-body edit/closure, raw upload, package
+  publication, deployment or spending; broader board/1086NotAssessed/E13/host/async/AOT holds remain.
+
 ## Checkpoint 78: runtime-Type context decoded character-span input (#6, A4-S010)
 
 - Parent `ca268cd8446b84dfbe61e22035abd179dea07bef`; pushed base remains

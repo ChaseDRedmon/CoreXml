@@ -202,6 +202,11 @@ public static class Program
         Check(Record.Constructed == before + 1, "runtime Type context character span/factory once");
         Trace("deserializing:0:0", "deserialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_CHAR_SPAN_OK");
+        before = Record.Constructed;
+        Values(Serializer.Deserialize<Record>(wire.AsSpan(), context.Options));
+        Check(Record.Constructed == before + 1, "generic character span actual options/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Console.WriteLine("PACKAGE_GENERIC_CHAR_SPAN_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)

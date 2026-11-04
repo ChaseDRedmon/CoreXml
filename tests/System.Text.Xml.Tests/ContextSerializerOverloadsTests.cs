@@ -259,7 +259,20 @@ public sealed class ContextSerializerOverloadsTests
             "Deserialize``1(System.String,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize(System.String,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
             "Deserialize``1(System.IO.Stream,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},System.Text.Xml.Serialization.XmlSerializerContext)"];
         Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
-        var includingCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        var includingGenericCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        Assert.Equal(14, includingGenericCharSpan.Length);
+        var addedGenericCharSpan = Assert.Single(includingGenericCharSpan, m => m.GetDocumentationCommentId() ==
+            prefix + "Deserialize``1(System.ReadOnlySpan{System.Char},System.Text.Xml.XmlSerializerOptions)");
+        Assert.True(addedGenericCharSpan.IsGenericMethod); Assert.True(addedGenericCharSpan.IsStatic);
+        Assert.Equal("T?", addedGenericCharSpan.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+        Assert.Equal(new[] { "xml", "options" }, addedGenericCharSpan.Parameters.Select(p => p.Name));
+        Assert.False(addedGenericCharSpan.Parameters[0].IsOptional); Assert.False(addedGenericCharSpan.Parameters[0].HasExplicitDefaultValue);
+        Assert.True(addedGenericCharSpan.Parameters[1].IsOptional); Assert.True(addedGenericCharSpan.Parameters[1].HasExplicitDefaultValue);
+        Assert.Null(addedGenericCharSpan.Parameters[1].ExplicitDefaultValue); Assert.Equal(NullableAnnotation.Annotated, addedGenericCharSpan.Parameters[1].NullableAnnotation);
+        Assert.Equal("Xml", Assert.Single(addedGenericCharSpan.Parameters[0].GetAttributes(), a => a.AttributeClass?.Name == "StringSyntaxAttribute").ConstructorArguments[0].Value);
+        Assert.Contains(addedGenericCharSpan.GetAttributes(), a => a.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
+        Assert.Contains(addedGenericCharSpan.GetAttributes(), a => a.AttributeClass?.Name == "RequiresDynamicCodeAttribute");
+        var includingCharSpan = includingGenericCharSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedGenericCharSpan)).ToArray();
         Assert.Equal(13, includingCharSpan.Length);
         var addedCharSpan = Assert.Single(includingCharSpan, m => m.GetDocumentationCommentId() ==
             prefix + "Deserialize(System.ReadOnlySpan{System.Char},System.Type,System.Text.Xml.XmlSerializerOptions)");
