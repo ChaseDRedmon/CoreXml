@@ -3,5 +3,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <Description>XML-first serialization with cached and generated contracts.</Description>
     <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

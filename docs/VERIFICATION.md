@@ -3,6 +3,60 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 61: native package readmes (#3)
+
+- Parent `790e4dcb59025bd4d53012c953385f8081cf93ac` was clean, two local commits ahead of observed
+  remote `ead46cf778ff40c89398f221cc65dba063aaff62`. Actual checkpoint 60 pack logs for both packages
+  said “missing a readme”; both retained archives lacked payload/metadata. Fresh bounded independent
+  design/acceptance/security admission targets this #3 release-documentation gap only.
+- Both existing packable projects now set native `PackageReadmeFile=README.md` and explicitly include
+  `../../README.md` at the package root. Installed SDK 10.0.300 pack targets pass this property to
+  NuGet. No new document/dependency/import/glob/TFM, C# production/generator source, executable asset,
+  runtime API, owner, cache, parser, quota or security-policy change. Generator DLL stays analyzer-only.
+- The existing helper inspects, without extraction: exactly one direct nuspec readme value naming
+  `README.md`, exactly one canonical root ZIP entry and raw bytes equal to the reviewed repository
+  README, before existing built-DLL checks. Package results retain README SHA-256. Existing strict
+  DLL/layout/dependency/restore/feed/isolation/timeout checks and nine-command inventory are unchanged.
+- README changes explain the native convention and distinguish an analyzer's only executable asset
+  from its text asset. It was frozen **before verification**, SHA-256
+  `e4162f42507320e1a4247b1dd5af445f4c8b146b0ed9a016737cd918071f801a`.
+  No README edit followed packing. Neither byte equality nor missing-notice absence approves rendering,
+  relative links/images, complete release metadata, license provenance, publication or distribution.
+- Actual independent production/package-security and fixture reviews cleared the implemented scope.
+  One new Python method uses **four real-ZIP subtests with mocked pack only**, for missing metadata,
+  wrong metadata filename, missing payload and wrong bytes. Each checks the exact RuntimeError, one
+  stored mocked pack command/exit zero, no consumer directory and no acceptance result. These are not
+  actual MSBuild readme-negative builds. Both original Python method ASTs and both C# consumer/negative
+  string values are unchanged; all **60 C# test-source files** are byte-identical.
+- Before .NET, fresh **seven-file diagnostics: zero errors/warnings, six info/two hints**. Python ASTs
+  parsed. Actual **three Python methods, 1,119 focused and 2,833 full unfiltered corpus-opt-in tests**
+  passed, zero failed/skipped. All **2,833 parent xUnit IDs** retained, **zero added/retired**. Four Python
+  subtest iterations are not four additional methods or xUnit cases. Separate Release build: **zero
+  warnings/errors**, SDK 10.0.300/Linux x64; actual consumer retains its runtime 10.0.8 assertion.
+- Actual package gate retains **nine commands**: two packs, three restores, three builds and one positive
+  consumer process; seven zero exits and two intentional **CS0534/STXG005** negative builds with no output
+  DLL. Fresh external `/tmp/stx-package-consumer-ont_gvdu` and cache use actual PackageReferences/local-only
+  closure. No fallback/project-reference/import/permission workaround. Both original and generated-case
+  success markers passed with unchanged wire, options authority, lifecycle, borrowed-input and security
+  assertions; no new compiler/API/old-binary compatibility matrix was run.
+- Both actual packages have the direct metadata value and exactly one root README, equal to the frozen
+  reviewed bytes and their fresh restored-cache README files. Both prior missing-readme notices are
+  absent in fresh logs. Selected package DLLs equal tested Release bytes; the runtime payload equals
+  the actual consumer output DLL. No cross-build identity is asserted: rebuild revision metadata may
+  change bytes even with unchanged production C# source.
+- Benchmark verify-only passed with `Trials=[]`; no timing. Candidate/DTD remains **1,440 class-scoped
+  cases**; fresh name/stream corpus reports equal parent bytes. [Selected summary](evidence/package-readme-summary.json)
+  retains actual inputs, mock failure fixtures, package/consumer outputs, reviews and byte/CRC inventory.
+  Raw evidence remains local/ignored. No push/body edit/closure/dispatch/publication/deployment/spending.
+- Late A28 H/K/index were read fully; P/G1/G2/V/D were saved, not newly reviewed fully. Its converter/
+  closed-union source mapping is not admission, changes no native-readme acceptance and retains all prior
+  owner/cache/continuation/host/factory/ABI/AOT holds; no converter/union implementation was added.
+- All **1,086 NotAssessed**, E13/standalone-PE/native-conformance/parser-isolation and wider owner/query/
+  chains/presets/construction/async/host/compiler/TFM/trim/AOT/performance holds remain. Source/stored-byte
+  reviews under trusted stable-filesystem assumptions are not authentication, chronology, independent
+  execution witnessing, continuous monitoring or whole-repository attestation. Endpoint preflights are
+  not atomic CAS. This readme convention does not complete #3, release readiness or the overall goal.
+
 ## Checkpoint 60: generated case defaults in the packed consumer (#3)
 
 - Parent `f3bd93967f8323afc22c9ca707d6b0d70706738d` was clean, one local commit ahead of pushed

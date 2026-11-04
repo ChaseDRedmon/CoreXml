@@ -212,13 +212,20 @@ def main():
             require([n for n in names if n.endswith(".dll")] == [dll], f"Unexpected DLL payload: {names}")
             nuspec = ET.fromstring(archive.read(name + ".nuspec"))
             require(not nuspec.findall(".//{*}dependency"), f"Unexpected package dependency: {name}")
+            readmes = nuspec.findall("{*}metadata/{*}readme")
+            require(len(readmes) == 1 and readmes[0].text == "README.md",
+                    f"Package readme metadata must name README.md: {name}")
+            require(names.count("README.md") == 1, f"Package must contain exactly one root README.md: {name}")
+            readme = archive.read("README.md")
+            require(readme == (ROOT / "README.md").read_bytes(),
+                    f"Package readme differs from repository README.md: {name}")
             if name == GENERATOR:
                 require(not any(n.startswith(("lib/", "ref/", "build/", "buildTransitive/", "contentFiles/")) for n in names),
                         "Generator must have analyzer assets only")
             built = ROOT / "src" / name / "bin" / "Release" / "net10.0" / (name + ".dll")
             require(archive.read(dll) == built.read_bytes(), "Package payload differs from built DLL")
             packages.append({"id": name, "version": VERSION, "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
-                             "files": names, "dll": dll})
+                             "files": names, "dll": dll, "readme_sha256": hashlib.sha256(readme).hexdigest()})
 
     config = ET.Element("configuration")
     sources = ET.SubElement(config, "packageSources")
