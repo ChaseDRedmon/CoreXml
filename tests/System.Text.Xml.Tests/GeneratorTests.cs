@@ -207,7 +207,7 @@ public sealed class GeneratorTests
         Assert.Equal(AttributeTargets.Class, usage.ValidOn); Assert.False(usage.AllowMultiple); Assert.False(usage.Inherited);
         Assert.True(typeof(XmlSourceGenerationOptionsAttribute).IsSealed);
         Assert.Empty(Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetConstructors()).GetParameters());
-        Assert.Equal(new[] { "AllowDtd", "GenerationMode", "IgnoreNullValues", "MaxCharactersFromEntities", "MaxCharactersInDocument", "MaxDepth", "UnmappedMemberHandling", "WriteIndented" },
+        Assert.Equal(new[] { "AllowDtd", "GenerationMode", "IgnoreNullValues", "MaxCharactersFromEntities", "MaxCharactersInDocument", "MaxDepth", "PropertyNameCaseInsensitive", "UnmappedMemberHandling", "WriteIndented" },
             typeof(XmlSourceGenerationOptionsAttribute).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly).Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         Assert.Empty(typeof(ModeDerived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute), inherit: true));
     }
@@ -709,6 +709,8 @@ public sealed class GeneratorTests
     [InlineData("IgnoreNullValues=false", "IgnoreNullValues = false")]
     [InlineData("AllowDtd=true", "AllowDtd = true")]
     [InlineData("AllowDtd=false", "AllowDtd = false")]
+    [InlineData("PropertyNameCaseInsensitive=true", "PropertyNameCaseInsensitive = true")]
+    [InlineData("PropertyNameCaseInsensitive=false", "PropertyNameCaseInsensitive = false")]
     [InlineData("MaxDepth=1", "MaxDepth = 1")]
     [InlineData("MaxDepth=64", "MaxDepth = 64")]
     [InlineData("MaxDepth=1024", "MaxDepth = 1024")]
@@ -721,6 +723,7 @@ public sealed class GeneratorTests
     [InlineData("UnmappedMemberHandling=XmlUnmappedMemberHandling.Skip", "UnmappedMemberHandling = global::System.Text.Xml.XmlUnmappedMemberHandling.Skip")]
     [InlineData("UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow", "UnmappedMemberHandling = global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow")]
     [InlineData("WriteIndented=true,IgnoreNullValues=true,AllowDtd=true,MaxDepth=8,MaxCharactersInDocument=4096,MaxCharactersFromEntities=64,UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow", "WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096L, MaxCharactersFromEntities = 64L, UnmappedMemberHandling = global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow")]
+    [InlineData("PropertyNameCaseInsensitive=true,WriteIndented=true", "WriteIndented = true, PropertyNameCaseInsensitive = true")]
     public void Explicit_runtime_settings_are_present_only_canonical_invariant_fresh_and_bypassed_by_supplied_options(string arguments, string assignments)
     {
         string? baseline = null; var culture = System.Globalization.CultureInfo.CurrentCulture;
@@ -781,7 +784,7 @@ public sealed class GeneratorTests
     [InlineData("null")] [InlineData("new int[]{1}")] [InlineData("typeof(string)")] [InlineData("Missing")]
     public void Malformed_runtime_values_and_unknown_properties_never_crash_or_successfully_emit(string expression)
     {
-        foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling" }) {
+        foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive" }) {
             var (output, run) = GenerateSources(SettingsModel, SettingsContext(name + "=" + expression));
             Assert.Null(Assert.Single(run.Results).Exception); Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS0534");
             using var bytes = new MemoryStream(); Assert.False(output.Emit(bytes).Success);
@@ -864,6 +867,15 @@ public sealed class GeneratorTests
         }
     }
 
+    [Fact]
+    public void Explicit_false_case_setting_still_participates_in_factory_name_collision_checks()
+    {
+        var (output, run) = GenerateSources(SettingsModel, SettingsContext("PropertyNameCaseInsensitive=false", "CreateGeneratedOptions"));
+        Assert.Equal("STXG003", Assert.Single(run.Diagnostics).Id);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534");
+    }
+
     private const string SettingsModel = "#nullable enable\n[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class Model {public static int Created;public Model(){Created++;}public int Value{get;set;}public string? Label{get;set;}}";
     private const string SettingsGood = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class Good:XmlSerializerContext {} public static class Consumer {public static string Run()=>Good.Default.Entry.RootName.Name;}";
     private static string SettingsContext(string arguments, string name = "Context", string members = "", bool roots = true) =>
@@ -875,7 +887,7 @@ public sealed class GeneratorTests
         public static class Consumer {
             public static string Run() {
                 var expected=new XmlSerializerOptions {__EXPECTED__};var a=Context.Default;var b=new Context();var c=new Context((XmlSerializerOptions?)null);
-                var supplied=new XmlSerializerOptions {WriteIndented=!expected.WriteIndented,IgnoreNullValues=!expected.IgnoreNullValues,AllowDtd=!expected.AllowDtd,
+                var supplied=new XmlSerializerOptions {WriteIndented=!expected.WriteIndented,IgnoreNullValues=!expected.IgnoreNullValues,AllowDtd=!expected.AllowDtd,PropertyNameCaseInsensitive=!expected.PropertyNameCaseInsensitive,
                     MaxDepth=expected.MaxDepth==1?2:1,MaxCharactersInDocument=expected.MaxCharactersInDocument==1?2:1,MaxCharactersFromEntities=expected.MaxCharactersFromEntities==1?2:1,
                     UnmappedMemberHandling=expected.UnmappedMemberHandling==XmlUnmappedMemberHandling.Skip?XmlUnmappedMemberHandling.Disallow:XmlUnmappedMemberHandling.Skip};
                 var d=new Context(supplied);var metadata=a.Entry;
@@ -885,10 +897,10 @@ public sealed class GeneratorTests
                 else if(raw1 is not null||raw2 is not null)throw new Exception("unexpected override");
                 foreach(var context in new[]{a,b,c}) {var actual=context.Options;Check(expected,actual);if(!actual.IsReadOnly||!object.ReferenceEquals(context,actual.TypeInfoResolver)||!object.ReferenceEquals(actual,context.Options))throw new Exception("owner");}
                 Check(supplied,d.Options);if(!object.ReferenceEquals(supplied,d.Options)||!supplied.IsReadOnly||!object.ReferenceEquals(d,supplied.TypeInfoResolver)||object.ReferenceEquals(a.Options,b.Options)||Model.Created!=0)throw new Exception("supplied/isolation");
-                if(supplied.WriteIndented==expected.WriteIndented||supplied.IgnoreNullValues==expected.IgnoreNullValues||supplied.AllowDtd==expected.AllowDtd||supplied.MaxDepth==expected.MaxDepth||supplied.MaxCharactersInDocument==expected.MaxCharactersInDocument||supplied.MaxCharactersFromEntities==expected.MaxCharactersFromEntities||supplied.UnmappedMemberHandling==expected.UnmappedMemberHandling)throw new Exception("supplied settings merged");
+                if(supplied.WriteIndented==expected.WriteIndented||supplied.IgnoreNullValues==expected.IgnoreNullValues||supplied.AllowDtd==expected.AllowDtd||supplied.PropertyNameCaseInsensitive==expected.PropertyNameCaseInsensitive||supplied.MaxDepth==expected.MaxDepth||supplied.MaxCharactersInDocument==expected.MaxCharactersInDocument||supplied.MaxCharactersFromEntities==expected.MaxCharactersFromEntities||supplied.UnmappedMemberHandling==expected.UnmappedMemberHandling)throw new Exception("supplied settings merged");
                 return "ok";
             }
-            private static void Check(XmlSerializerOptions e,XmlSerializerOptions a){if(e.WriteIndented!=a.WriteIndented||e.IgnoreNullValues!=a.IgnoreNullValues||e.AllowDtd!=a.AllowDtd||e.MaxDepth!=a.MaxDepth||e.MaxCharactersInDocument!=a.MaxCharactersInDocument||e.MaxCharactersFromEntities!=a.MaxCharactersFromEntities||e.UnmappedMemberHandling!=a.UnmappedMemberHandling||a.Converters.Count!=0)throw new Exception("settings");}
+            private static void Check(XmlSerializerOptions e,XmlSerializerOptions a){if(e.WriteIndented!=a.WriteIndented||e.IgnoreNullValues!=a.IgnoreNullValues||e.AllowDtd!=a.AllowDtd||e.PropertyNameCaseInsensitive!=a.PropertyNameCaseInsensitive||e.MaxDepth!=a.MaxDepth||e.MaxCharactersInDocument!=a.MaxCharactersInDocument||e.MaxCharactersFromEntities!=a.MaxCharactersFromEntities||e.UnmappedMemberHandling!=a.UnmappedMemberHandling||a.Converters.Count!=0)throw new Exception("settings");}
         }
         """;
 

@@ -3,6 +3,66 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 59: generated case-insensitive defaults (#3, A5-P045)
+
+- Parent `ead46cf778ff40c89398f221cc65dba063aaff62` was clean and pushed. The existing #3 remaining
+  options scope and A5-P045 map were inspected; mapping alone was not admission. Actual independent
+  design review admitted this companion after the verified runtime prerequisite. Production review
+  cleared two files: one default-false attribute bool and its existing generator Boolean dispatch.
+  Omission emits no new assignment; explicit false is retained. No runtime engine/options, owner,
+  cache, constructor, parser, quota, dependency or metadata model change.
+- Before implementation, archived 59 parent test sources and eight selected source/document files.
+  The coordinator guessed a nonexistent System.Text.Xml.Core.dll; binary capture/manifest creation
+  failed, but a codemode exit-check omission continued source edits. The original source ZIP is intact.
+  Actual project/output inspection found System.Text.Xml.dll. Before any .NET, both actual baseline
+  DLLs were saved and verified equal to checkpoint 58's tested package payloads. This chronology is
+  explicit, not a claim that binary capture preceded source edits. Two incorrect semantic line queries
+  were corrected from actual declaration line 143; the method has one Emit caller.
+- Preserved the unexecuted worker draft: eight cases, wrong false/Skip exception expectation, nonexistent
+  generic Type/context read signature and incomplete acceptance. Coordinator rewrote only the new file.
+  Actual source fixture review cleared **11 runtime cases = four Facts + seven theory rows**. Existing
+  GeneratorTests adds **one Fact + three canonical rows** and extends four malformed-value driver
+  loops. All old IDs/inputs remain; two necessary exact-surface assertions evolved, not relaxed.
+- Fresh nine-file diagnostics before .NET: **zero errors/warnings, 76 info/39 hints**; Python AST parsed.
+  Actual **two Python checks, 1,119 focused tests and 2,833 full unfiltered corpus-opt-in tests** passed,
+  zero failed/skipped. All **2,818 parent full-suite IDs** retained, **15 added, zero retired**.
+  Fifty-seven of 59 parent C# test-source files remain byte-identical; the two reviewed evolutions are
+  archived as a patch. There are now 60 files. Separate Release solution build: **zero warnings/errors**.
+- First external epoch failed after **three compilations**: two legacy successes, then a nonzero parent
+  feature compile with actual **CS0246** at the missing named attribute argument, not expected CS0117.
+  No consumer runtime/package/benchmark process ran in that epoch. Original helper, inputs, attempts,
+  generated files and legacy PEs remain in the 18-member failed archive. Static fixture review missed
+  this diagnostic ID; no consumer C# or production change was needed.
+- Only the ignored helper's expected parent code changed CS0117→CS0246. Nonzero exit, required code and
+  absent output remain mandatory; all eight other selected inputs are byte-identical. Actual narrow
+  fix review cleared it. That review's closing Python/focused count transcription was wrong; raw review
+  is preserved with a coordinator correction to actual two/1,119/2,833 records. Fresh diagnostics:
+  **zero errors/warnings, 86 info/43 hints**. Earlier runtime/build/Python checks are **not post-helper
+  reruns**; corrected external checks use fresh output.
+- Corrected external gate passed **six compilations, four positive/two intentional negative**.
+  Required negative membership: parent CS0246; legacy nullable-control CS8625/CS8602, not exact multisets.
+  **Seven consumer runtime processes total: five behavior + two API**; separate from csc.
+  Same parent PE runs old/current Core. All **25 selected generation-attribute API rows** remain, plus
+  property/getter/setter producing **28**. This is not whole-assembly ABI/source compatibility.
+- Previous seven-setting generated output is identical across the selected old/current cases; feature
+  output differs only by its assignment. Matching current feature consumer uses actual generated-true
+  options for its four context reads inside **14 public read routes**, with values 11/17, 14 factories,
+  28 setters, zero getters and exact lifecycle traces. Supplied-false precedence is checked afterward.
+  Old generator/new Core compiles but ignores the flag: an executed **unsupported-feature pairing**
+  control, not feature acceptance. Route calls/internal loops are not extra xUnit cases.
+- Existing package profile passed **nine commands**, including two intentional negative builds, with a
+  fresh external consumer/cache and package payload equality to selected tested Release bytes. It is
+  separate from the built-Core feature app, not combined package-feature acceptance. Benchmark
+  verify-only passed with `Trials=[]`; no timing. Candidate/DTD **1,440 class-scoped cases** and fresh
+  corpus report bytes equal parent; E13 and restricted profiles remain.
+- [Selected summary](evidence/generated-case-insensitive-summary.json) retains reviews, input epochs,
+  failures and byte/CRC inventory. No fresh architecture comments arrived through the late snapshot;
+  A27 linked cohorts were not newly reviewed in full. All 1,086 declarations remain NotAssessed.
+  Broader naming/presets/owner/generic-query/async/host/compiler-TFM/trim/AOT/conformance/performance
+  gates remain open. No push, body edit, closure, dispatch, package publication, deployment or spending.
+  Source/stored-byte reviews under trusted stable-filesystem assumptions are not authentication,
+  chronology, independent execution witnessing, atomic endpoint CAS or whole-repository attestation.
+
 ## Checkpoint 58: verified case-insensitive member binding (#6, A4-O22/O024)
 
 - Resumes local WIP `4c7496dbfc7197860a4d4ed8c049029968175a48`; source implementation, all 38 new
