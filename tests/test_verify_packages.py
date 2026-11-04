@@ -85,6 +85,49 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertFalse((work / "consumer").exists())
                 self.assertFalse((output / "result.json").exists())
 
+    def test_invalid_package_identity_metadata_stops_before_consumer(self):
+        for variant in ["missing-repository", "wrong-url", "wrong-type", "placeholder-description"]:
+            with self.subTest(variant=variant):
+                directory = Path(tempfile.mkdtemp(prefix="stx-package-metadata-unit-"))
+                root = directory / "repository"
+                root.mkdir()
+                (root / "README.md").write_bytes(b"# Expected readme\n")
+                output = directory / "result"
+
+                def pack(command, **kwargs):
+                    url = "https://example.invalid/" if variant == "wrong-url" else "https://github.com/ChaseDRedmon/System.Text.Xml"
+                    kind = "hg" if variant == "wrong-type" else "git"
+                    repository = "" if variant == "missing-repository" else f'<repository type="{kind}" url="{url}" />'
+                    description = ("Package Description" if variant == "placeholder-description" else
+                                   "XML-first serialization with cached and generated contracts.")
+                    package = output / "feed" / f"{VERIFY.RUNTIME}.{VERIFY.VERSION}.nupkg"
+                    with zipfile.ZipFile(package, "w") as archive:
+                        archive.writestr(f"{VERIFY.RUNTIME}.nuspec", "<package><metadata><readme>README.md</readme>" +
+                                         f"{repository}<description>{description}</description></metadata></package>")
+                        archive.writestr("README.md", b"# Expected readme\n")
+                        archive.writestr(f"lib/net10.0/{VERIFY.RUNTIME}.dll", b"unused mock DLL")
+                    return subprocess.CompletedProcess(command, 0, "mock pack\n", "")
+
+                with patch.object(VERIFY, "ROOT", root), \
+                     patch.object(VERIFY.subprocess, "run", side_effect=pack) as run, \
+                     patch("sys.argv", [str(SCRIPT), str(output)]):
+                    with self.assertRaises(RuntimeError) as error:
+                        VERIFY.main()
+                message = "Unexpected package description" if variant == "placeholder-description" else "Unexpected package repository metadata"
+                self.assertEqual(f"{message}: {VERIFY.RUNTIME}", str(error.exception))
+                run.assert_called_once()
+                command = run.call_args.args[0]
+                self.assertEqual(["rtk", "proxy", "dotnet", "pack"], command[:4])
+                commands = json.loads((output / "commands.json").read_text())
+                self.assertEqual(1, len(commands))
+                self.assertEqual(command[3:], commands[0]["arguments"])
+                self.assertEqual("pack-" + VERIFY.RUNTIME, commands[0]["name"])
+                self.assertEqual(0, commands[0]["exit_code"])
+                self.assertIsNone(commands[0]["expected_diagnostic"])
+                work = Path((output / "work-directory.txt").read_text().strip())
+                self.assertFalse((work / "consumer").exists())
+                self.assertFalse((output / "result.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1426,7 +1426,15 @@ repository README, whose bytes are frozen before verification because they are n
 Both previously observed missing-readme notices are absent in the fresh pack logs. Three standard-library
 Python methods cover the original failure evidence/external-directory checks and four new mock-pack ZIP
 variants (missing/wrong metadata, missing payload, wrong bytes); these are not actual MSBuild negatives.
-Readme rendering/links/images, other release metadata/license provenance and publication remain open.
+[Checkpoint 62](VERIFICATION.md#checkpoint-62-descriptive-package-metadata-3) adds the canonical HTTPS
+repository URL to both projects and a meaningful generator description; the helper checks one direct
+repository/type/URL and one exact description per package. These are descriptive labels, not provenance:
+SDK-generated commit metadata is opaque and can name a commit preceding uncommitted package changes.
+Generator Description also changes SDK-generated AssemblyDescription metadata; no identical-assembly-
+attributes or cross-build byte claim follows. Four Python methods now retain the original three plus
+four new mock-pack metadata-rejection variants. Readme rendering/links/images, complete release
+metadata/license provenance and publication remain open. Runtime IndentSize is held by A4 O19/A3's
+safe XML formatting prerequisite, not silently mapped onto native IndentChars.
 
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
