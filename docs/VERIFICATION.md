@@ -3,6 +3,81 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 73: runtime-Type context byte output (#6, A4-S100)
+
+- Parent `97f3df690c266b49e929d9ff44a6feb8d86281d4`, fourteen local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Actual source-reading design/API/security admission
+  selects A4-S100/W2/MC only. Production adds12lines: Type-null/context-null/six root predicates before
+  context.Options; delegate existing runtime-Type/options byte method. Actual whole options, cache,
+  declared Type, owned buffer/writer and strict BOMless UTF-8 retained; no owner/producer/settings/engine
+  migration. New-only conservative nested RUC/RDC, not reflection-free/AOT acceptance.
+- Actual production/API/security/concurrency review CLEAR. Unexecuted six-Fact worker draft retained:
+  Derived-as-Base success contradicted existing polymorphism guard; object fixture used null-returning
+  resolver; direct context lookup was not options-cache proof; one context-null was ambiguous. Corrected
+  before IDE/.NET and expanded to **28cases=10Facts+18rows/3Theories,13methods**. Real function-pointer
+  Type uses owned public-field PE; no fake Types/stubs/private framework access.
+- Separately admitted one old null-options positive migration adds only `(XmlSerializerOptions?)` to its
+  third null. Removing that cast restores entire parent RuntimeTypeBytesTests.cs. Exact new ninth-context
+  partition restores old eight symbols/IDs/assertions; twelve-options/whole CP72 partition unchanged.
+  **63 of65 old C# files unchanged**, one inventory evolution/one typed-null migration, **66current**,
+  no retired test ID/assert/negative. Removing four package C# append lines restores whole parent helper;
+  all seven Python methods/INVALID/README unchanged.
+- **Process failure retained:** actual fixture review withheld CLEAR because exit-code-only runner did
+  not require TRX totals/outcomes/ID retention. First fix added mandatory validation but accepted empty
+  new IDs; reviewer withheld CLEAR again. Coordinator incorrectly continued after this active hold:
+  first25-file diagnostics0errors/warnings69info32hints and all first execution gates ran. Those results
+  are **unaccepted**, not erased or retroactively cleared. They observed7Python/1,345focus/3,023fullR/D,
+  builds/compiler/packages/verify-only success, but did not satisfy required review-before-execution.
+- Preserved entire first epoch, including original reviews/source/diagnostics/logs/TRXs/corpus and
+  external consumers, as **588manifested members**. Corrected helper rejects missing/empty/whitespace
+  IDs, duplicates/skips/failures/wrong totals/missing files/lost parent IDs before downstream gates.
+  Actual-AST stdlib regression:1positive/10negative mocked ET profiles, valid marker only; not extra
+  xUnit cases or actual malformed-TRX process runs. Actual FINALFIXTUREACCEPTANCECLEAR preceded
+  fresh accepted freeze and **26-file diagnostics0errors/warnings90info39hints**, then all fresh gates.
+  No production/C#fixture/compiler/package C# change between execution epochs.
+- **Accepted fresh execution:** seven unchanged Python methods; **1,345 focused Release;3,023 full
+  unfiltered corpus-opt-in tests each Release/Debug**, zero failures/skips. Mandatory raw TRX validation
+  retains all1,317 parent focused IDs and all **2,995 parent full IDs +28/-0** each; independent final
+  comparison checks new IDs belong exactly to the new fixture. Candidate/DTD1,440 each/four fresh
+  parent-equal corpus reports. Separate Release/Debug builds0warnings/errors; tested/build/package
+  DLL bytes agree. Repeated first-epoch results receive no extra accepted-case credit.
+- New controls: exact public byte[]/nullable-value/required Type-context/warning metadata; generated
+  context11/17/Unicode escaping/CRLF owned bytes and readback; supplied false settings exact/complete
+  versus lazy true defaults, frozen identity and factory bypass; selected immutable base-definition/
+  factory identity/no write-factory invocation/getter-once→predicate→hooks/cache; declared-Type mismatch/
+  polymorphism/converter actual options Write1/Read0/no metadata; cached miss/wrong-Type/resolver/
+  factory faults, scalar/nil/nullable/array/list/dictionary, depth/cycle/invalid-char and user faults.
+  Finite parallel16writes demonstrate safe published lazy reuse/owned outputs, not forced contention,
+  arbitrary collaborator safety, one allocation, throughput or AOT.
+- **20compiles=11positive/9strict negative;16behavior+2API=18runtime processes**. Exact diagnostic-ID
+  sets/nonzero/no-DLL guards retained. Identical missing-API source parentCS1503/current positive; actual
+  Type+third null/default newly CS0121, saved parent PEs keep default-options behavior on both DLLs.
+  Strongly typed two-null/default source retains metadata/typeInfo guards on both versions; object-valued
+  two-null/default CS0121 pre-exists. Explicit options/metadata migrations pass without guard-time freezing;
+  named/concrete/base-context/exact method-group positives and named null-Type/context CS8625.
+  **32exact old API rows +one=33**; no universal ABI or new-feature PE over old Core.
+- Four-line package C# append calls new runtime-Type/context method, actual generated context, old
+  wire11/17/Unicode/hooks and eighth PACKAGE_RUNTIME_TYPE_CONTEXT_BYTES_OK marker. Four accepted
+  RTK-free RR/RD/DR/DD profiles: **36native .NET commands/28zero/eight intentional CS0534-STXG005
+  negative builds without DLLs/four positive consumers**, all eight markers. Twelve XML pin pairs/four
+  emitted policies/local feed/dependencies/cache/metadata/README/runtime/build bytes agree; selected
+  generated context equal across profiles. SDK10.0.300/application10.0.8/Linuxx64; verify-only
+  `Trials=[]`, no timing. Full-buffer output has no cap/rollback; effects/cleanup masking remain possible.
+- Frozen README SHA-256 `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+  Coordinator task quoting stops retained: first syntax failure made zero calls; second runtime quoting
+  error occurred after read/runner edit, before reviewer/freeze/IDE/.NET in that call. Later actual review
+  HOLD and premature execution are separately disclosed above, not collapsed into an uninvoked review.
+- [Selected summary](evidence/runtime-type-context-bytes-summary.json): **seven ZIPs/1,450members**,
+  including unaccepted first epoch; eight accepted actual nupkgs separately inspected. Registry as-of
+  integrated review excludes itself/later guard/review/commit/publication records. Raw evidence ignored/
+  local; selected stored bytes assume trusted stable storage, not authentication/chronology/independent
+  execution witnessing/provenance/hostile filesystem-PATH-race isolation/global attestation or CAS.
+- Before/late board/remote identical. A31 H/K/index read CP69; canonical ledger saved/partly displayed,
+  not newly fully reviewed. All1,086 NotAssessed/generic identity/A3/A4/A28–A31/E13/host/CI/trim/AOT/
+  release/performance holds remain. No prior runtime controls/workflow/hosted/global inventory/CLI/
+  conformance/seed/AOT rerun. No push/body edit/closure/dispatch/upload/package publication/deploy/
+  spending; overall board goal remains open.
+
 ## Checkpoint 72: runtime-Type byte-span input (#6, A4-S006)
 
 - Parent `c5f5b1b77f4bd80d50a22920cb96c7e76196f477`, thirteen local commits beyond observed remote
