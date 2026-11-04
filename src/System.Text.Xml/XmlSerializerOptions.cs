@@ -87,6 +87,25 @@ public sealed class XmlSerializerOptions
         lock (_gate) _isReadOnly = true;
     }
 
+    /// <summary>Freezes these options, optionally making the existing reflection fallback explicit.</summary>
+    /// <remarks>Populating a missing resolver requires mutable options. Existing resolvers are never replaced
+    /// or invoked. A frozen instance with no resolver rejects true; false preserves parameterless behavior.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Populating an unconfigured XML type-info resolver may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Populating an unconfigured XML type-info resolver may require runtime code generation.")]
+    public void MakeReadOnly(bool populateMissingResolver)
+    {
+        if (!populateMissingResolver) { MakeReadOnly(); return; }
+        lock (_gate)
+        {
+            if (_resolver is null)
+            {
+                VerifyMutable();
+                _resolver = ReflectionXmlTypeInfoResolver.Instance;
+            }
+            _isReadOnly = true;
+        }
+    }
+
     internal void VerifyMutable()
     {
         if (_isReadOnly) throw new InvalidOperationException("Options are read-only after their first use.");
