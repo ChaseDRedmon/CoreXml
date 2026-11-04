@@ -152,6 +152,17 @@ public static class Program
         Check(reflectionStream.CanWrite && reflectionStream.ToArray().SequenceEqual(bytes), "runtime Type stream reflection");
         Trace("serializing:11:17", "serialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_STREAM_OK");
+        using var runtimeInput = new MemoryStream(bytes, writable: false);
+        before = Record.Constructed;
+        Values(Serializer.Deserialize(runtimeInput, typeof(Record), context.Options));
+        Check(runtimeInput.CanRead && Record.Constructed == before + 1, "runtime Type read actual context options/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        using var reflectionInput = new MemoryStream(bytes, writable: false);
+        before = Record.Constructed;
+        Values(Serializer.Deserialize(reflectionInput, typeof(Record), new XmlSerializerOptions()));
+        Check(reflectionInput.CanRead && Record.Constructed == before + 1, "runtime Type read reflection/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_READ_STREAM_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)

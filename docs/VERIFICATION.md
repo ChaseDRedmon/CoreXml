@@ -3,6 +3,78 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 71: runtime-Type stream input (#6, A4-S003)
+
+- Parent `cf89289b5dad01acb1f14d81422202f7f6985d68`, twelve local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh source/board review and actual independent design
+  admission select A4-S003/D1/MO only; mapping/history are not implementation approval.
+- Production adds exactly fourteen lines: `object? Deserialize(Stream xml, Type returnType,
+  XmlSerializerOptions? options = null)`. Input-null/Type-null/unchanged six predicates precede Prepare
+  and stream effects; actual options/native CreateReader/declared returnType use existing ReadRoot.
+  Only reader is disposed; native CloseInput=false retains caller ownership. Six old direct ReadRoot
+  calls remain; new seventh plus declaration is not eight calls. Only new method has existing nested
+  RUC/RDC warnings. No copy/predecode/replay/retry/parser/owner/producer/settings/context/span/async change.
+- Actual production/API/security review CLEAR before fixture review. Unexecuted worker draft captured
+  with its actual hash: counters missing, int passed to bool flag, read hooks in write slots, weak transport
+  assertion and missing security/binding/shape controls. Fixed before IDE/.NET; no stubs/access widening
+  or project changes. Final fixture **20 methods =12 Facts +8 Theories/34 rows =46 cases**.
+  Public-field function-pointer reflection uses an owned emitted PE, not a fake Type/private framework API.
+- Actual fixture review withheld CLEAR for depth-any-XmlException/no relaxed control and missing UTF-16
+  character-quota evidence. Strengthened to a depth-specific diagnostic plus identical-byte relaxed-depth
+  success, and UTF-8/two BOM UTF-16 document/entity rows with specific diagnostics and same-byte success.
+  Selected UTF-16 positive limits: **26 characters/54 physical bytes**, **9 expanded characters/128
+  physical bytes**. Negative limits remain8document/2entity; no actual-limit inflation, predecode/retry,
+  encoding-independent exact boundary or UTF-8 bootstrap promise. Actual narrow fix review CLEAR before IDE.
+- Source checks preserve every old fixture except the exact admitted new-symbol inventory partition:
+  **11 optional forms minus new exact read-Stream symbol restores complete CP70 ten-form block**, then
+  its nine/eight-options/eight-context IDs/assertions. **62 of63 prior C# files unchanged**, one additive
+  evolution, **64 current files**. Existing root-validation nulls already explicitly typed string: no migration.
+  Removing only the11-line C# package append restores entire parent helper; INVALID, README and all
+  seven Python methods are byte-identical.
+- Fresh **19-file diagnostics: zero errors/warnings,54info/17hints**, followed by actual **seven Python
+  methods;1,277 focused Release;2,955 full unfiltered corpus-opt-in tests each Release/Debug**, zero
+  failures/skips. All **2,909 parent IDs retained +46/-0** each; Candidate/DTD1,440 each. Four fresh corpus
+  reports equal parent bytes. Separate Release/Debug builds: zero warnings/errors; tested/build/package
+  DLL bytes agree. All executed gates passed on their first invocation.
+- Runtime fixture checks actual generated options, untyped selected definition/cache identity, declared-Type
+  converter/options authority, factories/setters/read-hook order, nil/scalars/containers, read-only
+  nonseekable one-byte input, current offset and actual EOF reads. Native encoding profiles: UTF-8
+  without/with BOM, UTF-16LE/BE BOM, Latin-1 declaration. Physical malformed UTF-8/UTF-16 surrogate,
+  wrong root, extra roots/truncation/illegal final character, internal-DTD positive/default denial before
+  model in its finite profile, external DTD/entity rejection, quotas/depth, required/duplicate/unmapped,
+  cached resolver and actual transport failures retain ownership. Completed model hooks precede final
+  document failure in one specified short-read profile, not a universal native read-ahead schedule.
+- Pinned external matrix: **12 compiles=six positive/six negative;10 behavior +two API =12 runtime
+  processes**. Missing API CS1503, two new CS0121 shapes, old all-null CS0121, null-Type CS8625 retain
+  nonzero/diagnostic-membership/no-DLL acceptance. Old null-input Type/options source now competes
+  between string/Stream; old Stream/null/null metadata source now competes with Type/options. Saved
+  parent PEs preserve original xml/typeInfo guards on parent/current Core; explicit string/metadata
+  migrations and named/default actual-Type calls succeed. Selected Serializer API **30 exact old rows
+  +one =31**, including return nullability. No feature PE over old Core or universal ABI/host matrix.
+- Package append uses actual context.Options and reflection options, old bytes/11-17/Unicode values,
+  read hooks/factory exactly once and open read-only borrowed MemoryStreams; sixth
+  PACKAGE_RUNTIME_TYPE_READ_STREAM_OK marker. Four actual RTK-free profiles: **36 native .NET
+  commands/28zero/eight intentional CS0534-STXG005 negatives without DLLs/four positive consumers**,
+  all six markers. Twelve XML runtime pin pairs/four emitted policies, local closure/feed/cache/metadata/
+  README/runtime/tested/build payload bytes agree; one selected generated context byte-identical.
+  SDK10.0.300/application runtime10.0.8/Linuxx64; Release verify-only `Trials=[]`, no timing.
+- README unchanged frozen SHA-256 `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+  Coordinator-only errors retained: directory grep without recursive flag exited2/prevented next grep;
+  corrected semantic/text search. Overescaped count regex raised unterminated-character-set before
+  fixture-preservation.json; later probe writes/static review did run, no IDE/.NET yet. Literal count and
+  reversible byte checks corrected it. No failed .NET/IDE-error epoch or post-initial production fix.
+- [Selected summary](evidence/runtime-type-read-stream-summary.json): **six evidence ZIPs/802members**,
+  eight actual nupkgs separately inspected. Registry is as-of integrated review, excluding itself/later
+  guard/review/commit/publication records; raw artifacts stay ignored/local. Source/stored bytes assume
+  trusted stable storage, not authentication/chronology/independent execution witnessing/provenance,
+  hostile filesystem/PATH/race isolation, global attestation or endpoint CAS.
+- Before/late issue snapshots including A31/remote identical; A31 H/K/index read in CP69, canonical
+  ledger saved/partly displayed/not newly fully reviewed. All1,086 NotAssessed, generic definition
+  identity, A3/A4/A28–A31 owner/converter/construction/continuation/formatting/async/reflection-disabled/
+  host, E13/provenance, CI/AOT/release/performance holds remain. No prior runtime-control/workflow/
+  hosted/global inventory/invalid-CLI/conformance/seed/trim/AOT rerun. No push/body edit/closure/
+  dispatch/upload/package publication/deploy/spending; overall board goal remains open.
+
 ## Checkpoint 70: runtime-Type stream output (#6, A4-S061)
 
 - Parent `0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853`, eleven local commits beyond observed remote
