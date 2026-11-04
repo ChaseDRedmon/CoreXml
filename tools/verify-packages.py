@@ -282,6 +282,7 @@ def main():
         group = ET.SubElement(project, "PropertyGroup")
         for key, value in {"OutputType": "Exe", "TargetFramework": "net10.0", "Nullable": "enable",
                            "ImplicitUsings": "enable", "LangVersion": "14", "TreatWarningsAsErrors": "true",
+                           "RuntimeFrameworkVersion": "10.0.8", "RollForward": "Disable",
                            "EmitCompilerGeneratedFiles": "true", "CompilerGeneratedFilesOutputPath": "obj/generated"}.items():
             ET.SubElement(group, key).text = value
         references = ET.SubElement(project, "ItemGroup")

@@ -48,6 +48,9 @@ outside the checkout from a local feed into a fresh package cache, runs generate
 checks plus generated case-insensitive defaults against contrary supplied/explicit options, and verifies
 missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
 This is local SDK 10.0.300/net10.0 acceptance, not a minimum compiler/IDE-host or AOT guarantee.
+Verification consumer apps pin runtime 10.0.8 with roll-forward disabled; package users' runtime policy
+is unchanged. The manual workflow is configured for both package configurations and both consumer
+configurations; this configuration is not hosted-CI execution or acceptance.
 
 To check Debug package DLLs, build those outputs first and use a separate evidence directory:
 
