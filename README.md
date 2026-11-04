@@ -123,7 +123,9 @@ warnings and extension-binding caveat. See the [Try contract](docs/NEXT-DESIGN-S
 `PropertyNameCaseInsensitive = true` enables ordinal-ignore-case matching of ordinary-object member
 local names on read. Namespace URIs, roots, XML syntax and collection structural names remain exact;
 writes keep the declared names. The default is false. Ambiguous selected contracts reject before that
-object's factory/read hooks, not before all user effects. This is runtime-only, not a generator setting.
+object's factory/read hooks, not before all user effects. Generated defaults can opt in with
+`[XmlSourceGenerationOptions(PropertyNameCaseInsensitive = true)]`; use the matching current generator.
+Supplied non-null options remain the complete configuration, not an overlay of attribute defaults.
 See the [binding scope](docs/NEXT-DESIGN-STAGE.md#case-insensitive-ordinary-member-binding-6-a4-o22o024).
 
 DTD processing defaults to prohibited. Opt-in AllowDtd supports internal entities only; external

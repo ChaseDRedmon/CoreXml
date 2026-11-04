@@ -13,6 +13,36 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Generated case-insensitive defaults (#3, A5-P045)
+
+`XmlSourceGenerationOptionsAttribute.PropertyNameCaseInsensitive` is an additive public bool,
+default false. After fresh design admission against the verified runtime binding, the generator now
+accepts this eighth setting through its existing Boolean parser and fresh-default factory. Omission
+adds no assignment or source delta; explicit false is retained and still participates in factory-name
+collision checks. Boolean errors use the existing diagnostic path; malformed constants cannot produce
+a successful consumer. No generator-time object-binding prevalidation is introduced.
+
+Default, zero and explicit-null construction use lazy generated defaults. Non-null supplied options
+remain the exact complete configuration, bind/freeze as before and override the attribute wholesale;
+they are not merged. Fresh factory outputs stay mutable/unbound until selected context binding.
+Definitions remain immutable/shared within each generated context type and owner-independent.
+External options and explicit metadata routes do not adopt the metadata source's generated defaults.
+
+**Use the matching current generator.** The saved older generator can compile against the new Core
+but ignores this attribute property, leaving its generated option false. That mismatch was executed
+as an unsupported-feature control, not accepted feature behavior. New-setting source against the
+saved parent Core rejects at the missing named attribute argument (actual compiler CS0246).
+The previous seven-setting output is byte-identical across selected old/current generator cases;
+the selected new-setting output differs only by the Boolean assignment. These are finite pairings,
+not version negotiation, whole-assembly ABI or a supported compiler/host/TFM matrix.
+
+[Checkpoint 59](VERIFICATION.md#checkpoint-59-generated-case-insensitive-defaults-3-a5-p045) records
+two Python checks, 1,119 focused and 2,833 full unfiltered tests, separate Release build and corrected
+external/package/verify-only gates. The added runtime fixture covers four context read and four write
+overloads; the external matrix separately exercises 14 public read routes. The existing package app
+and built-Core feature app remain separate. No direct handlers, new presets, owner/cache migration,
+parser/security changes, conformance, trimming, NativeAOT or performance approval.
+
 ## Case-insensitive ordinary-member binding (#6, A4-O22/O024)
 
 `XmlSerializerOptions.PropertyNameCaseInsensitive` is a runtime bool, default false, copied into
@@ -39,8 +69,10 @@ including legacy null text-member names.
 
 Reflection, generated and explicit metadata routes use this one engine. Actual context Options stay
 authoritative; options copies do not rebind contexts, and explicit root/self metadata still bypasses
-rather than warms or repairs the query cache. There are **eight runtime settings but seven generated
-settings**: no new XmlSourceGenerationOptionsAttribute argument or generator source/output change.
+rather than warms or repairs the query cache. There are now **eight runtime and eight generated
+settings**: the [A5-P045 companion](#generated-case-insensitive-defaults-3-a5-p045) adds the generated
+Boolean declaration and assignment without changing this runtime binding. Checkpoint 58 itself was
+runtime-only, with seven generated settings.
 
 [Checkpoint 58](VERIFICATION.md#checkpoint-58-verified-case-insensitive-member-binding-6-a4-o22o024)
 records the resumed checks after checkpoint 57's preserved WIP and explicit IDE-bootstrap exception.
@@ -162,7 +194,7 @@ text and document-order rules remain XML-specific.
 |---|---|---|
 | JsonSerializableAttribute(Type), multiple registrations | XmlSerializableAttribute(Type) | Exists, plus an XML Type getter; preserve compatibility and inventory deliberate surface differences. |
 | TypeInfoPropertyName and GenerationMode | Corresponding XML attribute properties / generation-mode enum | TypeInfoPropertyName names CLR metadata properties only; Default/Metadata modes implemented, optimized Serialization requests diagnose. |
-| JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | GenerationMode plus seven runtime settings and fresh-default emission implemented; presets remain pending. No invented XML trailing-comma/number-handling semantics. |
+| JsonSourceGenerationOptionsAttribute | XmlSourceGenerationOptionsAttribute | GenerationMode plus eight runtime settings and fresh-default emission implemented; presets remain pending. No invented XML trailing-comma/number-handling semantics. |
 | JsonSerializerContext.Options, constructors and generated default options | XmlSerializerContext options ownership and generated options | M18 adds frozen Options and protected base constructors; M24 generates public nullable-options constructors for eligible ordinary contexts, preserving user-owned constructors and legacy primary contexts. Mutable/no-resolver options bind by identity; optional CreateGeneratedOptions factory supports manual defaults and generated explicit runtime settings. Presets remain missing. |
 | Generated Context.Default and JsonTypeInfo<T> properties | Generated Context.Default and XmlTypeInfo<T> properties | Typed properties implemented in local M16; lazy Default implemented in M17, with context-owned Options added in M18. Existing XmlTypeInfo is now nonsealed with unchanged constructor/nonvirtual getters; sealed XmlTypeInfo<T> binds typeof(T) and a typed constructor factory. |
 | Context/type-info serializer overloads | XML context/typed-metadata Serialize/Deserialize overloads | Local M19 supplies eight context-taking overloads using context.Options and existing engines; generic context convenience is XML-specific, not an exact STJ surface copy. Two required-options, metadata-last generic string routes are implemented; other typed-metadata routes remain pending. |

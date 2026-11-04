@@ -145,14 +145,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
                 if (argument.Key is null) continue;
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" => value is bool flag ? flag ? "true" : "false" : null,
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" => value is bool flag ? flag ? "true" : "false" : null,
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
@@ -161,7 +161,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (literal is not null) { assignments.Add(name + " = " + literal); continue; }
                 string expected = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" => "a Boolean constant",
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" => "a Boolean constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     _ => "an integer constant from 1 through 9223372036854775807"

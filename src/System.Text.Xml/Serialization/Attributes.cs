@@ -38,6 +38,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     /// <summary>Positive reader quota for expanded entity characters; external resources remain prohibited.</summary>
     public long MaxCharactersFromEntities { get; set; } = 1024 * 1024;
     public XmlUnmappedMemberHandling UnmappedMemberHandling { get; set; }
+    /// <summary>Folds ordinary-member local names on read, not XML syntax or namespace URIs.</summary>
+    public bool PropertyNameCaseInsensitive { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

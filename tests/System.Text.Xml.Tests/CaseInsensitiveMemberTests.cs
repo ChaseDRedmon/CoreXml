@@ -40,7 +40,10 @@ public sealed class CaseInsensitiveMemberTests
         Assert.False(property.GetMethod.IsStatic); Assert.False(property.SetMethod.IsStatic); Assert.Empty(property.GetIndexParameters());
         Assert.Empty(property.CustomAttributes); Assert.Empty(property.GetMethod.CustomAttributes); Assert.Empty(property.SetMethod.CustomAttributes);
         Assert.False(new XmlSerializerOptions().PropertyNameCaseInsensitive); Assert.False(XmlSerializerOptions.Default.PropertyNameCaseInsensitive);
-        Assert.Null(typeof(XmlSourceGenerationOptionsAttribute).GetProperty(nameof(XmlSerializerOptions.PropertyNameCaseInsensitive)));
+        var setting = typeof(XmlSourceGenerationOptionsAttribute).GetProperty(nameof(XmlSerializerOptions.PropertyNameCaseInsensitive))!;
+        Assert.Equal(typeof(bool), setting.PropertyType); Assert.True(setting.GetMethod!.IsPublic); Assert.True(setting.SetMethod!.IsPublic);
+        Assert.False(setting.GetMethod.IsStatic); Assert.False(setting.SetMethod.IsStatic); Assert.Empty(setting.GetIndexParameters());
+        Assert.False(new XmlSourceGenerationOptionsAttribute().PropertyNameCaseInsensitive);
         foreach (bool enabled in new[] { false, true })
         {
             var source = new XmlSerializerOptions { PropertyNameCaseInsensitive = enabled }; var copy = new XmlSerializerOptions(source);
