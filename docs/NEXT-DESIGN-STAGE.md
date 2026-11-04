@@ -1416,8 +1416,17 @@ The actual package-reference consumer checks generated source, exact ordered Uni
 reflection equivalence, supplied options/resolver/metadata identity, actual read values and one
 factory call, lifecycle order/values, borrowed streams, ordinary-object policy, internal DTD success,
 default DTD denial, and the owned external-resolution error. Missing-analyzer and invalid-setting
-compiler controls fail intentionally. Two standard-library Python tests cover failure evidence and
-external-directory enforcement without invoking .NET.
+compiler controls fail intentionally. Checkpoint 60 adds generated-case defaults, contrary supplied and
+explicit options, and selected alias reads in this same app, not a separate built-Core feature app.
+
+[Checkpoint 61](VERIFICATION.md#checkpoint-61-native-package-readmes-3) uses native `PackageReadmeFile`
+metadata and explicitly packs the existing root README into both packages. The helper requires one
+direct `README.md` metadata value, one canonical root entry and raw-byte equality with the reviewed
+repository README, whose bytes are frozen before verification because they are now package payload.
+Both previously observed missing-readme notices are absent in the fresh pack logs. Three standard-library
+Python methods cover the original failure evidence/external-directory checks and four new mock-pack ZIP
+variants (missing/wrong metadata, missing payload, wrong bytes); these are not actual MSBuild negatives.
+Readme rendering/links/images, other release metadata/license provenance and publication remain open.
 
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/verify-packages.py"
 SPEC = importlib.util.spec_from_file_location("verify_packages", SCRIPT)
@@ -39,6 +40,50 @@ class PackageCheckFailures(unittest.TestCase):
         self.assertIsNone(commands[0]["exit_code"])
         self.assertEqual("partial stdoutpartial stderr", (output / "pack-System.Text.Xml.log").read_text())
         self.assertFalse((output / "result.json").exists())
+
+    def test_invalid_packaged_readme_stops_before_consumer(self):
+        for variant, message in [
+            ("missing-metadata", "Package readme metadata must name README.md"),
+            ("wrong-name", "Package readme metadata must name README.md"),
+            ("missing-payload", "Package must contain exactly one root README.md"),
+            ("wrong-bytes", "Package readme differs from repository README.md"),
+        ]:
+            with self.subTest(variant=variant):
+                directory = Path(tempfile.mkdtemp(prefix="stx-package-readme-unit-"))
+                root = directory / "repository"
+                root.mkdir()
+                (root / "README.md").write_bytes(b"# Expected readme\n")
+                output = directory / "result"
+
+                def pack(command, **kwargs):
+                    package = output / "feed" / f"{VERIFY.RUNTIME}.{VERIFY.VERSION}.nupkg"
+                    readme = "" if variant == "missing-metadata" else (
+                        "<readme>ABOUT.md</readme>" if variant == "wrong-name" else "<readme>README.md</readme>")
+                    with zipfile.ZipFile(package, "w") as archive:
+                        archive.writestr(f"{VERIFY.RUNTIME}.nuspec", f"<package><metadata>{readme}</metadata></package>")
+                        archive.writestr(f"lib/net10.0/{VERIFY.RUNTIME}.dll", b"unused mock DLL")
+                        if variant != "missing-payload":
+                            archive.writestr("README.md", b"wrong" if variant == "wrong-bytes" else b"# Expected readme\n")
+                    return subprocess.CompletedProcess(command, 0, "mock pack\n", "")
+
+                with patch.object(VERIFY, "ROOT", root), \
+                     patch.object(VERIFY.subprocess, "run", side_effect=pack) as run, \
+                     patch("sys.argv", [str(SCRIPT), str(output)]):
+                    with self.assertRaises(RuntimeError) as error:
+                        VERIFY.main()
+                self.assertEqual(f"{message}: {VERIFY.RUNTIME}", str(error.exception))
+                run.assert_called_once()
+                command = run.call_args.args[0]
+                self.assertEqual(["rtk", "proxy", "dotnet", "pack"], command[:4])
+                commands = json.loads((output / "commands.json").read_text())
+                self.assertEqual(1, len(commands))
+                self.assertEqual("pack-" + VERIFY.RUNTIME, commands[0]["name"])
+                self.assertEqual(command[3:], commands[0]["arguments"])
+                self.assertEqual(0, commands[0]["exit_code"])
+                self.assertIsNone(commands[0]["expected_diagnostic"])
+                work = Path((output / "work-directory.txt").read_text().strip())
+                self.assertFalse((work / "consumer").exists())
+                self.assertFalse((output / "result.json").exists())
 
 
 if __name__ == "__main__":

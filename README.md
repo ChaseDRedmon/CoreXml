@@ -46,6 +46,9 @@ checks plus generated case-insensitive defaults against contrary supplied/explic
 missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
 This is local SDK 10.0.300/net10.0 acceptance, not a minimum compiler/IDE-host or AOT guarantee.
 
+Both packages embed this file through NuGet's native readme metadata. The check requires exactly one
+root `README.md` with bytes equal to this file, not rendered-link or complete release-metadata approval.
+
 The consumer uses both package references (configure the local feed explicitly):
 
 ```xml
@@ -53,8 +56,8 @@ The consumer uses both package references (configure the local feed explicitly):
 <PackageReference Include="System.Text.Xml.SourceGeneration" Version="0.0.0-local" PrivateAssets="all" />
 ```
 
-The runtime package supplies `lib/net10.0`; the separate generator package supplies only its analyzer
-DLL under `analyzers/dotnet/cs`. It does not bundle Roslyn or add a runtime dependency. The generator
+The runtime package supplies `lib/net10.0`; the separate generator package's only executable asset is
+its analyzer DLL under `analyzers/dotnet/cs`. It does not bundle Roslyn or add a runtime dependency. The generator
 must be referenced explicitly; the runtime package alone does not enable source generation.
 
 ## Use
