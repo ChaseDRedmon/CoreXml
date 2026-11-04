@@ -3,6 +3,55 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 68: emitted consumer runtime-policy guard (#3)
+
+- Clean parent `8d8171d745f715478001e7979b966730bbe51c19`, nine local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh #1/#3/#6 and actual independent source-reading
+  design/acceptance/security review admit only the emitted verification-policy check.
+- Helper reads the selected positive build's actual runtimeconfig before generated-source inspection
+  or execution. Existing require checks dictionary root/options, exact Microsoft.NETCore.App/10.0.8
+  framework object, exact Disable and absence of frameworks (including falsey values). Valid-JSON
+  mismatches raise exactly `Unexpected consumer runtime configuration`; missing/unreadable/malformed
+  files propagate terminal native errors, no catch/retry/fallback/rewrite. All old acceptance checks
+  remain. No new helper abstraction/dependency/CLI/schema or C# literal change.
+- Runtime/generator/library C#, public API, all 61 C# test files, projects/global/workflow and README
+  remain unchanged. Fresh **77-file baseline**; four pre-edit DLL hashes equal CP67 tested payloads.
+  README stays frozen package input SHA-256
+  `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`, unchanged before/after every gate.
+- Actual production/security review precedes fixtures. One appended Python method has **8 variants ×
+  2 consumer configurations = 16 subtest rows**: wrong framework/version, missing/Minor policy, alternate
+  empty framework array, null options/root and array root. Real mock ZIPs/fake matching DLLs/mock local
+  restore/build success produce wrong real JSON; exact rejection after four zero-exit attempts, no
+  generated source/app DLL fabricated, app run/next consumer/result absent. This is mocked failure-path
+  evidence, not compilation or generation. All six old method ASTs and whole old module remain exact
+  after removing only the new method; **seven methods total**, not sixteen new cases.
+- Fresh serial **13-file diagnostics: zero errors/warnings, 14 info/31 hints** before .NET. Actual
+  **seven Python methods**, **1,144 focused Release**, **2,858 full unfiltered corpus-opt-in tests each
+  Release/Debug**, zero failed/skipped. All 2,858 parent IDs retained per configuration, zero added/
+  retired; Candidate/DTD 1,440 each. Four fresh corpus reports equal parent bytes. Separate final
+  Release/Debug solution builds: **zero warnings/errors each**; post-full DLLs equal build/package bytes.
+- Four actual RTK-free RR/RD/DR/DD profiles pass the new guard: **36 commands, 28 zero exits, eight
+  intentional CS0534/STXG005 negative builds without DLLs, four positive consumers** with all three
+  existing markers. Twelve XML pin pairs/four emitted configs, local-only outside feed/cache closure,
+  metadata/README/payload/cache/runtime bytes, no projectrefs/imports/fallback and one identical
+  selected generated context are verified. SDK10.0.300/app runtime10.0.8/Linux x64.
+- One **unchanged CP67 default derivative** is rerun after diagnostics: requested 10.0.0/no rollForward,
+  actual 10.0.8, exit 0/all three markers. Before/after hashes agree; no original binary/config rewrite.
+  This demonstrates the runtime-only gap, not new ABI/host compatibility or a new xUnit case. Prior
+  strict missing-runtime control, workflow run-step replay/provisioning/Ubuntu/concurrent scheduling,
+  hosted CI, compiler/API/skew/invalid-CLI/conformance/seed/trim/AOT probes are **not rerun**.
+- Release verify-only succeeds with `Trials=[]`; no timing. No execution or diagnostic failure outside
+  the existing intentional compiler controls. [Selected summary](evidence/consumer-runtime-guard-summary.json)
+  records **five evidence ZIPs/706 members**, eight nupkgs separately inspected; raw evidence stays
+  ignored/local. Final integrated review is recorded there. Late #1/#3/#6 snapshots are unchanged.
+- All 1,086 declarations remain NotAssessed. A4/A3/A28/A29/A30 owner/generic/chains/formatting/converter/
+  collection/construction/reflection-disabled/async/host, E13/inclusion provenance, actual CI/AOT/release
+  and controlled-performance holds remain. Selected source/stored bytes under trusted stable filesystem
+  assumptions are not authentication, chronology, independent execution witnessing, continuous monitoring,
+  symlink/race/hostile-host isolation or whole-repository attestation; endpoints are not atomic CAS.
+  Repository/commit labels are descriptive, not dirty-tree source pins. No push/body edit/closure,
+  dispatch/upload/package publication/deployment/spending; overall goal remains open.
+
 ## Checkpoint 67: manual package workflow and verification runtime pins (#3)
 
 - Clean parent `fdf80124638aa89bf828066757a2a05403639e13`, eight local commits beyond observed remote

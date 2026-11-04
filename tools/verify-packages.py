@@ -301,9 +301,14 @@ def main():
                 "Consumer must not resolve project references")
         run(name + "-build", ["build", str(project_path), "-c", args.consumer_configuration, "--no-restore", *properties], diagnostic)
         if not diagnostic:
+            binary = directory / "bin" / args.consumer_configuration / "net10.0"
+            runtime = json.loads((binary / "Consumer.runtimeconfig.json").read_text())
+            require(isinstance(runtime, dict) and isinstance(runtime.get("runtimeOptions"), dict) and
+                    runtime["runtimeOptions"].get("framework") == {"name": "Microsoft.NETCore.App", "version": "10.0.8"} and
+                    runtime["runtimeOptions"].get("rollForward") == "Disable" and
+                    "frameworks" not in runtime["runtimeOptions"], "Unexpected consumer runtime configuration")
             generated = list((directory / "obj/generated").rglob("*.XmlSerializer.g.cs"))
             require(len(generated) == 1 and "RecordInfo" in generated[0].read_text(), "Missing generated context")
-            binary = directory / "bin" / args.consumer_configuration / "net10.0"
             require(not (binary / (GENERATOR + ".dll")).exists(), "Analyzer leaked to runtime output")
             log = run(name + "-run", [str(binary / "Consumer.dll")])
             require("PACKAGE_CONSUMER_OK" in log, "Consumer did not finish")

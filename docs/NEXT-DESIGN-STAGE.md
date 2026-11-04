@@ -1541,6 +1541,17 @@ passes all three markers. Original outputs/DLL/dependency bytes remain unchanged
 local controls, not a future-patch or hostile-environment guarantee. No new tool/dependency/action,
 cache/upload, automatic trigger, dispatch or package publication; real CI and wider host gates stay open.
 
+[Checkpoint 68](VERIFICATION.md#checkpoint-68-emitted-consumer-runtime-policy-guard-3) validates the
+selected positive app's emitted runtimeconfig immediately after its successful build, before generated-
+source inspection/application execution. It requires object-shaped root/options, the exact single
+Microsoft.NETCore.App/10.0.8 framework, exact Disable policy and absence of an alternate frameworks key.
+Missing/malformed files remain terminal native errors, without retry/fallback/rewrite. This is a finite
+SDK-output policy check on trusted stable storage, not tool authentication or filesystem-race isolation.
+Seven Python methods retain all six prior ASTs; the new method has sixteen mock rejection rows across
+both configurations, not sixteen compiled negatives. Four actual package profiles pass the new guard.
+An unchanged CP67 unpinned derivative still runs on 10.0.8: actual runtime alone does not prove requested
+policy. No library-user runtime policy, C# API/engine, CLI, workflow, project or README change.
+
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
 other SDK/compiler/TFM/custom output layouts, package publication readiness, package versioning guarantees,
