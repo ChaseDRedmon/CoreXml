@@ -13,6 +13,37 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type stream input (#6, A4-S003)
+
+After separate source-reading design admission, A4-S003/D1/MO adds only
+`object? Deserialize(Stream xml, Type returnType, XmlSerializerOptions? options = null)`.
+Input-null, Type-null and the unchanged six root predicates precede preparation/stream effects. Actual
+options/shared defaults create the existing native secured reader, and declared returnType goes directly
+to existing ReadRoot. Only the reader is owned/disposed; the caller stream remains open. No generic
+T=object detour, input copy, predecode, replay, retry, alternate parser, context/span/async companion,
+owner/producer migration or settings change.
+
+Native BOM/XML-declaration decoding remains encoding-aware, not UTF-8-only. Default DTD denial,
+rejecting external resolution when enabled, document/entity character limits, consumed-node depth and
+native character validation remain authoritative. Final MoveToContent/EOF is required before success;
+it is not transactional preflight. Native buffering/read-ahead and already executed factories, setters,
+converters and read hooks can precede later document failure. No rollback, fixed failure-to-hook timing,
+universal exception identity, node/total-memory bound or encoding-independent exact bootstrap quota is
+promised. Only the new method has the existing conservative nested-contract RUC/RDC warnings; no
+reflection-disabled/linker/AOT acceptance.
+
+Actual paired source checks observe two ambiguities: old untyped-null input with Type and explicit
+options now competes between string and Stream; old Stream/null/null metadata calls now compete with
+the runtime-Type route. Use explicitly typed string/Stream input and metadata/options to preserve intent.
+Saved parent PEs retain string-null and metadata/typeInfo guards across both Core versions. All-null
+source was already ambiguous. These finite observations do not establish universal source/ABI compatibility.
+
+[Checkpoint 71](VERIFICATION.md#checkpoint-71-runtime-type-stream-input-6-a4-s003) records 46 cases,
+the pre-execution review finding and stronger same-byte depth/UTF-16 quota controls, exact additive
+old-API preservation, compiler/runtime/package acceptance, full-document and borrowed-input effects.
+Generic typed-query identity and A3/A4/A28–A31/E13/host/CI/AOT/release/performance holds remain; all
+1,086 declarations are still NotAssessed. No linked architecture map admits neighboring implementation.
+
 ## Runtime-Type stream output (#6, A4-S061)
 
 After separate source-reading design admission, A4-S061/W1/MO adds only
@@ -58,7 +89,7 @@ prevalidation or rollback. Ordinary derived objects still require an explicit co
 manual base-definition and generated context.Options paths use existing caches/definitions without
 owner guessing or metadata producer migration. Eight context and twelve explicit metadata routes remain;
 that byte-only checkpoint added no Type+context byte method or runtime-Type stream/read overload.
-The separately admitted stream checkpoint above adds no context/read axis. Eight runtime/eight generated
+The separately admitted CP70 stream-output checkpoint above adds no context/read axis. Eight runtime/eight generated
 settings stay unchanged. Only the new method receives the existing conservative nested-contract RUC/RDC
 messages; this is not reflection-disabled/linker/trim/NativeAOT acceptance.
 

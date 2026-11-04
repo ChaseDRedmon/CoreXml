@@ -251,6 +251,20 @@ public static class XmlSerializer
         return ReadRoot(reader, type, options, typeInfo);
     }
 
+    /// <summary>Reads a complete XML document using the declared type, honoring native BOMs and encoding declarations; leaves the stream open.</summary>
+    /// <remarks>Null options use the shared defaults. Failures do not roll back input consumption or model effects.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(Stream xml, Type returnType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentNullException.ThrowIfNull(returnType);
+        _ = ValidateRootType(returnType);
+        options = Prepare(options);
+        using var reader = options.CreateReader(xml);
+        return ReadRoot(reader, returnType, options);
+    }
+
     /// <summary>Contiguous input convenience API. Currently copies to an owned stream; no zero-copy claim.</summary>
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
