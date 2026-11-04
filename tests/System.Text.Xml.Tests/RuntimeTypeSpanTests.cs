@@ -53,7 +53,7 @@ public sealed class RuntimeTypeSpanTests
         Assert.Equal("returnType", Assert.Throws<ArgumentNullException>(() => S.Deserialize("<Int32>17</Int32>"u8, (Type)null!, options)).ParamName);
         Assert.False(options.IsReadOnly);
         Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int)));
-        Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int), null));
+        Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int), (XmlSerializerOptions?)null));
     }
 
     [Fact]
