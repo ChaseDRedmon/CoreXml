@@ -3,6 +3,61 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 78: runtime-Type context decoded character-span input (#6, A4-S010)
+
+- Parent `ca268cd8446b84dfbe61e22035abd179dea07bef`; pushed base remains
+  `c42614c536539cd0e480b20a3327f8ae970a3317`. Only A4-S010/D3/MC is admitted.
+  Twelve production lines validate Type, context and six unchanged invalid-root predicates before
+  lazy actual context.Options, then use the existing owned decoded-character copy/string/native-reader
+  route. New exact nested RUC/RDC and StringSyntax(Xml), nullable return, required nonnull parameters.
+  Options initialization can mutate input before copying; separate resolver/model-factory controls
+  prove only finite later-copy isolation, not entry-time/concurrent atomicity, zero-copy or a memory bound.
+- Actual independent design and production/API/security reviews completed. The first worker fixture
+  returned14cases and explicitly incomplete coverage; its unexecuted draft is retained. The compiler
+  worker was cancelled at300s with no returned result or review credit. Coordinator completed the
+  fixture/plan; original31draft members remain. Actual complete fixture/API and compiler/runner/
+  diagnostic reviews cleared static readiness, not compilation.
+- First root diagnostics found **CS8506 and CS8131** in the new fixture's tuple-deconstruction switch.
+  Original153-input corrected freeze and failed response remain. A target-typed tuple variable fixes
+  the root cause without changed arms/assertions/XML; actual corrective review and distinct fresh
+ 153-input final freeze followed. One malformed corrective-review tool call failed before any tool
+  invocation; no reviewer or execution credit. Fresh **117diagnostic requests/24bounded batches:
+  0errors/0warnings/695info286hints** preceded .NET. No failed cursor was retried or skipped.
+- Core-only Release compatibility build0warnings/errors; **55compiles=33positive/22strict negative,
+  22behavior+2API=24runtime processes**, before xUnit. Actual negative sets are16×CS0121,3×CS8625,
+  2×CS1503,1×CS0123, all nonzero with no DLL. All79attempt/result/raw-stream sets,207source/binary
+  inputs,33positive PE pins,66runtime-input pins and169reference endpoints retained. Six saved
+  parent ambiguity-control PEs execute unchanged against both Core DLLs. Selected API is
+  **37exact old rows+one=38**; new feature executes only with current Core.
+- **7Python methods;1537focused Release;3215full unfiltered corpus-opt-in Release;3215full Debug**,
+  all Passed/no skips. Immediate rawTRX checks preserve1513focused/3191full parent IDs, exact
+  definitions/method identities and exactly24new fixture cases/+0retirements in each configuration.
+  The new fixture has11Facts+13rows/fourTheories=24cases/15methods.
+  RawTRXs have **16counters:three principal counts and13other counters zero**; older summaries
+  claiming14other counters were incorrect. Validator-AST1positive/14negative controls are not xUnit.
+- Separate final Release/Debug solution builds0warnings/errors. All23top-level test-output DLLs
+  plus two source DLLs=25pins/configuration close against tested/final/package bytes.
+  Four actual RTK-free native RR/RD/DR/DD profiles retain36commands/28zero/eight intended negative
+  builds/four positive consumers, all13markers per profile; eightnupkgs/48members,12project runtime
+  pin pairs/four emitted10.0.8 Disable configs, local assets/cache/runtime/generated inputs checked.
+  Release benchmark is verify-only, `Trials=[]`, not a timing result.
+- Comparison executed once: **10evidence ZIPs/1667members**. Finite mock contract preserves
+ 30unique roots/258root files,18populated external workdirs/88files,11existing empty external
+  workdirs and one rejected repository marker/commands absent;346mock archive members.
+  Empty negative states are neither manufactured nor omitted, and the repository is never archived
+  as an external mock workdir.
+- **69of70old C# fixtures unchanged;one exact12-line thirteenth-context partition;71current**.
+  Restoring that whole partition restores the parent file; old twelve-context and thirteen-options
+  assertions remain. No old-positive fixture migration. Helper changes only five CONSUMER lines;
+  seven Python method ASTs/INVALID/README/eightsettings/generator remain unchanged.
+- Final scoped diagnostics, evidence review and integrated status are recorded in the
+  [selected summary](evidence/runtime-type-context-char-span-summary.json). This is selected
+  source/stored-byte consistency, not authentication, chronology, independent execution witnessing,
+  source-to-PE provenance, hostile-filesystem/PATH isolation, global attestation or atomic CAS.
+  Failed/cancelled/static-only evidence is not relabelled green. No .NET reruns follow final gates.
+  No push, hosted dispatch, issue-body edit/closure, raw-artifact upload, package publication,
+  deployment or spending is implied; broader board/1,086NotAssessed/E13/host/async/AOT holds remain.
+
 ## Checkpoint 77: runtime-Type decoded character-span input (#6, A4-S009)
 
 - Parent/pushed base `c42614c536539cd0e480b20a3327f8ae970a3317`; only A4-S009/D3/MO admitted.

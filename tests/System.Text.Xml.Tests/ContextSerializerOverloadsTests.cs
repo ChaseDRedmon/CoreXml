@@ -199,7 +199,18 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var includingContextSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        var includingContextCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(13, includingContextCharSpan.Length);
+        var addedContextCharSpan = Assert.Single(includingContextCharSpan, m => m.GetDocumentationCommentId() ==
+            "M:System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan{System.Char},System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
+        Assert.True(addedContextCharSpan.IsStatic); Assert.False(addedContextCharSpan.IsGenericMethod);
+        Assert.Equal("object?", addedContextCharSpan.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+        Assert.Equal(new[] { "xml", "returnType", "context" }, addedContextCharSpan.Parameters.Select(p => p.Name));
+        Assert.All(addedContextCharSpan.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); Assert.Equal(NullableAnnotation.NotAnnotated, p.NullableAnnotation); });
+        Assert.Equal("Xml", Assert.Single(addedContextCharSpan.Parameters[0].GetAttributes(), a => a.AttributeClass?.Name == "StringSyntaxAttribute").ConstructorArguments[0].Value);
+        Assert.Contains(addedContextCharSpan.GetAttributes(), a => a.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
+        Assert.Contains(addedContextCharSpan.GetAttributes(), a => a.AttributeClass?.Name == "RequiresDynamicCodeAttribute");
+        var includingContextSpan = includingContextCharSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContextCharSpan)).ToArray();
         Assert.Equal(12, includingContextSpan.Length);
         var addedContextSpan = Assert.Single(includingContextSpan, m => m.GetDocumentationCommentId() ==
             "M:System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan{System.Byte},System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");

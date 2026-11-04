@@ -13,6 +13,35 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type context decoded character-span input (#6, A4-S010)
+
+Separately admitted A4-S010/D3/MC adds only
+`object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, Type returnType,
+XmlSerializerContext context)`. Type-null, context-null and the unchanged six invalid-root predicates
+precede lazy `context.Options`; its exact complete options then reach the existing copying character-span
+options route and native string/reader engine. No direct context lookup, owner inference, metadata
+rediscovery, byte transcoding, new parser or graph prevalidation.
+
+**Initialization precedes copying.** A lazy options factory can change selected backing characters
+before the owned UTF-16 string is made. Separate resolver and model-factory mutation controls establish
+finite later-copy isolation, not an entry-time or concurrent-copy atomic snapshot. Copy allocation
+precedes native quotas; no zero-copy, source/total-memory bound or rollback promise. Supplied nonnull
+options are the exact frozen complete configuration, not merged defaults. Declared Type, selected
+immutable metadata/factories, per-options caches, converters and native DTD/external/quota/depth/EOF
+policies remain authoritative. Completion is not a transaction or durability receipt.
+
+[Checkpoint 78](VERIFICATION.md#checkpoint-78-runtime-type-context-decoded-character-span-input-6-a4-s010)
+records 24 new cases and 37 exact selected old API rows plus one new row. Six span/array calls with
+Type and third null/default/initialized target-typed new are newly ambiguous; explicit options/context
+arguments migrate them. Their six parent-compiled PEs retain binding over both Core DLLs. Existing
+ambiguity negatives and old fixture IDs remain; no old-positive call rewrite was admitted. These are
+finite source/metadata/saved-PE controls, not universal compatibility or trim/AOT acceptance.
+
+This separately admits the context route deferred at checkpoint77; generic options A4-S048 and
+explicit-options metadata A4-S008/S049 still need admission. Eight settings, matching-generator rules,
+metadata-LAST and actual complete options remain unchanged. All1,086 pinned declarations remain
+NotAssessed; E13/provenance, host/async/ownership/conformance/adoption/release/performance holds remain.
+
 ## Runtime-Type decoded character-span input (#6, A4-S009)
 
 Separately admitted A4-S009/D3/MO adds only
