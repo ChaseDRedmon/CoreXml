@@ -13,6 +13,35 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type byte-span input (#6, A4-S006)
+
+Separate source-reading design admission selects only A4-S006/D2/MO:
+`object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerOptions? options = null)`.
+Type-null and unchanged six root predicates precede copying/preparation. The selected bytes are copied
+into an owned nonwritable MemoryStream, then delegated to the existing runtime-Type Stream method.
+Its repeated guards are intentional. Actual options/shared defaults, declared Type, selected definitions,
+caches, native encoding/DTD/external/character/depth policies and complete-document EOF remain unchanged.
+
+The parameter name does not restrict physical XML to UTF-8: BOM UTF-16LE/BE and declared Latin-1
+remain supported. This is an owned-copy convenience, not zero-copy or total-memory/source-byte bounding;
+copy allocation can fail before options freezing. Caller storage is neither mutated nor retained.
+Post-copy original-array mutation cannot affect the copied input; concurrent mutation during copying
+has no guarantee. Model effects can precede a later document failure; no rollback, universal native
+read-ahead schedule, exception identity or encoding-independent exact quota-bootstrap promise.
+Only the new method receives conservative nested-contract RUC/RDC warnings, not AOT acceptance.
+
+Actual paired compiler checks find new CS0121 for typed-span and byte-array metadata calls with
+null/null or default/default tails. Explicit options/metadata casts preserve intent. Four saved parent
+PEs retain their typeInfo-first guards over both Core DLLs; typed migrations preserve unfrozen options.
+Default-first/Type/options, null-first/Type/options and all-null calls were already ambiguous.
+The selected 31 prior Serializer API rows remain exact plus one new nullable-return row, not universal ABI.
+
+[Checkpoint 72](VERIFICATION.md#checkpoint-72-runtime-type-byte-span-input-6-a4-s006) records 40 new cases,
+the retained CS1729 pre-.NET stop/correction, full tests, strict compiler negatives and four actual package
+profiles. No context/async/char/ref-reader/owner/producer migration or second engine is admitted.
+Generic-query identity, A3/A4/A28–A31/E13/host/CI/trim/AOT/release/performance holds remain; all1,086
+declarations stay NotAssessed. Architecture mapping does not admit neighboring implementation.
+
 ## Runtime-Type stream input (#6, A4-S003)
 
 After separate source-reading design admission, A4-S003/D1/MO adds only

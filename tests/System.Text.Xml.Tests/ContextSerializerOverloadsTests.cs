@@ -207,7 +207,18 @@ public sealed class ContextSerializerOverloadsTests
             "Deserialize``1(System.String,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize(System.String,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
             "Deserialize``1(System.IO.Stream,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},System.Text.Xml.Serialization.XmlSerializerContext)"];
         Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
-        var includingReadStream = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        var includingReadSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        Assert.Equal(12, includingReadSpan.Length);
+        var addedReadSpan = Assert.Single(includingReadSpan, m => m.GetDocumentationCommentId() ==
+            prefix + "Deserialize(System.ReadOnlySpan{System.Byte},System.Type,System.Text.Xml.XmlSerializerOptions)");
+        Assert.Equal(new[] { "utf8Xml", "returnType", "options" }, addedReadSpan.Parameters.Select(p => p.Name));
+        Assert.True(addedReadSpan.IsStatic); Assert.Equal(SpecialType.System_Object, addedReadSpan.ReturnType.SpecialType);
+        Assert.Equal(NullableAnnotation.Annotated, addedReadSpan.ReturnNullableAnnotation);
+        Assert.False(addedReadSpan.Parameters[0].IsOptional); Assert.False(addedReadSpan.Parameters[1].IsOptional);
+        Assert.Equal(NullableAnnotation.Annotated, addedReadSpan.Parameters[^1].NullableAnnotation);
+        Assert.True(addedReadSpan.Parameters[^1].IsOptional); Assert.True(addedReadSpan.Parameters[^1].HasExplicitDefaultValue);
+        Assert.Null(addedReadSpan.Parameters[^1].ExplicitDefaultValue);
+        var includingReadStream = includingReadSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedReadSpan)).ToArray();
         Assert.Equal(11, includingReadStream.Length);
         var addedReadStream = Assert.Single(includingReadStream, m => m.GetDocumentationCommentId() ==
             prefix + "Deserialize(System.IO.Stream,System.Type,System.Text.Xml.XmlSerializerOptions)");

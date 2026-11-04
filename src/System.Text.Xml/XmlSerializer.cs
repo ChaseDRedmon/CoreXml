@@ -272,6 +272,18 @@ public static class XmlSerializer
         return Deserialize<T>(stream, options);
     }
 
+    /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and native XML encoding detection.</summary>
+    /// <remarks>Null options use the shared defaults. No zero-copy or total-memory bound is implied; failures do not roll back model effects.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        _ = ValidateRootType(returnType);
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        return Deserialize(stream, returnType, options);
+    }
+
     /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using native XML encoding detection. No zero-copy or total-memory bound is implied.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]

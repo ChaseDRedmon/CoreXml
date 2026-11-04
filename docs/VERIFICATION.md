@@ -3,6 +3,78 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 72: runtime-Type byte-span input (#6, A4-S006)
+
+- Parent `c5f5b1b77f4bd80d50a22920cb96c7e76196f477`, thirteen local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh board/source review and actual independent
+  design admission select only A4-S006/D2/MO; architecture mapping/history are not approval.
+- Exactly twelve production lines add `object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType,
+  XmlSerializerOptions? options = null)`: Type-null/unchanged six predicates before ToArray/preparation,
+  owned nonwritable MemoryStream, existing runtime-Type Stream delegation. Repeated guards intentional;
+  actual options/shared defaults/declared Type/native security/EOF unchanged. Only new method gets
+  nested-contract RUC/RDC warnings. No second engine, decode/replay/retry/owner/producer/settings change.
+- Actual production/API/security/concurrency review CLEAR. Worker draft ZIP/hash retained unexecuted:
+  actual9Facts/3Theories14rows=23cases, not reported10Facts/2Theories19rows=29. Explicit default span
+  fixes an ambiguous untyped-default call; unsupported UTF-8 exact-budget success expectation removed,
+  not actual quota weakened. Missing containers, model effects/definition identity, root/binding rules,
+  external entity and UTF-16 document/entity controls added before IDE/.NET. Final **11Facts+
+  7Theories/29rows=40cases in18methods**; real function-pointer Type from an owned public-field PE.
+- Actual fixture/API/compiler-plan review CLEAR was not compiler proof: first **24-file diagnostics
+  stopped with1 CS1729/0warnings/86info31hints**, before any .NET. A worker mutation-control call used
+  nonexistent seven-argument XmlTypeInfo ctor. Fixed only to existing five-argument ctor, original gate
+  source/runner retained; actual narrow fix review CLEAR. Fresh **24-file diagnostics0errors/warnings,
+  67info26hints** before first .NET. No production fix, shadow/stub/access widening or diagnostic waiver.
+- Actual **seven unchanged Python methods;1,317 focused Release;2,995 full unfiltered corpus-opt-in
+  tests each Release/Debug**, zero failures/skips. All **2,955 parent IDs retained +40/-0** each,
+  Candidate/DTD1,440 each; four fresh corpus reports equal parent bytes. Separate Release/Debug builds
+  zero warnings/errors; tested/build/package DLL bytes agree. All .NET execution gates passed first
+  invocation after the independently reviewed diagnostic correction.
+- **63 of64 old C# fixture files byte-identical**, one exact additive inventory partition, **65current**:
+  twelve optional-options forms minus the new exact span-Type symbol restores complete CP71 eleven,
+  then ten/nine/eight-options/eight-context IDs/assertions. Existing typed string root guards unchanged.
+  Removing only nine package C# lines restores entire parent helper; seven Python methods/INVALID/
+  README unchanged. No original IDs, negatives, XML, policies or limits retired.
+- New-route controls cover exact17-byte slice/untouched source, complete owned-copy isolation when a
+  model factory mutates original bytes with200,000-byte remaining suffix, generated/reflection11/17/
+  Unicode CRLF values, selected immutable base-definition/factory identity/cache/actual options,
+  converterRead1/Write0, read hooks/setters and cached faults; scalar/nullable/nil/array/list/dictionary,
+  root expanded names/required/duplicate/unmapped, full EOF/truncation/extra roots and late effects.
+  UTF-8 without/with BOM, UTF-16LE/BE, declared Latin-1, malformed UTF-8/UTF-16, DTD/default-denial/
+  internal-positive/external-DTD/entity-denial/pre-model denial, depth-specific same-byte2/64 and
+  document/entity character controls execute the new span route.
+- Selected UTF-16 success profiles are26characters/54physical bytes and9expanded/128physical bytes;
+  actual negative limits remain8document/2entity. Identical-byte controls do not imply encoding-independent
+  exact UTF-8 bootstrap boundaries or total-memory bounds. Full-span copy occurs before reader quotas;
+  allocation may fail before freeze. No concurrent mutation-during-copy, universal read-ahead/exception
+  identity or rollback guarantee. Completed model effects before later failure are one finite profile.
+- Pinned matrix: **21compiles=9positive/12negative;14behavior+2API=16runtime processes**. Negatives now
+  enforce exact error/warning diagnostic-ID sets, nonzero and no DLL. Identical missing-API source gives
+  parent CS1503/current positive. Typed-span/byte-array null/null and default/default metadata calls
+  newly CS0121; four saved parent PEs keep typeInfo-first guards over both Core versions. Explicit
+  metadata/string/Stream migrations pass with unfrozen options on guards; named/default and exact
+  span method-group feature calls pass. Default-first/Type/options, null-first/Type/options and all-null
+  were already CS0121; named null-Type givesCS8625. Selected Serializer **31 exact old rows+one=32**,
+  including nullable return/names/optional-null/warnings. No feature PE over old Core/universal ABI.
+- Nine-line package C# append uses actual context.Options/reflection options, old11/17/Unicode values,
+  read hooks/factory once; seventh PACKAGE_RUNTIME_TYPE_READ_SPAN_OK marker. Four actual RTK-free
+  RR/RD/DR/DD profiles: **36native .NET commands/28zero/eight intentional CS0534-STXG005 negatives
+  without DLLs/four positive consumers**, all seven markers. Twelve XML pin pairs/four emitted policies,
+  local closure/feed/cache/metadata/README/tested-build-runtime payload bytes agree, selected generated
+  context identical. SDK10.0.300/application10.0.8/Linuxx64; Release verify-only `Trials=[]`, no timing.
+- Frozen README SHA-256 `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+  Two coordinator semantic queries failed (wrong line; mixed symbol/location); corrected exact
+ 258:27 query includes new delegate call and preexisting tests. Failed queries receive no source credit.
+- [Selected summary](evidence/runtime-type-span-summary.json): **seven evidence ZIPs/873members**;
+  eight nupkgs separately inspected. Registry as-of integrated review excludes itself/later guard/review/
+  commit/publication records; raw evidence stays ignored/local. Selected source/stored-byte consistency
+  assumes trusted stable storage, not authentication/chronology/independent execution witnessing/
+  provenance, hostile filesystem/PATH/race isolation, whole-repository attestation or endpoint CAS.
+- Before/late issues/remote identical; A31 H/K/index read CP69, canonical ledger saved/partly displayed,
+  not newly fully reviewed. All1,086 NotAssessed/generic-query identity/A3/A4/A28–A31/E13/host/CI/trim/
+  AOT/release/performance holds remain. No prior runtime-control/workflow/hosted/global inventory/
+  invalid-CLI/conformance/seed/AOT rerun. No push/body edit/closure/dispatch/upload/package publication/
+  deploy/spending; overall board goal remains open.
+
 ## Checkpoint 71: runtime-Type stream input (#6, A4-S003)
 
 - Parent `cf89289b5dad01acb1f14d81422202f7f6985d68`, twelve local commits beyond observed remote

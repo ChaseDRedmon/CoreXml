@@ -163,6 +163,15 @@ public static class Program
         Check(reflectionInput.CanRead && Record.Constructed == before + 1, "runtime Type read reflection/factory once");
         Trace("deserializing:0:0", "deserialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_READ_STREAM_OK");
+        before = Record.Constructed;
+        Values(Serializer.Deserialize(bytes.AsSpan(), typeof(Record), context.Options));
+        Check(Record.Constructed == before + 1, "runtime Type span actual context options/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        before = Record.Constructed;
+        Values(Serializer.Deserialize(bytes.AsSpan(), typeof(Record), new XmlSerializerOptions()));
+        Check(Record.Constructed == before + 1, "runtime Type span reflection/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_READ_SPAN_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)
