@@ -41,12 +41,14 @@ an actual parent-positive/current-strict-negative control before any xUnit. Exac
 subtraction retains the whole eleven-context block/twelve options forms. API35old+one=36 is finite,
 not universal source/ABI or new-feature PE over old Core acceptance.
 
-[Checkpoint 76](VERIFICATION.md#checkpoint-76-runtime-type-context-byte-span-input-6-a4-s007) is **blocked WIP**:
-47cases and the compiler/runtime/API/full-test/build/four-package gates passed after fresh clean
-pre-execution diagnostics and resolved design-scope/reference-endpoint holds. Later standalone
-fragment diagnostics were preserved/classified against actual compiled consumers. The final real-project
-diagnostic batch then encountered language-server failures; one bounded serial retry timed out. No
-complete final diagnostics or integrated delivery acceptance is claimed; no further .NET/retry followed.
+[Checkpoint 76](VERIFICATION.md#checkpoint-76-runtime-type-context-byte-span-input-6-a4-s007) preserves the
+original blocked WIP and its subsequent explicitly authorized recovery. The47cases and compiler/runtime/
+API/full-test/build/four-package gates passed after clean pre-execution diagnostics. Later standalone
+fragment diagnostics, language-server failures and the incomplete serial retry remain saved failures.
+The new collector persisted115responses in23serial five-request batches: **0errors/0warnings/678info/
+276hints**. All114scope pins and42original gate-input pins remained unchanged; no executable edits,
+.NET/bootstrap/test/build/package reruns or dependency changes were needed. Final integrated-review
+acceptance is recorded in the selected summary, not inferred from the historical WIP or mapping comments.
 A34's one async owner/39targets×9 conditional assessments arrived after these gates; H/K/index were
 read fully and reconciled before documentation/integration. It is source mapping, not CP76 adoption or
 execution/ABI approval. Async capability, buffered interface reads and genuine incremental input remain
@@ -54,6 +56,11 @@ separate; Current-once/ValueTask-once/backpressure/quiescent detached release an
 remain future adoption gates. No async state/converter mirror, synthesized metadata root, Span across
 await, public owner API or new dependency is admitted. A3/A4/A28–A34/E13/generic identity/host/CI/
 trim/AOT/release/performance holds and all1,086 NotAssessed entries remain.
+Later A35array/list, A36generic-memory and A37collection/set source maps were reconciled by a bounded
+relevance review: no new CP76 recovery blocker or implicit implementation/adoption authority. All six
+K/index comments were read fully; only bounded H scope/rules/reuse/hold sections, not full canonical
+ledgers/matrices/integrity, were read. Their capability/lifetime/continuation/cleanup/ABI/host/AOT gates
+remain separate future adoption work.
 
 ## Runtime-Type context stream input (#6, A4-S004)
 
