@@ -13,6 +13,33 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Generic decoded character-span input (#6, A4-S048)
+
+Separately admitted A4-S048/D3/MO adds only
+`T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions? options = null)`.
+The unconstrained generic wrapper forwards declared `typeof(T)` and actual options to the existing
+runtime-Type/options character-span route: unchanged root validation, one owned decoded UTF-16 copy,
+then the string/native-reader engine. No generic context or owner-bound/explicit-metadata span API,
+new parser, setting, owner inference, graph prevalidation or generator change is admitted.
+
+Null options select the existing shared frozen defaults; nonnull options remain the complete actual
+configuration. Selected immutable definitions, base factory identity, per-options caches and converters
+remain authoritative. Copying precedes resolver/model effects, but caller argument evaluation precedes
+entry. No concurrent-copy atomic snapshot, zero-copy, total-memory bound, rollback or trim/AOT promise.
+Native DTD/external/character/quota/depth/root/member/EOF policy remains unchanged.
+
+[Checkpoint 79](VERIFICATION.md#checkpoint-79-generic-decoded-character-span-input-6-a4-s048)
+records 29 new cases, 38 unchanged selected API rows plus one, and finite parent/current compiler and
+saved-PE controls. The first focused run failed one overstrong completion-timing assertion; its source,
+XML, IDs and raw TRX remain. The same three EOF cases now independently test string and native-reader
+timing: trailing text can fault during advancement before the after-read callback; the other two
+suffixes complete binding before final document rejection. Earlier effects are not rolled back.
+These controls are not extra xUnit cases or universal compatibility/conformance/performance evidence.
+
+Generic context and explicit-options metadata A4-S008/S049 remain separately unadmitted. Metadata-LAST,
+`typeInfo.Type`, complete options, eight settings and matching-generator rules remain. All1,086 pinned
+declarations remain NotAssessed; E13/provenance/host/async/ownership/adoption/release/AOT holds remain.
+
 ## Runtime-Type context decoded character-span input (#6, A4-S010)
 
 Separately admitted A4-S010/D3/MC adds only
@@ -37,8 +64,8 @@ arguments migrate them. Their six parent-compiled PEs retain binding over both C
 ambiguity negatives and old fixture IDs remain; no old-positive call rewrite was admitted. These are
 finite source/metadata/saved-PE controls, not universal compatibility or trim/AOT acceptance.
 
-This separately admits the context route deferred at checkpoint77; generic options A4-S048 and
-explicit-options metadata A4-S008/S049 still need admission. Eight settings, matching-generator rules,
+This separately admitted the context route deferred at checkpoint77. Generic options A4-S048 is
+now separately admitted at checkpoint79; explicit-options metadata A4-S008/S049 still needs admission. Eight settings, matching-generator rules,
 metadata-LAST and actual complete options remain unchanged. All1,086 pinned declarations remain
 NotAssessed; E13/provenance, host/async/ownership/conformance/adoption/release/performance holds remain.
 
