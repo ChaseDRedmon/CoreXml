@@ -207,7 +207,17 @@ public sealed class ContextSerializerOverloadsTests
             "Deserialize``1(System.String,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize(System.String,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
             "Deserialize``1(System.IO.Stream,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},System.Text.Xml.Serialization.XmlSerializerContext)"];
         Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
-        var allOptions = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        var includingStream = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        Assert.Equal(10, includingStream.Length);
+        var addedStream = Assert.Single(includingStream, m => m.GetDocumentationCommentId() ==
+            prefix + "Serialize(System.IO.Stream,System.Object,System.Type,System.Text.Xml.XmlSerializerOptions)");
+        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "options" }, addedStream.Parameters.Select(p => p.Name));
+        Assert.True(addedStream.IsStatic); Assert.True(addedStream.ReturnsVoid);
+        Assert.All(addedStream.Parameters.Take(3), p => Assert.False(p.IsOptional));
+        Assert.Equal(NullableAnnotation.Annotated, addedStream.Parameters[^1].NullableAnnotation);
+        Assert.True(addedStream.Parameters[^1].IsOptional); Assert.True(addedStream.Parameters[^1].HasExplicitDefaultValue);
+        Assert.Null(addedStream.Parameters[^1].ExplicitDefaultValue);
+        var allOptions = includingStream.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedStream)).ToArray();
         Assert.Equal(9, allOptions.Length);
         var added = Assert.Single(allOptions, m => m.GetDocumentationCommentId() ==
             prefix + "SerializeToUtf8Bytes(System.Object,System.Type,System.Text.Xml.XmlSerializerOptions)");

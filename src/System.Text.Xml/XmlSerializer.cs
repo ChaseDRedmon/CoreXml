@@ -158,6 +158,20 @@ public static class XmlSerializer
         WriteRoot(writer, value, typeof(T), options);
     }
 
+    /// <summary>Writes UTF-8 without a BOM using the declared root type; leaves the caller's stream open.</summary>
+    /// <remarks>Null options use the shared defaults. Errors may leave partial output and do not roll back caller effects.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(Stream utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        _ = ValidateRootType(inputType);
+        options = Prepare(options);
+        using var writer = XmlWriter.Create(utf8Xml, options.WriterSettings());
+        WriteRoot(writer, value, inputType, options);
+    }
+
     public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) => (T?)Deserialize(xml, typeof(T), options);
 
     /// <summary>Deserializes with explicit options and an authoritative, operation-local root definition.</summary>

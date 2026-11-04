@@ -3,6 +3,80 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 70: runtime-Type stream output (#6, A4-S061)
+
+- Parent `0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853`, eleven local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Clean-start source/board refresh admits only A4-S061/W1/MO
+  after actual independent source-reading design review; A31 mapping is not this API's admission.
+- Production adds exactly fourteen lines: one `Serialize(Stream, object?, Type, XmlSerializerOptions? = null)`.
+  Null stream, null Type and unchanged six root predicates precede Prepare/stream effects; actual options
+  and declared Type go directly through existing WriteRoot and existing strict BOM-less UTF-8 writer.
+  Owned writer disposal leaves destination open. Only the new method has existing nested-contract
+  RUC/RDC warnings. No old method/engine/writer policy/owner/producer/settings/context route changes.
+  Partial output, cleanup masking, collaborator effects and options freeze remain possible; hooks do not
+  establish flush, delivery, rollback, exception identity, output limits or concurrent stream safety.
+- Actual production/API/security review CLEAR preceded final fixture review. Unexecuted eight-Fact worker
+  draft is archived: it tested an old route for model faults, missed a generic-parameter root, had wrong
+  throwing-resolver assignability expectations and incomplete ownership/failure coverage; stale worker
+  hash was not credited. Rewritten fixture: **10 Facts + 19 theory rows = 29 cases** across 15 methods.
+  Public owned-assembly function-pointer reflection is real, not a fake Type/private framework access.
+- One existing exhaustive fixture adds only an exact stream-symbol partition: ten options forms minus
+  the new exact symbol restores the complete old nine-form block, including CP69 byte identity/optional
+  checks and original eight-options/eight-context IDs/assertions. Reversal restores parent bytes.
+  **61 of62 old C# files unchanged**, one additive evolution, **63 current files**; seven Python methods,
+  INVALID C# and README remain byte-identical.
+- Actual fixture review withheld CLEAR for two pre-execution findings: default object root cannot yield
+  guessed Object wire (nor would nil avoid early reflection rejection); copied runner still used CP69
+  paths. Corrected the probe's expected unsupported-object outcome and the new runner paths, preserved
+  the call, obtained actual narrow review CLEAR before diagnostics/.NET.
+- Fresh **20-file diagnostics: zero errors/warnings,40info/16hints**, then **seven Python methods**,
+  **1,231 focused Release**, **2,909 full unfiltered corpus-opt-in tests each Release/Debug**, all passed,
+  zero skipped. All **2,880 parent IDs retained +29/-0** each; Candidate/DTD1,440 each. Four fresh corpus
+  reports equal parent bytes. Separate Release/Debug builds: zero warnings/errors; tested/build/package
+  DLL bytes agree. No .NET implementation-time gate or original corpus/ID rewrite.
+- First external epoch safely stopped after **eight compiler invocations: five zero/three nonzero,
+  zero runtime/package/benchmark executions**. ObjectThreeParent unexpectedly failed CS0121 between
+  pre-existing generic stream options/context overloads. This disproved its positive-source hypothesis;
+  it was not a product defect. Original source/inputs/failure ZIP retained. Narrow actual fix review
+  changes only two parent diagnostic expectations, keeps all14 compiler rows, removes four runtime
+  entries whose parent PEs cannot exist. No functional/test/package C# change or earlier .NET rerun claim.
+- Fresh **21-file diagnostics: zero errors/warnings,41info/18hints**, then corrected external matrix:
+  **14 compiles = seven positive/seven negative;11 behavioral +two API =13 runtime processes**.
+  Missing API CS1503, new object-valued four-argument CS0121, pre-existing three-argument and null-first
+  CS0121, null-Type CS8625 all require nonzero/diagnostic membership/no DLL. Strong four-argument
+  source still binds metadata; saved parent PEs keep exact guards on both Core versions. Explicitly typed
+  metadata/options migrations and named/default actual-Type calls succeed. Selected Serializer API:
+  **29 exact old rows +one =30**. No feature PE over old Core, compiler-host matrix or universal ABI.
+- Helper changes only a nine-line C# append exercising actual context.Options and reflection options,
+  exact old wire11/17/Unicode bytes/hooks and open borrowed MemoryStreams; fifth
+  PACKAGE_RUNTIME_TYPE_STREAM_OK marker. Removing append restores entire parent helper, including
+  CP68 runtimeconfig policy/native runner/timeouts/feed/negative guards. Four actual RTK-free profiles:
+  **36 native .NET commands/28zero/eight intentional CS0534-STXG005 negatives without DLLs/four
+  positive consumers**, all five markers. Twelve XML runtime pin pairs/four emitted policies,
+  feed/cache/dependency/metadata/README/runtime/tested/build payloads agree; one selected generated
+  context byte-identical. SDK10.0.300/application runtime10.0.8/Linuxx64.
+- Release benchmark verify-only succeeds with `Trials=[]`; no timing. README frozen unchanged SHA-256
+  `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+  Native read-only/write/flush, getter/converter partial-output and selected fault-cache checks pass;
+  this does not promise all collaborator exception identities or unbounded output safety.
+- Coordinator stops retained: map extraction wrongly required an HTML marker, then failed-call store
+  loss produced undefined-path reads; recovered exact known map/directory before source edits/.NET.
+  Diagnostic iterator initially missed array-shaped info/hints; raw results correctly reparsed before
+  .NET. Read of a never-created later compiler result earned no credit. No failing product test, IDE
+  error or post-initial-addition production fix in this checkpoint.
+- [Selected summary](evidence/runtime-type-stream-summary.json): **eight evidence ZIPs/858members**,
+  eight actual nupkgs separately inspected. Registry is as-of integrated review and excludes itself/
+  later review, commit and publication records; raw artifacts stay ignored/local. Source/stored-byte
+  checks assume trusted stable storage, not authentication, chronology, independent execution witnessing,
+  provenance, hostile PATH/filesystem/race isolation or whole-repository attestation.
+- Before/late snapshots identical including A31 and remote. A31 H/K/index were read in CP69, canonical
+  ledger only partly displayed/not newly fully reviewed; no new architecture activity at that refresh.
+  All1,086 NotAssessed, generic typed-query identity, A3/A4/A28–A31 ownership/formatting/converter/
+  construction/continuation/async/reflection-disabled/host, E13/provenance, CI/AOT/release/performance
+  holds remain. No prior runtime controls, workflow/hosted execution, CLI negatives, global API inventory,
+  conformance, seed or trim/AOT rerun. Endpoint comparison/publication is not atomic CAS.
+  No push/body edit/closure/dispatch/upload/package publication/deploy/spending; overall goal stays open.
+
 ## Checkpoint 69: runtime-Type UTF-8 byte output (#6, A4-S099)
 
 - Parent `9136cf94ae973278f7c8016b5635b09e8a10fd64`, ten local commits beyond observed remote

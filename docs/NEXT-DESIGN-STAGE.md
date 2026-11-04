@@ -13,6 +13,36 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type stream output (#6, A4-S061)
+
+After separate source-reading design admission, A4-S061/W1/MO adds only
+`void Serialize(Stream utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null)`.
+Stream-null, Type-null and the unchanged six root predicates reject before preparation or destination
+access. Valid calls prepare actual options/shared defaults, create the existing strict BOM-less UTF-8
+writer and call WriteRoot directly with inputType. Only the writer is owned/disposed; the caller's
+stream stays open, at its current output position. No mandatory whole-document buffer or second engine.
+
+Actual options, selected untyped immutable definitions, caches, converters and declared Type retain
+authority. Native writer policies/capability/I/O failures are not translated. Failure may freeze options,
+invoke collaborators and leave partial bytes; writer cleanup can flush/finalize output or mask a primary
+error. Completed model hooks are not successful flush, delivery or durability evidence. No rollback,
+universal exception identity, output cap, concurrent-destination, async, context/read companion,
+producer/owner migration or settings change is admitted. Only this new method receives the existing
+conservative nested-contract RUC/RDC warnings; no reflection-disabled/linker/AOT acceptance.
+
+Pinned source checks observe a new ambiguity for the four-argument call with object-valued second
+argument and two untyped nulls. Strongly typed four-argument source still selects metadata; saved parent
+PEs preserve metadata/typeInfo guard binding against both Core versions. Explicit options/metadata
+argument types preserve that route, or use an actual Type for this new route. Object-valued three-argument
+and null-first three-argument null calls were already ambiguous between options and context; they are
+retained negative controls, not new regressions. No universal source/ABI compatibility is claimed.
+
+[Checkpoint 70](VERIFICATION.md#checkpoint-70-runtime-type-stream-output-6-a4-s061) records 29 new
+cases, exact additive preservation of the CP69/old eight-options/eight-context inventory, first compiler
+expectation failure and corrected matrix, four actual package profiles and bounded ownership/fault
+observations. Generic query identity and A3/A4/A28–A31 continuation/owner/converter/construction/async/
+host/AOT holds remain; architecture mapping and all 1,086 NotAssessed declarations are not admission.
+
 ## Runtime-Type UTF-8 byte output (#6, A4-S099)
 
 After fresh design admission, one new overload implements A4-S099/W2/MO:
@@ -27,7 +57,8 @@ discovery/converter-Type access can happen before incompatible-value rejection; 
 prevalidation or rollback. Ordinary derived objects still require an explicit converter. Default,
 manual base-definition and generated context.Options paths use existing caches/definitions without
 owner guessing or metadata producer migration. Eight context and twelve explicit metadata routes remain;
-this adds no Type+context byte method or runtime-Type stream/read overload. Eight runtime/eight generated
+that byte-only checkpoint added no Type+context byte method or runtime-Type stream/read overload.
+The separately admitted stream checkpoint above adds no context/read axis. Eight runtime/eight generated
 settings stay unchanged. Only the new method receives the existing conservative nested-contract RUC/RDC
 messages; this is not reflection-disabled/linker/trim/NativeAOT acceptance.
 
