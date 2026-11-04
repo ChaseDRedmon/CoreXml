@@ -1,0 +1,1796 @@
+{
+  "checkpoint": 70,
+  "scope": "A4-S061/W1/MO runtime-Type borrowed Stream output only",
+  "parent": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853",
+  "remote_main_observed": "ead46cf778ff40c89398f221cc65dba063aaff62",
+  "evidence_directory": "artifacts/runtime-type-stream-20261104T072418Z",
+  "verification": {
+    "parent": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853",
+    "python_methods": 7,
+    "new_Python_methods": 0,
+    "unchanged_Python_method_ASTs": 7,
+    "Python_method_executions": 7,
+    "focused_Release": 1231,
+    "full_Release_unfiltered": 2909,
+    "full_Debug_unfiltered": 2909,
+    "retained_parent_ids_per_configuration": 2880,
+    "added_per_configuration": 29,
+    "retired_per_configuration": 0,
+    "CSharp_prior_test_files_unchanged": 61,
+    "CSharp_prior_test_files_additively_evolved": 1,
+    "CSharp_current_test_files": 63,
+    "candidate_dtd_per_configuration": 1440,
+    "corpus": {
+      "Release": [
+        {
+          "path": "artifacts/candidate-name-corpus-20261104T075239808Z-93f12980340340c2bfc7ed2d706ee18c.json",
+          "bytes": 275834,
+          "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+        },
+        {
+          "path": "artifacts/candidate-stream-corpus-20261104T075240432Z-827abe5ec19c4de7847ef309356e667f.json",
+          "bytes": 2380855,
+          "sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+        }
+      ],
+      "Debug": [
+        {
+          "path": "artifacts/candidate-name-corpus-20261104T075258639Z-20590845bc4441719cb2ad14bd61a6a7.json",
+          "bytes": 275834,
+          "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d"
+        },
+        {
+          "path": "artifacts/candidate-stream-corpus-20261104T075259319Z-65f496390ab840a7b3aac9ce286bdfd1.json",
+          "bytes": 2380855,
+          "sha256": "372a8733b1aa4d680f5d7a89d8d14bac90cff1e6e995376201da2f5f90320c4a"
+        }
+      ]
+    },
+    "README_frozen_sha256": "4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4",
+    "profiles": [
+      {
+        "label": "rr",
+        "package_configuration": "Release",
+        "consumer_configuration": "Release",
+        "work_directory": "/tmp/stx-package-consumer-1e086n3v",
+        "commands": 9,
+        "zero_exits": 7,
+        "intentional_negative_builds": 2,
+        "positive_consumer_processes": 1,
+        "payloads": [
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/feed/System.Text.Xml.0.0.0-local.nupkg",
+            "bytes": 31732,
+            "sha256": "bfb9c2ccfdffd51a0372e28fa84b7bf64553a9e1707281f36850866249edd6f0",
+            "dll_sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": true,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "XML-first serialization with cached and generated contracts.",
+            "README_and_cache_equal": true
+          },
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+            "bytes": 26105,
+            "sha256": "31f0c8ab62f866581aa6c027ecb07a77d51a71b79101fa11c3721fb561b63d54",
+            "dll_sha256": "bfbc54732e4b7f915cc1b6292f488ddf86fa56b2e7bc1eb0f5bf599ff4601d5e",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": null,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "Source generator for System.Text.Xml contracts.",
+            "README_and_cache_equal": true
+          }
+        ],
+        "all_five_markers_observed": true,
+        "actual_CSharp_inputs_equal_frozen_snapshots": true
+      },
+      {
+        "label": "rd",
+        "package_configuration": "Release",
+        "consumer_configuration": "Debug",
+        "work_directory": "/tmp/stx-package-consumer-kujjh139",
+        "commands": 9,
+        "zero_exits": 7,
+        "intentional_negative_builds": 2,
+        "positive_consumer_processes": 1,
+        "payloads": [
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/feed/System.Text.Xml.0.0.0-local.nupkg",
+            "bytes": 31731,
+            "sha256": "7dee50a4c84cbd1ffa0bf768b126195280868c671a2e30bd30dbe18dc9da9fc7",
+            "dll_sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": true,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "XML-first serialization with cached and generated contracts.",
+            "README_and_cache_equal": true
+          },
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+            "bytes": 26106,
+            "sha256": "eeddd0d088dd96e7b9e7c885ba8dc91a2d81609925e1616b3e70446e578108c4",
+            "dll_sha256": "bfbc54732e4b7f915cc1b6292f488ddf86fa56b2e7bc1eb0f5bf599ff4601d5e",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": null,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "Source generator for System.Text.Xml contracts.",
+            "README_and_cache_equal": true
+          }
+        ],
+        "all_five_markers_observed": true,
+        "actual_CSharp_inputs_equal_frozen_snapshots": true
+      },
+      {
+        "label": "dr",
+        "package_configuration": "Debug",
+        "consumer_configuration": "Release",
+        "work_directory": "/tmp/stx-package-consumer-1fv5a5uc",
+        "commands": 9,
+        "zero_exits": 7,
+        "intentional_negative_builds": 2,
+        "positive_consumer_processes": 1,
+        "payloads": [
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/feed/System.Text.Xml.0.0.0-local.nupkg",
+            "bytes": 33101,
+            "sha256": "b434f95eb9c2827c70d4566dc47f7b2f140e02173ce1a0afa559c06467d8cdc4",
+            "dll_sha256": "9e8950a2b84ec0c3c543c034dfbaeeffef850709bf54387611591fb4a4d3433d",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": true,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "XML-first serialization with cached and generated contracts.",
+            "README_and_cache_equal": true
+          },
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+            "bytes": 27169,
+            "sha256": "135eb42643eddbf291e0967db2d7c93db5eb0539f5d6e57e7b7d307126178f3e",
+            "dll_sha256": "47b8f752cac067e8481c47bc05ca35e18ef5d029f1b5d3b71e263488d253ae04",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": null,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "Source generator for System.Text.Xml contracts.",
+            "README_and_cache_equal": true
+          }
+        ],
+        "all_five_markers_observed": true,
+        "actual_CSharp_inputs_equal_frozen_snapshots": true
+      },
+      {
+        "label": "dd",
+        "package_configuration": "Debug",
+        "consumer_configuration": "Debug",
+        "work_directory": "/tmp/stx-package-consumer-y4kxqoqr",
+        "commands": 9,
+        "zero_exits": 7,
+        "intentional_negative_builds": 2,
+        "positive_consumer_processes": 1,
+        "payloads": [
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/feed/System.Text.Xml.0.0.0-local.nupkg",
+            "bytes": 33100,
+            "sha256": "e54d21c34f69442e071ff88c74923f018d8a63551d1633394f79fffc62a8f120",
+            "dll_sha256": "9e8950a2b84ec0c3c543c034dfbaeeffef850709bf54387611591fb4a4d3433d",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": true,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "XML-first serialization with cached and generated contracts.",
+            "README_and_cache_equal": true
+          },
+          {
+            "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+            "bytes": 27168,
+            "sha256": "6f96550f21fca3cd4ef813dcde0da9e0bbf0fd5f8150999f9a172ec11cae95b5",
+            "dll_sha256": "47b8f752cac067e8481c47bc05ca35e18ef5d029f1b5d3b71e263488d253ae04",
+            "equals_matching_configuration_DLL": true,
+            "consumer_runtime_equal": null,
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/ChaseDRedmon/System.Text.Xml",
+              "commit": "0a9dd1d74d3ce4c5171ffe8ad63ee0c3a62b9853"
+            },
+            "description": "Source generator for System.Text.Xml contracts.",
+            "README_and_cache_equal": true
+          }
+        ],
+        "all_five_markers_observed": true,
+        "actual_CSharp_inputs_equal_frozen_snapshots": true
+      }
+    ],
+    "totals": {
+      "package_commands": 36,
+      "zero_exit_commands": 28,
+      "intentional_negative_builds": 8,
+      "positive_Release_consumer_processes": 2,
+      "positive_Debug_consumer_processes": 2
+    },
+    "selected_generated_source_byte_equal_all_four_profiles": true,
+    "separate_builds": [
+      "Release",
+      "Debug"
+    ],
+    "benchmark": {
+      "configuration": "Release",
+      "verify_only": true,
+      "Trials": []
+    },
+    "evidence_ZIP_archives": 8,
+    "evidence_ZIP_members": 858,
+    "actual_nupkgs_separately_verified": 8,
+    "native_RTK_free_PATH_profiles": 4,
+    "limited_PATH_removes_only_original_RTK_directory": "/home/chase/.cargo/bin",
+    "verification_project_XML_runtime_pin_pairs": 12,
+    "positive_runtimeconfig_native_pins": 4,
+    "compiler": {
+      "compile_rows": 14,
+      "positive_compiles": 7,
+      "negative_compiles": 7,
+      "behavior_processes": 11,
+      "API_processes": 2,
+      "runtime_processes_total": 13
+    },
+    "selected_Serializer_API_before": 29,
+    "selected_Serializer_API_after": 30,
+    "hosted_execution": false,
+    "after_full_test_and_final_build_DLL_bytes_equal": true,
+    "prior_runtime_policy_controls_workflow_hosted_CLI_conformance_seed_AOT_not_rerun": true
+  },
+  "diagnostics": {
+    "before_NET": {
+      "files": 20,
+      "errors": 0,
+      "warnings": 0,
+      "info": 40,
+      "hints": 16
+    },
+    "before_corrected_compiler": {
+      "files": 21,
+      "errors": 0,
+      "warnings": 0,
+      "info": 41,
+      "hints": 18
+    },
+    "final": {
+      "files": 24,
+      "errors": 0,
+      "warnings": 0,
+      "info": 40,
+      "hints": 17
+    }
+  },
+  "reviews": {
+    "design": "ACTUAL ADMITTED DESIGN / API / SECURITY CLEAR; full transcript retained",
+    "production": "ACTUAL PRODUCTION / API / SECURITY CLEAR before fixtures",
+    "fixture": "ACTUAL initial findings; two corrections independently cleared before IDE/NET",
+    "compiler_fix": "ACTUAL NARROW FIX / API / SECURITY CLEAR before fresh21-file IDE/corrected checks",
+    "integrated": "ACTUAL INTEGRATED CORRECTNESS / API / SECURITY / EVIDENCE CLEAR; selected source/stored-byte consistency under trusted stable-filesystem assumptions, not authentication, chronology, independent execution witnessing or hosted acceptance."
+  },
+  "preserved_failures": {
+    "unexecuted_worker_draft": "Eight Facts; stale reported hash not credited; current29-case rewrite captures route/guard/failure coverage",
+    "fixture_review_findings": [
+      "Object root cannot produce guessed wire even if nil; source preserved and expected existing rejection",
+      "Copied gate runner still CP69 paths; corrected before invocation"
+    ],
+    "compiler_first_epoch": {
+      "directory": "compiler-final",
+      "invocations": 8,
+      "zero": 5,
+      "nonzero": 3,
+      "runtime": 0,
+      "packages": 0,
+      "benchmark": false,
+      "stop": "ObjectThreeParent old stream options/context CS0121 disproved positive hypothesis; controls retained as strict negatives in both versions"
+    },
+    "coordinator": [
+      "Map marker filter missed exact map; following read failed, later failed-call store loss caused undefined paths before source/.NET. Exact body/path recovered.",
+      "Initial diagnostic aggregator expected object instead of array; info/hints reparsed correctly from preserved raw results before .NET.",
+      "Read of absent uninvoked later compiler result retained as absent; no execution credit."
+    ],
+    "production_fixes_after_initial_reviewed_addition": 0,
+    "failing_product_test_epochs": 0
+  },
+  "compatibility": {
+    "new_break": "Object-valued second argument with two untyped nulls in four-argument Stream call: parent succeeds/currentCS0121",
+    "retained": "Strongly typed four-argument source retains metadata; saved parent PEs preserve typeInfo guards on parent/current; explicit options/metadata types and actual Type positives pass",
+    "pre_existing": "Three-argument object-valued and null-first third-null calls already options/context ambiguous on parent; not new regressions",
+    "selected_API": "29 exact parent rows retained +one =30; not universal ABI or featurePEoldCore"
+  },
+  "architecture_coordination": {
+    "before_late_snapshots_identical": true,
+    "A31_H_K_index": "Read in CP69; not new architectural implementation admission",
+    "canonical_ledger": "Saved/partly displayed in CP69, not newly fully reviewed",
+    "overall_goal_complete": false,
+    "all_1086_declarations": "NotAssessed"
+  },
+  "limits": [
+    "Trusted stable-filesystem selected source/stored-byte consistency, not authentication/chronology/independent execution witnessing/source provenance",
+    "No hostile PATH/filesystem/race isolation, whole-repository attestation or endpoint CAS",
+    "Partial bytes/cleanup masking/user effects/options freeze remain; hooks not delivery, no output cap/rollback/async/owner migration",
+    "No prior runtime controls/workflow/hosted/global API/CLI/conformance/seed/trimAOT or timing rerun",
+    "Package repository commit0a9dd1d is descriptive parent label, not proof of packed dirty-tree provenance",
+    "Generic-query typed-definition identity/A3A4A28-A31/E13hostCItrimAOTreleaseperformance holds remain"
+  ],
+  "source_inputs": [
+    {
+      "path": "src/System.Text.Xml/XmlSerializer.cs",
+      "bytes": 36232,
+      "sha256": "149763cc16c46abee57ec4208c4255e6b5d70628c27f722d09428835b10c1d59"
+    },
+    {
+      "path": "tests/System.Text.Xml.Tests/RuntimeTypeStreamTests.cs",
+      "bytes": 17888,
+      "sha256": "4aba8e27e6c99cfefd1c334fe66e1112e53369006bc3400bfed683d2303e0367"
+    },
+    {
+      "path": "tests/System.Text.Xml.Tests/ContextSerializerOverloadsTests.cs",
+      "bytes": 23351,
+      "sha256": "587514e5319e803743f61c93f6b818e3f7a1a1d7046daf9084f4465e9225682a"
+    },
+    {
+      "path": "tools/verify-packages.py",
+      "bytes": 22416,
+      "sha256": "2f68122a845092af605fea3faf565f16a16235504d1b83a2062b88bb659d08b5"
+    }
+  ],
+  "unchanged_references": [
+    {
+      "path": "tests/test_verify_packages.py",
+      "bytes": 22839,
+      "sha256": "fe37436a758928330bf24ff8354ddf280b093a19e064d9aa23773c2c04e00c28"
+    },
+    {
+      "path": "README.md",
+      "bytes": 10117,
+      "sha256": "4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4"
+    },
+    {
+      "path": "src/System.Text.Xml/System.Text.Xml.csproj",
+      "bytes": 487,
+      "sha256": "5a74eb05376aae5bfcff270c38d884aef027bddb5fe92d15dd631b8b9e2a6550"
+    },
+    {
+      "path": "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
+      "bytes": 1180,
+      "sha256": "b1e7fe4110de74291049d623947c6ce42d2800dde5a32585bf7b022954cd427a"
+    },
+    {
+      "path": "global.json",
+      "bytes": 69,
+      "sha256": "11d846be81b07bbf45f443510fe1107add3a9a9afe08cf2b1f277a97ff4e5cff"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "bytes": 1181,
+      "sha256": "f42b82a50954cd31ba0cc39e9195d8af6da8c63dfc4fd3841b10a8dd0ccba6f2"
+    }
+  ],
+  "documentation": [
+    {
+      "path": "docs/FEATURES.md",
+      "bytes": 12982,
+      "sha256": "218cfd0c11b669c98ef2aaae1f6150e507c3686f643aef0b1ac043d9f26591b9"
+    },
+    {
+      "path": "docs/NEXT-DESIGN-STAGE.md",
+      "bytes": 137519,
+      "sha256": "9116f3f75fc41960f13eecbca05a9fae2cb0269a57e16f059d9a55e4fde24e30"
+    },
+    {
+      "path": "docs/VERIFICATION.md",
+      "bytes": 339148,
+      "sha256": "b4e62746413dff639fd817659933a7eb0a18235dc1f5eaa9aad33292821693f5"
+    }
+  ],
+  "artifact_records": [
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/FeatureConsumer.cs",
+      "bytes": 2093,
+      "sha256": "4c230087583d355ec8b7a5aa86f6a17432f36644c60020c0244ddd03ead9ac91"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/LegacyConsumer.cs",
+      "bytes": 4951,
+      "sha256": "294545bcb8b5696537c49fb74e82573efc9eaa52a65137303416bd82000976a1"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/MigrationConsumer.cs",
+      "bytes": 629,
+      "sha256": "a3bedd5ef5c44d206bf1ef52d880f26c7582a19b09cf8327263ebd7afca97936"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/NullFirstConsumer.cs",
+      "bytes": 431,
+      "sha256": "b04b839976ed7c2e1bfbfc29fc710a3e5d0fc8debbe67dbe9fc3e5f83c65f814"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/NullTypeNegative.cs",
+      "bytes": 237,
+      "sha256": "75b4b9fed8ed1994d3e684e18ab67530d5e54bcd5920231031dc6e7c4a563d09"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/ObjectFourConsumer.cs",
+      "bytes": 496,
+      "sha256": "dcdcc3496248742c703541bf8dabceab5deef3b04ffa83672f7bd9f17d50828d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/ObjectThreeConsumer.cs",
+      "bytes": 558,
+      "sha256": "dfc339ca4c59d517fdb0e9d3c05be59379b53dca1ee4885bbab49c5febfd9b3a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/StrongConsumer.cs",
+      "bytes": 514,
+      "sha256": "75e6b69e24285984e005c9302c274d10f6efb390993b263a5931264cb8b1672b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/after-full-debug-binaries.json",
+      "bytes": 402,
+      "sha256": "cd040abea2bbde60ef01a8b17674b1a25827186d544e84aa0695b82ffbc2feb8"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/after-full-release-binaries.json",
+      "bytes": 406,
+      "sha256": "46a6b0eb33b296699d0bfdce395b2d7a72cb65968b488f3b45adb9bcb9282cfc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/archive-manifest.json",
+      "bytes": 196020,
+      "sha256": "59ced90334eb21853c4faabec1ffafd5450e1c600f9b4ce3c39d8d5064958ef8"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/baseline.json",
+      "bytes": 16046,
+      "sha256": "1f8983fba0fa7184ff38854b44bad978430bc237f16645a58a70e8cc6a468ab3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/baseline.zip",
+      "bytes": 467178,
+      "sha256": "3a778e09a949cfa5f7a01acec724eee9a33c84595c49050dedd31813a972233c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/benchmark-attempt.json",
+      "bytes": 1040,
+      "sha256": "434ab8e4229d6fcbf8007dfc06c6649087540de1fb7a7b309f4e63f5bdc77679"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/benchmark-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/benchmark.log",
+      "bytes": 5662,
+      "sha256": "468a0b60edee7cb428483bcd96f95484529e18e68f652b2ed025f932cfb7ae16"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/build-debug-attempt.json",
+      "bytes": 957,
+      "sha256": "b602f0eaad99630ea3ad271b303566e54e20cb9e2fc2c079bb9a881f81a9a71a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/build-debug-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/build-debug.log",
+      "bytes": 1207,
+      "sha256": "7a19cb7211429272b28cb77674919ace46653baf9f1f7c45f2576a53f71c21d3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/build-release-attempt.json",
+      "bytes": 959,
+      "sha256": "8c59314891eda09f74f86c2f9e04cfe3b91188e1da4d62d7dba5a5fdbed21102"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/build-release-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/build-release.log",
+      "bytes": 1221,
+      "sha256": "e965722c6b1bb8327df13b95aeb800bb096805a0895036bd9cb94f5dc7c1872a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compare.py",
+      "bytes": 15280,
+      "sha256": "f09352eb24b7fbd7da163a44db3ddd68945e0feedb4fbf19c76b083a01f3ccb7"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/comparison.json",
+      "bytes": 10784,
+      "sha256": "11d6f1a147da6950f21c08da81cc48714e07ef0aeac8a79bb64cc05fa758295c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-check-attempt.json",
+      "bytes": 571,
+      "sha256": "f4648178578c1f64bbfb936f0292df51885ead6b7b2f4cd963b3b95784da6381"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-check-corrected-attempt.json",
+      "bytes": 575,
+      "sha256": "149c03be9a50cb4262d2d05aaf843203ae83e5d7dce38f08183d967ee8fc8f52"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-check-corrected-exit.json",
+      "bytes": 52,
+      "sha256": "184c7713532c948442fceec7e1460b4b0f641884639768db2c91369eb03a2ff6"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-check-corrected.log",
+      "bytes": 196,
+      "sha256": "8ff0f170a590440a3b7529cb78c7632982936fe69f0fb0582fab234e608d2d27"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-check-exit.json",
+      "bytes": 52,
+      "sha256": "0fbb354b635146cb23a769f24126a63b3ec44753dedd4c8757d173ea071bfa7c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-check.log",
+      "bytes": 703,
+      "sha256": "f9df0d62161cfb6f7926f956f40d1e7196dd507cc9668ac96c130c46d92d191c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-checks.py",
+      "bytes": 8597,
+      "sha256": "c6d6e60b1180d39389ee2a8c68376fae96d32dba030b0cd28037f6bb587c22b0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/FeatureCurrent.dll",
+      "bytes": 11776,
+      "sha256": "0dfb6d5b8d898224a4350c54fb5dc34be136a6cf296582d9431b2a546fe0a058"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/LegacyParent.dll",
+      "bytes": 20480,
+      "sha256": "47da79c2122b80849030d33da2c8b0f491a905293b0711344cbf4830ef99c8dc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/MigrationCurrent.dll",
+      "bytes": 4608,
+      "sha256": "89a644091c49952b5ddab5d221dda93325841ecffc509c627fa2ae177b510bc0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/MigrationParent.dll",
+      "bytes": 4608,
+      "sha256": "459653fba96541fe19aa7e97c8bf598e6d2a02a2a365e7cb22baaf991951e4ef"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/ObjectFourParent.dll",
+      "bytes": 4608,
+      "sha256": "ad846e668eee0ad4acddbc59b6c4c2f97cad8275cef89fe88aa48cf9bb9f0ae5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/StrongCurrent.dll",
+      "bytes": 4608,
+      "sha256": "e743354e139d984dcff1dc3b128357b98b1289d098222d13206f6482cb7a7e33"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/StrongParent.dll",
+      "bytes": 4608,
+      "sha256": "7c0a34e4a08c7543c6bc5e3d22e787ac4c0ceee07de8dd1e1ad30c656aaa82b0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/api-legacy-binary-current-attempt.json",
+      "bytes": 327,
+      "sha256": "d6b65d027aa50295cc01c7976028b1aac8f399fb7c23ee63b891be1a77ad798a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/api-legacy-binary-current-result.json",
+      "bytes": 28972,
+      "sha256": "1bbae709139cf445bcaa55863a9367912db526446b246f8214c678693e05ef19"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/api-legacy-parent-attempt.json",
+      "bytes": 311,
+      "sha256": "d3b865f856d6cca7da1ab44d964ee3638ee22d6ac597f0f6405a8cd97d76314c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/api-legacy-parent-result.json",
+      "bytes": 27605,
+      "sha256": "ce1274d77500a4b61e15b4e275c26e19a75bf87986d912cf284e4fd08426bd75"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-FeatureCurrent-attempt.json",
+      "bytes": 19242,
+      "sha256": "b268c6f287472c975225ce8cbda65d930e011a3279f0ffa1ee0b546213c0b261"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-FeatureCurrent-result.json",
+      "bytes": 19294,
+      "sha256": "3525a62ce9de20e4ececb41edec638a443aa61dc34fb72448abd58312e127bf2"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-FeatureParent-attempt.json",
+      "bytes": 19243,
+      "sha256": "94f514a91b2258e8cbd5c68d0cd8988b95d1ac6239eedaea771691fd1617c425"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-FeatureParent-result.json",
+      "bytes": 19863,
+      "sha256": "6e4a852ece4c115518a3f0cd2fca12e6c518f60a81da3850794225f781441f32"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-LegacyParent-attempt.json",
+      "bytes": 19240,
+      "sha256": "0b3a6bdd47e5d5247a8104f4f8652f15c89839a3c02a56cc84f0cc4ac30dfb73"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-LegacyParent-result.json",
+      "bytes": 19292,
+      "sha256": "886c252215f7da6b13023b554c73e504360bbb6aa67709df934f5244962f2534"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-MigrationCurrent-attempt.json",
+      "bytes": 19248,
+      "sha256": "36373c3f518d491fc41f34f006a48aae01ec55d15d0f6c9a3468a3d30411ccc5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-MigrationCurrent-result.json",
+      "bytes": 19300,
+      "sha256": "9ced65342eec9f22fcd181b286e4c8fb09988f90275ba1f416b57a52987be72a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-MigrationParent-attempt.json",
+      "bytes": 19249,
+      "sha256": "da93faacc7079fd730d632656cda90d0ec0dc69e66904eb0e27925e5285a7a11"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-MigrationParent-result.json",
+      "bytes": 19301,
+      "sha256": "71f95006149d360b227eab05bb603fa42d25c9fb85741e54e530ec29143ce6c4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-NullFirstCurrent-attempt.json",
+      "bytes": 19248,
+      "sha256": "a98fdfbab8fd27ad052b3ba6aade7471e005738b5c9e01dcafc2fe49fa6d4148"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-NullFirstCurrent-result.json",
+      "bytes": 19685,
+      "sha256": "1f780e98d69019ca9ab87ae298e0f1df515bf1f064f4b85cf0c027b34b4e21f4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-NullFirstParent-attempt.json",
+      "bytes": 19249,
+      "sha256": "cb5e512f962fa1811771b42061044cdb31ea76b30a4f75efd335a5ef36045415"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-NullFirstParent-result.json",
+      "bytes": 19686,
+      "sha256": "23895cf703a0e6ad97228a7619a5a4fa54a2038580dde2d9da697f3db8be70c5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-NullTypeCurrent-attempt.json",
+      "bytes": 19249,
+      "sha256": "fa7db394842171b89b529e8d51d5cc3aa311a959848dcc0241b36dbd9b7c0518"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-NullTypeCurrent-result.json",
+      "bytes": 19610,
+      "sha256": "731a1338044fea9b596bdb6c29139aa2553bdb7b50e3176d962fc1394c5fc0a9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectFourCurrent-attempt.json",
+      "bytes": 19251,
+      "sha256": "efeb05c97af7352d567bfe8b1b4d879e7bd1a4b5bd200043db46b3c4abfb83e5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectFourCurrent-result.json",
+      "bytes": 19746,
+      "sha256": "1fefda2cee1e2b095ee586678d8bc3a5c79e0314ea7df55d6ac00aed649740ed"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectFourParent-attempt.json",
+      "bytes": 19252,
+      "sha256": "86c62b5068740433ca19bf21e0df3271a3de779d8ac7c8ad9cf2793962c7a2b3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectFourParent-result.json",
+      "bytes": 19304,
+      "sha256": "52d534d9dbf696fab7679d48db7913f53f9fa3def63ad517a9f9b284bc364089"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectThreeCurrent-attempt.json",
+      "bytes": 19254,
+      "sha256": "f51881dc3e65407f1f5623b81680c8c9ae7b5235b00b6fdbc2d252efcc9b45d3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectThreeCurrent-result.json",
+      "bytes": 19693,
+      "sha256": "a7a88bb723687a156497e0b28864c57c5e7dd50a93082c8f13cdc8d41491b158"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectThreeParent-attempt.json",
+      "bytes": 19255,
+      "sha256": "e9c309cf3304127b7aee2923862eaf52cc05278204113d333683a950041960c5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-ObjectThreeParent-result.json",
+      "bytes": 19694,
+      "sha256": "8c6da263a09d2e645afba3bfad571f198f9935c1713e358283af09c52d5e2cda"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-StrongCurrent-attempt.json",
+      "bytes": 19239,
+      "sha256": "5d2a4bf4a365e31340b60a4c607e988dab57e6db00cad314d5b2949392fd5502"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-StrongCurrent-result.json",
+      "bytes": 19291,
+      "sha256": "a2cf4ece924103b804ca44f0c737e2ce44ba5fcb2de01e5baa7f745310774a24"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-StrongParent-attempt.json",
+      "bytes": 19240,
+      "sha256": "ebabef408b0a648678e762ded3a3a6430c36977fc9a35a398f7e9d0ac0190540"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/compile-StrongParent-result.json",
+      "bytes": 19292,
+      "sha256": "46825db98abf81eb5f0934ae7b2a9f1a8c6dcbda504d6c2eae9e3fd7b7dd3468"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/feature-current/FeatureCurrent.dll",
+      "bytes": 11776,
+      "sha256": "0dfb6d5b8d898224a4350c54fb5dc34be136a6cf296582d9431b2a546fe0a058"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/feature-current/FeatureCurrent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/feature-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/legacy-binary-current/LegacyParent.dll",
+      "bytes": 20480,
+      "sha256": "47da79c2122b80849030d33da2c8b0f491a905293b0711344cbf4830ef99c8dc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/legacy-binary-current/LegacyParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/legacy-binary-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/legacy-parent/LegacyParent.dll",
+      "bytes": 20480,
+      "sha256": "47da79c2122b80849030d33da2c8b0f491a905293b0711344cbf4830ef99c8dc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/legacy-parent/LegacyParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/legacy-parent/System.Text.Xml.dll",
+      "bytes": 57344,
+      "sha256": "90411a13a7cc4261af6a8ca5c64ee541ab221a29f1c4d2f90701f63a7082b02f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-binary-current/MigrationParent.dll",
+      "bytes": 4608,
+      "sha256": "459653fba96541fe19aa7e97c8bf598e6d2a02a2a365e7cb22baaf991951e4ef"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-binary-current/MigrationParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-binary-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-parent/MigrationParent.dll",
+      "bytes": 4608,
+      "sha256": "459653fba96541fe19aa7e97c8bf598e6d2a02a2a365e7cb22baaf991951e4ef"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-parent/MigrationParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-parent/System.Text.Xml.dll",
+      "bytes": 57344,
+      "sha256": "90411a13a7cc4261af6a8ca5c64ee541ab221a29f1c4d2f90701f63a7082b02f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-source-current/MigrationCurrent.dll",
+      "bytes": 4608,
+      "sha256": "89a644091c49952b5ddab5d221dda93325841ecffc509c627fa2ae177b510bc0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-source-current/MigrationCurrent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/migration-source-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/objectfour-binary-current/ObjectFourParent.dll",
+      "bytes": 4608,
+      "sha256": "ad846e668eee0ad4acddbc59b6c4c2f97cad8275cef89fe88aa48cf9bb9f0ae5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/objectfour-binary-current/ObjectFourParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/objectfour-binary-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/objectfour-parent/ObjectFourParent.dll",
+      "bytes": 4608,
+      "sha256": "ad846e668eee0ad4acddbc59b6c4c2f97cad8275cef89fe88aa48cf9bb9f0ae5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/objectfour-parent/ObjectFourParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/objectfour-parent/System.Text.Xml.dll",
+      "bytes": 57344,
+      "sha256": "90411a13a7cc4261af6a8ca5c64ee541ab221a29f1c4d2f90701f63a7082b02f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/result.json",
+      "bytes": 422199,
+      "sha256": "b1a1ddbeb5150b0063645fc0f5ac6be72704da7f1582bc7189e4de0a49dff755"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-feature-current-attempt.json",
+      "bytes": 304,
+      "sha256": "31c5f7bb657ae9e0812c4669adf07cab265e0cee75cdd472107f09b3021a65eb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-feature-current-result.json",
+      "bytes": 380,
+      "sha256": "c8ef8a35f7d170acc91103b4104757ab2623175ff52a186e49ecad4fccfdf942"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-legacy-binary-current-attempt.json",
+      "bytes": 314,
+      "sha256": "9d4a0d59a96db607cd73de5ca6a8316a20d0548dbbcaef344b67c63c700e324b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-legacy-binary-current-result.json",
+      "bytes": 386,
+      "sha256": "f6aebae8771e2dd081f48cc9817736c3711021b937a9c0a839d624803ea4a458"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-legacy-parent-attempt.json",
+      "bytes": 298,
+      "sha256": "3e38dde596b7e5d05bb6abe1ba0bc57a1ea0ce21b5e3ccb0fedb52e52520b973"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-legacy-parent-result.json",
+      "bytes": 370,
+      "sha256": "14935f4fa536c669f34f8dfde4d129ff546d0a433b3cb571396585c3c3009b89"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-migration-binary-current-attempt.json",
+      "bytes": 323,
+      "sha256": "bbd6457dfb08f28539c9d44ef378cc2c02570e2497e87da40d29f4b993f827a4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-migration-binary-current-result.json",
+      "bytes": 405,
+      "sha256": "ee4b2bb7e8c47893ca45bd947688a39121a788c0e14f2686ad8dfa9dafbd5acb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-migration-parent-attempt.json",
+      "bytes": 307,
+      "sha256": "a2a29be1d8a3f32e07891ac135f7600961d0a9c77227e30ec4830c0357b5e1b4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-migration-parent-result.json",
+      "bytes": 389,
+      "sha256": "671322bdbea56959737cd3da72b7cc8c792999f936e818ad3310bd7dcaffc63b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-migration-source-current-attempt.json",
+      "bytes": 324,
+      "sha256": "5961b893552dc9ef5c2b89bf3978a755e6602a7c7f57020cdc509872a1c6c5fb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-migration-source-current-result.json",
+      "bytes": 406,
+      "sha256": "0c507d9cf9fb894bb53be0a6d5b62b4b883e2a3e589e66489c3e9fb7b18f2d83"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-objectfour-binary-current-attempt.json",
+      "bytes": 326,
+      "sha256": "50992205cf72fd8357fd63a898739cda953ea1cb45f077daf0f0df9fe61eb463"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-objectfour-binary-current-result.json",
+      "bytes": 405,
+      "sha256": "33042682e87764f4d33a5230b32ed500842699f1abd299914a410e452d987707"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-objectfour-parent-attempt.json",
+      "bytes": 310,
+      "sha256": "727bd351cd943684801786e6fbba362a3578ebf62ed29aeb4c964689aa6b0062"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-objectfour-parent-result.json",
+      "bytes": 389,
+      "sha256": "34613bd5ac022d5e0943a7fbc39c65834c735b645ee27f22af2dc9d3af08de77"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-strong-binary-current-attempt.json",
+      "bytes": 314,
+      "sha256": "4c701c02d7f0598c9c5e2a5e3b42bd5bc4fbde28059bd212594ce705f51ec6c0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-strong-binary-current-result.json",
+      "bytes": 393,
+      "sha256": "d788d9ba3a0c009de139dbfd0cd3e79153d93693e4b6474cb074b2cbf80fe16b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-strong-parent-attempt.json",
+      "bytes": 298,
+      "sha256": "c1a0e5f652857549b08248b0cf4e6e472d13514432e8f579d484e1230b89789f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-strong-parent-result.json",
+      "bytes": 377,
+      "sha256": "f506950b542413c76bf874628249793c553c5e5774698a964db8419b4c592f4c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-strong-source-current-attempt.json",
+      "bytes": 315,
+      "sha256": "bd217be18725bdc29694f9dbbbe8f921af3e3201d417b5e72578a40049d7198e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/run-strong-source-current-result.json",
+      "bytes": 394,
+      "sha256": "11794681c0588cae4523a4cf40e22452e00eafaf2134248e2ee30f36f2854899"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-binary-current/StrongParent.dll",
+      "bytes": 4608,
+      "sha256": "7c0a34e4a08c7543c6bc5e3d22e787ac4c0ceee07de8dd1e1ad30c656aaa82b0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-binary-current/StrongParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-binary-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-parent/StrongParent.dll",
+      "bytes": 4608,
+      "sha256": "7c0a34e4a08c7543c6bc5e3d22e787ac4c0ceee07de8dd1e1ad30c656aaa82b0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-parent/StrongParent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-parent/System.Text.Xml.dll",
+      "bytes": 57344,
+      "sha256": "90411a13a7cc4261af6a8ca5c64ee541ab221a29f1c4d2f90701f63a7082b02f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-source-current/StrongCurrent.dll",
+      "bytes": 4608,
+      "sha256": "e743354e139d984dcff1dc3b128357b98b1289d098222d13206f6482cb7a7e33"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-source-current/StrongCurrent.runtimeconfig.json",
+      "bytes": 171,
+      "sha256": "e609374687d11b9432b28eaf184030ec39f6a86c738ba067756d391782aedbbd"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-corrected/strong-source-current/System.Text.Xml.dll",
+      "bytes": 57856,
+      "sha256": "684d54804e239709b814152026e788b281ba161493f092433531393d7766f169"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/FeatureCurrent.dll",
+      "bytes": 11776,
+      "sha256": "2682a25b806cb57e632710816717b1358355f82e42688d0cf870a5f3e5a9138e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/LegacyParent.dll",
+      "bytes": 20480,
+      "sha256": "6ff645b25ac7c1ac012b8ce110d10d92df3518991526c711463dfb1e860a5aab"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/ObjectFourParent.dll",
+      "bytes": 4608,
+      "sha256": "4c525611a54eb5b0851e3282ab136c2db7bf092d7e35f2d74972167373b669ac"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/StrongCurrent.dll",
+      "bytes": 4608,
+      "sha256": "ffabefc148407fc9fa2b4e083f1a67ac1c6d2ecb30669c1bc91ef185b916cc5f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/StrongParent.dll",
+      "bytes": 4608,
+      "sha256": "d388d8c561ff9d797b96e4aa41ba85dfaae1d29a24110bb2cbd24e901fa91948"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-FeatureCurrent-attempt.json",
+      "bytes": 19238,
+      "sha256": "d1c5c3775646efb3380e98b2cd1d62f4dafde4ccddd406e4f7a187dfa7f0e3c9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-FeatureCurrent-result.json",
+      "bytes": 19290,
+      "sha256": "c68eb7831d6a9a43f58785f929476284d777c0b797e32649e74c372ccb1a746b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-FeatureParent-attempt.json",
+      "bytes": 19239,
+      "sha256": "291592f85f7d1046124187b4b7c5361b6b7e124db6015f676a22c34e411b27c5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-FeatureParent-result.json",
+      "bytes": 19859,
+      "sha256": "c81fedbae399383a357ce9bc765c4af190250cc597510f49809e32898c250192"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-LegacyParent-attempt.json",
+      "bytes": 19236,
+      "sha256": "f8ca52603e5150f202641413fbc5626368ba47b572ee3a5d96b45a38871769c6"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-LegacyParent-result.json",
+      "bytes": 19288,
+      "sha256": "4556f6057e0c79262dd5fecef09643614889dbec4a22a50d1a5afcbb811733eb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-ObjectFourCurrent-attempt.json",
+      "bytes": 19247,
+      "sha256": "a1d6a523e9e9ee8ea1666a2e09aa41c738533f0e4a9c71cd3217c813f57020ae"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-ObjectFourCurrent-result.json",
+      "bytes": 19742,
+      "sha256": "b3e767f633545d74bbc89d3c31366f684a856e8a15b864e78bf08de517f10448"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-ObjectFourParent-attempt.json",
+      "bytes": 19248,
+      "sha256": "7b5ab1c13fdbb54ce26c53eb55010e141e0ed288055e1124368a5b7d9fe5ee94"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-ObjectFourParent-result.json",
+      "bytes": 19300,
+      "sha256": "8016b8c256cf981772e8c22bd13384b43c566de5bf22eebda6105334898ba92f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-ObjectThreeParent-attempt.json",
+      "bytes": 19251,
+      "sha256": "5d0f3c4731242f7bffcacd545fe58b872c2b9f3508cb27ca1e8db85bc716a1d6"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-ObjectThreeParent-result.json",
+      "bytes": 19690,
+      "sha256": "4dcd7f2621eb4fcdf5ab6796d9563a5393880f9ab5529eb6cd1ae5b41357c3b6"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-StrongCurrent-attempt.json",
+      "bytes": 19235,
+      "sha256": "2709a2aec1b8215aa8ad852da251cc497568313ba3fa817ff2116a8d79acb86e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-StrongCurrent-result.json",
+      "bytes": 19287,
+      "sha256": "a2f92df8e1064d4968de43ee3f9a25c51fef80d0e437738bf1b1109786f2c108"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-StrongParent-attempt.json",
+      "bytes": 19236,
+      "sha256": "4a12f1d44d53fa8a787b3ef25ccd544fe07171c291ac88248feeb36c4b8bda4f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-final/compile-StrongParent-result.json",
+      "bytes": 19288,
+      "sha256": "065a1b78f781f1bbe43059b935544ed7cc45742318162a3c04876d5433fcfa53"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-fix-review.json",
+      "bytes": 2628,
+      "sha256": "9bc2cd8782658f12c3f1fd481f94d0098a90bcd6cb765642ec4fa7061832e542"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-output.json",
+      "bytes": 32809,
+      "sha256": "60db08628b692396fb35f083237c47ba02196cf2f67e46318e7d5b5010c1cd9a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/compiler-output.zip",
+      "bytes": 411870,
+      "sha256": "d31db694a11a4345b607e8fed058ceb7f41157cf0edf6d225333be682b70eb76"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/consumer.cs",
+      "bytes": 11742,
+      "sha256": "a79b5bf2e7e1d8907fb5fe722cafb72f2f1239061609d120ede691f3dd72d75d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/coordinator-map-read-stop.json",
+      "bytes": 408,
+      "sha256": "d54b3f7698713354c5260511a9dcc503f01a3ef74cc3e5c977ca741cca14584a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/corrected-gate-inputs.json",
+      "bytes": 4124,
+      "sha256": "549f25b1be9dbc45844635378119839018acb78d1ecf44946f0b86c39ce0e43d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/corrected-gate-inputs.zip",
+      "bytes": 46409,
+      "sha256": "c9bf5d13979eb69c1e2d2baa5e70837196ddaf1101c3bb62db93063d28ac65dc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/design-admission.json",
+      "bytes": 253,
+      "sha256": "7214c626ff8d5cbf93fdc516d81b907b64a096a8640430f56583ac53737ed517"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/design-review-transcript.txt",
+      "bytes": 43815,
+      "sha256": "c2718875251c7206f70af8d84de8c23bf38965324e7a3c157468f19f8acbfb2e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/diagnostic-counts.json",
+      "bytes": 258,
+      "sha256": "fc70eb96fec556f5d5327c436d9e5f0f3f636de5d206cd62987f24c8e0c45c4a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/dotnet-info-attempt.json",
+      "bytes": 887,
+      "sha256": "c729155075ac30c5de2fa85ef84ed3defcd44e2f4a243b67c3a1794f62694f8c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/dotnet-info-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/dotnet-info.log",
+      "bytes": 2349,
+      "sha256": "5f549ad61fd53aae604c394a88f6392ffc0171942cf275ddd9519ca9c5cf7c1b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/failed-compiler-epoch.json",
+      "bytes": 4821,
+      "sha256": "739df3a711a4539cd50e34e957b0bf5a8a95104b31b66af5c4cfece70ecf76b5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/failed-compiler-epoch.zip",
+      "bytes": 96697,
+      "sha256": "ff7b1b9ecf2ad936125427289bf385fac43d889a38c2e08f70ff92a587853131"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/final-diagnostics.json",
+      "bytes": 21240,
+      "sha256": "e7de9b31c3061185b05f73bfc85020f5995eafd44f5fe0a01543624777bfdf38"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/fixture-preservation.json",
+      "bytes": 255,
+      "sha256": "977492dfce98eb122fe89d97f731b4f7afec93c39c12538a353303fd5c8d931a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/fixture-review-attempt1.json",
+      "bytes": 1084,
+      "sha256": "acbf2c0a040b61c75eea6d02a2b41d8658210bc88c047b5bbdd0d283dcc80bce"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/fixture-review.json",
+      "bytes": 1981,
+      "sha256": "04cdea2d2e561fc7a4ddbd16d9fbc417c1c89a4cf25469f67eab6f66ce91f5fb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/focused-attempt.json",
+      "bytes": 2926,
+      "sha256": "7fc668775048d1ffe1847d9e13f72e58eb7d943525c7d027aa02bc7fdf60db57"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/focused-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/focused.log",
+      "bytes": 1449,
+      "sha256": "9437a79b0372dad2b49cd31d9cd6f0534d51925fd7bcf683eb6da414b23bc4f3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-debug-attempt.json",
+      "bytes": 1123,
+      "sha256": "00a370a08713f5b195de8a631f435286640a09844c037a654f4642498c02942b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-debug-corpus.json",
+      "bytes": 437,
+      "sha256": "60156931a0bf0a2fc8036093d6187ae3a0e1cd610554c7c1872a31b3347044e4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-debug-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-debug.log",
+      "bytes": 1438,
+      "sha256": "cbb046908b7451e72d10414a2aa132f64b19bd62f05f3ce7eaca360cae9f74bb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-release-attempt.json",
+      "bytes": 1127,
+      "sha256": "2371245d7d5933ff44a70e12c435644d20dda36b9812decd81942f1d8cfb426f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-release-corpus.json",
+      "bytes": 437,
+      "sha256": "371664c4a04439521bc90c07ed120f6ac7d2acb34dbb2bc66d808f58e5050b58"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-release-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/full-release.log",
+      "bytes": 1454,
+      "sha256": "2607936a1251862496735498cac5de656bd69146eccc84e8a7f641b8863eb7bb"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/gate-inputs.json",
+      "bytes": 3736,
+      "sha256": "c0d2c91a25d3d67227b9edb6230010079dd4de66632d760a5a0b7f82716232c5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/gate-inputs.zip",
+      "bytes": 44888,
+      "sha256": "c125260cb464461723592981dc2bf668714ecbd98d6644999584bae69e641b7b"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/ide-diagnostics.json",
+      "bytes": 20347,
+      "sha256": "046e6e115fd04d7b858fb5cec1c6a2704080ef96acd214a6aaa4bd2df7fd0b7a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/invalid.cs",
+      "bytes": 286,
+      "sha256": "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/issue1-body.md",
+      "bytes": 3228,
+      "sha256": "1baa9dd73f57e830b5c79eaa365348fa19e76505dc2b03cb4357c193227a8cb0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/issue3-body.md",
+      "bytes": 13732,
+      "sha256": "370702ba266c337f3d3cde8dcca921df101721c28d0d4f8a8f8cef533c4b6a57"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/issue6-body.md",
+      "bytes": 12997,
+      "sha256": "a3002c9af49fee3664fe4d4a7047e4ffeab6f6a5b1f075ef4b5a804e21585192"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/issues-before.json",
+      "bytes": 2738546,
+      "sha256": "e112f6f088c778af2718e86763a84f56b24742d8dc6f43453ee01bc04507acaf"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/issues-late.json",
+      "bytes": 2738546,
+      "sha256": "e112f6f088c778af2718e86763a84f56b24742d8dc6f43453ee01bc04507acaf"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/mock-directories.json",
+      "bytes": 1328,
+      "sha256": "4f4f6f5dd675b216e5838e80b340e9e403aad7fe0ced05df05040dfa91f4ddb2"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/mock-failures.json",
+      "bytes": 93317,
+      "sha256": "54ec3846b799a1a2075d131d33e1dff025276d3c99f1ab186a3171214b41896c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/mock-failures.zip",
+      "bytes": 155558,
+      "sha256": "0762c80c4ab27c1ecce911757b498c8aa70d91e6723c7d295589cea2afd189c3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-append.cs",
+      "bytes": 744,
+      "sha256": "cd0ea2a690a0d2c471be0d2b84c25ea941d216905e808edde2d0951af3b74423"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-consumers-output.json",
+      "bytes": 79868,
+      "sha256": "81bd937b1e13f4dc2ea0cbd7d27edcdbb969d68d4a54bab8dba6e7c146c9eb45"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-consumers-output.zip",
+      "bytes": 929547,
+      "sha256": "19af14c373cafd15ae4911b9108f1db96ce53c68bae771e2185bf05d62cd2087"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-dd-attempt.json",
+      "bytes": 1124,
+      "sha256": "701d10facbd7fdab1a65e4ab6fa1c10186e2857f705b3b46545709c4faf1215f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-dd-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-dd.log",
+      "bytes": 229,
+      "sha256": "8f8b0dc2a50d9d38017f000e7a43c214a0eb73358d39fc501826b99ace178a7d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-dr-attempt.json",
+      "bytes": 1079,
+      "sha256": "ee8ee463e2f4373d2161baa80445789761d2ea25ce957f42e4b5d520c2359861"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-dr-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-dr.log",
+      "bytes": 229,
+      "sha256": "54cfde7d8126e93735d3be27168c3c796adfe5b2e9fbf71cbbec47bd33b91a52"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-rd-attempt.json",
+      "bytes": 1088,
+      "sha256": "35fdd7b699055b7d18d2fb86f8fbeb71f68cad2ff6f04126c7db75f98419b408"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-rd-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-rd.log",
+      "bytes": 229,
+      "sha256": "0eec15448125bb1dbe82d8dd87aa092aab10254e192179360af14d0a8db7cd5a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-rr-attempt.json",
+      "bytes": 1043,
+      "sha256": "0778691986d08e9cdf1da94960749639e405c947b3ece9e918af3819cf8efc0d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-rr-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/package-rr.log",
+      "bytes": 229,
+      "sha256": "d0a4f1ef950686857747d47b3d8d6c85f60a06afdc880508ec9216b48cee26b3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/commands.json",
+      "bytes": 4489,
+      "sha256": "4bdf4803a5b2345660e78e3ba38f602565be3d848ac5dd428187a61ff64572ea"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/consumer-build.log",
+      "bytes": 165,
+      "sha256": "04b40ea805634062871faadeac2068fd9ab2aacf53923660cc73cc81b9e1ee39"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/consumer-restore.log",
+      "bytes": 121,
+      "sha256": "c997a2af776d1be11636b5822905191a6bfcd1a799e42822b0af62a3481e60cc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/consumer-run.log",
+      "bytes": 199,
+      "sha256": "619bbf0a99d218c828eb1b7dcc7d494952d4bde768a25430ae59066b979eef52"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/feed/System.Text.Xml.0.0.0-local.nupkg",
+      "bytes": 33100,
+      "sha256": "e54d21c34f69442e071ff88c74923f018d8a63551d1633394f79fffc62a8f120"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+      "bytes": 27168,
+      "sha256": "6f96550f21fca3cd4ef813dcde0da9e0bbf0fd5f8150999f9a172ec11cae95b5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/invalid-setting-build.log",
+      "bytes": 1002,
+      "sha256": "de97bd325630d9dea85392dd73cc63f83b2565af1ad5d2930c01c8c32db6189d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/invalid-setting-restore.log",
+      "bytes": 127,
+      "sha256": "8eebd74d731191e473ec59b7603f61053bc854b2084e1379705295234c673962"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/missing-analyzer-build.log",
+      "bytes": 592,
+      "sha256": "a45b49bc286c0f5c92fd28fd13079125d3b3cef79f37dd95fc51367c06ef07d6"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/missing-analyzer-restore.log",
+      "bytes": 128,
+      "sha256": "024123628f0db45d64fdf3b7e25839f20cf3631040510dcc22cf3254d60c1a8c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/pack-System.Text.Xml.SourceGeneration.log",
+      "bytes": 210,
+      "sha256": "30494d06bf49ed65a1134a578701e00526965f6e5dcf0a570a13a022a6633b5d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/pack-System.Text.Xml.log",
+      "bytes": 193,
+      "sha256": "eac0dbdc900d21e944889e3d24a5636d38c2455eaa69c3b78f275be74b9289b4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/result.json",
+      "bytes": 6889,
+      "sha256": "3cc35eb81bfa3cd9daa6277d10c5be8d1231cf125307921b3d50772912cd85ea"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dd/work-directory.txt",
+      "bytes": 35,
+      "sha256": "203f56583e83411d54ba368719366f9f073920cc5e0b4e25ef5e680d66b1a91e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/commands.json",
+      "bytes": 4497,
+      "sha256": "1b2d7d5df440532fae3c3af7fe47f2140db2b5ccd642d418b1765dea103bdde8"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/consumer-build.log",
+      "bytes": 167,
+      "sha256": "1a843e27b3fc4f5ffa3e0ac732b5364d05f7416dbdb0e2ad2cbb1deff85e117d"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/consumer-restore.log",
+      "bytes": 121,
+      "sha256": "1b2aff8abc3e0a8cacd2ee76ac2e3f41b8720750c1ca0f636585b6d4a0679f45"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/consumer-run.log",
+      "bytes": 199,
+      "sha256": "619bbf0a99d218c828eb1b7dcc7d494952d4bde768a25430ae59066b979eef52"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/feed/System.Text.Xml.0.0.0-local.nupkg",
+      "bytes": 33101,
+      "sha256": "b434f95eb9c2827c70d4566dc47f7b2f140e02173ce1a0afa559c06467d8cdc4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+      "bytes": 27169,
+      "sha256": "135eb42643eddbf291e0967db2d7c93db5eb0539f5d6e57e7b7d307126178f3e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/invalid-setting-build.log",
+      "bytes": 1002,
+      "sha256": "d5a9bc2d5bd2028a5ad930f65efe5b99b52ea8005c8f0743f5d4c84722954f67"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/invalid-setting-restore.log",
+      "bytes": 127,
+      "sha256": "d2f1ad9c38f9ea1e0f2cc2480e92ebfab6c90d5fe3b4898023d3920c981b703f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/missing-analyzer-build.log",
+      "bytes": 592,
+      "sha256": "6fcd6154822a6103d5107bbda7b0db72e46ee3da36d5fb7b79a1c32fba72b6e4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/missing-analyzer-restore.log",
+      "bytes": 128,
+      "sha256": "b0a3679678735bfefb3e6ef75c654adaa9a0a47779f6c245f4d6e8caf279c5e0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/pack-System.Text.Xml.SourceGeneration.log",
+      "bytes": 210,
+      "sha256": "25742fe0199c672cd4f95fc9dfa03e3e0f69c263a93a10537a5b2eaf11c4cf02"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/pack-System.Text.Xml.log",
+      "bytes": 193,
+      "sha256": "6a48d947eddd6c2c00fb13615569c2f2a3923877ecce9dba5d9a74fe44dac979"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/result.json",
+      "bytes": 6899,
+      "sha256": "41e5817dc496258005f053ea2c42224dbcabdf26fd63fbe053d779bf0a233fdc"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-dr/work-directory.txt",
+      "bytes": 35,
+      "sha256": "63597cfeb3091e4dc61f01fe56319461bf0329afb6675bd02a7c04588222135c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/commands.json",
+      "bytes": 4493,
+      "sha256": "03b36f13ef5f5edf35e90db7bc9a44f7466b7369149105f0cd859f70c5a51d78"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/consumer-build.log",
+      "bytes": 165,
+      "sha256": "7a394ee9bdc43d7018ffe13cdd336ce840770952a228b58b86fcf97222a810b9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/consumer-restore.log",
+      "bytes": 121,
+      "sha256": "00179d50706e385eb44ee2b50fb36246895a617154695deb3a2b4abbb351d73f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/consumer-run.log",
+      "bytes": 199,
+      "sha256": "619bbf0a99d218c828eb1b7dcc7d494952d4bde768a25430ae59066b979eef52"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/feed/System.Text.Xml.0.0.0-local.nupkg",
+      "bytes": 31731,
+      "sha256": "7dee50a4c84cbd1ffa0bf768b126195280868c671a2e30bd30dbe18dc9da9fc7"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+      "bytes": 26106,
+      "sha256": "eeddd0d088dd96e7b9e7c885ba8dc91a2d81609925e1616b3e70446e578108c4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/invalid-setting-build.log",
+      "bytes": 1002,
+      "sha256": "36897d15ecd19d11ba257c4f8292cb84df6f3044de3e25bd5549f969829f0a74"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/invalid-setting-restore.log",
+      "bytes": 127,
+      "sha256": "9236402dbd7f5b0966efca585865338e15cf1f4d298f12392b225df6e5da5f80"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/missing-analyzer-build.log",
+      "bytes": 592,
+      "sha256": "539d0b92ef82398d4ee84b0dc8be6ce7648e3448d6b02f1a0f3f8bb3003abc00"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/missing-analyzer-restore.log",
+      "bytes": 128,
+      "sha256": "2f444f6c013f8c4b0d3990fdfaafb024e69d031920c2b55afe84ce1347e2391a"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/pack-System.Text.Xml.SourceGeneration.log",
+      "bytes": 210,
+      "sha256": "a5962bd6b7f46a053ba8b190d1039b22b5274b5941adc65542be34ce33f4934c"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/pack-System.Text.Xml.log",
+      "bytes": 193,
+      "sha256": "9f76da003a4fceb22b11662968e8eb81911d4beb11177b1faa33b193074448f8"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/result.json",
+      "bytes": 6895,
+      "sha256": "544a03e057727fa8b16db934e970f57343708a0c2a203536cc9c4440bb8d2c1e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rd/work-directory.txt",
+      "bytes": 35,
+      "sha256": "69b206d9d355bc4decac183cc3758571a314459c36c4fb045564c9a90dce9a64"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/commands.json",
+      "bytes": 4501,
+      "sha256": "c3cec176d170192e8000008eb3ba8c1d1bf95435672d25b263b749099e3204fa"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/consumer-build.log",
+      "bytes": 167,
+      "sha256": "4db492f68f0507b755eb57cf65a6720c69a5bfb6e7d7fd6ed0168d7c10d419cf"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/consumer-restore.log",
+      "bytes": 121,
+      "sha256": "4d51aa317fdc5be172c99dea8b797752b539864e25d0734519324e4f7a0ca0e4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/consumer-run.log",
+      "bytes": 199,
+      "sha256": "619bbf0a99d218c828eb1b7dcc7d494952d4bde768a25430ae59066b979eef52"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/feed/System.Text.Xml.0.0.0-local.nupkg",
+      "bytes": 31732,
+      "sha256": "bfb9c2ccfdffd51a0372e28fa84b7bf64553a9e1707281f36850866249edd6f0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/feed/System.Text.Xml.SourceGeneration.0.0.0-local.nupkg",
+      "bytes": 26105,
+      "sha256": "31f0c8ab62f866581aa6c027ecb07a77d51a71b79101fa11c3721fb561b63d54"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/invalid-setting-build.log",
+      "bytes": 1002,
+      "sha256": "104c28c46e5f9c5107fbc79ba9a0f48c1a2f758e6015ecc1d206dc4dccb083c3"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/invalid-setting-restore.log",
+      "bytes": 127,
+      "sha256": "c8a248bee569a124d0c97e1389daeb2fb7ed3c5d83376ba08cbc46331203d62e"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/missing-analyzer-build.log",
+      "bytes": 592,
+      "sha256": "33d7f25a2e9dc0321805d0c3aaef2f428b40f34b5336dc54b77c27232dc3e0c9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/missing-analyzer-restore.log",
+      "bytes": 128,
+      "sha256": "22e6d73a9ec7a9384ec87a3975b808610c0a3d9ebec463be9db745c848b8b9b1"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/pack-System.Text.Xml.SourceGeneration.log",
+      "bytes": 210,
+      "sha256": "7bcf83aaed1bbf70731c54ad520de276b197f20796eb57b401616863a50f1644"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/pack-System.Text.Xml.log",
+      "bytes": 193,
+      "sha256": "49e54da0038e629872c74e8e6c7d9fcd72335ca164b142e2a03c9386da361a69"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/result.json",
+      "bytes": 6905,
+      "sha256": "9a99a921538054b863ace23b3662fda45d91839e41c59267becaca23ab340721"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/packages-rr/work-directory.txt",
+      "bytes": 35,
+      "sha256": "8d8ede6602d0a97fa79a557fe1c25377c6aee24bfca1488fd03a7ed221ce685f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/parent-binary-comparison.json",
+      "bytes": 67,
+      "sha256": "2652a17e1db50e376b78449472777dc6a50c40a5cf0157e9cfb88ee744e1b1f5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/parent-core.dll",
+      "bytes": 57344,
+      "sha256": "90411a13a7cc4261af6a8ca5c64ee541ab221a29f1c4d2f90701f63a7082b02f"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/post-compiler-fix-diagnostics.json",
+      "bytes": 21145,
+      "sha256": "ced3bc601af0a97c8c1c4aa2d0a7c79a9315781cc366853026341bead3af9dc0"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/production-review.json",
+      "bytes": 649,
+      "sha256": "1feebe235a1c666f81fc9b7a787184ec11bba3688e6718f87d82c8a8f5dd7fd5"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/python-tests-attempt.json",
+      "bytes": 990,
+      "sha256": "17c6425c47606fc1053a786b8d6411f598227d5be443901d063f7e6c46ea8270"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/python-tests-exit.json",
+      "bytes": 629,
+      "sha256": "55fc5dc207156392f9996e5ed8e955b94ef619f0f61d406998ac7a801bec54e9"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/python-tests.log",
+      "bytes": 105,
+      "sha256": "0aa0b6c928b3ab69f284f984466d979b4b14f170ea185d39a4ae812d6df1eaf6"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/resume-gates.py",
+      "bytes": 3198,
+      "sha256": "76f6dfe06f3aeed2bac3bcaf08dd70cd1a576bcf1feaf70fb478204dd6964573"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/run-gates.py",
+      "bytes": 5362,
+      "sha256": "dc04de275201add3316c523db250410aa8556f529fc899703fc5debf505454d8"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/serializer-map-6597113574.md",
+      "bytes": 34634,
+      "sha256": "f00b72fed9e787daecd7a4d2b764388a27ee9d35dffcd5ad47eb3cb651da01c4"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/tool-investigation.json",
+      "bytes": 684,
+      "sha256": "d2c359a5be2df54e093d93cc2bb93937ff4c53a781b77ca64c4b0829652257e2"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/unexecuted-worker-fixture.zip",
+      "bytes": 3535,
+      "sha256": "31dfe029c0e6a21aaa46b5f555ce763040d04cf8a31d0b2a76b37ea560909928"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/worker-fixture-capture.json",
+      "bytes": 192,
+      "sha256": "4e5c23b125f63c544e28042b62ff0a8c6ab7ee82cf2722ee137d5bb4964c0273"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/worker-fixture-findings.json",
+      "bytes": 640,
+      "sha256": "d86c4cfd22e9dfe0369b1cf8f81414acf9cda3431e275249a2835853ab9ef858"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/worker-result.json",
+      "bytes": 714,
+      "sha256": "ef6c1aad7ac61dfb36ce9b5b48506c1f63780392ba810c3de774c0a937f8f893"
+    },
+    {
+      "path": "artifacts/runtime-type-stream-20261104T072418Z/write-root-usages-before.json",
+      "bytes": 1123,
+      "sha256": "6ec5ab20fe1bfcd5711b1b71610ea9288bf127bc6133fa10f2ec2903ab6d1f7a"
+    }
+  ],
+  "registry_scope": "AS-OF integrated review: excludes this summary, reviewed-summary copy, later guard/review/commit/publication records",
+  "authorization": "Standing local progress commit plus new exact reviewed append-only issue6/3 comments; no push/bodyedit/closure/dispatch/upload/packagepublication/deploy/spending"
+}

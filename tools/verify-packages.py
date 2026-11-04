@@ -143,6 +143,15 @@ public static class Program
               "runtime Type bytes reflection");
         Trace("serializing:11:17", "serialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_BYTES_OK");
+        using var runtimeStream = new MemoryStream();
+        Serializer.Serialize(runtimeStream, (object)value, typeof(Record), context.Options);
+        Check(runtimeStream.CanWrite && runtimeStream.ToArray().SequenceEqual(bytes), "runtime Type stream actual context options");
+        Trace("serializing:11:17", "serialized:11:17");
+        using var reflectionStream = new MemoryStream();
+        Serializer.Serialize(reflectionStream, (object)value, typeof(Record), new XmlSerializerOptions());
+        Check(reflectionStream.CanWrite && reflectionStream.ToArray().SequenceEqual(bytes), "runtime Type stream reflection");
+        Trace("serializing:11:17", "serialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_STREAM_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)
