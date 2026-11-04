@@ -344,6 +344,19 @@ public static class XmlSerializer
         Serialize(utf8Xml, value, context.Options);
     }
 
+    /// <summary>Writes UTF-8 without a BOM using the declared type and the context's actual options; leaves the stream open.</summary>
+    /// <remarks>Failure may initialize the context, leave partial output or retain model effects; no rollback or output bound is implied.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(Stream utf8Xml, object? value, Type inputType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(inputType);
+        Serialize(utf8Xml, value, inputType, context.Options);
+    }
+
     public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
 
     public static object? Deserialize(string xml, Type returnType, XmlSerializerContext context)

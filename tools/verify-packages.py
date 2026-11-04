@@ -176,6 +176,11 @@ public static class Program
               "runtime Type context bytes");
         Trace("serializing:11:17", "serialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_BYTES_OK");
+        using var runtimeContextStream = new MemoryStream();
+        Serializer.Serialize(runtimeContextStream, (object)value, typeof(Record), context);
+        Check(runtimeContextStream.CanWrite && runtimeContextStream.ToArray().SequenceEqual(bytes), "runtime Type context stream");
+        Trace("serializing:11:17", "serialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_STREAM_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)
