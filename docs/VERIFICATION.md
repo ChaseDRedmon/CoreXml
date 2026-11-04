@@ -3,6 +3,61 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 63: Release and Debug package inputs (#3)
+
+- Parent `f889ea5719f882b6f1ff3aec447f268adaef2436` was clean, four local commits ahead of observed
+  remote `ead46cf778ff40c89398f221cc65dba063aaff62`. Existing #3 configuration/output-layout acceptance
+  was Release-only. Fresh independent design/security admission clears two package-input configurations
+  on the same pinned host/profile, not a broad compiler/IDE/TFM matrix.
+- Helper uses native argparse `--configuration`, choices Release/Debug, default Release, parsed before
+  evidence creation. It selects only pack `-c` and the matching existing built-DLL comparison path;
+  results explicitly record package configuration and consumer configuration=Release. Pack retains
+  no-build/no-restore; no copying, rebuilding or opposite-configuration fallback. All consumer builds,
+  analyzer-leak checks and runtime paths remain **Release**. Existing guards/C# inputs are unchanged.
+- README documents separate Debug build/verification and distinguishes package inputs from consumer
+  configuration. As package payload it was frozen **before gates**, SHA-256
+  `8dea05dfc1b1d15f24ba2d4ebed5f6b0ab4542cad313156ff3b6e4e072724966`; no after-pack edit. No project,
+  production/generator C# source, API, dependency, parser, owner, cache, quota or security-policy change.
+- Actual independent production/security and fixture reviews cleared the scope. One new Python method
+  has default-Release/explicit-Debug iterations: real valid ZIP, both fake built-DLL paths with different
+  bytes, first runtime pack validation succeeds before a retained second/generator-pack timeout. Checks
+  exact forwarded/stored configuration, two attempts, partial timeout output and no consumer/result.
+  This mock tests runtime selection, not successful generator packaging or missing-selected-DLL behavior.
+  Original four method ASTs, both C# string fixtures and all **60 C# test-source files** remain unchanged.
+- Before .NET, fresh **seven-file diagnostics: zero errors/warnings, six info/two hints**. ASTs parsed.
+  Actual invalid CLI `../Debug` invocation exits **2**, reports invalid choice and creates no evidence
+  directory; argparse precedes the .NET path, not an independently witnessed process-execution claim.
+  Actual **five Python methods, 1,119 focused and 2,833 full Release unfiltered corpus-opt-in tests**
+  pass, zero failed/skipped; all **2,833 parent IDs** retained, **zero added/retired**.
+- Separate final **Release and Debug solution builds each pass with zero warnings/errors**. The Debug
+  build is an ordinary final gate after clear diagnostics, not reuse of the spent bootstrap exception.
+  **No Debug xUnit run**. SDK 10.0.300/Linux x64; unchanged actual package apps assert runtime 10.0.8.
+- Actual default-Release profile uses fresh `/tmp/stx-package-consumer-b7y3cyzw`; explicit Debug uses
+  `/tmp/stx-package-consumer-bu0m42s_`. Separate feeds/caches/actual PackageReferences/local-only closures.
+  Each executes nine commands (two packs, three restores, three builds, one positive Release consumer),
+  seven zero exits/two intentional CS0534-STXG005 negative builds without output DLLs. Total **18 commands,
+  14 zero exits, four intentional negative builds, two Release consumer processes**; invalid CLI is separate.
+- Both configurations' package payloads equal their **matching** final build DLLs; runtime payloads equal
+  actual consumer output DLLs. README/raw restored-cache bytes and descriptive repository/description
+  metadata hold in both. Commit labels remain opaque, not source authentication or dirty-tree pinning.
+  Both unchanged C# input snapshots and original/generated-case success markers pass in both profiles,
+  retaining wire/options/callback/borrowed-input/security controls. One selected emitted context is byte-
+  identical between profiles, not universal generated-output or ABI compatibility proof.
+- Release benchmark verify-only passes with `Trials=[]`, no timing. Candidate/DTD stays **1,440 class-scoped
+  cases**, fresh corpus reports equal parent bytes. [Selected summary](evidence/package-configurations-summary.json)
+  retains inputs/mock faults/both consumers/actual builds/reviews and byte/CRC inventory; raw data is local/ignored.
+- Initial final diagnostics batch lost the Passenger window connection for **seven queries**; it is
+  incomplete, not clearance. Same scoped workspace/server was ready. One bounded serial retry completed
+  all **11 files: zero errors/warnings, six info/two hints**. Original responses and retry are retained;
+  an earlier progress transcription said eight, corrected from raw seven. No source/configuration edit,
+  additional .NET execution or execution-gate rerun was used to recover; disconnect cause is not established.
+- No old-binary/API/compiler matrix or native CLI conformance rerun. Debug consumers/tests, other compiler/
+  IDE/TFM/configurations/custom output layouts, release rendering/license/provenance/publication, trim/AOT
+  and performance remain open. A4-O19/A3 IndentSize, A28, E13 and all **1,086 NotAssessed** holds remain.
+  Source/stored-byte reviews under trusted stable-filesystem assumptions are not authentication, chronology,
+  independent execution witnessing, continuous monitoring or whole-repository attestation. Endpoint checks
+  are not atomic CAS. No push/body edit/closure/dispatch/package publication/deployment/spending.
+
 ## Checkpoint 62: descriptive package metadata (#3)
 
 - Parent `402700e53db19b68b17d8128c90b8100411061e0` was clean, three local commits ahead of observed

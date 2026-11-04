@@ -1436,6 +1436,15 @@ four new mock-pack metadata-rejection variants. Readme rendering/links/images, c
 metadata/license provenance and publication remain open. Runtime IndentSize is held by A4 O19/A3's
 safe XML formatting prerequisite, not silently mapped onto native IndentChars.
 
+[Checkpoint 63](VERIFICATION.md#checkpoint-63-release-and-debug-package-inputs-3) adds native argparse
+`--configuration` choices Release/Debug, default Release. This selects the **existing package input
+DLLs**, not the external consumer, which stays Release. Pack still uses no-build/no-restore and compares
+against the selected output only, without fallback. Separate final Release and Debug solution builds
+and two isolated nine-command profiles passed: 18 commands, four intentional negatives, two Release
+consumers. Five Python methods retain the original four plus two mock configuration-selection iterations;
+one separate invalid CLI invocation rejects before evidence creation. No Debug xUnit or Debug-consumer
+execution, broader compiler/host/IDE/TFM matrix, custom output layout, AOT or performance acceptance.
+
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
 other configurations/output layouts, package publication readiness, package versioning guarantees,

@@ -128,6 +128,56 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertFalse((work / "consumer").exists())
                 self.assertFalse((output / "result.json").exists())
 
+    def test_package_configuration_selects_matching_DLL_without_fallback(self):
+        for configuration in ["Release", "Debug"]:
+            with self.subTest(configuration=configuration):
+                directory = Path(tempfile.mkdtemp(prefix="stx-package-configuration-unit-"))
+                root = directory / "repository"
+                root.mkdir()
+                (root / "README.md").write_bytes(b"# Expected readme\n")
+                for candidate in ["Release", "Debug"]:
+                    dll = root / "src" / VERIFY.RUNTIME / "bin" / candidate / "net10.0" / (VERIFY.RUNTIME + ".dll")
+                    dll.parent.mkdir(parents=True)
+                    dll.write_bytes(candidate.encode())
+                output = directory / "result"
+
+                def pack(command, **kwargs):
+                    if command[4].endswith(VERIFY.GENERATOR + ".csproj"):
+                        raise subprocess.TimeoutExpired(command, 180, output=b"second pack timeout")
+                    package = output / "feed" / f"{VERIFY.RUNTIME}.{VERIFY.VERSION}.nupkg"
+                    with zipfile.ZipFile(package, "w") as archive:
+                        archive.writestr(f"{VERIFY.RUNTIME}.nuspec", '<package><metadata><readme>README.md</readme>' +
+                                         '<repository type="git" url="https://github.com/ChaseDRedmon/System.Text.Xml" />' +
+                                         '<description>XML-first serialization with cached and generated contracts.</description></metadata></package>')
+                        archive.writestr("README.md", b"# Expected readme\n")
+                        archive.writestr(f"lib/net10.0/{VERIFY.RUNTIME}.dll", configuration.encode())
+                    return subprocess.CompletedProcess(command, 0, "mock pack\n", "")
+
+                arguments = [str(SCRIPT), str(output)]
+                if configuration == "Debug":
+                    arguments += ["--configuration", configuration]
+                with patch.object(VERIFY, "ROOT", root), \
+                     patch.object(VERIFY.subprocess, "run", side_effect=pack) as run, patch("sys.argv", arguments):
+                    with self.assertRaisesRegex(RuntimeError, "pack-System.Text.Xml.SourceGeneration timed out"):
+                        VERIFY.main()
+                self.assertEqual(2, run.call_count)
+                commands = json.loads((output / "commands.json").read_text())
+                self.assertEqual(2, len(commands))
+                for call, attempt in zip(run.call_args_list, commands):
+                    command = call.args[0]
+                    self.assertEqual(["rtk", "proxy", "dotnet", "pack"], command[:4])
+                    self.assertEqual(command[3:], attempt["arguments"])
+                    self.assertEqual(configuration, command[command.index("-c") + 1])
+                self.assertEqual("pack-" + VERIFY.RUNTIME, commands[0]["name"])
+                self.assertEqual(0, commands[0]["exit_code"])
+                self.assertEqual("pack-" + VERIFY.GENERATOR, commands[1]["name"])
+                self.assertTrue(commands[1]["timed_out"])
+                self.assertIsNone(commands[1]["exit_code"])
+                self.assertEqual("second pack timeout", (output / ("pack-" + VERIFY.GENERATOR + ".log")).read_text())
+                work = Path((output / "work-directory.txt").read_text().strip())
+                self.assertFalse((work / "consumer").exists())
+                self.assertFalse((output / "result.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
