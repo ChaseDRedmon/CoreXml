@@ -3,6 +3,76 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 77: runtime-Type decoded character-span input (#6, A4-S009)
+
+- Parent/pushed base `c42614c536539cd0e480b20a3327f8ae970a3317`; only A4-S009/D3/MO admitted.
+  Eleven production lines validate Type/null/six unchanged roots, copy selected decoded UTF-16 into
+  an owned string, and delegate to the existing actual-options/native reader engine. New-only exact
+  nested RUC/RDC, StringSyntax(Xml), nullable return/options and null default; no new policy/engine.
+- Actual independent design, production/API/security/concurrency, fixture/compiler-plan and runner
+  reviews obtained. Unexecuted worker drafts preserved. Compiler-plan HOLDs for positive PE/runtime
+  pinning, exact warning-attribute/message pairing and raw exit/stream preservation were fixed before
+  execution; runner HOLDs for failure evidence and complete test-output DLL pinning likewise closed.
+- The first root diagnostics actually found CS0227 in the new direct unsafe function-pointer helper.
+  Original response/freeze/source retained; isolated existing Roslyn public-field-PE pattern replaces
+  it without project unsafe/access widening/dependencies. One corrective reviewer API503 earned no
+  credit; a bounded same-role retry completed the narrow review. Fresh corrected **156-input freeze**
+  and **116 diagnostic requests /24 bounded batches:0errors/0warnings/687info283hints** preceded .NET.
+  Each request persists exclusive attempt/raw response before validation; malformed/unavailable/
+  error-warning/incomplete results stop, no automatic retry. Final scoped diagnostic/integrated status
+  is recorded separately in the [selected summary](evidence/runtime-type-char-span-summary.json).
+- Core-only Release compatibility build0warnings/errors, then **34compiler rows=20positive/14strict
+  negative, nine behavior+two API=11runtime processes**, all before xUnit. SDK10.0.300/C#14/nullable/
+  warnings-as-errors; 167reference DLLs/FrameworkList/manifest closing endpoints;20positive PE pins/
+  27runtime-input pins. Selected Serializer API **36 exact old rows+one=37**. Missing char-span/array/
+  method-group controls become positive; selected old string/context/metadata/byte controls retain
+  compilation/binding, four saved parent PE kinds retain behavior over both Core DLLs. Existing
+  ambiguities and named-null-Type CS8625 remain nonzero/exact-diagnostic/no-DLL controls. No negative
+  PE execution, new feature over old Core or universal source/ABI/linker/reflection-disabled acceptance.
+- **Seven unchanged Python methods;1,513focused Release;3,191full unfiltered corpus-opt-in tests
+  each Release/Debug**,0failures/skips. Immediate rawTRX validation enforces totals/allPassed/unique
+  nonblank IDs/definitions and matching parent retention: **1,480focused/3,158full +33/-0**; all additions
+  exclusively RuntimeTypeCharSpanTests. Candidate/DTD1,440each; four distinct name/stream corpus
+  reports byte-equal matching parents. Actual TRX-validator AST1positive/14negative mocks are not
+  additional Python/xUnit/native test cases. Separate final Release/Debug builds0warnings/errors;
+  all23top-level test-output DLLs plus two source DLLs pinned per configuration and byte-equal tested/
+  final outputs. Four archived parent DLLs match actual CP76 package payloads; no rebuild fallback.
+- New fixture **11Facts+22rows/6Theories=33cases/17methods**: exact API/guards, selected slices,
+  post-copy resolver mutation, decoded declarations/Unicode/literal EOL/character references and
+  invalid UTF-16/XML characters; native DTD/external rejection/quotas/depth/EOF/shapes, actual selected
+  definition/options/cache/miss/fault/converters, reached-child timing and late effects. Supplementary
+  UTF-16 quotas use exact code units. One finite eight-iteration parallel profile has atomic converter
+  counters, not forced contention/arbitrary collaborator safety/performance proof. Copy is before
+  reader quotas and user effects, not concurrent-mutation atomicity/zero-copy/memory bound/rollback.
+- **68of69 old C# files byte-identical**, one exact additive inventory partition,70current. Complete
+  admitted14-line partition is required exactly once before restoring the whole prior twelve-options
+  block; all twelve context forms/assertions/IDs/negatives retained. Exactly five appended consumer
+  lines restore the whole parent helper; seven-method Python source/INVALID/README unchanged.
+  Twelfth marker: PACKAGE_RUNTIME_TYPE_CHAR_SPAN_OK.
+- Four actual native RTK-free RR/RD/DR/DD package profiles: **36commands/28zero/eight intended
+  CS0534-STXG005 negatives without DLLs/four positive consumers/all12markers**. Twelve project pin
+  pairs/four emitted10.0.8Disable runtimeconfigs, actual local feed/cache/assets/deps/analyzer-runtime
+  absence/generated context/metadata/README/DLL closure checked. Release verify-only **Trials=[]**,
+  no timing. Frozen README SHA `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+- Comparison-plan HOLDs (inexact partition removal, weak inventory/corpus/TRX/source-archive checks)
+  were corrected/reviewed before its one execution. A further static HOLD exposed legitimate mock
+  states, not lost output: finite pinned ledger requires **30roots/11existingempty/18populated/
+  one rejected repository marker before subprocesses**. Empty states match existing negative tests;
+  no contents manufactured, assertions changed or repository archived as external.346mock members.
+  Complete comparison: **14ZIPs/1,287members; eight actual nupkgs/48members** separately verified.
+  Independent archive/package review exhaustively reopens all members and actual cache closures.
+- A combined final-review call timed out/cancelled at300seconds: no returned review/source-reading
+  credit. Subsequent bounded product and exhaustive archive/package reviews are separately recorded;
+  no gates rerun. A read-only schema inspection KeyError:0 produced no files or gate acceptance.
+  A39 H bounded relevance/K+index full reading finds no new character-span blocker, not adoption.
+- Registry is selected source/stored-byte consistency as-of its snapshot, excluding itself/later
+  review/guard/commit/publication records; raw evidence remains ignored/local. Trusted stable storage,
+  not authentication/chronology/independent execution witnessing/provenance/hostile filesystem-PATH/
+  race isolation/global attestation or atomic CAS. Existing runtime-control/workflow/hosted/global
+  inventory/invalid-CLI/conformance/seed/AOT gates not rerun. All1,086NotAssessed and generic identity/
+  formatting/A3/A4/A28–A39/E13/host/CI/trim/AOT/release/performance holds remain.
+  No push/body edits/closures/dispatch/upload/package publication/deploy/spending; board remains open.
+
 ## Checkpoint 76: runtime-Type context byte-span input (#6, A4-S007)
 
 **Diagnostic recovery after the blocked WIP checkpoint.** The original stops below remain historical

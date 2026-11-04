@@ -13,6 +13,39 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type decoded character-span input (#6, A4-S009)
+
+Separately admitted A4-S009/D3/MO adds only
+`object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, Type returnType,
+XmlSerializerOptions? options = null)`, with the existing nested-contract RUC/RDC warnings.
+Type-null and the unchanged six root predicates precede `xml.ToString()`, then the existing
+string/options route handles the owned decoded UTF-16 text. Actual complete options, declared Type,
+immutable definitions/cache/converters and native DTD/external/quota/depth/EOF policies remain
+authoritative. Encoding declarations do not re-decode characters. No second reader engine, byte
+transcoding, owner guessing, producer migration or graph prevalidation is introduced.
+
+The selected span is copied before options preparation/resolver/converter/model effects; a finite
+resolver-mutation control proves post-copy isolation, not an entry-time atomic snapshot under concurrent
+mutation, zero-copy or a source/total-memory bound. The copy precedes reader quotas and can fail before
+options freeze. Complete-document EOF is success, not a transaction: model effects can precede later
+errors, and cleanup can mask a primary failure. UTF-16 quota controls include supplementary characters
+(two code units) and distinct literal EOL versus character-reference normalization.
+
+[Checkpoint 77](VERIFICATION.md#checkpoint-77-runtime-type-decoded-character-span-input-6-a4-s009)
+records 33 new cases, strict finite compiler/API/retained-PE controls and four package profiles.
+All previously positive selected string/context/metadata/byte forms retain their paired compilation
+results; span/array missing-API and custom span method-group controls become positive. Existing
+null/default/target-typed ambiguities remain strict negatives; no old-positive fixture rewrite was
+admitted. The exact thirteenth-options partition restores the whole previous twelve-options block;
+all twelve context forms remain unchanged. API36old+one=37 is not universal source/ABI compatibility.
+
+A39's two internal plain-enumerable drivers are source mapping, not collection-surface or runtime
+adoption approval. K/index were read fully; H scope/rules/reuse/holds only, not canonical ledger/matrix/
+integrity tables. Actual metadata ownership/options/metadata-LAST, existing materialization distinctions,
+finite dependencies, continuation/cleanup/budget/async holds remain. Character-span context, generic and
+explicit-options metadata routes require separate admission; all1,086 declarations remain NotAssessed.
+No push, hosted CI, trim/AOT, unrestricted conformance, release or performance acceptance follows.
+
 ## Runtime-Type context byte-span input (#6, A4-S007)
 
 Separately admitted A4-S007/D2/MC adds only

@@ -215,6 +215,17 @@ public static class XmlSerializer
         return ReadRoot(reader, returnType, options);
     }
 
+    /// <summary>Copies the selected decoded characters to an owned string, then reads a complete XML document using the declared type.</summary>
+    /// <remarks>Encoding declarations do not re-decode text. Null options use the shared defaults; no zero-copy, total-memory bound or rollback is implied.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, Type returnType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        _ = ValidateRootType(returnType);
+        return Deserialize(xml.ToString(), returnType, options);
+    }
+
     /// <summary>Honors BOMs and XML encoding declarations. Leaves the caller's stream open.</summary>
     public static T? Deserialize<T>(Stream xml, XmlSerializerOptions? options = null)
     {
