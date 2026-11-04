@@ -199,7 +199,17 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var includingReadContextStream = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        var includingContextSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(12, includingContextSpan.Length);
+        var addedContextSpan = Assert.Single(includingContextSpan, m => m.GetDocumentationCommentId() ==
+            "M:System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan{System.Byte},System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
+        Assert.False(addedContextSpan.IsGenericMethod);
+        Assert.Equal("object?", addedContextSpan.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+        Assert.Equal(new[] { "utf8Xml", "returnType", "context" }, addedContextSpan.Parameters.Select(p => p.Name));
+        Assert.All(addedContextSpan.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); Assert.Equal(NullableAnnotation.NotAnnotated, p.NullableAnnotation); });
+        Assert.Contains(addedContextSpan.GetAttributes(), a => a.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
+        Assert.Contains(addedContextSpan.GetAttributes(), a => a.AttributeClass?.Name == "RequiresDynamicCodeAttribute");
+        var includingReadContextStream = includingContextSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContextSpan)).ToArray();
         Assert.Equal(11, includingReadContextStream.Length);
         var addedReadContextStream = Assert.Single(includingReadContextStream, m => m.GetDocumentationCommentId() ==
             "M:System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");

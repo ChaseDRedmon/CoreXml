@@ -13,6 +13,48 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type context byte-span input (#6, A4-S007)
+
+Separately admitted A4-S007/D2/MC adds only
+`object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerContext context)`.
+Type-null, context-null and the unchanged six root predicates precede lazy context.Options and copying.
+The wrapper passes actual complete context options to the existing runtime-Type/options span route,
+which copies the selected bytes to an owned nonwritable stream and uses the existing native reader.
+Repeated guards are intentional. Declared Type, immutable definitions/caches/converters retain authority;
+no direct context lookup, generic-object detour, owner/producer/fallback migration or second engine.
+
+**Copy timing matters:** lazy CreateGeneratedOptions runs before copying and can mutate the original
+backing array. This is not an entry-time snapshot. A finite two-stage control observes its11→17 change,
+then a later model factory overwrites the original array while the completed owned copy still parses
+200,000 trailing whitespace characters. This proves that finite post-copy isolation, not concurrent-copy
+safety, zero-copy, source-byte/total-memory bounds or allocation/side-effect rollback.
+Native BOM/declaration encodings, DTD/external denial, character quotas/depth and complete-document
+EOF remain unchanged. Model/options effects may precede later errors; RUC/RDC does not prove AOT.
+
+Actual paired compiles show new CS0121 for typed-span and byte-array input with actual Type and third
+null/default/initialized target-typed new. Six saved parent PEs retain their old options bindings over both
+Core DLLs. Typed-span/array metadata-shaped null/null or default/default and first null!/default! with
+Type/context were already ambiguous. Explicit options/metadata migrations retain typeInfo-first guards,
+unfrozen options and unchanged input. One exact old positive null-options cast is separately admitted;
+removing it restores its whole parent file, assertions and test identity. Original uncast source remains
+an actual parent-positive/current-strict-negative control before any xUnit. Exact twelfth-symbol
+subtraction retains the whole eleven-context block/twelve options forms. API35old+one=36 is finite,
+not universal source/ABI or new-feature PE over old Core acceptance.
+
+[Checkpoint 76](VERIFICATION.md#checkpoint-76-runtime-type-context-byte-span-input-6-a4-s007) is **blocked WIP**:
+47cases and the compiler/runtime/API/full-test/build/four-package gates passed after fresh clean
+pre-execution diagnostics and resolved design-scope/reference-endpoint holds. Later standalone
+fragment diagnostics were preserved/classified against actual compiled consumers. The final real-project
+diagnostic batch then encountered language-server failures; one bounded serial retry timed out. No
+complete final diagnostics or integrated delivery acceptance is claimed; no further .NET/retry followed.
+A34's one async owner/39targets×9 conditional assessments arrived after these gates; H/K/index were
+read fully and reconciled before documentation/integration. It is source mapping, not CP76 adoption or
+execution/ABI approval. Async capability, buffered interface reads and genuine incremental input remain
+separate; Current-once/ValueTask-once/backpressure/quiescent detached release and primary preservation
+remain future adoption gates. No async state/converter mirror, synthesized metadata root, Span across
+await, public owner API or new dependency is admitted. A3/A4/A28–A34/E13/generic identity/host/CI/
+trim/AOT/release/performance holds and all1,086 NotAssessed entries remain.
+
 ## Runtime-Type context stream input (#6, A4-S004)
 
 Separately admitted A4-S004/D1/MC adds only

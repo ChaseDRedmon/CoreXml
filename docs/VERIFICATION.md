@@ -3,6 +3,120 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 76: runtime-Type context byte-span input (#6, A4-S007)
+
+**BLOCKED WIP, not final delivery acceptance.** The execution gates below completed after clean
+pre-execution diagnostics, but final real-project diagnostics did not complete. No final integrated
+CLEAR or successful final diagnostic aggregate is claimed. No further diagnostics/.NET retry occurred
+following the single bounded retry timeout described below.
+
+- Parent `294f0cb52877c0b9bafce9825042cee025c1dda5`,17local commits beyond API-observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Separate design/API/security admission selects only
+  A4-S007/D2/MC:12production lines, Type-null→context-null→six unchanged root predicates before
+  lazy Options/copy, then existing span/options owned-copy/native reader. Actual complete options,
+  declared Type, immutable definitions/cache/converters authoritative. No engine/settings/owner/
+  producer/fallback migration; repeated guards deliberate, new-only RUC/RDC not AOT approval.
+- Initial design HOLD was insufficient coordinator file allowance for one real old third-null positive.
+  Revised independent admission explicitly permits only its options cast, provisional on actual paired
+  parentpositive/currentCS0121 before any xUnit. No implementation followed the initial HOLD before
+  revised admission. Removing the cast restores the whole parent file/assertion/ID; original uncast
+  source kept. Exact12th-context partition restores whole11-context parent/all older10/9/8 assertions
+  and twelve-options forms. **66of68 old C# files byte-identical;69current**, no assertion/ID/negative
+  retired. Five package C# append lines restore entire parent helper; Python7/INVALID/README unchanged.
+- Worker draft preserved unexecuted ZIP/hash, accurate **16Facts+31rows/7Theories=47cases/23methods**.
+  Coordinator fixed an illegal captured ReadOnlySpan local to same-wire byte[], misleading copy-before-
+  options method name/comment calling the model factory a resolver, and added NotNull/second cached
+  result checks. Final case count remains47. Binding-error foreach has three profiles but one Fact.
+  A review-task template's unescaped arity backtick caused a zero-tool-call parse stop; actual later
+  review invoked separately, no phantom review/freeze/IDE/.NET credit.
+- Actual production/API/security/concurrency CLEAR; final fixture CLEAR but compiler-plan HOLD:
+  167reference DLL pins/FrameworkList were checked only at opening, not the closing endpoint. This
+  was a verification gap, not observed changed references. Preserved unexecuted original compiler;
+  only added pin-manifest/FrameworkList/167DLL endpoint inputs, repeated exact closing map/hash
+  checks and recorded before/after endpoints. Actual narrow full-compiler-plan/runner CLEAR before
+  **42-input freeze/fresh43root+scoped diagnostics0errors/0warnings/139info56hints**, then first .NET.
+  No compiler, xUnit or package failure epoch; no active HOLD bypass or waiver before execution.
+  A later **post-gate diagnostic STOP** is separate:46requests reported11errors/0warnings, all10CS0103
+  plus1CS0246 in the saved five-line package-append.cs when analyzed without its consumer context.
+  Root/toolset/build/solution arrays and all other saved scopes had no errors/warnings. Summary/guard/
+  integration/commit/publication were not invoked after that failed aggregate. Actual independent triage
+  classified the unchanged artifact as an embedded fragment, not a project compilation unit: byte-exact
+  CONSUMER/frozen consumer/all4actual Programs, all4positive consumer builds0errors/warnings and
+  runs/all11markers. This is not permission to report46requests as zero, suppress/rename/rewrite the
+  fragment, turn compiler negatives positive, or claim a precise language-service timing cause. Raw
+  failures remain; final diagnostics are explicitly scoped to real project sources/fixtures/helpers/
+  definitions/project files/docs, with any out-of-context observations classified separately. No further
+  .NET ran for this documentation/evidence classification; executable inputs remain unchanged.
+  After correction, the expanded real-project scope requested root+114tracked source/project/helper/
+  fixture/definition/doc paths. Its115responses included isError language-server failures: first actual
+  message, 'The language server stopped responding, so it was ended.' The raw batch was retained;
+  no aggregate success/counts file was written. A separate workspace read then reported ready. One
+  bounded SERIAL retry of that same115-request scope timed out at300seconds with a call in flight;
+  individual calls returned but no complete retry result/aggregate was persisted. Cause is unproved;
+  concurrency is not established causation. This is the current final-diagnostic blocker, not a product
+  compile/test failure. No third diagnostic retry, .NET bootstrap/build/test, summary/guard execution,
+  commit or POST followed that failed retry before recording this blocked state. Existing passing
+  compiler/tests/build/package records remain observations, not final acceptance. Any later local WIP
+  checkpoint/comment records must be reviewed explicitly as blocked, not substitute integrated CLEAR.
+- First final-gate Core-only Release compatibility build0warnings/errors supplies current DLL before
+  paired proofs, not implementation bootstrap or either final solution build. **32compiles=11positive/
+  21strict negatives;18behavior+2API=20runtime processes**, all before xUnit. Exact diagnostic-ID
+  sets/nonzero/noDLL; missingAPIparentCS1503/currentpositive. Span and byte-array actualType+third
+  null/default/initialized-new newlyCS0121 options/context; six saved parent PEs retain old bindings
+  both Core DLLs. Metadata-shaped typed-span/array null/null and default/default, and first null!/
+  default! Type/context were alreadyCS0121 both versions; no negative PE runs. Explicit options/
+  metadata migrations preserve typeInfo-first guards/unfrozen options/unchanged bytes; named/base/
+  concrete-context/custom SpanReader method-group positives/nullType/contextCS8625. **35exact old
+  API rows+one=36**, all3required NotNull parameter names/nullable object return/exact warnings;
+  finite compatibility, not universal source/ABI/new-feature execution over old Core. All167pinned
+  references/FrameworkList/pin manifest equal at both endpoints, not continuous monitoring.
+- **7Python;1,480focused Release;3,158full unfiltered corpus-opt-in each Release/Debug**,0fail/skip.
+  Mandatory immediate rawTRX totals/allPassed/nonempty/nonwhitespace/uniqueIDs/parent retention
+  before downstream gates accepts all1,433focused/3,111full parent IDs **+47/-0** each. Comparison
+  ties additions exactly to new fixture; Candidate/DTD1,440each/four parent-byte-equal corpus reports.
+  Actual-validator-AST1positive/10negative mocked ET profiles are not product cases/real malformed-
+  TRX executions. Separate final Release/Debug solution builds0warnings/errors; tested/build/package
+  bytes equal. Baseline80entries/four DLLs equal actual matching CP75 package payloads, no rebuild fallback.
+- Exact signature/NRT/warnings/null priorities/all7invalid roots including owned public-field function-
+  pointer PE before lazy options; default/empty/sliced input/original unchanged; two-stage options
+  factory mutates11→17 before copy, later model factory fills original array while owned copy finishes
+ 200,000 trailing spaces. No entry-time snapshot/concurrent-copy/zero-copy/memory bound. Same-wire
+  suppliedfalse vs lazytrue case settings/exact instance/frozen/factory bypass; base Func/definition
+  identity/cache/read getter/write predicate0/factory-set-hook counts/cached factory/resolver/miss/
+  wrong-Type faults/no fallback; actual converter Read1Write0/no metadata query; generated11/17/
+  UnicodeCRLF/shapes/five encodings/malformedUTF8UTF16/EOF/root/trailing/truncation/character faults.
+  Default DTD denial before model effects/internal-enabled control/external subset+entity denied;
+  UTF8/UTF16 document8/entity2 negatives same-byte relaxed controls, UTF16 positives document26chars/
+ 54bytes/entity9expanded128physicalbytes; not exactUTF8bootstrap. Depth2/same-value64 success;
+  binding errors retain reached effects and completed hooks precede a later native document error.
+- Actual generated-context/package span input checks11/17Unicode/factory once/read hooks, eleventh
+  PACKAGE_RUNTIME_TYPE_CONTEXT_READ_SPAN_OK. Four RTK-free RR/RD/DR/DD profiles: **36native.NET
+  commands/28zero/eight intendedCS0534-STXG005 negatives without DLLs/four positive consumers/all
+  eleven markers**. Twelve project pin pairs/four emitted10.0.8Disable policies/feed/cache/deps/
+  analyzer-runtime absence/metadata/README/runtime/generated source closure; generated context
+  byte-equal all4. SDK10.0.300/app10.0.8/Linuxx64, Releaseverify-only`Trials=[]`, no timing.
+  README frozen SHA`4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+- Comparison reconciles **6ZIP911members/eight actual nupkgs**. [Selected summary](evidence/runtime-type-context-span-summary.json)
+  registry is as-of excluding itself/later reviews/guard/commit/publication; ignored/local raw evidence
+  not uploaded. Trusted-stable-file source/stored-byte consistency, not authentication/chronology/
+  independent execution witnessing/packed-source provenance/global attestation/hostile filesystem-
+  PATH-race isolation/endpointCAS. Package parent label/signature header are not source provenance/
+  cryptographic verification or SSH transport acceptance. No SSH retry by this flow; API remote only.
+- Before/late board guard stopped after all gates/comparison, before later reads/docs/summary/commit/
+  POST: A34H6631234404/K6631235385/index6631236202 arrived. All old full comment objects/other issue
+  fields/API remote preserved except expected counts/updated_at. H's complete ledger/rules (recovered
+  displayed middle after output truncation), K/index read fully. One async owner8,517bytes175LF,
+ 39targets×9conditional assessments, six complete+18selected support views/F17 identities are not
+  compiled dependency/semantic parity/CP76 implementation-and-execution authority. Async write,
+  buffered interface read and genuine incremental input stay separate; Current/ValueTask-once, real
+  backpressure, quiescent detached once-only release/primary preservation/iterator closure remain
+  held. Conditional upstream source observations are not reproduced local bugs/every-host leak claims.
+  All1,086NotAssessed/A3/A4/A28–A34/E13/generic identity/conformance/hostCI/trimAOT/release/performance
+  holds persist. Prior runtime controls/workflow/hosted/global inventory/CLI/conformance/seed/AOT not
+  rerun. Historical CP73 active-HOLD epoch stays UNACCEPTED; CP74 falsezeroPOST correction and
+  unsafe unexecuted after502 publisher preserved/never rerun. No push/bodyedit/closure/dispatch/
+  upload/package publication/deploy/spending; this bounded slice does not finish the board.
+
 ## Checkpoint 75: runtime-Type context stream input (#6, A4-S004)
 
 - Parent `764486ff3ab55d19dd127d24b2aa68566bce6536`,16local commits beyond API-observed remote

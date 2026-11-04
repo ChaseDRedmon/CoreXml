@@ -396,6 +396,18 @@ public static class XmlSerializer
         return Deserialize<T>(utf8Xml, context.Options);
     }
 
+    /// <summary>Copies the selected bytes to an owned stream, then reads using the declared type and the context's actual options.</summary>
+    /// <remarks>Native XML encoding detection is retained. Context initialization precedes copying; no entry-time snapshot, zero-copy or total-memory bound is implied.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(returnType);
+        return Deserialize(utf8Xml, returnType, context.Options);
+    }
+
     internal static Type ValidateRootType(Type type)
     {
         if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)

@@ -187,6 +187,11 @@ public static class Program
         Check(runtimeContextInput.CanRead && Record.Constructed == before + 1, "runtime Type context input/factory once");
         Trace("deserializing:0:0", "deserialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_READ_STREAM_OK");
+        before = Record.Constructed;
+        Values(Serializer.Deserialize(bytes.AsSpan(), typeof(Record), context));
+        Check(Record.Constructed == before + 1, "runtime Type context span/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_READ_SPAN_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)
