@@ -249,6 +249,87 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertEqual(["10.0.8"], [p.text for p in project.findall("PropertyGroup/RuntimeFrameworkVersion")])
                 self.assertEqual(["Disable"], [p.text for p in project.findall("PropertyGroup/RollForward")])
 
+    def test_emitted_runtime_policy_mismatch_stops_before_generation_or_execution(self):
+        for configuration in ["Release", "Debug"]:
+            for variant in ["framework", "version", "missing-policy", "minor-policy",
+                            "alternate-frameworks", "null-options", "null-root", "array-root"]:
+                with self.subTest(configuration=configuration, variant=variant):
+                    directory = Path(tempfile.mkdtemp(prefix="stx-runtime-policy-unit-"))
+                    root = directory / "repository"
+                    root.mkdir()
+                    (root / "README.md").write_bytes(b"# Expected readme\n")
+                    for name in [VERIFY.RUNTIME, VERIFY.GENERATOR]:
+                        dll = root / "src" / name / "bin/Release/net10.0" / (name + ".dll")
+                        dll.parent.mkdir(parents=True)
+                        dll.write_bytes(name.encode())
+                    output = directory / "result"
+
+                    def command_result(command, **kwargs):
+                        if command[1] == "pack":
+                            name = Path(command[2]).stem
+                            description = ("Source generator for System.Text.Xml contracts." if name == VERIFY.GENERATOR else
+                                           "XML-first serialization with cached and generated contracts.")
+                            package = output / "feed" / f"{name}.{VERIFY.VERSION}.nupkg"
+                            with zipfile.ZipFile(package, "w") as archive:
+                                archive.writestr(name + ".nuspec", '<package><metadata><readme>README.md</readme>' +
+                                                 '<repository type="git" url="https://github.com/ChaseDRedmon/System.Text.Xml" />' +
+                                                 f'<description>{description}</description></metadata></package>')
+                                archive.writestr("README.md", b"# Expected readme\n")
+                                payload = (f"analyzers/dotnet/cs/{name}.dll" if name == VERIFY.GENERATOR else
+                                           f"lib/net10.0/{name}.dll")
+                                archive.writestr(payload, name.encode())
+                        elif command[1] == "restore":
+                            assets = Path(command[2]).parent / "obj/project.assets.json"
+                            assets.parent.mkdir()
+                            assets.write_text(json.dumps({"libraries": {f"{name}/{VERIFY.VERSION}": {} for name in
+                                                                       [VERIFY.RUNTIME, VERIFY.GENERATOR]},
+                                "project": {"restore": {"sources": {str(output / "feed"): {}},
+                                    "frameworks": {"net10.0": {"projectReferences": {}}}}}}))
+                        elif command[1] == "build":
+                            self.assertEqual(configuration, command[command.index("-c") + 1])
+                            binary = Path(command[2]).parent / "bin" / configuration / "net10.0"
+                            binary.mkdir(parents=True)
+                            options = {"framework": {"name": "Microsoft.NETCore.App", "version": "10.0.8"},
+                                       "rollForward": "Disable"}
+                            if variant == "framework":
+                                options["framework"]["name"] = "Other.Framework"
+                            elif variant == "version":
+                                options["framework"]["version"] = "10.0.0"
+                            elif variant == "missing-policy":
+                                del options["rollForward"]
+                            elif variant == "minor-policy":
+                                options["rollForward"] = "Minor"
+                            elif variant == "alternate-frameworks":
+                                options["frameworks"] = []
+                            config = {"runtimeOptions": None if variant == "null-options" else options}
+                            if variant in ["null-root", "array-root"]:
+                                config = None if variant == "null-root" else []
+                            (binary / "Consumer.runtimeconfig.json").write_text(json.dumps(config))
+                        else:
+                            self.fail(f"Unexpected mock command: {command}")
+                        return subprocess.CompletedProcess(command, 0, "mock success\n", "")
+
+                    with patch.object(VERIFY, "ROOT", root), \
+                         patch.object(VERIFY.subprocess, "run", side_effect=command_result) as run, \
+                         patch("sys.argv", [str(SCRIPT), str(output), "--consumer-configuration", configuration]):
+                        with self.assertRaises(RuntimeError) as error:
+                            VERIFY.main()
+                    self.assertEqual("Unexpected consumer runtime configuration", str(error.exception))
+                    self.assertEqual(4, run.call_count)
+                    commands = json.loads((output / "commands.json").read_text())
+                    self.assertEqual(["pack-" + VERIFY.RUNTIME, "pack-" + VERIFY.GENERATOR,
+                                      "consumer-restore", "consumer-build"], [c["name"] for c in commands])
+                    self.assertEqual([0, 0, 0, 0], [c["exit_code"] for c in commands])
+                    for call, attempt in zip(run.call_args_list, commands):
+                        self.assertEqual(["dotnet"], call.args[0][:1])
+                        self.assertEqual(call.args[0][1:], attempt["arguments"])
+                        self.assertIsNone(attempt["expected_diagnostic"])
+                    work = Path((output / "work-directory.txt").read_text().strip())
+                    self.assertFalse((work / "consumer/obj/generated").exists())
+                    self.assertFalse((work / "missing-analyzer").exists())
+                    self.assertFalse((output / "consumer-run.log").exists())
+                    self.assertFalse((output / "result.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
