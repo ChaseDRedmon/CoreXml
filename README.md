@@ -32,6 +32,9 @@ GitHub verification is manual-dispatch only; no hosted workflows or paid service
 
 ## Local package verification
 
+Requires Python 3 (standard library only) and the repository-pinned .NET SDK. The helper invokes
+`dotnet` directly; RTK is not required.
+
 After the Release build, verify the two packages without publishing them:
 
 ```sh

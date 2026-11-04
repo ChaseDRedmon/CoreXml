@@ -3,6 +3,56 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 66: native package runner without RTK (#3)
+
+- Clean parent `09ff5d87ee255863bf60b51e2f5a7202cb5efe7b`, seven local commits ahead of observed
+  remote `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh #1/#3/#6 and actual independent source-reading
+  design/acceptance/security review admit only the local package-portability fix, not CI/host acceptance.
+- The original helper was actually invoked with PATH excluding only `/home/chase/.cargo/bin`, where
+  RTK resolves. Resolution checks retain canonical `/home/chase/.dotnet/dotnet` and no RTK. The wrapper
+  process exits 1 with `FileNotFoundError: 'rtk'` before .NET starts; one recorded pack attempt has null
+  exit, no result. This expected reproduction is retained, not relabeled an application negative control.
+- Only executable change: shared runner `['rtk', 'proxy', 'dotnet', *arguments]` becomes
+  `['dotnet', *arguments]`. No shell, fallback/shim, dependency, PATH-rewriting code, CLI/schema change,
+  weaker guard or tool removal. All packs/restores/builds/consumer execution use this boundary. Agent
+  commands remain RTK-prefixed; the portable product tool no longer requires that personal utility.
+- Fresh **75-file baseline**, including all **61 C# test files**; four pre-edit DLL hashes equal CP65
+  tested package payloads. Production/security review clears the one-line fix before fixture adaptation.
+  README adds SDK/Python requirements and is frozen before gates as package input SHA-256
+  `a39171fb15d5560368f61fde5dcccfaddb49afbdf423aad68810914621858f04`; no after-pack edit.
+- All **six Python method names** retained; two ASTs unchanged, four exactly equal the mechanical
+  removal of wrapper-prefix expectations and affected argv-index shifts by two. Assertion counts,
+  mock ZIP contents/guards, configuration selection, timeout/partial-output/no-result controls and
+  both embedded C# fixtures are unchanged. Native-prefix assertions reject the old wrapper. Actual
+  fixture/security review clears before diagnostics/execution. Reviewer's initial comparison omitted
+  `proxy` from its search literal; corrected exact comparison passed. No product defect or failed .NET gate.
+- Fresh serial **11-file diagnostics: zero errors/warnings, 14 info/31 hints** before all post-fix .NET;
+  Python AST/diff checks pass. Actual **six Python methods**, **1,144 focused Release cases**, full
+  **unfiltered corpus-opt-in Release and Debug: 2,858 each**, zero failed/skipped. All **2,858 parent IDs**
+  retained in each, zero added/retired; all 61 C# sources byte-preserved. Candidate/DTD **1,440 each**;
+  two fresh corpus files per full run, all four parent-byte-equal. No original 114 exclusion.
+- Separate final **Release and Debug solution builds: zero warnings/errors each**. Runtime/generator
+  bytes captured after each full run equal corresponding final-build and package bytes. SDK **10.0.300**,
+  actual consumer app runtime **10.0.8**, Linux x64; launcher host 11RC is not application runtime.
+- Four fresh actual RR/RD/DR/DD profiles run under the same RTK-free PATH, checked before/after each:
+  **36 native .NET commands = 28 zero exits + eight intentional CS0534/STXG005 negative builds without
+  DLLs**, four positive consumers (two Release/two Debug). Each keeps two packs/three restores/three
+  builds/one run, actual PackageReferences, outside work/cache/feed, no projectrefs/imports/fallback,
+  selected tested DLL/cache/runtime equality, frozen README/cache bytes and descriptive metadata.
+  All three existing markers and one identical generated context hold across all four profiles.
+- Release benchmark verify-only succeeds with `Trials=[]`; no timing. Compiler/API/skew/invalid-CLI,
+  native CLI conformance, seed and trimming/AOT probes are **not rerun**. Workflow remains unchanged,
+  manual-dispatch only; no hosted-CI run or broader host/SDK/compiler/IDE/TFM/layout guarantee.
+- [Selected evidence summary](evidence/native-package-runner-summary.json): **five evidence ZIPs /
+  444 members**, eight actual nupkgs separately inspected. Raw source/negative/process/TRX/archive
+  evidence stays ignored/local. Final integrated review is recorded there. Late refresh finds no new
+  #1/#3/#6 comments. Endpoint checks are not atomic CAS; source/stored-byte checks under trusted stable
+  filesystem assumptions are not authentication, chronology, independent execution witnessing,
+  continuous monitoring, hostile-PATH isolation or whole-repository attestation. Repository/commit
+  metadata are descriptive, not dirty-tree source pins. All 1,086 declarations remain NotAssessed;
+  A4/A3 formatting, owner/generic/chain, A28/A29 converter/collection/host/async, E13, AOT, release and
+  performance holds remain. No push/body edit/closure/dispatch/publication/deployment/spending.
+
 ## Checkpoint 65: explicit reflection freeze (#6, A4-O36/O044)
 
 - Clean parent `50dfab126f9d2fc16b92edc029e078623e10bfd0`, six local commits ahead of observed
