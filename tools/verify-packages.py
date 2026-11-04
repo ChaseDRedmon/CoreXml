@@ -166,6 +166,8 @@ def require(value, message):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New evidence directory (must not exist)")
+    parser.add_argument("--configuration", choices=("Release", "Debug"), default="Release",
+                        help="Existing package DLL configuration; the external consumer stays Release")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -203,7 +205,7 @@ def main():
 
     packages = []
     for name in (RUNTIME, GENERATOR):
-        run("pack-" + name, ["pack", str(ROOT / "src" / name / (name + ".csproj")), "-c", "Release",
+        run("pack-" + name, ["pack", str(ROOT / "src" / name / (name + ".csproj")), "-c", args.configuration,
                             "--no-build", "--no-restore", "-o", str(feed), f"-p:PackageVersion={VERSION}"])
         package = feed / f"{name}.{VERSION}.nupkg"
         with zipfile.ZipFile(package) as archive:
@@ -231,7 +233,7 @@ def main():
             if name == GENERATOR:
                 require(not any(n.startswith(("lib/", "ref/", "build/", "buildTransitive/", "contentFiles/")) for n in names),
                         "Generator must have analyzer assets only")
-            built = ROOT / "src" / name / "bin" / "Release" / "net10.0" / (name + ".dll")
+            built = ROOT / "src" / name / "bin" / args.configuration / "net10.0" / (name + ".dll")
             require(archive.read(dll) == built.read_bytes(), "Package payload differs from built DLL")
             packages.append({"id": name, "version": VERSION, "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
                              "files": names, "dll": dll, "readme_sha256": hashlib.sha256(readme).hexdigest(),
@@ -279,7 +281,8 @@ def main():
             log = run(name + "-run", [str(directory / "bin/Release/net10.0/Consumer.dll")])
             require("PACKAGE_CONSUMER_OK" in log, "Consumer did not finish")
     (output / "result.json").write_text(json.dumps({"packages": packages, "commands": commands,
-        "work_directory": str(work), "consumer": "passed", "negative_controls": ["CS0534", "STXG005"],
+        "work_directory": str(work), "package_configuration": args.configuration, "consumer_configuration": "Release",
+        "consumer": "passed", "negative_controls": ["CS0534", "STXG005"],
         "scope": "Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}, indent=2) + "\n")
     print(f"Package verification passed; retained evidence: {output}; external consumer/cache: {work}")
 

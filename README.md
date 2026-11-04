@@ -39,12 +39,22 @@ python3 -B -m unittest discover -s tests -p 'test_verify_packages.py'
 python3 -B tools/verify-packages.py artifacts/package-check
 ```
 
-The evidence directory must not already exist. The check packs the existing Release outputs with
-`--no-build --no-restore`, using verification-only version `0.0.0-local`. It restores a separate consumer
+The evidence directory must not already exist. The check packs existing outputs from the selected
+configuration (Release by default) with `--no-build --no-restore`, using verification-only version `0.0.0-local`. It restores a separate consumer
 outside the checkout from a local feed into a fresh package cache, runs generated/reflection and security
 checks plus generated case-insensitive defaults against contrary supplied/explicit options, and verifies
 missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
 This is local SDK 10.0.300/net10.0 acceptance, not a minimum compiler/IDE-host or AOT guarantee.
+
+To check Debug package DLLs, build those outputs first and use a separate evidence directory:
+
+```sh
+dotnet build System.Text.Xml.slnx -c Debug --no-restore
+python3 -B tools/verify-packages.py artifacts/package-check-debug --configuration Debug
+```
+
+`--configuration` accepts only Release or Debug and selects package inputs, not the external consumer:
+that consumer is always built and run in Release. The check never builds or falls back to other package DLLs.
 
 Both packages embed this file through NuGet's native readme metadata. The check requires exactly one
 root `README.md` with bytes equal to this file, not rendered-link or complete release-metadata approval.
