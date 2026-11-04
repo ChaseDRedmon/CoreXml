@@ -3,6 +3,57 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 60: generated case defaults in the packed consumer (#3)
+
+- Parent `f3bd93967f8323afc22c9ca707d6b0d70706738d` was clean, one local commit ahead of pushed
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Checkpoint 59 explicitly left its package app separate
+  from the built-Core feature app. Actual independent design/acceptance/security and fixture reviews
+  cleared this bounded #3 package-consumption gap; no new API or architecture admission is implied.
+- Only executable change: the C# `CONSUMER` string in `tools/verify-packages.py`. Added the generated
+  Boolean attribute argument and a new phase after all original assertions, before the original success
+  marker. Removing only those additions reconstructs the original consumer exactly. Python ASTs are
+  identical with that constant removed; runner, INVALID source, two mocked failure checks, projects,
+  dependency/feed/isolation/timeout guards and all 60 C# test-source files are unchanged.
+- Before .NET, fresh six-file diagnostics: **zero errors/warnings, ten info/19 hints**. Python AST parsed.
+  Actual **two Python checks, 1,119 focused and 2,833 full unfiltered corpus-opt-in tests** passed,
+  zero failed/skipped. All **2,833 parent IDs** retained, **zero added/retired**; package route invocations
+  are not extra xUnit cases. Separate Release solution build: **zero warnings/errors**. SDK 10.0.300,
+  Linux x64; the actual package app asserts runtime 10.0.8. No production/source-generator source,
+  project, dependency, parser, owner, cache, quota, constructor or security-policy change.
+- Actual local package gate passed its existing **nine commands**: two packs, three restores, three
+  builds and one positive consumer run. Seven commands exit zero; missing-analyzer **CS0534** and invalid
+  setting **STXG005** remain intentional negative builds with no output DLL. Original wire/XML/control
+  inputs/assertions remain; no replacement baseline or permission/feed/reference fallback.
+- Fresh external `/tmp/stx-package-consumer-fjq63oxu` has actual PackageReferences, fresh cache and
+  local-only restore closure. Package payloads equal the selected tested Release DLLs; the runtime
+  payload also equals the actual consumer output DLL. Source equality does not imply cross-build
+  DLL identity: rebuild metadata may change. One emitted context contains the new true assignment
+  exactly once and retains MaxDepth=8; actual Program.cs equals the reviewed snapshot.
+- The app observes true, frozen generated defaults, repeated-options/resolver identity and shared
+  RecordInfo, while original supplied options remain false and retained by identity. **Four context
+  alias reads** (string, non-generic Type, span, borrowed Stream) each check Id=11, Later=17, Unicode
+  Name, immediate constructor delta one, and exact before/after callback values. The Stream stays open.
+- Both contrary false paths (context and explicit metadata/caller options) reject the required
+  `Unmapped XML member '{}iD'.` fragment and assert the residual before-hook before Trace clears.
+  Enabled explicit metadata supplies a fifth positive alias read with its own factory/callback checks.
+  Generated-true writes retain the original wire/order/case. Generated-true DTD denial still occurs
+  before model hooks; its phrase is native System.Xml, not a new library-owned message. Earlier owned
+  external-entity denial and positive internal-entity controls remain unchanged.
+- Both `PACKAGE_GENERATED_CASE_SETTING_OK` and original `PACKAGE_CONSUMER_OK` markers were observed
+  in the same actual package-consumer run. This is now finite combined package/feature acceptance,
+  not the separate built-Core app used previously. It does not cover all 14 reads in that package app,
+  arbitrary settings/contract combinations, mismatched analyzers, compiler/IDE/TFM/host matrix, release
+  metadata, trim/AOT or unrestricted conformance. Prior compiler/API/old-generator controls were not rerun.
+- Benchmark verify-only passed with `Trials=[]`; no timing. Candidate/DTD stays **1,440 class-scoped
+  cases**, with fresh name/stream corpus report bytes equal the parent; E13 and restricted profiles stay.
+  [Selected summary](evidence/package-generated-setting-summary.json) retains original/current fixture,
+  actual inputs, consumer outputs, reviews and byte/CRC inventory. Raw evidence remains ignored/local.
+  No push, body edit, closure, workflow dispatch, package publication, deployment or spending.
+- All 1,086 declarations remain NotAssessed; wider parity, naming/presets/owner/generic-query/async,
+  parser/native-conformance/compiler-host/AOT/performance gates remain. Source/stored-byte reviews
+  under trusted stable-filesystem assumptions are not authentication, chronology, independent execution
+  witnessing, continuous monitoring or whole-repository attestation; endpoint checks are not atomic CAS.
+
 ## Checkpoint 59: generated case-insensitive defaults (#3, A5-P045)
 
 - Parent `ead46cf778ff40c89398f221cc65dba063aaff62` was clean and pushed. The existing #3 remaining

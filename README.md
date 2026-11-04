@@ -42,7 +42,8 @@ python3 -B tools/verify-packages.py artifacts/package-check
 The evidence directory must not already exist. The check packs the existing Release outputs with
 `--no-build --no-restore`, using verification-only version `0.0.0-local`. It restores a separate consumer
 outside the checkout from a local feed into a fresh package cache, runs generated/reflection and security
-checks, and verifies missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
+checks plus generated case-insensitive defaults against contrary supplied/explicit options, and verifies
+missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
 This is local SDK 10.0.300/net10.0 acceptance, not a minimum compiler/IDE-host or AOT guarantee.
 
 The consumer uses both package references (configure the local feed explicitly):

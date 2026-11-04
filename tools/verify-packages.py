@@ -75,6 +75,44 @@ public static class Program
         Trace("deserializing:0:0", "deserialized:11:17");
         Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e SYSTEM 'urn:stx:blocked'>]>" +
             wire.Replace("tea &amp; coffee 😀", "&e;"), dtd), "External XML entities and DTDs are not permitted.");
+        // The failed external read above may leave its before-read callback; start a new phase.
+        Record.Events.Clear();
+        Check(Environment.Version.ToString() == "10.0.8", "application runtime");
+        var generated = PackageContext.Default;
+        Check(generated.Options.PropertyNameCaseInsensitive && generated.Options.IsReadOnly &&
+              ReferenceEquals(generated.Options, generated.Options) && ReferenceEquals(generated, generated.Options.TypeInfoResolver),
+              "generated case default identity/freeze");
+        Check(ReferenceEquals(info, generated.RecordInfo) && !supplied.PropertyNameCaseInsensitive &&
+              ReferenceEquals(supplied, context.Options), "shared definition without supplied-options overlay");
+        const string alias = "<record iD=\"11\"><nAMe>tea &amp; coffee 😀</nAMe><lATER>17</lATER></record>";
+        byte[] aliasBytes = Encoding.UTF8.GetBytes(alias);
+        using var aliasInput = new MemoryStream(aliasBytes);
+        Func<Record?>[] reads = [
+            () => Serializer.Deserialize<Record>(alias, generated),
+            () => (Record?)Serializer.Deserialize(alias, typeof(Record), generated),
+            () => Serializer.Deserialize<Record>(aliasBytes.AsSpan(), generated),
+            () => Serializer.Deserialize<Record>(aliasInput, generated)
+        ];
+        foreach (var read in reads)
+        {
+            before = Record.Constructed;
+            Values(read()); Check(Record.Constructed == before + 1, "generated alias factory once");
+            Trace("deserializing:0:0", "deserialized:11:17");
+        }
+        Check(aliasInput.CanRead, "borrowed alias stream");
+        Reject(() => Serializer.Deserialize<Record>(alias, context), "Unmapped XML member '{}iD'.");
+        Trace("deserializing:0:0");
+        Reject(() => Serializer.Deserialize<Record>(alias, context.Options, info), "Unmapped XML member '{}iD'.");
+        Trace("deserializing:0:0");
+        before = Record.Constructed;
+        Values(Serializer.Deserialize<Record>(alias, new XmlSerializerOptions { PropertyNameCaseInsensitive = true }, info));
+        Check(Record.Constructed == before + 1, "explicit enabled metadata factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Check(Serializer.Serialize(value, generated) == wire, "case setting leaves write names/order unchanged");
+        Trace("serializing:11:17", "serialized:11:17");
+        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, generated), "DTD is prohibited");
+        Check(Record.Events.Count == 0, "generated DTD denial precedes model hooks");
+        Console.WriteLine("PACKAGE_GENERATED_CASE_SETTING_OK contextReads=4 explicitRead=1 suppliedFalse=2");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)
@@ -106,7 +144,7 @@ public class Record : IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, 
     public void OnDeserializing() => Events.Add($"deserializing:{Id}:{Later}");
     public void OnDeserialized() => Events.Add($"deserialized:{Id}:{Later}");
 }
-[XmlSourceGenerationOptions(MaxDepth = 8)]
+[XmlSourceGenerationOptions(MaxDepth = 8, PropertyNameCaseInsensitive = true)]
 [XmlSerializable(typeof(Record), TypeInfoPropertyName = "RecordInfo")]
 public partial class PackageContext : XmlSerializerContext;
 '''
