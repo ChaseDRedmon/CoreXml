@@ -4,6 +4,8 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
+    <Description>Source generator for System.Text.Xml contracts.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <Nullable>enable</Nullable>

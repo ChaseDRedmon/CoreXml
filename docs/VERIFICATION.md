@@ -3,6 +3,52 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 62: descriptive package metadata (#3)
+
+- Parent `402700e53db19b68b17d8128c90b8100411061e0` was clean, three local commits ahead of observed
+  remote `ead46cf778ff40c89398f221cc65dba063aaff62`. Read-only investigation of runtime IndentSize
+  found **A4 O19/A4-O038 held** behind A3's element-only/xml:space/mixed-content/value-safe newline
+  contract. Native IndentChars alone does not satisfy it; upstream range remained unverified. No option,
+  runtime API or runtime tests were added. Continued independently on #3's existing release-doc scope.
+- Actual parent package nuspecs had git/commit labels but no repository URL; analyzer description was
+  literally “Package Description”. Fresh independent design/security admission cleared native
+  RepositoryUrl in both projects and generator Description only. Runtime description is unchanged.
+  No new dependency/import/glob/TFM/executable asset, C# production/generator source or security change.
+- Helper guards, after unchanged README validation and before DLL acceptance, require one direct
+  repository with exact git/canonical HTTPS URL and one exact per-package description; results retain
+  these labels. Commit attributes remain **opaque information**, not authentication, source pinning,
+  HEAD equality or evidence that a named commit contains uncommitted packed changes. Generator
+  Description also produces SDK AssemblyDescriptionAttribute; its fresh generated source was observed
+  and retained. No identical-assembly-attributes or cross-build DLL identity claim.
+- One new Python method has four mock-pack/real-ZIP variants: missing repository, wrong URL, wrong
+  type and placeholder description. All pass preceding README/name guards and reject with exact
+  RuntimeError, one stored mock pack/exit zero, no consumer directory/result. Original three method ASTs,
+  C# CONSUMER/INVALID strings, README bytes and all **60 C# test-source files** are unchanged. Four new
+  iterations are not four additional methods or actual MSBuild metadata-negative builds.
+- Actual independent production/package-security and fixture reviews cleared the scope. Before .NET,
+  fresh **seven-file diagnostics: zero errors/warnings, six info/two hints**; Python ASTs parsed.
+  Actual **four Python methods, 1,119 focused and 2,833 full unfiltered corpus-opt-in tests** passed,
+  zero failed/skipped. All **2,833 parent xUnit IDs** retained, **zero added/retired**. Separate Release
+  build **zero warnings/errors**, SDK 10.0.300/Linux x64; actual consumer retains runtime 10.0.8 assertion.
+- Actual package profile remains **nine commands**: two packs, three restores, three builds and one
+  positive consumer process; seven zero exits and two intentional CS0534/STXG005 negative builds with
+  no output DLL. Fresh `/tmp/stx-package-consumer-idzyg8_6`/cache, actual PackageReferences and local-only
+  closure; no fallback/import/project-reference workaround. Both actual packages now carry the required
+  repository URL/type and meaningful descriptions. Existing README metadata/root bytes and restored
+  cache equality hold, SHA-256 `e4162f42507320e1a4247b1dd5af445f4c8b146b0ed9a016737cd918071f801a`;
+  README was not edited. DLL payloads equal tested Release; runtime payload equals consumer output.
+- Both existing positive markers pass unchanged options authority/wire/callback/ownership/security
+  checks. No old-binary/API/compiler matrix rerun. Benchmark verify-only passed, `Trials=[]`, no timing.
+  Candidate/DTD stays **1,440 class-scoped cases**; fresh corpus report bytes equal parent.
+  [Selected summary](evidence/package-metadata-summary.json) retains scope decision, research, actual
+  inputs/mock faults/package outputs/reviews and byte/CRC inventory; raw files remain local/ignored.
+- IndentSize/safe formatting, A28 converter/union/owner/cache/continuation/factory/host/ABI/AOT holds,
+  E13/conformance, all 1,086 NotAssessed, license/rendering/full release metadata, compiler/IDE/TFM and
+  performance remain open. Descriptive labels do not establish provenance or release readiness.
+  Source/stored-byte reviews under trusted stable-filesystem assumptions are not authentication,
+  chronology, independent execution witnessing, continuous monitoring or whole-repository attestation.
+  Endpoint comparisons are not atomic CAS. No push/body edit/closure/dispatch/publication/deployment/spending.
+
 ## Checkpoint 61: native package readmes (#3)
 
 - Parent `790e4dcb59025bd4d53012c953385f8081cf93ac` was clean, two local commits ahead of observed

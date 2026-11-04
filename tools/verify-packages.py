@@ -219,13 +219,23 @@ def main():
             readme = archive.read("README.md")
             require(readme == (ROOT / "README.md").read_bytes(),
                     f"Package readme differs from repository README.md: {name}")
+            repositories = nuspec.findall("{*}metadata/{*}repository")
+            require(len(repositories) == 1 and repositories[0].get("type") == "git" and
+                    repositories[0].get("url") == "https://github.com/ChaseDRedmon/System.Text.Xml",
+                    f"Unexpected package repository metadata: {name}")
+            description = ("Source generator for System.Text.Xml contracts." if name == GENERATOR else
+                           "XML-first serialization with cached and generated contracts.")
+            descriptions = nuspec.findall("{*}metadata/{*}description")
+            require(len(descriptions) == 1 and descriptions[0].text == description,
+                    f"Unexpected package description: {name}")
             if name == GENERATOR:
                 require(not any(n.startswith(("lib/", "ref/", "build/", "buildTransitive/", "contentFiles/")) for n in names),
                         "Generator must have analyzer assets only")
             built = ROOT / "src" / name / "bin" / "Release" / "net10.0" / (name + ".dll")
             require(archive.read(dll) == built.read_bytes(), "Package payload differs from built DLL")
             packages.append({"id": name, "version": VERSION, "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
-                             "files": names, "dll": dll, "readme_sha256": hashlib.sha256(readme).hexdigest()})
+                             "files": names, "dll": dll, "readme_sha256": hashlib.sha256(readme).hexdigest(),
+                             "repository": dict(repositories[0].attrib), "description": description})
 
     config = ET.Element("configuration")
     sources = ET.SubElement(config, "packageSources")
