@@ -83,6 +83,20 @@ public static class XmlSerializer
         return stream.ToArray();
     }
 
+    /// <summary>Serializes to UTF-8 without a BOM using the supplied declared root type and actual options.</summary>
+    /// <remarks>Null options use the shared defaults. This owned-buffer convenience does not bound output size.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static byte[] SerializeToUtf8Bytes(object? value, Type inputType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(inputType);
+        _ = ValidateRootType(inputType);
+        options = Prepare(options);
+        using var stream = new MemoryStream();
+        using (var writer = XmlWriter.Create(stream, options.WriterSettings())) WriteRoot(writer, value, inputType, options);
+        return stream.ToArray();
+    }
+
     /// <summary>Serializes to UTF-8 without a BOM using explicit options and operation-local typed metadata.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]

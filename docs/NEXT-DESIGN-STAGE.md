@@ -13,6 +13,41 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type UTF-8 byte output (#6, A4-S099)
+
+After fresh design admission, one new overload implements A4-S099/W2/MO:
+`byte[] SerializeToUtf8Bytes(object? value, Type inputType, XmlSerializerOptions? options = null)`.
+Null Type and the unchanged six root predicates reject before options preparation. Valid calls prepare
+the actual options (null uses shared defaults), write with the existing strict BOM-less UTF-8 writer and
+shared WriteRoot using inputType, dispose the writer, then return the owned bytes. No generic T=object
+detour, second engine, output-size bound, transactional buffer guarantee or new borrowed-output promise.
+
+Declared Type, selected converter, immutable definition and actual options retain authority. Root
+discovery/converter-Type access can happen before incompatible-value rejection; no new whole-graph
+prevalidation or rollback. Ordinary derived objects still require an explicit converter. Default,
+manual base-definition and generated context.Options paths use existing caches/definitions without
+owner guessing or metadata producer migration. Eight context and twelve explicit metadata routes remain;
+this adds no Type+context byte method or runtime-Type stream/read overload. Eight runtime/eight generated
+settings stay unchanged. Only the new method receives the existing conservative nested-contract RUC/RDC
+messages; this is not reflection-disabled/linker/trim/NativeAOT acceptance.
+
+Actual pinned compiler checks distinguish source forms: the strongly typed three-null call retains its
+metadata binding; an **object-typed first argument with two untyped null arguments** compiles against
+the parent but is ambiguous (CS0121) against current Core. Saved parent PEs retain the old metadata call
+and typeInfo guard on both Core versions. Explicitly type metadata/options arguments to preserve that
+route, or supply an actual Type and options for the new route. Existing two-argument null/default/new()
+ambiguities persist. These are finite source/PE observations, not universal source/ABI compatibility.
+
+Generic Get/Try queries remain held: reflection and custom resolvers legitimately return base
+XmlTypeInfo, so a generic cast would fail and false would misreport found metadata as absence. No wrapper,
+identity-changing adaptation or typed-producer migration is admitted here.
+
+[Checkpoint 69](VERIFICATION.md#checkpoint-69-runtime-type-utf-8-byte-output-6-a4-s099) records the
+22 added cases, preserved failures, additive exact old-API fixture evolution, compiler/runtime/package
+checks and unresolved A31 collection/continuation/ownership/async/host/AOT gates. A31 H/K/index were read;
+its canonical ledger is saved but not newly fully reviewed. Its CP68 reports remain historical, not
+approval of this new API or implementation of collection continuation.
+
 ## Generated case-insensitive defaults (#3, A5-P045)
 
 `XmlSourceGenerationOptionsAttribute.PropertyNameCaseInsensitive` is an additive public bool,
