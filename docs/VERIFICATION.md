@@ -5,10 +5,34 @@ runtime .NET10.0.8, Linux x64.
 
 ## Checkpoint 76: runtime-Type context byte-span input (#6, A4-S007)
 
-**BLOCKED WIP, not final delivery acceptance.** The execution gates below completed after clean
-pre-execution diagnostics, but final real-project diagnostics did not complete. No final integrated
-CLEAR or successful final diagnostic aggregate is claimed. No further diagnostics/.NET retry occurred
-following the single bounded retry timeout described below.
+**Diagnostic recovery after the blocked WIP checkpoint.** The original stops below remain historical
+failures; they were not relabelled green. The user's subsequent recovery authorization produced a new
+complete115-request real-project diagnostic epoch: **0errors/0warnings/678info276hints**. The selected
+summary records final integrated-review acceptance separately from the original WIP record.
+
+- Recovery starts at clean local WIP commit `663d6b918cc24fb37a981cf50d1d4d0c95791a12`,18unpushed.
+  Same root+114-file scope, no standalone artifact/strict-negative compilation units. Language server
+  reported ready; no restart or .NET bootstrap was needed. Five serial requests per bounded invocation,
+  exclusive attempt before each call and raw response before validation:115complete pairs/23batches.
+  Read-only cursor validation requires every prior pair contiguous, correctly scoped, complete and clean;
+  exceptions/tool failures/malformed payloads/errors/warnings stop without automatic retry or skip.
+- Actual collector review first held malformed primitive/null/nested/missing-severity entries. Preserved
+  all original collector files and HOLD; both JS collection and Python resume validation now require
+  diagnostic objects with recognized string severity. A runnable Node check covers both collectors and
+  the actual copied Python cursor, malformed file/root entries, incomplete records and persistence
+  failure. It passed before actual corrected-collector/full-scope CLEAR and before new diagnostics.
+  These local mocks are not extra Python methods/xUnit cases, native timeout/kill tests or product runs.
+- All114scope-file pins and all42original gate-input pins matched at both recovery endpoints. Product,
+  test, compiler/runner/package-helper, README and dependency inputs stayed unchanged; therefore
+  prior passed execution/TRX/build/package/benchmark records below are retained, **not rerun**.
+  Saved workspace readiness and endpoint bytes do not prove the earlier failure's cause, continuous
+  monitoring, chronology, authentication or independent execution witnessing.
+- A35/A36/A37 added nine source-map H/K/index comments while CP76 was blocked. Old full comment
+  objects, other issue fields and API remote remained unchanged. Actual bounded relevance review
+  found no material recovery blocker; the maps explicitly leave CP76 recovery to its implementer.
+  K/index comments were read fully; H ownership/rules/reuse/holds were read in bounded sections by
+  the reviewer, not full canonical ledgers/matrices/integrity. They are not implementation/adoption,
+  compiler/runtime/ABI/host/AOT/conformance/performance approval. All1,086remainNotAssessed.
 
 - Parent `294f0cb52877c0b9bafce9825042cee025c1dda5`,17local commits beyond API-observed remote
   `ead46cf778ff40c89398f221cc65dba063aaff62`. Separate design/API/security admission selects only
@@ -53,8 +77,8 @@ following the single bounded retry timeout described below.
   no aggregate success/counts file was written. A separate workspace read then reported ready. One
   bounded SERIAL retry of that same115-request scope timed out at300seconds with a call in flight;
   individual calls returned but no complete retry result/aggregate was persisted. Cause is unproved;
-  concurrency is not established causation. This is the current final-diagnostic blocker, not a product
-  compile/test failure. No third diagnostic retry, .NET bootstrap/build/test, summary/guard execution,
+  concurrency is not established causation. This was the final-diagnostic blocker at the WIP checkpoint,
+  not a product compile/test failure. No third diagnostic retry, .NET bootstrap/build/test, summary/guard execution,
   commit or POST followed that failed retry before recording this blocked state. Existing passing
   compiler/tests/build/package records remain observations, not final acceptance. Any later local WIP
   checkpoint/comment records must be reviewed explicitly as blocked, not substitute integrated CLEAR.
