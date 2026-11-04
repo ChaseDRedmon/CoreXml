@@ -53,8 +53,9 @@ dotnet build System.Text.Xml.slnx -c Debug --no-restore
 python3 -B tools/verify-packages.py artifacts/package-check-debug --configuration Debug
 ```
 
-`--configuration` accepts only Release or Debug and selects package inputs, not the external consumer:
-that consumer is always built and run in Release. The check never builds or falls back to other package DLLs.
+`--configuration` selects package inputs; `--consumer-configuration` independently selects the external
+consumer build/run configuration. Both accept only Release or Debug and default to Release. To also run
+a Debug consumer, append `--consumer-configuration Debug`. The check never builds or falls back to other package DLLs.
 
 Both packages embed this file through NuGet's native readme metadata. The check requires exactly one
 root `README.md` with bytes equal to this file, not rendered-link or complete release-metadata approval.

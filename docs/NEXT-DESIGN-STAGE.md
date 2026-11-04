@@ -1407,7 +1407,7 @@ runtime/generator C# behavior are unchanged. The runtime package provides `lib/n
 source-generation package contains its DLL only at `analyzers/dotnet/cs/`, with no package dependency
 or Roslyn payload. Applications explicitly reference both, with generator `PrivateAssets="all"`.
 
-`tools/verify-packages.py` packs existing Release outputs using verification-only version
+`tools/verify-packages.py` packs existing outputs (Release by default) using verification-only version
 `0.0.0-local`, restores outside the checkout into a fresh cache from one explicit local feed, and
 retains all evidence. It disables SDK-injected library-pack/fallback sources as well as audit access;
 this changes the test consumer's restore setup, not production reader or serializer policy.
@@ -1445,7 +1445,24 @@ consumers. Five Python methods retain the original four plus two mock configurat
 one separate invalid CLI invocation rejects before evidence creation. No Debug xUnit or Debug-consumer
 execution, broader compiler/host/IDE/TFM matrix, custom output layout, AOT or performance acceptance.
 
+[Checkpoint 64](VERIFICATION.md#checkpoint-64-independent-release-and-debug-consumers-3) adds independent
+`--consumer-configuration Release|Debug`, default Release. Package selection remains independent and
+unchanged; the selected consumer configuration controls all three builds, the positive analyzer-leak
+check, executed DLL path and result label. Existing two invocations retain their prior behavior. The new
+Python method uses two valid mock-pack ZIPs and a mocked local restore, then retains the first consumer
+build timeout; it tests forwarding/failure evidence, not compilation or positive-path execution. Five
+prior method ASTs remain unchanged; six methods total.
+
+Actual four isolated package/consumer combinations (Release/Release, Release/Debug, Debug/Release,
+Debug/Debug) pass the unchanged nine-command profile: **36 commands, eight intentional negative builds,
+four positive consumers (two per configuration)**. Full unfiltered corpus-opt-in Release and Debug
+runs each pass the same **2,833 parent test IDs**, zero added/retired; this is not 2,833 new cases.
+Separate final builds pass in both configurations. The same selected generated source is byte-identical
+across four profiles. No production/generator C# source, API, package project, dependency or security
+policy change. Late A29 H/K/index were read; L1/L2 saved, not newly fully reviewed. Its collection factory,
+direction/closed construction, owner, async, compiler and AOT mapping is not implementation admission.
+
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
-other configurations/output layouts, package publication readiness, package versioning guarantees,
-trimming/NativeAOT, or direct-handler/performance acceptance. The wider #3/#6 and A23 gates stay open.
+other SDK/compiler/TFM/custom output layouts, package publication readiness, package versioning guarantees,
+trimming/NativeAOT, or direct-handler/performance acceptance. The wider #3/#6 and A23–A29 gates stay open.
