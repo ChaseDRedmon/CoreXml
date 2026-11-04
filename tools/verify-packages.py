@@ -113,6 +113,29 @@ public static class Program
         Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, generated), "DTD is prohibited");
         Check(Record.Events.Count == 0, "generated DTD denial precedes model hooks");
         Console.WriteLine("PACKAGE_GENERATED_CASE_SETTING_OK contextReads=4 explicitRead=1 suppliedFalse=2");
+        var populated = new XmlSerializerOptions();
+        before = Record.Constructed;
+        populated.MakeReadOnly(populateMissingResolver: true);
+        Check(populated.IsReadOnly && ReferenceEquals(populated.TypeInfoResolver, ReflectionXmlTypeInfoResolver.Instance),
+              "explicit reflection population/freeze");
+        var reflectionInfo = populated.GetTypeInfo(typeof(Record));
+        Check(ReferenceEquals(reflectionInfo, populated.GetTypeInfo(typeof(Record))) &&
+              Record.Constructed == before && Record.Events.Count == 0, "freeze/query without model effects");
+        populated.MakeReadOnly(false); populated.MakeReadOnly(true);
+        Values(Serializer.Deserialize<Record>(wire, populated));
+        Check(Record.Constructed == before + 1, "explicit reflection factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        var frozen = new XmlSerializerOptions();
+        frozen.MakeReadOnly(false);
+        try { frozen.MakeReadOnly(true); throw new InvalidOperationException("Expected frozen resolver rejection"); }
+        catch (InvalidOperationException error)
+        { Check(error.Message == "Options are read-only after their first use.", "frozen resolver rejection"); }
+        Check(frozen.IsReadOnly && frozen.TypeInfoResolver is null, "no frozen resolver retrofit");
+        var retained = new XmlSerializerOptions { TypeInfoResolver = context };
+        retained.MakeReadOnly(true);
+        Check(ReferenceEquals(retained.TypeInfoResolver, context) && ReferenceEquals(retained.GetTypeInfo(typeof(Record)), info) &&
+              ReferenceEquals(supplied, context.Options) && Record.Events.Count == 0, "configured resolver/owner preserved");
+        Console.WriteLine("PACKAGE_EXPLICIT_REFLECTION_FREEZE_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)

@@ -3,6 +3,86 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 65: explicit reflection freeze (#6, A4-O36/O044)
+
+- Clean parent `50dfab126f9d2fc16b92edc029e078623e10bfd0`, six local commits ahead of observed
+  remote `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh #1/#3/#6 and actual independent design/
+  acceptance/security review separately admit A4-O36/O044's lifecycle and annotation policy, not the
+  broader options/owner migration. Advisory researcher output explicitly did not inspect source and
+  receives **no independent-source review credit**. The actual design reviewer read the relevant code.
+- Only production change is additive `public void MakeReadOnly(bool populateMissingResolver)`.
+  False delegates to unchanged parameterless behavior. True under the existing gate installs the
+  existing reflection singleton only for a missing **mutable** resolver, then freezes. Configured
+  mutable/frozen instances retain exact resolver identity without queries. Frozen/null rejects with
+  existing `InvalidOperationException` / `Options are read-only after their first use.`, no retrofit;
+  this intentionally includes shared Default and old implicit-reflection first-use options.
+- Parameterless body/metadata remains byte-preserved. New required-bool method carries the reviewed
+  conservative method-level RUC/RDC messages on both values, verified in emitted metadata. No global
+  reflection-disabled switch, resolver invocation, discovery, cache fill/owner binding, model/converter
+  execution, collection/formatting or security-policy change. Mutable configuration/freeze races remain
+  unsupported. Idempotent post-publication calls do not prove arbitrary collaborator concurrency.
+- Fresh **74-file baseline** includes all 60 prior C# test sources. Saved Release parent Core bytes and
+  four pre-edit Release/Debug DLL hashes match CP64 package payloads before edits. Production/API/
+  security/concurrency review clears the implementation before fixtures.
+- Original unexecuted worker fixture had incorrect scalar wire and copy/freeze expectations, broad
+  failure assertions and missing controls. Original bytes/findings are retained. Coordinator's impossible
+  external base-converter Type spy was removed after API inspection, not enabled through access changes,
+  stubs or reflection. Two malformed codemode calls made **no tool calls**. These are pre-execution
+  fixture/tool corrections, not failed .NET gates. Actual fixture review withheld CLEAR for P2 missing
+  exact-message assertions on six first-use rows; one assertion was strengthened and actual follow-up
+  cleared it **before diagnostics/execution**.
+- New C# fixture: **11 Facts + 14 theory rows = 25 cases**. Checks exact API/warnings, false equivalence,
+  frozen/null rejection/Default, configured identity/no query and cached success/miss/wrong/fault identity,
+  fresh-cache copies, actual context ownership, real reflection Unicode/offset converter/factory/hooks,
+  retained converter mutations, native DTD/document quota/external denial/borrowed streams and finite
+  pre-frozen parallel calls. All **60 prior C# files** and six Python methods are unchanged.
+- Package helper changes only its embedded CONSUMER by appending after all prior assertions and before
+  the original success marker. Removing that phase reconstructs the old C# bytes exactly; runner/
+  INVALID/Python tests are unchanged. New phase checks explicit population/query identity without model
+  effects, real reflected 11/17/Unicode read/construction/hooks, frozen/null exact rejection and existing
+  context resolver/options identity. `PACKAGE_EXPLICIT_REFLECTION_FREEZE_OK` joins both old markers.
+  README remains frozen package input SHA-256
+  `8586749f7e42763e8967999369748336c8ed6a09530f38b82c0d4b6bcc1b52dd`; unchanged before/after all gates.
+- Fresh serial **13-file diagnostics: zero errors/warnings, 19 info/31 hints** before .NET; Python
+  AST/diff checks pass. Actual **six Python methods**, **1,144 focused Release tests**, full **unfiltered
+  corpus-opt-in Release and Debug: 2,858 each**, zero failures/skips. Each retains all **2,833 parent IDs**,
+  adds exactly the same 25 cases, retires zero. Current C# files: 61. Candidate/DTD remains **1,440 per
+  full configuration**; each full run produces two fresh corpus files, all four equal parent bytes.
+- Separate final **Release and Debug solution builds: zero warnings/errors each**. Runtime/generator
+  DLL hashes captured after each full test run equal corresponding final build and package bytes.
+  No reuse of the historical bootstrap exception.
+- External CSC uses exact **167 .NET10.0.8 reference pins**, FrameworkList hash, SDK10.0.300 C#14,
+  nullable/warnings-as-errors and fresh output. **Six compiles: four positive/two negative**; saved
+  parent rejects bool calls with CS1501, current rejects null bool with CS1503, nonzero/no output DLLs
+  required. Diagnostic membership is not an exact multiset. No compiler failures outside those controls.
+- **Eight external runtime processes = six behavior + two API extractions**, runtime10.0.8/roll-forward
+  disabled. One legacy PE built against saved parent runs unchanged on parent/current. New feature app
+  observes reflected values/factory/hooks. Old extension PE keeps static binding on old/new Core;
+  recompiled source selects the new instance overload. Selected Options API is **40 old rows retained
+  exactly + one new method = 41**, with required parameter/name and exact RUC/RDC metadata. Compiler/
+  API processes are not xUnit cases, emitted warning attributes are not actual linker/AOT analyzer acceptance,
+  and no new-feature-PE-on-old-Core execution or whole-assembly ABI compatibility is claimed.
+- Actual four RR/RD/DR/DD package profiles each retain nine commands: two packs, three restores,
+  three builds, one positive run. Total **36 commands, 28 zero exits, eight intentional CS0534/STXG005
+  negative builds without DLLs, four positive consumers (two Release/two Debug)**. Fresh outside work/
+  feeds/caches, real PackageReferences and local-only closure; no import/project-reference/fallback fix.
+  All eight package payloads match selected final build/cache DLLs; runtime matches actual selected
+  consumer output. All three success markers, C# snapshots, frozen README/cache bytes, descriptive
+  metadata and one selected byte-identical generated context hold across all four profiles.
+- SDK **10.0.300**, actual app runtime **10.0.8**, Linux x64. Release verify-only passes with
+  `Trials=[]`, no timing. [Selected summary](evidence/explicit-reflection-freeze-summary.json) records
+  source/fixture/failure history, TRXs, compiler/API/consumer evidence and **six evidence ZIPs / 416
+  members**, eight nupkgs separately inspected. Raw artifacts remain ignored/local. Final integrated
+  review is recorded there. No new #1/#3/#6 comments at the late prepublication refresh.
+- Eight runtime/eight generated settings unchanged. Generic queries, owner-bound metadata, chains/
+  presets, A4-O19/A3 formatting, A28/A29 converter/collection/async/host, E13 and **1,086 NotAssessed**
+  holds remain. No native CLI conformance, old-generator/compiler-host/IDE/TFM/custom-layout matrix,
+  reflection-disabled/trim/AOT publish-run, release/license/provenance or controlled performance
+  acceptance. Descriptive commit labels are not authenticated source/dirty-tree pins. Source/stored-byte
+  consistency under trusted stable-filesystem assumptions is not authentication, chronology, independent
+  execution witnessing, continuous monitoring or whole-repository attestation; endpoint checks are not
+  atomic CAS. No push/body edit/closure/dispatch/package publication/deployment/spending.
+
 ## Checkpoint 64: independent Release and Debug consumers (#3)
 
 - Clean parent `8eab6d5cc2e5acaeaea5d8b67a139bc03a4a4604`, five local commits ahead of observed

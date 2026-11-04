@@ -84,6 +84,40 @@ Its finite compiler/runtime/API/generated-output checks are separate from the ex
 profile; they do not establish a combined package-feature consumer, compiler/IDE/host/TFM matrix,
 universal ABI/source compatibility, trimming, NativeAOT, conformance or performance approval.
 
+## Explicit reflection freeze (#6, A4-O36/O044)
+
+After separate lifecycle/annotation admission, `MakeReadOnly(bool populateMissingResolver)` exposes a
+required-bool explicit configuration operation. **False delegates to the existing parameterless method**;
+that original method's body/metadata and no-resolver-required behavior remain unchanged. True on mutable
+options with no resolver installs the existing reflection singleton and freezes under the existing gate.
+True with an existing resolver preserves that exact collaborator without querying it, whether mutable or
+already frozen. No discovery, model/converter invocation, cache fill or graph validation occurs at freeze.
+
+**True on frozen options with a null resolver throws the existing read-only error, without retrofit.**
+This includes `XmlSerializerOptions.Default`, parameterless/false-frozen options and first-use instances
+that retained implicit reflection. The explicit overload does not migrate their configuration or cached
+definitions. Copies remain fresh mutable configuration with empty caches and shallow collaborator identity;
+context-owned options retain their actual context resolver and owner. Concurrent mutation/configuration
+versus freeze remains unsupported. Post-publication idempotent calls do not certify collaborator safety.
+
+Only the new overload has conservative method-level RUC/RDC warnings, on both argument values:
+“Populating an unconfigured XML type-info resolver may reflect over members removed by trimming.” /
+“Populating an unconfigured XML type-info resolver may require runtime code generation.”
+These describe potential later use, not actual reflection during freeze, a reflection-disabled switch,
+upstream lifecycle parity or trimming/NativeAOT acceptance.
+
+Adding an instance overload can shadow a same-signature extension on recompilation; previously compiled
+static-extension PEs retain their binding. Name-only reflection over overloaded methods can also become
+ambiguous. Prefer explicit parameter types when selecting an overload. The selected old Options API rows
+remain identical with one added method; this is not universal source/reflection/ABI compatibility.
+
+[Checkpoint 65](VERIFICATION.md#checkpoint-65-explicit-reflection-freeze-6-a4-o36o044) records 25 new cases,
+1,144 focused Release and 2,858 full unfiltered tests in each of Release/Debug, separate builds, six pinned
+compiler probes/eight runtime processes, and this API's actual behavior in all four package/consumer
+configuration pairings. Those extra configurations/compiler processes are not additional xUnit cases.
+No generic queries, owner-bound metadata, mutable chains, presets, formatting, collection/factory,
+parser/security-policy, reflection-disabled or AOT profile is admitted.
+
 ## Try definition query (#6, A4-O37/O045)
 
 `public bool TryGetTypeInfo(Type type, [NotNullWhen(true)] out XmlTypeInfo? typeInfo)` is the
