@@ -199,7 +199,19 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var contexts = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        var allContexts = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(9, allContexts.Length);
+        var addedContext = Assert.Single(allContexts, m => m.GetDocumentationCommentId() ==
+            "M:System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes(System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
+        Assert.True(addedContext.IsStatic); Assert.False(addedContext.IsGenericMethod);
+        var bytes = Assert.IsAssignableFrom<IArrayTypeSymbol>(addedContext.ReturnType);
+        Assert.Equal(SpecialType.System_Byte, bytes.ElementType.SpecialType);
+        Assert.Equal(NullableAnnotation.NotAnnotated, addedContext.ReturnNullableAnnotation);
+        Assert.Equal(new[] { "value", "inputType", "context" }, addedContext.Parameters.Select(p => p.Name));
+        Assert.All(addedContext.Parameters, p => Assert.False(p.IsOptional));
+        Assert.Equal(new[] { NullableAnnotation.Annotated, NullableAnnotation.NotAnnotated, NullableAnnotation.NotAnnotated },
+            addedContext.Parameters.Select(p => p.NullableAnnotation));
+        var contexts = allContexts.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContext)).ToArray();
         Assert.Equal(8, contexts.Length); Assert.All(contexts, m => { Assert.True(m.IsStatic); Assert.False(m.Parameters[^1].IsOptional); Assert.Equal("context", m.Parameters[^1].Name); });
         string prefix = "M:System.Text.Xml.XmlSerializer.";
         string[] ids = ["Serialize``1(``0,System.Text.Xml.Serialization.XmlSerializerContext)", "Serialize(System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",

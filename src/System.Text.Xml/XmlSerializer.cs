@@ -324,6 +324,18 @@ public static class XmlSerializer
         return SerializeToUtf8Bytes(value, context.Options);
     }
 
+    /// <summary>Serializes to UTF-8 without a BOM using the declared type and the context's actual options.</summary>
+    /// <remarks>Failures do not roll back context initialization or model effects. This owned buffer does not bound output size.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static byte[] SerializeToUtf8Bytes(object? value, Type inputType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(inputType);
+        return SerializeToUtf8Bytes(value, inputType, context.Options);
+    }
+
     /// <summary>Writes UTF-8 without a BOM using the context's options; leaves the stream open. Failure may leave partial output.</summary>
     public static void Serialize<T>(Stream utf8Xml, T value, XmlSerializerContext context)
     {

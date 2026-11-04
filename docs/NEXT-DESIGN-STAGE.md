@@ -13,6 +13,35 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type context byte output (#6, A4-S100)
+
+Separately admitted A4-S100/W2/MC adds only
+`byte[] SerializeToUtf8Bytes(object? value, Type inputType, XmlSerializerContext context)`.
+Type-null, context-null and unchanged six root predicates precede lazy context.Options selection;
+then existing runtime-Type/options byte serialization owns the buffer and disposes its writer before
+return. Repeated guards are intentional. Actual context options remain the complete configuration,
+selected immutable definitions/caches/converters and declared Type retain authority. No direct context
+lookup, generic-object detour, reflection fallback, owner/producer migration or second engine.
+
+The new ninth context route retains all eight older symbols and twelve optional-options forms.
+Its conservative nested-contract RUC/RDC warnings are XML-specific, not reflection-disabled/trim/AOT
+acceptance. UTF-8 stays strict/BOMless; full-buffer allocation is not an output cap. Valid-Type failures
+can initialize/freeze context options and retain model effects; no rollback, delivery guarantee or
+new cleanup-exception policy is promised.
+
+Actual Type with third untyped null/default is now options/context CS0121. Explicit options/context
+casts preserve intent; saved parent PEs retain null-options defaults on both Core DLLs. Strongly typed
+two-null/default calls retain generic metadata binding; object-valued two-null/default ambiguities
+already existed. One old null-options positive required a separately admitted exact cast, retaining its
+identity/bytes/assertions and original uncast source in compiler controls. Selected API32old+one=33
+is finite compatibility evidence, not universal ABI.
+
+[Checkpoint 73](VERIFICATION.md#checkpoint-73-runtime-type-context-byte-output-6-a4-s100) records28cases,
+the preserved unaccepted first execution after an active fixture hold, corrected nonempty-ID validator
+and fresh independently reviewed diagnostics/tests/builds/compiler/packages. This recovery is not
+retroactive review-before-first-execution. Neighboring context Stream/read methods, generic query
+identity and A3/A4/A28–A31/E13/host/CI/trim/AOT/release/performance holds remain; all1,086 NotAssessed.
+
 ## Runtime-Type byte-span input (#6, A4-S006)
 
 Separate source-reading design admission selects only A4-S006/D2/MO:

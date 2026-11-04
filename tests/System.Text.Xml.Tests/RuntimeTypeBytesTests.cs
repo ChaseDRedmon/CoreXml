@@ -54,7 +54,7 @@ public sealed class RuntimeTypeBytesTests
     public void Null_and_omitted_options_use_the_same_runtime_declared_root_and_existing_scalars()
     {
         Assert.Equal(Encoding.UTF8.GetBytes("<Int32>17</Int32>"), S.SerializeToUtf8Bytes((object?)17, typeof(int)));
-        Assert.Equal(Encoding.UTF8.GetBytes("<Int32>17</Int32>"), S.SerializeToUtf8Bytes((object?)17, typeof(int), null));
+        Assert.Equal(Encoding.UTF8.GetBytes("<Int32>17</Int32>"), S.SerializeToUtf8Bytes((object?)17, typeof(int), (XmlSerializerOptions?)null));
         Assert.Equal(Encoding.UTF8.GetBytes("<String>hello</String>"), S.SerializeToUtf8Bytes((object?)"hello", typeof(string), new XmlSerializerOptions()));
         Assert.Equal(Encoding.UTF8.GetBytes("<Int32 xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />"), S.SerializeToUtf8Bytes(null, typeof(int?), new XmlSerializerOptions()));
         Assert.Contains("Null cannot represent", Assert.Throws<InvalidOperationException>(() => S.SerializeToUtf8Bytes(null, typeof(int))).Message);
