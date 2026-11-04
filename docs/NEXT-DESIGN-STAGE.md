@@ -39,9 +39,13 @@ not version negotiation, whole-assembly ABI or a supported compiler/host/TFM mat
 [Checkpoint 59](VERIFICATION.md#checkpoint-59-generated-case-insensitive-defaults-3-a5-p045) records
 two Python checks, 1,119 focused and 2,833 full unfiltered tests, separate Release build and corrected
 external/package/verify-only gates. The added runtime fixture covers four context read and four write
-overloads; the external matrix separately exercises 14 public read routes. The existing package app
-and built-Core feature app remain separate. No direct handlers, new presets, owner/cache migration,
-parser/security changes, conformance, trimming, NativeAOT or performance approval.
+overloads; the external matrix separately exercises 14 public read routes. Its package app was separate from the
+built-Core feature app. [Checkpoint 60](VERIFICATION.md#checkpoint-60-generated-case-defaults-in-the-packed-consumer-3)
+now exercises this flag in the actual local PackageReference consumer: four context alias reads,
+one enabled explicit-metadata alias read, contrary supplied/explicit options, unchanged writes and DTD
+denial. This closes that finite combined profile, not arbitrary package-feature combinations or a
+compiler/IDE/host/TFM matrix. No direct handlers, new presets, owner/cache migration, parser/security
+changes, conformance, trimming, NativeAOT or performance approval.
 
 ## Case-insensitive ordinary-member binding (#6, A4-O22/O024)
 
