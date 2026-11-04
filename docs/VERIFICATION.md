@@ -3,6 +3,67 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 58: verified case-insensitive member binding (#6, A4-O22/O024)
+
+- Resumes local WIP `4c7496dbfc7197860a4d4ed8c049029968175a48`; source implementation, all 38 new
+  cases and the additive default-options guard fix are unchanged. Checkpoint 57 and its original
+  failed/blocked evidence remain historical, not rewritten. This checkpoint changes documentation,
+  not production/runtime-test source. All prior local commits remain unpushed.
+- User confirmed the repository solution open. Fresh diagnostics still reported the same six generated
+  TestContext errors, including after a native C# restart. Debug analyzer output was absent; Release
+  existed. The user explicitly authorized **one generator-only Debug bootstrap build** as an exception
+  to the diagnostics-before-.NET hold. It passed with zero warnings/errors. Diagnostics still failed
+  immediately afterward; a native C# restart then cleared them. Fresh four-file diagnostics had
+  **zero errors/warnings, 17 informational suggestions and 12 hints** before normal verification.
+  This observed repair is not a general IDE/compiler-host support claim or a blanket gate waiver.
+- Actual resumed gates: **two Python checks**, **1,082 focused tests**, **2,818 full unfiltered
+  corpus-opt-in tests**, zero failed/skipped. All **2,780 parent full-suite IDs** remain; **38 added,
+  zero retired**. Fifty-seven of 58 parent test-source files remain byte-identical; removing only the
+  new actual setter mutation restores DefaultOptionsTests exactly. There are now 59 files.
+- A Release solution build process ran, but a coordinator log-name collision prevented retaining its
+  outcome: `build.log` already held the Debug bootstrap. That process receives no acceptance credit.
+  The separately recorded Release solution rerun passed with **zero warnings/errors**, reserving
+  fresh attempt/log/exit paths before execution. The preceding test/Python records remain valid;
+  they are not relabeled post-recording-fix reruns.
+- First external epoch stopped after **three compilations**: two legacy successes, then **CS8034**
+  loading the saved generator's renamed filename. The intended missing-feature negative was not
+  established; zero consumer runtime/package/benchmark processes followed. Static external fixture
+  review missed this layout requirement. Original helper, consumer inputs, attempts, outputs and
+  legacy PEs remain archived.
+- Only the ignored compiler helper changed: copy the exact saved baseline generator into a fresh
+  directory with its canonical assembly filename, verify original/copy hashes, and retain both in
+  endpoint checks. No baseline rebuild, alternate reference, fallback, diagnostic suppression or C#
+  input change. Actual independent narrow source review cleared the correction; helper diagnostics
+  were empty, Python AST parsed, and fresh four-file diagnostics again had zero errors/warnings.
+- Corrected external gate passed **six compilations: four successes/two intentional negatives**.
+  Parent rejection includes CS0117/CS1061; current nullable negatives include CS8625/CS8602, checked by
+  membership, not exact diagnostic multisets. **Eight consumer runtime processes total** comprise
+  six behavior runs and two selected Options API extractions; compiler processes are separate.
+  All 37 selected old API rows remain, with property/getter/setter additions producing 40.
+  Same parent-compiled legacy/Try PEs run old/new libraries. The one generated source file is byte-
+  identical across saved/current generator cases, including the rejected parent compile.
+- Actual generated feature consumers exercise **14 public read routes** with values 11/17,
+  factory/setter/lifecycle counts, real context Options, reflection control, all eight copied settings,
+  ambiguity/duplicate effects, owned security reasons and borrowed inputs. Those route calls, loops
+  and compiler controls are not extra xUnit cases. Runtime source/generated checks do not establish
+  whole-assembly ABI, arbitrary collaborators or broader compiler/host/TFM/trim/AOT support.
+- Existing local package profile passed **nine commands**, including two intentional negative builds;
+  fresh external consumer/cache and package DLLs equal selected tested Release bytes. This remains
+  separate from the built-Core feature consumer, not a combined package-feature acceptance.
+  Benchmark verify-only passed with `Trials=[]`; no timings or speedup claim.
+- Candidate/DTD remains **1,440 class-scoped cases**; fresh corpus report bytes equal checkpoint 56.
+  An initial coordinator comparison counted 1,447 by display-name substring; actual TRX class-prefix
+  grouping corrected it, preserving the original comparison. A supplemental archive adds the actual
+  package consumer directory derived from commands, rather than the initially guessed directory.
+  A read beyond A27-H's 88-line end was corrected; these are evidence/display findings, not test runs.
+- [Selected summary](evidence/case-insensitive-member-summary.json) retains all epochs and limits.
+  A27 H/K/replacement I2 were read; linked G/V/D cohorts were not newly reviewed in full. Stricter
+  scalar profiles remain unadmitted, legacy codecs unchanged. All prior E13/parser/native-conformance,
+  1,086 NotAssessed, owner/generic-query/async/host/AOT holds remain. No push, body edit, closure,
+  workflow dispatch, package publication, deployment or spending. Selected hashes/CRC/source reviews
+  are stored-byte consistency under trusted stable-filesystem assumptions, not authentication,
+  chronology, independent execution witnessing or whole-repository attestation.
+
 ## Checkpoint 57 WIP: case-insensitive ordinary-member binding (#6, A4-O22/O024)
 
 **Blocked and unverified after the fixture correction; not a delivered feature.**
