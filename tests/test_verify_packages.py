@@ -74,11 +74,11 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertEqual(f"{message}: {VERIFY.RUNTIME}", str(error.exception))
                 run.assert_called_once()
                 command = run.call_args.args[0]
-                self.assertEqual(["rtk", "proxy", "dotnet", "pack"], command[:4])
+                self.assertEqual(["dotnet", "pack"], command[:2])
                 commands = json.loads((output / "commands.json").read_text())
                 self.assertEqual(1, len(commands))
                 self.assertEqual("pack-" + VERIFY.RUNTIME, commands[0]["name"])
-                self.assertEqual(command[3:], commands[0]["arguments"])
+                self.assertEqual(command[1:], commands[0]["arguments"])
                 self.assertEqual(0, commands[0]["exit_code"])
                 self.assertIsNone(commands[0]["expected_diagnostic"])
                 work = Path((output / "work-directory.txt").read_text().strip())
@@ -117,10 +117,10 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertEqual(f"{message}: {VERIFY.RUNTIME}", str(error.exception))
                 run.assert_called_once()
                 command = run.call_args.args[0]
-                self.assertEqual(["rtk", "proxy", "dotnet", "pack"], command[:4])
+                self.assertEqual(["dotnet", "pack"], command[:2])
                 commands = json.loads((output / "commands.json").read_text())
                 self.assertEqual(1, len(commands))
-                self.assertEqual(command[3:], commands[0]["arguments"])
+                self.assertEqual(command[1:], commands[0]["arguments"])
                 self.assertEqual("pack-" + VERIFY.RUNTIME, commands[0]["name"])
                 self.assertEqual(0, commands[0]["exit_code"])
                 self.assertIsNone(commands[0]["expected_diagnostic"])
@@ -142,7 +142,7 @@ class PackageCheckFailures(unittest.TestCase):
                 output = directory / "result"
 
                 def pack(command, **kwargs):
-                    if command[4].endswith(VERIFY.GENERATOR + ".csproj"):
+                    if command[2].endswith(VERIFY.GENERATOR + ".csproj"):
                         raise subprocess.TimeoutExpired(command, 180, output=b"second pack timeout")
                     package = output / "feed" / f"{VERIFY.RUNTIME}.{VERIFY.VERSION}.nupkg"
                     with zipfile.ZipFile(package, "w") as archive:
@@ -165,8 +165,8 @@ class PackageCheckFailures(unittest.TestCase):
                 self.assertEqual(2, len(commands))
                 for call, attempt in zip(run.call_args_list, commands):
                     command = call.args[0]
-                    self.assertEqual(["rtk", "proxy", "dotnet", "pack"], command[:4])
-                    self.assertEqual(command[3:], attempt["arguments"])
+                    self.assertEqual(["dotnet", "pack"], command[:2])
+                    self.assertEqual(command[1:], attempt["arguments"])
                     self.assertEqual(configuration, command[command.index("-c") + 1])
                 self.assertEqual("pack-" + VERIFY.RUNTIME, commands[0]["name"])
                 self.assertEqual(0, commands[0]["exit_code"])
@@ -192,8 +192,8 @@ class PackageCheckFailures(unittest.TestCase):
                 output = directory / "result"
 
                 def command_result(command, **kwargs):
-                    if command[3] == "pack":
-                        name = Path(command[4]).stem
+                    if command[1] == "pack":
+                        name = Path(command[2]).stem
                         description = ("Source generator for System.Text.Xml contracts." if name == VERIFY.GENERATOR else
                                        "XML-first serialization with cached and generated contracts.")
                         package = output / "feed" / f"{name}.{VERIFY.VERSION}.nupkg"
@@ -205,14 +205,14 @@ class PackageCheckFailures(unittest.TestCase):
                             payload = (f"analyzers/dotnet/cs/{name}.dll" if name == VERIFY.GENERATOR else
                                        f"lib/net10.0/{name}.dll")
                             archive.writestr(payload, name.encode())
-                    elif command[3] == "restore":
-                        assets = Path(command[4]).parent / "obj/project.assets.json"
+                    elif command[1] == "restore":
+                        assets = Path(command[2]).parent / "obj/project.assets.json"
                         assets.parent.mkdir()
                         assets.write_text(json.dumps({"libraries": {f"{name}/{VERIFY.VERSION}": {} for name in
                                                                    [VERIFY.RUNTIME, VERIFY.GENERATOR]},
                             "project": {"restore": {"sources": {str(output / "feed"): {}},
                                 "frameworks": {"net10.0": {"projectReferences": {}}}}}}))
-                    elif command[3] == "build":
+                    elif command[1] == "build":
                         raise subprocess.TimeoutExpired(command, 180, output=b"consumer build timeout")
                     else:
                         self.fail(f"Unexpected mock command: {command}")
@@ -231,8 +231,8 @@ class PackageCheckFailures(unittest.TestCase):
                                   "consumer-restore", "consumer-build"], [c["name"] for c in commands])
                 for call, attempt in zip(run.call_args_list, commands):
                     command = call.args[0]
-                    self.assertEqual(["rtk", "proxy", "dotnet"], command[:3])
-                    self.assertEqual(command[3:], attempt["arguments"])
+                    self.assertEqual(["dotnet"], command[:1])
+                    self.assertEqual(command[1:], attempt["arguments"])
                     self.assertIsNone(attempt["expected_diagnostic"])
                 for attempt in commands[:2]:
                     self.assertEqual("Release", attempt["arguments"][attempt["arguments"].index("-c") + 1])

@@ -1496,6 +1496,28 @@ across four profiles. No production/generator C# source, API, package project, d
 policy change. Late A29 H/K/index were read; L1/L2 saved, not newly fully reviewed. Its collection factory,
 direction/closed construction, owner, async, compiler and AOT mapping is not implementation admission.
 
+### Native package runner (#3)
+
+[Checkpoint 66](VERIFICATION.md#checkpoint-66-native-package-runner-without-rtk-3) removes the undocumented
+RTK executable dependency from the helper's shared process boundary: `dotnet` is invoked directly,
+without a shell, wrapper option, fallback or new dependency. Existing arguments, attempt schema,
+180-second timeout and all acceptance guards remain unchanged. Agent-side RTK usage is not a product
+prerequisite. README now declares Python standard-library and pinned-SDK requirements; its changed
+package bytes were frozen before all gates.
+
+The original helper was actually run with only the RTK directory removed from PATH. It failed at
+process creation with `FileNotFoundError: 'rtk'`, before any .NET command, retaining one unexecuted
+pack attempt with null exit and no result. The same RTK-free PATH then passed all four actual native
+package/consumer profiles: 36 commands, eight intentional compiler negatives, four positive consumers
+with all three existing markers. No executable was removed or replaced. This is a selected local
+PATH control, not a pristine-host, hostile-PATH/race-proof isolation or hosted-CI guarantee.
+
+All six Python method names remain; two method ASTs are unchanged and four change only native argv
+prefix assertions/indexes. Existing ZIP/negative/timeout controls and both embedded C# inputs remain
+unchanged. All 61 C# files and all 2,858 parent full-test IDs remain; both full configurations and
+separate builds pass. The workflow remains unchanged and manual-dispatch only; CI integration,
+compiler-host/IDE/TFM/layout, trim/AOT, release and performance gates remain open.
+
 See [verification checkpoint 53](VERIFICATION.md) and the [selected evidence summary](evidence/package-consumer-summary.json).
 Only SDK 10.0.300 / .NET 10.0.8 / Linux x64 was exercised. Do not infer an older-host floor, IDE support,
 other SDK/compiler/TFM/custom output layouts, package publication readiness, package versioning guarantees,

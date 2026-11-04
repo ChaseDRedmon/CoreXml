@@ -207,7 +207,7 @@ def main():
     commands = []
 
     def run(name, arguments, diagnostic=None):
-        command = ["rtk", "proxy", "dotnet", *arguments]
+        command = ["dotnet", *arguments]
         attempt = {"name": name, "arguments": arguments, "exit_code": None, "expected_diagnostic": diagnostic}
         commands.append(attempt)
         (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
