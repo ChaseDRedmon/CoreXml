@@ -13,6 +13,38 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Runtime-Type context stream input (#6, A4-S004)
+
+Separately admitted A4-S004/D1/MC adds only
+`object? Deserialize(Stream xml, Type returnType, XmlSerializerContext context)`.
+Input-null, Type-null, context-null and unchanged six root predicates run before lazy context.Options
+or any source access, then delegate to the existing runtime-Type/options Stream reader.
+Actual complete supplied options or existing lazy defaults, selected immutable definitions/cache/
+converters and declared Type remain authoritative. Repeated root guards are intentional; no direct
+context lookup, generic-object detour, owner/producer/fallback migration, new engine or setting.
+
+Native BOM/declaration encoding includes UTF-16 and Latin-1. Borrowed input remains open/current-offset;
+short reads, read-ahead, DTD/external denial, depth/UTF-16-character quotas and complete-document EOF
+remain native. No predecode/retry/whole-input buffer/source-byte or total-memory bound. Factories,
+setters, hooks, option initialization and consumption may precede later failure; no rollback or universal
+exception identity/timing/collaborator-safety/async guarantee. RUC/RDC is not reflection-disabled/AOT proof.
+
+Actual Type with third null/default/initialized target-typed new newly yields options/context CS0121.
+Null-forgiven null/default first input with actual Type/context newly becomes string/Stream CS0121.
+Saved parent PEs retain their options/string bindings over both Core DLLs. Typed Stream with two null/
+default tails was already ambiguous; no negative PE is executed. Explicit options/metadata migrations
+retain typeInfo-first guards and unfrozen options. Exact eleven-context partition preserves all older
+symbols/assertions/twelve-options forms; one independently admitted old null-options positive uses
+an exact cast, original ID/assertions and uncast compiler source retained. API34exactold+one=35 is
+finite evidence, not universal ABI or new-feature execution over old Core.
+
+[Checkpoint 75](VERIFICATION.md#checkpoint-75-runtime-type-context-stream-input-6-a4-s004) records59cases,
+two actual IDE fixture errors missed by static review, their preserved original source and a narrow
+reviewed typed-tuple correction. No .NET ran before fresh corrected diagnostics0errors/warnings.
+Other context span/char/ref-reader/async/owner/generic-identity APIs require separate admission.
+A33 is a bounded dictionary-adapter map, not implementation approval; all1,086 NotAssessed,
+A3/A4/A28–A33/E13/conformance/host/CI/trim/AOT/release/performance holds persist.
+
 ## Runtime-Type context stream output (#6, A4-S062)
 
 Separately admitted A4-S062/W1/MC adds only

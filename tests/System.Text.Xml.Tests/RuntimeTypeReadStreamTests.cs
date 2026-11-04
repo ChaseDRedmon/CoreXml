@@ -50,7 +50,7 @@ public sealed class RuntimeTypeReadStreamTests
         using var first = new Input("<Int32>17</Int32>"u8.ToArray());
         using var second = new Input("<Int32>17</Int32>"u8.ToArray());
         Assert.Equal(17, S.Deserialize(first, typeof(int)));
-        Assert.Equal(17, S.Deserialize(second, typeof(int), null));
+        Assert.Equal(17, S.Deserialize(second, typeof(int), (XmlSerializerOptions?)null));
         Assert.True(first.CanRead); Assert.True(second.CanRead);
     }
 

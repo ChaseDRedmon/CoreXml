@@ -181,6 +181,12 @@ public static class Program
         Check(runtimeContextStream.CanWrite && runtimeContextStream.ToArray().SequenceEqual(bytes), "runtime Type context stream");
         Trace("serializing:11:17", "serialized:11:17");
         Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_STREAM_OK");
+        using var runtimeContextInput = new MemoryStream(bytes, writable: false);
+        before = Record.Constructed;
+        Values(Serializer.Deserialize(runtimeContextInput, typeof(Record), context));
+        Check(runtimeContextInput.CanRead && Record.Constructed == before + 1, "runtime Type context input/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_CONTEXT_READ_STREAM_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)
