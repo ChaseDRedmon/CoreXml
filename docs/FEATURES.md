@@ -22,7 +22,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | STJ area | XML equivalent / decision | State | Acceptance |
 |---|---|---|---|
 | Serialize/Deserialize generic + runtime type | XmlSerializer, root contracts and eight context-taking entry points; runtime-Type roots validated before preparation/context defaults | Implemented subset | owned-options delegation; representable-root/null-priority/round-trip checks; [validation scope](NEXT-DESIGN-STAGE.md#runtime-type-root-validation-6-a7-t1) and source migrations |
-| UTF-8 byte/string/stream | UTF-8 writer, encoding-aware stream reader | Implemented | Unicode/BOM/declaration/ownership tests |
+| UTF-8 byte/string/stream | UTF-8 writer, encoding-aware stream reader; runtime-Type byte output with optional actual options | Implemented subset | Unicode/BOM/declaration/ownership tests; [runtime-Type bytes](NEXT-DESIGN-STAGE.md#runtime-type-utf-8-byte-output-6-a4-s099) preserves the shared engine; selected source ambiguity and saved-PE binding checks ([checkpoint 69](VERIFICATION.md#checkpoint-69-runtime-type-utf-8-byte-output-6-a4-s099)) |
 | Async, cancellation, async enumerable | async XML streaming | Open #6 | partial-read and cancellation tests |
 | ReadOnlySpan / ReadOnlySequence / incremental state | byte span currently COPIES; no sequence reader | Partial #5 | segmentation/allocation tests |
 | Utf8JsonReader/Writer token APIs | Planned Utf8XmlReader/Utf8XmlWriter; current dependency is System.Xml | Open #9 (parent #5) | segmented token/state/conformance tests, measured throughput/allocations |

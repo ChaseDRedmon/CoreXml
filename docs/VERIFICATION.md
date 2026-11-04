@@ -3,6 +3,82 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 69: runtime-Type UTF-8 byte output (#6, A4-S099)
+
+- Parent `9136cf94ae973278f7c8016b5635b09e8a10fd64`, ten local commits beyond observed remote
+  `ead46cf778ff40c89398f221cc65dba063aaff62`. Fresh source/board research and actual independent design
+  admission select exactly A4-S099/W2/MO. Generic Get/Try remain held: selected base definitions cannot
+  safely become typed queries through a cast, false-for-found or silent identity-changing adapter.
+- One new public overload: `SerializeToUtf8Bytes(object? value, Type inputType,
+  XmlSerializerOptions? options = null)`. Null Type/unchanged six predicates precede preparation; owned
+  stream/writer calls existing WriteRoot with inputType, disposes writer before ToArray. Strict BOM-less
+  UTF-8, actual-options/converter/definition authority, existing root/name/cache and downstream timing
+  remain. Only this method has the existing nested-contract RUC/RDC annotations. No second engine,
+  output-size/rollback guarantee, new owner/producer/async/parser/security policy or context-route change.
+- Actual production/API/security CLEAR precedes worker fixture. Original worker draft (12 cases) and
+  incorrect unused-pinned-definition/derived-truncation expectations are archived, not executed.
+  Final new file: **9 Facts + 13 theory rows = 22 cases**, not compiler-driver iterations.
+  Real function-pointer Type comes from an in-memory own unsafe PE/public field, not a fake Type,
+  private framework reflection, dependency or project unsafe change.
+- Review found two P2s: embedded LF could satisfy the indentation assertion, and probe timeouts lost
+  captured partial output. Corrected to newline-free compact/indented structural checks and retained
+  normalized timeout stdout/stderr before rethrow, then narrow review CLEAR. Timeout execution was not
+  injected. Original gates/fixtures retained.
+- First **17-file IDE** gate stopped on new-test **CS8506/CS8131** (targetless deconstruction switch),
+  before any .NET command. Explicit tuple-profile targeting fixes only the fixture; actual narrow review
+  and fresh diagnostics clear. First focus **1,166 = 1,165 passed / 1 failed** on a guessed nil attribute
+  order; exact full-byte expectation corrected to native xsi:nil-before-xmlns order, reviewed/fresh IDE.
+  Next focus 1,166 passes; first full Release **2,880 = 2,879 passed / 1 failed** on old exhaustive
+  eight-options-route inventory (now nine). No exclusion, retired ID or production fix.
+- Separately admitted additive evolution of ContextSerializerOverloadsTests keeps all eight context
+  checks and exact eight original options IDs/assertions. It selects only the exact new doc ID,
+  validates all nine optional-null forms, excludes only that symbol, then preserves the original eight
+  count/IDs/assertions. **60 of 61 prior C# files byte-identical**, one exact additive evolution;
+  **62 current files**. The earlier 61-unchanged claim is superseded, not erased.
+- Fresh **18-file diagnostics: zero errors/warnings, 48 info/41 hints** before final .NET gates.
+  Actual **seven unchanged Python methods**, **1,202 final focused Release** (prior 1,144 + 22 new +
+  36 existing context-overload cases), **2,880 full unfiltered corpus-opt-in tests each Release/Debug**,
+  zero failed/skipped. All **2,858 parent IDs retained + 22 / -0** per configuration; Candidate/DTD
+  1,440 each. Four fresh accepted corpus reports equal parent bytes; failed-epoch pair stays failed
+  evidence. Separate final Release/Debug builds: **zero warnings/errors**, post-full DLLs equal packages.
+- First external epoch stops after **five compiles: four positive / one intended negative, zero runtime/
+  API processes**. Typed Payload three-null source unexpectedly compiles, disproving the CS0121
+  hypothesis. Original source/outcomes retained; no rewriting to manufacture that negative. After
+  actual fix review/fresh diagnostics, corrected matrix has **10 compiles: five positive/five negative;
+  eight behavioral + two API processes = 10 runtime processes**. Actual missing-API CS1503,
+  object-first ambiguity CS0121, existing two-argument null/default/new CS0121 and null-Type CS8625
+  membership/nonzero/no-DLL controls retained. Strongly typed null source still binds; separate
+  object-first source newly fails while its saved parent PEs retain typeInfo guards on both Core DLLs.
+  Selected Serializer API **28 exact old rows + one = 29**. No feature PE over old Core or universal ABI.
+- Helper changes only an appended seven-line C# phase: new route with actual context.Options and
+  reflection options, exact old bytes/11-17 values/hooks, fourth PACKAGE_RUNTIME_TYPE_BYTES_OK marker.
+  Removing it restores the old helper byte-for-byte, including CP68 runtime-policy/runner/timeout/feed/
+  negative guards. Invalid C# and all seven Python methods stay byte-identical. README remains unchanged
+  frozen package input SHA-256 `4ce738cc16ad191ca8b5a7fc6b4e209ffabe291f290eccabff673df5febe52f4`.
+- Four actual RTK-free RR/RD/DR/DD profiles: **36 commands, 28 zero exits, eight intentional
+  CS0534/STXG005 negatives without DLLs, four positive consumers**, all four markers; twelve XML pin
+  pairs/four runtimeconfigs, feed/cache/closure/metadata/README/tested/build/package/runtime bytes
+  agree, one selected generated context byte-identical. SDK10.0.300/application runtime10.0.8/Linux x64.
+  Release benchmark verify-only succeeds, `Trials=[]`; no timing.
+- Coordinator stops are retained: read beyond helper line324 prevented following reads/snapshot calls;
+  malformed both-symbol-and-position semantic query failed then corrected Find Usages reports seven
+  callers plus declaration. Preservation inspector used literal backslash-n instead of newline, stopping
+  before output ZIPs/manifest/live refresh; corrected without production/README change or .NET rerun.
+- [Selected summary](evidence/runtime-type-bytes-summary.json): **15 evidence ZIPs/901 members**,
+  eight actual nupkgs separately inspected. Raw artifacts remain ignored/local. Final integrated review
+  and selected registry are recorded there. A31 H/K/index arrived at late refresh and were read in full;
+  canonical ledger saved, only partly displayed/not newly fully reviewed. Mapping, 34 targets/306 cells
+  and historical CP68 reports do not approve this API or admit collection continuation/async/construction.
+- All 1,086 declarations remain NotAssessed. E13/inclusion provenance, A4/A3/A28–A31 owner/generic/
+  formatting/converter/collection/construction/continuation/reflection-disabled/host, real CI/AOT/release
+  and controlled performance stay held. No prior runtime-policy probes, workflow replay/provisioning/
+  Ubuntu/concurrent matrix/hosted execution, global inventory classification, invalid CLI/conformance/
+  seed/linker/trim/AOT rerun. Source/stored-byte consistency under trusted stable filesystem assumptions
+  is not authentication, chronology, independent execution witnessing, source provenance, continuous
+  monitoring or symlink/race/hostile-PATH/global attestation. Endpoints are not atomic CAS; package
+  repository/commit fields remain descriptive labels. No push/body edit/closure/dispatch/upload/package
+  publication/deploy/spending; overall board goal remains open.
+
 ## Checkpoint 68: emitted consumer runtime-policy guard (#3)
 
 - Clean parent `8d8171d745f715478001e7979b966730bbe51c19`, nine local commits beyond observed remote

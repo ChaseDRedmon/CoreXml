@@ -136,6 +136,13 @@ public static class Program
         Check(ReferenceEquals(retained.TypeInfoResolver, context) && ReferenceEquals(retained.GetTypeInfo(typeof(Record)), info) &&
               ReferenceEquals(supplied, context.Options) && Record.Events.Count == 0, "configured resolver/owner preserved");
         Console.WriteLine("PACKAGE_EXPLICIT_REFLECTION_FREEZE_OK");
+        Check(Serializer.SerializeToUtf8Bytes((object)value, typeof(Record), context.Options).SequenceEqual(bytes),
+              "runtime Type bytes with actual context options");
+        Trace("serializing:11:17", "serialized:11:17");
+        Check(Serializer.SerializeToUtf8Bytes((object)value, typeof(Record), new XmlSerializerOptions()).SequenceEqual(bytes),
+              "runtime Type bytes reflection");
+        Trace("serializing:11:17", "serialized:11:17");
+        Console.WriteLine("PACKAGE_RUNTIME_TYPE_BYTES_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)

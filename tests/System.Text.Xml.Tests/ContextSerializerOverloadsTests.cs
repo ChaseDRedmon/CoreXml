@@ -207,7 +207,16 @@ public sealed class ContextSerializerOverloadsTests
             "Deserialize``1(System.String,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize(System.String,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
             "Deserialize``1(System.IO.Stream,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},System.Text.Xml.Serialization.XmlSerializerContext)"];
         Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
-        var options = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray(); Assert.Equal(8, options.Length);
+        var allOptions = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        Assert.Equal(9, allOptions.Length);
+        var added = Assert.Single(allOptions, m => m.GetDocumentationCommentId() ==
+            prefix + "SerializeToUtf8Bytes(System.Object,System.Type,System.Text.Xml.XmlSerializerOptions)");
+        Assert.Equal(new[] { "value", "inputType", "options" }, added.Parameters.Select(p => p.Name));
+        Assert.Equal(3, added.Parameters.Length); Assert.False(added.Parameters[1].IsOptional);
+        Assert.All(allOptions, m => { Assert.True(m.IsStatic); var p = m.Parameters[^1]; Assert.True(p.IsOptional);
+            Assert.Equal("XmlSerializerOptions", p.Type.Name); Assert.Equal("System.Text.Xml", p.Type.ContainingNamespace.ToDisplayString());
+            Assert.Equal(NullableAnnotation.Annotated, p.NullableAnnotation); Assert.True(p.HasExplicitDefaultValue); Assert.Null(p.ExplicitDefaultValue); });
+        var options = allOptions.Where(m => !SymbolEqualityComparer.Default.Equals(m, added)).ToArray(); Assert.Equal(8, options.Length);
         Assert.All(options, m => { Assert.True(m.IsStatic); var p = m.Parameters[^1]; Assert.True(p.IsOptional); Assert.Equal("XmlSerializerOptions", p.Type.Name); Assert.Equal("System.Text.Xml", p.Type.ContainingNamespace.ToDisplayString()); Assert.Equal(NullableAnnotation.Annotated, p.NullableAnnotation); });
         Assert.Equal(ids.Select(id => prefix + id.Replace("System.Text.Xml.Serialization.XmlSerializerContext", "System.Text.Xml.XmlSerializerOptions", StringComparison.Ordinal)).Order(StringComparer.Ordinal), options.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
     }
