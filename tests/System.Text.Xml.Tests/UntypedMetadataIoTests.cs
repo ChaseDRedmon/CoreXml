@@ -14,8 +14,14 @@ public sealed class UntypedMetadataIoTests
     [Fact]
     public void Four_IO_methods_require_explicit_options_and_metadata_and_retain_warnings()
     {
-        var methods = typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static)
+        var includingCharSpan = typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => !m.IsGenericMethod && m.GetParameters().LastOrDefault()?.Name == "typeInfo").ToArray();
+        Assert.Equal(7, includingCharSpan.Length);
+        var charSpan = Assert.Single(includingCharSpan, m => m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<char>));
+        Assert.Equal(nameof(S.Deserialize), charSpan.Name); Assert.Equal(typeof(object), charSpan.ReturnType);
+        Assert.Equal(new[] { typeof(ReadOnlySpan<char>), typeof(XmlSerializerOptions), typeof(XmlTypeInfo) }, charSpan.GetParameters().Select(p => p.ParameterType));
+        Assert.Equal(new[] { "xml", "options", "typeInfo" }, charSpan.GetParameters().Select(p => p.Name));
+        var methods = includingCharSpan.Where(m => m != charSpan).ToArray();
         Assert.Equal(6, methods.Length);
         var added = methods.Where(m => m.ReturnType == typeof(byte[]) || m.ReturnType == typeof(void) || m.GetParameters()[0].ParameterType == typeof(Stream) || m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<byte>)).ToArray();
         Assert.Equal(4, added.Length);
