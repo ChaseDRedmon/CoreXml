@@ -13,6 +13,34 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Non-generic metadata decoded character-span input (#6, A4-S008)
+
+Separately admitted A4-S008/D3/MT adds only
+`object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions options,
+XmlTypeInfo typeInfo)`. Base metadata is last; typed metadata may convert to that base parameter,
+but typed-return A4-S049 and generic-context character spans remain separately unadmitted.
+
+Metadata-null, options-null and the unchanged six root predicates precede the owned decoded UTF-16
+string copy. The existing string/base-metadata/native-reader engine then uses `typeInfo.Type`,
+the exact complete options and selected immutable definition/factory. Explicit metadata stays
+operation-local; self recursion reuses it, reached other types use actual options, and cached success,
+miss, wrong-type and fault state is neither replaced nor repaired. No owner inference, CLR rediscovery,
+graph prevalidation, settings/generator change or new parser.
+
+The selected slice is copied before model/converter/resolver effects. Caller argument evaluation
+precedes entry; concurrent source mutation while copying is unsupported. Copy allocation precedes
+native quotas: no zero-copy, total-memory bound, atomic-entry snapshot, rollback or trim/AOT promise.
+Native security/UTF-16 quotas/depth/EOF and partial effects remain unchanged. An empty/default span
+is not a null string. Completion callbacks are not final-EOF, transaction or durability receipts.
+
+[Checkpoint 80](VERIFICATION.md#checkpoint-80-non-generic-metadata-decoded-character-span-input-6-a4-s008)
+records eleven cases and 39 unchanged selected API rows plus one. The guard fixture's all-null call
+required two explicit casts to select this route; its original uncast source remains a strict CS0121
+negative against both Cores. Saved parent PEs and finite source probes do not establish universal
+compatibility. Eight settings, metadata-LAST, complete options and matching-generator rules remain;
+all1,086 declarations stay NotAssessed. Existing E13/provenance/host/async/ownership/adoption/release,
+performance and AOT holds remain.
+
 ## Generic decoded character-span input (#6, A4-S048)
 
 Separately admitted A4-S048/D3/MO adds only
@@ -36,7 +64,8 @@ timing: trailing text can fault during advancement before the after-read callbac
 suffixes complete binding before final document rejection. Earlier effects are not rolled back.
 These controls are not extra xUnit cases or universal compatibility/conformance/performance evidence.
 
-Generic context and explicit-options metadata A4-S008/S049 remain separately unadmitted. Metadata-LAST,
+At checkpoint79, generic context and explicit-options metadata A4-S008/S049 remained separately unadmitted.
+Checkpoint80 separately admits only base-metadata S008 above; typed S049 and generic context remain deferred. Metadata-LAST,
 `typeInfo.Type`, complete options, eight settings and matching-generator rules remain. All1,086 pinned
 declarations remain NotAssessed; E13/provenance/host/async/ownership/adoption/release/AOT holds remain.
 
@@ -65,7 +94,7 @@ ambiguity negatives and old fixture IDs remain; no old-positive call rewrite was
 finite source/metadata/saved-PE controls, not universal compatibility or trim/AOT acceptance.
 
 This separately admitted the context route deferred at checkpoint77. Generic options A4-S048 is
-now separately admitted at checkpoint79; explicit-options metadata A4-S008/S049 still needs admission. Eight settings, matching-generator rules,
+now separately admitted at checkpoint79 and base-metadata A4-S008 at checkpoint80; typed A4-S049 still needs admission. Eight settings, matching-generator rules,
 metadata-LAST and actual complete options remain unchanged. All1,086 pinned declarations remain
 NotAssessed; E13/provenance, host/async/ownership/conformance/adoption/release/performance holds remain.
 

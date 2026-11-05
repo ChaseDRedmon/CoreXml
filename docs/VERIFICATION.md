@@ -3,6 +3,69 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 80: non-generic metadata decoded character-span input (#6, A4-S008)
+
+- Parent `0d20cc2deb6a01d17b1561f4a5ca95ded8ed5a97`; pushed base remains
+  `c42614c536539cd0e480b20a3327f8ae970a3317`. Only A4-S008/D3/MT is admitted.
+  Twelve production lines including separator: metadata-null, options-null, six unchanged root
+  predicates, owned decoded-character copy, existing string/base-metadata/native-reader engine.
+  Base metadata LAST, authority `typeInfo.Type`, exact complete nonnull options, nullable return,
+  StringSyntax(Xml)/RUC/RDC. No typed-return S049, generic context, owner inference, cache repair,
+  graph prevalidation, parser/settings/generator/README change or rollback promise.
+- Actual independent scope/API/security and production reviews. Incorrect unexecuted worker fixtures
+  and unfinished compiler adaptation remain archived (48 members); no completion credit. Actual
+  fixture/compiler/runner HOLDs were corrected and independently cleared. The unused compat parent
+  DLL was incorrectly described as CP78: it is CP79; actual compilation always consumed the correct
+  root CP79 DLL. Original descriptions remain with an explicit provenance-description correction.
+- Initial pre-.NET diagnostics stopped on the first root response: guard fixture all-null call
+  CS0121; one request,118unrequested,zero .NET commands. Original source/scope/raw pair were archived
+  BEFORE correction (nine members). Actual independent corrective admission allowed only two null
+  casts in the same Fact/XML/assertion and preservation of the uncast call as strict CS0121 negatives
+  on both Cores. No production change or continued/retried failed diagnostic prefix.
+  Fresh **119diagnostics/24bounded invocations:0errors/0warnings/751info299hints** preceded .NET;
+  whole scope/current118file pins and238attempt/response pins bound opening and closing gate readiness.
+- Sole complete verification invocation exited0: Core compatibility build, **113compiles=63positive/
+  50strict negative;20behavior+2API=22runtime processes**, SDK info, seven unchanged Python methods,
+  focused/full tests, separate builds, four package profiles and benchmark. All135compiler/runtime
+  attempt/result/completed-exit/raw-stream sets retained;237input/63positivePE/60runtime/169reference
+  pins checked. Selected API **39exact old rows+one=40**. Nine metadata probes parent-negative/
+  current-positive; nullable return CS8603; S049/owner-bound/middle/redundant-Type negatives retained.
+  Eight inherited generic-span probes now positive on both CP79 and current Cores, not relabelled
+  historical parent negatives. Saved generic-char-span and base-metadata string/Stream/byte-span
+  parent PEs run unchanged on both Cores; new metadata feature runs current-only.
+- **1577focused Release;3255full unfiltered corpus-opt-in Release;3255full Debug**, allPassed/no skips.
+  Immediate rawTRX validation retains1566focused/3244full parent IDs and class/method identities,
+  exactly11new cases/+0retirements, same eleven IDs across all three and identical fullR/D IDs.
+  Each accepted rawTRX has16counters:three principal counts and13other counters zero.
+  Fixture:11Facts/zeroTheories, including independent string/native EOF timing controls, not extra
+  xUnit cases. Candidate/Dtd1440per full configuration; each distinct name/stream corpus pair is
+  byte-equal to its own matching CP79 configuration. Earlier binding effects need not roll back.
+- Separate final Release/Debug solution builds0warnings/errors;23test-outputDLLs+two sourceDLLs=
+  25unique pins/configuration, tested/final/package bytes equal. Four native RTK-free RR/RD/DR/DD
+  profiles:36commands/28zero/eight expected-diagnostic negative builds/four positive consumers,
+  all15markers. Package negatives require nonzero/expected diagnostic/no output DLL, not exclusive
+  diagnostic sets: invalid-setting logs contain STXG005 plus consequential CS0534.
+  Eight nupkgs/48members,12project runtime-pin pairs/four emitted10.0.8 Disable configs, local assets/
+  cache/runtime/generated source closure checked. Existing nested helper text/timeout decoding remains
+  non-lossless; outer raw capture does not repair it or establish native fault/timeout acceptance.
+  Release benchmark verify-only,`Trials=[]`, not timing.
+- Comparison executed once: **10evidence ZIPs/2277members**; captures884compiler/346mock/272package=
+  1502source rows. All own manifests/CRC/member hashes checked, including historical198/213/current224
+  freezes and original failure/drafts. Finite mocks:30roots/258rootfiles,18populated external workdirs/
+  88files,11empty workdirs and one rejected repository marker with commands absent; no repository crawl.
+  **71of72old C# fixtures unchanged;one exact seventh-metadata-symbol partition;73current**.
+  Old six-symbol assertions,14options/13contexts,seven Python methods/INVALID/eightsettings unchanged;
+  only five CONSUMER lines added.
+- Final diagnostics, the summary registry and integrated acceptance remain pending at this drafting stage.
+  The [selected summary](evidence/untyped-metadata-char-span-summary.json) will record their status after
+  final real-project diagnostics, with explicit as-of exclusions.
+  Evidence proves selected source/stored-byte consistency under trusted stable-filesystem assumptions,
+  not authentication, chronology, independent execution witnessing, source-to-PE/packed-source
+  provenance, hostile-filesystem/PATH isolation, atomic persistence/CAS or global attestation.
+  No .NET rerun follows accepted gates. No push, hosted dispatch, issue-body edit/closure, raw upload,
+  release/package publication, deployment or spending. Broader board/1086NotAssessed/E13/host/async/
+  ownership/adoption/AOT/performance holds remain.
+
 ## Checkpoint 79: generic decoded character-span input (#6, A4-S048)
 
 - Parent `41f7c2785478b0dec9dae0da6bc2752b5653ff32`; pushed base remains
