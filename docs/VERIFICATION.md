@@ -3,6 +3,59 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 82: custom dictionary-key value policy (#6, A4-O12/O012)
+
+- Parent `21507502385126d3bdf0dc965dbe850e10e82be3`; pushed base remains
+  `c42614c536539cd0e480b20a3327f8ae970a3317`. Scope is only
+  custom `XmlNamingPolicy.ConvertName(string)` and nullable `DictionaryKeyPolicy`; not property/root/item
+  names, presets, generated settings (still eight), non-string keys/new shapes, metadata ownership,
+  generic-context span, parity, AOT, performance, or hosted acceptance. Actual options remain the
+  operation configuration; copies shallow-share the unsynchronized collaborator.
+- Actual independent review reconciled the production path and bounded design. The worker comparator
+  was incomplete, wrote zero files, and receives no completion credit. Corrected continuation executed
+  once: focused Release **1,608 passed**; full unfiltered Release and Debug **3,286 passed each**.
+  The original focused attempt remains failed (**1,607/1,608**, old DefaultOptions expected nine
+  mutation lambdas but encountered ten); its failure is not relabelled. Corrected runs retain parent
+  counts **1,589 focused / 3,267 full**, with **+19/-0**; all 16 TRX counters checked, 13 nonprincipal
+  counters zero. Seven Python checks passed in the first epoch only; no prefix replay is claimed.
+- Earlier executed prefix: actual A/B/C reviews compose **158 compiles=103 positive/55 strict
+  negative**, plus **26 behavioral +4 API=30 runtime processes; 188 commands total**, with 261 inputs,
+  103 positive PEs, 84 runtime inputs and 169 reference endpoints. Selected Serializer API remains
+  **41/41 unchanged**; Options retains all 41 old rows and adds three, **44 current**; the exported
+  type-name set is 28→29. These are selected contracts, not global ABI acceptance. Original pre-.NET
+  diagnostics and the fresh corrective diagnostic epoch each completed **122 requests/121 file pins/
+  244 raw records/25 bounded invocations;0 errors/0 warnings/771 info/360 hints**. Seven Python checks
+  ran only in the first epoch. Original focused failure, preparatory P2 legacy-order and P1 initializer/
+  count-guard HOLDs, incomplete workers and unexecuted read/parse/template failures stay preserved.
+  Those production/fixture/compiler HOLDs were actually closed before execution; no inferred credit.
+- Corrected continuation’s three test runs retain all old IDs and definitions; the new fixture has
+  19 Facts / 409 lines. Separate Release and Debug builds each reported zero warnings/errors; 25
+  tested/final DLL pins per configuration matched. Four RR/RD/DR/DD profiles recorded 36 commands,
+  28 zero exits, eight expected-negative builds, four positive consumers and 17 markers each;
+  10.0.8 Disable runtime configs and eight packages/48 members were checked. Actual independent saved-
+  evidence review and the once-only comparator verified **12 evidence ZIPs/4,309 members** and
+  **1,261 compiler +346 mock +272 package=1,879 capture-source rows**. Thirty mock roots retain
+  258 files, 18 populated external roots/88 files, 11 empty roots and one rejected repository path;
+  the repository is never crawled as that fixture's external work. Initial comparator C# selection
+  incorrectly included the test project; seven complete preimages were preserved before the `.cs`
+  selector and inaccurate API prose were corrected and independently cleared, before execution.
+  Verify-only benchmark had `Trials=[]`, no timing. Own CP81 configuration corpus bytes/E13 unchanged.
+- Fresh final diagnostics completed **122 requests/121 pins/244 raw records/25 bounded invocations;
+  0 errors/0 warnings/771 info/360 hints**. The later root+four-document gate, selected as-of registry,
+  integrated acceptance, exact local commit and append-only board progress have separate receipts;
+  execution success is not inferred publication or whole-goal completion. The current Release
+  generator differs from the preserved CP81 generator: current informational version identifies
+  `215075...`, while the parent's identifies `a7369...`. This selected field is not an exhaustive
+  explanation or provenance. Nested helper text/timeout decoding remains non-lossless.
+- Fresh board observation retained all 227 old comment objects and issue bodies, finding six arrivals:
+  233 comments=45/#1+85/#3+103/#6, remote main unchanged. A42/A43 architecture/ledger/progress were read
+  as six complete bodies, not reference-source or emitted-app closure. They admit no generator policy,
+  new backend/API or enum formatter and do not block this separately admitted runtime collaborator.
+  All 1,086 declarations remain NotAssessed; E13/owner/construction/continuation/async/host/AOT/performance
+  holds remain. Snapshot equality is not CAS. No push, hosted dispatch, release or package publication.
+  See [current design](NEXT-DESIGN-STAGE.md#custom-dictionary-key-value-policy-6-a4-o12o012) and the
+  selected [evidence registry](evidence/dictionary-key-policy-summary.json).
+
 ## Checkpoint 81: typed metadata decoded character-span input (#6, A4-S049)
 
 - Parent `a7369be928034cfa3b082fe9f0ab4442708d6f0b`; pushed base remains

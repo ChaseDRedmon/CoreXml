@@ -13,6 +13,35 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Custom dictionary-key value policy (#6, A4-O12/O012)
+
+CP82 admits only an XML-owned abstract `XmlNamingPolicy.ConvertName(string)` and nullable
+`XmlSerializerOptions.DictionaryKeyPolicy`. It transforms logical string dictionary keys as escaped
+`Entry` `key` attribute **values** during serialization; it does not name XML elements/properties. The
+policy is read from the operation's actual options, independent of metadata/context ownership. Options
+copies shallow-share the policy reference; arbitrary policy mutation/thread-safety is unsupported.
+The eight scalar/generated settings remain eight; this collaborator is not a generated setting.
+
+For each reached built-in `IDictionary`, the serializer snapshots the policy once. Null policy makes
+zero calls, allocates no collision set, and preserves legacy malformed-key cast timing after Entry
+start. With a policy, each key is transformed once after the Entry-depth check and before Entry start
+or child dispatch. Null input throws `ArgumentNullException` for `key`; null output throws the exact
+`InvalidOperationException`; ordinal transformed-value collisions throw `XmlException` before the
+second Entry/child. Configuration, copying, queries and reads never invoke the policy; null/empty
+and converter-owned dictionaries bypass it. Attribute output remains escaped and accepts empty/non-NCName/
+Unicode values subject to native XML character checks. Reads do not invert or normalize keys; repeated
+serialization can transform again. Earlier output/effects are not rolled back, disposal can mask prior
+failures, and memory is O(n) retained keys per active dictionary plus key-length/string/hash costs.
+
+No presets, property/root/item naming, ninth generated setting, non-string keys/new collections,
+metadata ownership, mapped generic-context span, parity, AOT, performance or hosted acceptance is
+implied. [Checkpoint 82](VERIFICATION.md#checkpoint-82-custom-dictionary-key-value-policy-6-a4-o12o012)
+records the corrected focused/full Release/Debug runs, preserved failed epoch, actual composed compiler/
+API reviews, local package profiles, selected-byte comparator and fresh final diagnostics. The selected
+[evidence registry](evidence/dictionary-key-policy-summary.json) distinguishes as-of execution evidence
+from later document/acceptance/commit/publication receipts. A42/A43 source maps do not admit policy
+emission, another backend, public enum formatter or broader dependency/host/source closure.
+
 ## Typed metadata decoded character-span input (#6, A4-S049)
 
 Separately admitted A4-S049/D3/MT adds only

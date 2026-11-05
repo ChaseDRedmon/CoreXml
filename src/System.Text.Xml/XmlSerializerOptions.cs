@@ -18,6 +18,7 @@ public sealed class XmlSerializerOptions
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
     private IXmlTypeInfoResolver? _resolver;
+    private XmlNamingPolicy? _dictionaryKeyPolicy;
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
@@ -25,7 +26,7 @@ public sealed class XmlSerializerOptions
     public XmlSerializerOptions() => _converters = new(this);
 
     /// <summary>Copies configuration and registrations into fresh, mutable options with empty caches.</summary>
-    /// <remarks>Resolver and converter instances are shared, not cloned or synchronized. A context resolver
+    /// <remarks>Resolver, converter and naming-policy instances are shared, not cloned or synchronized. A context resolver
     /// still belongs to its original context; copying does not rebind that context's Options.
     /// Concurrent mutation of the source while copying is unsupported.</remarks>
     public XmlSerializerOptions(XmlSerializerOptions options) : this()
@@ -40,6 +41,7 @@ public sealed class XmlSerializerOptions
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
         _unmapped = options._unmapped;
         _resolver = options._resolver;
+        _dictionaryKeyPolicy = options._dictionaryKeyPolicy;
         foreach (var converter in options._converters) _converters.Add(converter);
     }
 
@@ -78,6 +80,10 @@ public sealed class XmlSerializerOptions
         get => _unmapped;
         set { VerifyMutable(); if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value)); _unmapped = value; }
     }
+    /// <summary>Transforms string dictionary key values on write only; null preserves keys.</summary>
+    /// <remarks>Reads retain literal wire keys, with no inverse transform. Duplicate transformed keys are rejected ordinally.
+    /// Policies are caller-owned collaborators; freezing options does not freeze or synchronize them.</remarks>
+    public XmlNamingPolicy? DictionaryKeyPolicy { get => _dictionaryKeyPolicy; set { VerifyMutable(); _dictionaryKeyPolicy = value; } }
     public IXmlTypeInfoResolver? TypeInfoResolver { get => _resolver; set { VerifyMutable(); _resolver = value; } }
     public IList<XmlConverter> Converters => _converters;
 

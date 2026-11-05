@@ -217,8 +217,18 @@ public static class Program
         Values(typedCharacterRecord); Check(Record.Constructed == before + 1, "typed metadata character span actual options/factory once");
         Trace("deserializing:0:0", "deserialized:11:17");
         Console.WriteLine("PACKAGE_TYPED_METADATA_CHAR_SPAN_OK");
+        var keyPolicy = new PackageKeyPolicy();
+        var keyOptions = new XmlSerializerOptions { DictionaryKeyPolicy = keyPolicy };
+        var keyContext = new PackageContext(keyOptions);
+        string keyWire = Serializer.Serialize(new Dictionary<string, int> { ["a<&😀"] = 17 }, keyContext);
+        var keyRead = Serializer.Deserialize<Dictionary<string, int>>(keyWire, keyContext)!;
+        Check(keyRead.Count == 1 && keyRead["key:a<&😀"] == 17 && keyPolicy.Calls == 1, "write-only dictionary key values");
+        Check(ReferenceEquals(keyOptions, keyContext.Options) && ReferenceEquals(keyPolicy, new XmlSerializerOptions(keyOptions).DictionaryKeyPolicy), "actual policy options/shallow copy");
+        Console.WriteLine("PACKAGE_DICTIONARY_KEY_POLICY_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
+    private sealed class PackageKeyPolicy : XmlNamingPolicy
+    { public int Calls; public override string ConvertName(string name) { Calls++; return "key:" + name; } }
     private static void Check(bool value, string message)
     { if (!value) throw new InvalidOperationException(message); }
     private static void Values(object? value) => Check(value is Record { Id: 11, Later: 17, Name: "tea & coffee 😀" }, "actual read values");

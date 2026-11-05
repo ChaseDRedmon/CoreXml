@@ -536,11 +536,21 @@ public static class XmlSerializer
                 {
                     if (shape.IsDictionary)
                     {
+                        var keyPolicy = options.DictionaryKeyPolicy;
+                        var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
                         foreach (DictionaryEntry item in (IDictionary)value)
                         {
                             if (depth + 1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+                            string? key = null;
+                            if (keyPolicy is not null)
+                            {
+                                key = (string)item.Key;
+                                ArgumentNullException.ThrowIfNull(key);
+                                key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
+                                if (!keys!.Add(key)) throw new XmlException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                            }
                             writer.WriteStartElement("Entry", "");
-                            writer.WriteAttributeString("key", (string)item.Key);
+                            writer.WriteAttributeString("key", keyPolicy is null ? (string)item.Key : key);
                             WriteElement(writer, "Value", "", item.Value, shape.ItemType, options, active, depth + 2, rootInfo);
                             writer.WriteEndElement();
                         }
