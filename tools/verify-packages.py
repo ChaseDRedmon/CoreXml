@@ -212,6 +212,11 @@ public static class Program
         Check(Record.Constructed == before + 1, "base metadata character span actual options/factory once");
         Trace("deserializing:0:0", "deserialized:11:17");
         Console.WriteLine("PACKAGE_UNTYPED_METADATA_CHAR_SPAN_OK");
+        before = Record.Constructed;
+        Record? typedCharacterRecord = Serializer.Deserialize<Record>(wire.AsSpan(), context.Options, info);
+        Values(typedCharacterRecord); Check(Record.Constructed == before + 1, "typed metadata character span actual options/factory once");
+        Trace("deserializing:0:0", "deserialized:11:17");
+        Console.WriteLine("PACKAGE_TYPED_METADATA_CHAR_SPAN_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void Check(bool value, string message)

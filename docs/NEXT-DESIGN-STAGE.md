@@ -13,12 +13,41 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Typed metadata decoded character-span input (#6, A4-S049)
+
+Separately admitted A4-S049/D3/MT adds only
+`T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions options,
+XmlTypeInfo<T> typeInfo)`. The seven-line addition forwards through an explicit base-metadata cast to
+checkpoint80's route. Sealed typed metadata has immutable `Type=typeof(T)`; metadata-null, options-null,
+the unchanged root guards and owned UTF-16 copy precede the existing native string/reader engine.
+Both explicit and inferred T are supported. Metadata is required and LAST; options are the complete
+actual nonnull configuration, never owner-inferred or merged with defaults.
+
+Selected definitions/factories, self-recursive root reuse, reached dependencies, converter order and
+cached success/miss/wrong-type/fault identities remain unchanged. No cache repair, CLR rediscovery,
+graph prevalidation, owner-bound two-argument/middle/redundant-Type API, setting, generator or parser.
+Copying precedes model/resolver/converter effects but not caller argument evaluation. Concurrent-copy
+atomicity, zero-copy, total-memory bounds and rollback are not promised. Completion callbacks are
+not final-EOF, transaction, delivery or durability receipts.
+
+[Checkpoint 81](VERIFICATION.md#checkpoint-81-typed-metadata-decoded-character-span-input-6-a4-s049)
+records twelve Facts, 40 exact retained selected API rows plus one, and finite compiler/saved-PE
+controls against actual CP80. Base-metadata span calls already exist on that parent: inferred
+object-return sources may be positive on both but rebind more specifically now. Explicit-T three-
+argument typed-metadata calls become positive; owner-bound two-argument calls stay negative.
+Retained typed parent PEs cover string/Stream, not typed byte-input PEs; separate base-metadata
+PEs cover string/Stream/byte input. Saved PEs and finite probes are not universal compatibility.
+Generic-context character spans remain separately unadmitted. Fourteen explicit-metadata routes
+(seven generic/seven non-generic), fourteen options/thirteen context forms, eight settings and
+all1,086 NotAssessed declarations retain their separate scope and broader holds.
+
 ## Non-generic metadata decoded character-span input (#6, A4-S008)
 
 Separately admitted A4-S008/D3/MT adds only
 `object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions options,
 XmlTypeInfo typeInfo)`. Base metadata is last; typed metadata may convert to that base parameter,
-but typed-return A4-S049 and generic-context character spans remain separately unadmitted.
+but at checkpoint80 typed-return A4-S049 and generic-context character spans remained separately unadmitted.
+Checkpoint81 separately admits S049 above; generic-context character spans remain unadmitted.
 
 Metadata-null, options-null and the unchanged six root predicates precede the owned decoded UTF-16
 string copy. The existing string/base-metadata/native-reader engine then uses `typeInfo.Type`,
@@ -65,7 +94,7 @@ suffixes complete binding before final document rejection. Earlier effects are n
 These controls are not extra xUnit cases or universal compatibility/conformance/performance evidence.
 
 At checkpoint79, generic context and explicit-options metadata A4-S008/S049 remained separately unadmitted.
-Checkpoint80 separately admits only base-metadata S008 above; typed S049 and generic context remain deferred. Metadata-LAST,
+Checkpoint80 separately admitted only base-metadata S008; checkpoint81 adds typed S049 above, while generic context remains deferred. Metadata-LAST,
 `typeInfo.Type`, complete options, eight settings and matching-generator rules remain. All1,086 pinned
 declarations remain NotAssessed; E13/provenance/host/async/ownership/adoption/release/AOT holds remain.
 
