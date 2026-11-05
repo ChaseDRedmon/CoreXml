@@ -3,6 +3,73 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 81: typed metadata decoded character-span input (#6, A4-S049)
+
+- Parent `a7369be928034cfa3b082fe9f0ab4442708d6f0b`; pushed base remains
+  `c42614c536539cd0e480b20a3327f8ae970a3317`. Only A4-S049/D3/MT is admitted.
+  Seven additive production lines including separator forward unconstrained T through an explicit
+  base-metadata cast to CP80's route. Sealed typed metadata carries immutable `Type=typeof(T)`.
+  Required metadata LAST, actual complete nonnull options, nullable T/Xml/RUC/RDC; inherited metadata-
+  null/options-null/root/copy/native-engine order. No owner inference, cache repair, graph validation,
+  new parser/settings/generator/README change, generic-context span or rollback promise.
+- Actual complete independent design/API/security, production, twelve-Fact fixture and compiler/runner
+  reviews. Wrong-directory worker inspection and incomplete drafts remain uncredited; five unexecuted
+  draft members were preserved before correction. The unsupported retained typed string/Stream/byte
+  PE claim was narrowed to actual string/Stream, preserving both original/corrected 215-member freezes;
+  separate base-metadata PEs cover string/Stream/byte. No control/assertion/XML/ID retirement.
+- Fresh pre-.NET diagnostics completed once: **120requests/119file pins/240raw records/24bounded
+  invocations;0errors/0warnings/757info/334hints**. Whole contiguous prefixes and source pins checked.
+  Sole execution gate exited0; no .NET or accepted subproducer replay afterwards.
+- **142compiles=85positive/57strict negative;23behavior+2API=25runtime processes**; all167 raw command
+  sets retained, with251source/binary inputs/85positivePEs/69runtime inputs/169reference endpoints.
+  Parent68compiles=36positive/32negative; current74=49positive/25negative. Strict negatives require
+  exact expected diagnostic sets, nonzero exit and no target DLL. Selected API **40exact old rows+
+  one=41**. Parent CP80 already has base metadata spans: inherited object-return sources may remain
+  positive while rebinding; explicit-T three-argument typed calls become positive, owner-bound two-
+  argument calls stay negative. Nullable-return and base/invariant-metadata negatives remain.
+  Saved parent PEs run unchanged against both Cores; new typed feature runs current-only. This finite
+  inventory is not whole-assembly generic-constraint ABI or universal compatibility certification.
+- **1589focused Release;3267full unfiltered corpus-opt-in Release;3267full Debug**, allPassed/no skips.
+  All parent1577focused/3255full IDs and class/method identities retained; **+12/-0**, same12added IDs
+  in all configurations, identical fullR/D sets. All16TRX counters checked:three principal counts and
+  thirteen others zero. Twelve Facts/zeroTheories; independent string/native EOF controls are not
+  extra xUnit cases. Candidate/Dtd1440/full configuration; distinct name/stream bytes equal their
+  own matching CP80 configuration. Earlier binding effects need not roll back.
+- Separate final Release/Debug solution builds0warnings/errors;25unique tested/final DLL pins per
+  configuration match. Four native RTK-free RR/RD/DR/DD profiles:36commands/28zero/eight expected-
+  diagnostic negatives/four positives/all16markers. Eight nupkgs/48members;12project runtime-pin
+  pairs/four strict10.0.8 Disable runtimeconfigs, local assets/cache/runtime/generated source closure.
+  Package negatives are not diagnostic-exclusive:STXG005 plus consequential CS0534 remains. Unchanged
+  nested helper text/timeout decoding stays non-lossless; outer raw capture does not repair it or
+  prove native fault/timeout acceptance. Release benchmark verify-only,`Trials=[]`, no timing.
+- Fresh comparator executed once after actual independent static HOLD closure: **11evidenceZIPs/
+  2248members**; captures1100compiler+346mock+272package=1718source rows. Finite mocks:30roots/
+  258rootfiles,18populated external workdirs/88files,11empty workdirs and one rejected repository
+  marker with commands absent; repository never crawled as mock work. Each ZIP's own manifest,
+  CRC/member/source hashes checked; historical drafts/freezes remain distinct from current bytes.
+  **72of73old C# fixtures unchanged;one exact four-line typed-symbol partition;74current**. Seven
+  generic/seven non-generic metadata routes;14options/13contexts, seven Python methods, INVALID and
+  eight settings unchanged. Package helper adds only five CONSUMER lines.
+- Static comparison review found two newly extracted snapshots missing one leading LF; all twelve
+  actual Program.cs files equal helper literals, not those drafts. Originals/ledger/comparator were
+  preserved before exact LF correction. The prior snapshot-equality review statement is superseded,
+  not retroactively validated. Mock manifest ordering also differed from Path ordering; a read-only
+  actual-only-sort preparation assertion failed after writing its ledger and remains failed. Both
+  actual and declared inventories now canonically sort relative path strings before exact equality,
+  retaining every path/count/size/hash. Original reports, intermediate code, ledgers and HOLDs remain.
+- One append-only execution-progress comment already posted on #6:
+  [6649128952](https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6649128952).
+  It explicitly left CP81 uncommitted and acceptance pending; it is not final delivery publication.
+  Fresh final diagnostics, the [selected registry](evidence/typed-metadata-char-span-summary.json),
+  actual integrated acceptance and exact local commit remain pending at this drafting stage.
+  Evidence is selected stored-byte consistency under trusted stable-filesystem assumptions—not
+  authentication, chronology, independent witnessing, source-to-PE/packed-source provenance, hostile
+  filesystem/PATH isolation, atomic persistence/CAS, continuous monitoring or global attestation.
+  No push, hosted dispatch, body edit/closure, raw upload, release/deployment/spending. Overall board,
+  1086NotAssessed, E13, provenance/host/async/ownership/adoption/AOT/performance/release holds remain.
+  Earlier checkpoint prose below retains its historical drafting-stage status; current accepted
+  checkpoint statuses belong to their separately scoped summaries.
+
 ## Checkpoint 80: non-generic metadata decoded character-span input (#6, A4-S008)
 
 - Parent `0d20cc2deb6a01d17b1561f4a5ca95ded8ed5a97`; pushed base remains

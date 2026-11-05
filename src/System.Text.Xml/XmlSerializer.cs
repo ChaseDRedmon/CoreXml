@@ -181,6 +181,13 @@ public static class XmlSerializer
     public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions? options = null)
         => (T?)Deserialize(xml, typeof(T), options);
 
+    /// <summary>Reads a complete decoded XML document using typed metadata and explicit options.</summary>
+    /// <remarks>Copies selected characters after argument/root validation; metadata is operation-local and has no options owner. No zero-copy, total-memory bound or rollback is implied.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
+        => (T?)Deserialize(xml, options, (XmlTypeInfo)typeInfo);
+
     /// <summary>Deserializes with explicit options and an authoritative, operation-local root definition.</summary>
     /// <remarks>Requires non-null options; metadata does not imply an options owner. Native reader policies and reached dependency resolution remain in force.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
