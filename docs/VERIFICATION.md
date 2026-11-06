@@ -3,6 +3,36 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 5: A47 options-lifecycle assessment (research only)
+
+- [Five versioned prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6682395085)
+  cover the copy constructor, Default, IsReadOnly and both MakeReadOnly overloads at accepted local CP84
+  product endpoint `af9624ea4f1d2ce33edfb82573c6e341033bdd85`, still not pushed at this handoff.
+  Native .NET 10 and .NET 11-preview source positions are distinct; XML's resolver/cache/collection
+  differences remain explicit. All 1,086 immutable inventory declarations remain NotAssessed.
+- Seven pinned source files were hashed; selected member/dependency/reference ranges were reviewed,
+  not complete source/facade closure. Fresh saved-byte checks matched 11 current source/test/tool pins,
+  seven selected compiled API rows, all four core package DLLs and the retained Release metadata probe.
+  No new Debug metadata probe or .NET test/compiler/build/package/analyzer/linker command was run.
+- Retained CP84 TRXs remain 1,624 focused / 3,302 full Release / 3,302 full Debug, all passed. Each contains
+  the same 35 copy + 15 default + 25 explicit-freeze cases. Complete counters, IDs and method attributes
+  were checked, including exact configuration-specific code-base paths; these are not new test results.
+- A read-only preparer first failed on incorrect TRX order/Release-Debug path equality assumptions.
+  That epoch stays failed; a separate corrected inspection sorts identities and validates actual paths,
+  without editing/rerunning tests. Five unexecuted worker-script preimages were preserved before exact
+  head/parent/count/plan corrections. AST parsing was syntax evidence only, not readiness or execution.
+- Actual independent content/conditional-publication review preceded the once-only publisher:
+  native exit 0 / 21.026 seconds; 12 read-only Git + 41 GET + one POST command receipt sets, all zero.
+  Full same-program nine-issue preflight preceded the sole #1 append. All 336 previous full comment
+  objects/nine issue bodies were preserved; final census is nine open issues/337 comments. Only the
+  new comment's avatar URL differed in final-list comparison. No push, body rewrite, closure or dispatch.
+- The byte-identical loop-4 owned-group helper was reused without replaying its completed fixture.
+  Its finite inherited-group claim does not prove outer-timeout coverage, escaped-child quiescence or
+  remote cancellation; ambiguous remote outcomes still stop without retry. Raw streams precede decoding.
+  Local records: `artifacts/loop5-scope-20261106T093344Z/`. No tracked production/test/helper source changed.
+  CP84's historical ordering violation remains unrepaired; later selected checks do not recertify every
+  immutable historical registry row. A44, E13, profiles, host/TFM/trim-AOT/performance/release holds remain.
+
 ## Loop 4: A47 assessment handoff (research only)
 
 - [Eight versioned prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6681309141)
