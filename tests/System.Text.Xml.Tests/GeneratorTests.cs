@@ -115,6 +115,11 @@ public sealed class GeneratorTests
     {
         var (_, run) = Generate("public class Model { }", "Model[]");
         Assert.Contains(run.Diagnostics, d => d.Id == "STXG001");
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+        Assert.Equal("XmlSerializable requires a supported model type.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(diagnostic.Location.IsInSource); Assert.Equal("Context", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
     }
 
     [Theory]
