@@ -1,5 +1,23 @@
 # Research baseline and design decisions
 
+## Versioned IgnoreNullValues assessment handoff (#1, A47)
+
+The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6691956496)
+reuses A4-O014/O14 and the exact native IgnoreNullValues property identity, with separate pinned
+.NET 10/.NET 11-preview source identities and XML revision bfde564. XML keeps write-only omission
+of optional null element members; required nil, attribute/text/root/container rules and reads differ.
+Native legacy null-token suppression is conditional; native obsolete annotations are not imported.
+XML invokes getters/predicates before independent null omission; a true predicate cannot force inclusion.
+Four fresh metadata-source GETs retained 129,441 bytes; three retained source files were rehashed.
+Seven whole-file identities support selected paths, not dependency closure or native execution.
+The read-only inspector reconciled 101 pins, three old CP84 metadata rows, 50 current Loop9 DLLs and
+242 whole-family cases per retained full profile, zero in generator-focused; no .NET gate was rerun.
+An unexecuted metadata-key draft was held, archived and corrected before the first inspector attempt.
+An A52 arrival stopped the original local commit fence before Git; that failed epoch stays failed.
+A separately reviewed delivery continuation preserves POL1 as a proposal, not an enabled profile.
+No DefaultIgnoreCondition migration, ninth setting, profile, API or inventory rewrite is introduced.
+See [verification chronology](VERIFICATION.md#loop-16-a47-ignorenullvalues-assessment-research-only).
+
 ## Versioned UnmappedMemberHandling assessment handoff (#1, A47)
 
 The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6690473656)
