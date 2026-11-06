@@ -240,16 +240,23 @@ public sealed class GeneratorTests
     public void Unsupported_modes_diagnose_each_attribute_even_when_masked_or_without_registrations(int mode)
     {
         string value = mode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        const string message = "GenerationMode must be Default or Metadata. Optimized Serialization and unknown modes are not supported.";
         foreach (bool atClass in new[] { false, true })
         {
             string[] sources = [ModeModels, ModeRegistration(atClass ? "1" : value), ModeSettings(atClass ? value : "1"), ModeGood];
             var (_, run) = GenerateSources(sources); AssertModeErrors(run, 1);
+            var diagnostic = Assert.Single(run.Diagnostics);
+            Assert.Equal(message, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(sources[atClass ? 2 : 1], diagnostic.Location.SourceTree!.ToString());
             Assert.Contains("partial class Good", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
         }
         // A class without roots still validates its own mode; the good sibling can emit and execute.
         var (output, alone) = GenerateSources(ModeModels, ModeSettings(value, "Plain"), ModeGood,
             "public static class Consumer { public static string Run() => Good.Default.Entry.RootName.Name; }");
         AssertModeErrors(alone, 1); Assert.Equal("wire", EmitHintConsumer(output));
+        var rootless = Assert.Single(alone.Diagnostics);
+        Assert.Equal(message, rootless.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(ModeSettings(value, "Plain"), rootless.Location.SourceTree!.ToString());
     }
 
     [Theory]
@@ -424,6 +431,7 @@ public sealed class GeneratorTests
         Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(count, run.Diagnostics.Length);
         Assert.All(run.Diagnostics, d => {
             Assert.Equal("STXG004", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.True(d.Location.IsInSource);
+            Assert.Equal("System.Text.Xml", d.Descriptor.Category);
             var attribute = d.Location.SourceTree!.GetRoot().FindNode(d.Location.SourceSpan);
             Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>(attribute);
             Assert.Contains("Xml", attribute.ToString());
@@ -754,12 +762,21 @@ public sealed class GeneratorTests
     [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)(-1)")] [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)2")] [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)int.MinValue")]
     public void Invalid_runtime_settings_diagnose_the_argument_with_or_without_roots_and_preserve_a_valid_sibling(string setting)
     {
+        string message = setting[..setting.IndexOf('=')] switch {
+            "MaxDepth" => "'MaxDepth' must be an integer constant from 1 through 1024.",
+            "MaxCharactersInDocument" => "'MaxCharactersInDocument' must be an integer constant from 1 through 9223372036854775807.",
+            "MaxCharactersFromEntities" => "'MaxCharactersFromEntities' must be an integer constant from 1 through 9223372036854775807.",
+            "UnmappedMemberHandling" => "'UnmappedMemberHandling' must be Skip (0) or Disallow (1).",
+            _ => throw new InvalidOperationException("Unexpected invalid-setting fixture.")
+        };
         foreach (bool reverse in new[] { false, true }) {
             string bad = SettingsContext(setting, "Bad"), plain = SettingsContext(setting, "Plain", roots: false);
             string[] inputs = [SettingsModel, bad, plain, SettingsGood];
             var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
             Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(2, run.Diagnostics.Length);
-            Assert.All(run.Diagnostics, d => { Assert.Equal("STXG005", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.True(d.Location.IsInSource); Assert.Equal(setting, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)); });
+            Assert.All(run.Diagnostics, d => { Assert.Equal("STXG005", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.True(d.Location.IsInSource); Assert.Equal(setting, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan));
+                Assert.Equal("System.Text.Xml", d.Descriptor.Category); Assert.Equal(message, d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)); });
+            Assert.Equal(new[] { bad, plain }.Order(StringComparer.Ordinal), run.Diagnostics.Select(d => d.Location.SourceTree!.ToString()).Order(StringComparer.Ordinal));
             Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534");
             var rejected = output.SyntaxTrees.Where(t => t.ToString() == bad || t.ToString() == plain).ToArray();
             Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(rejected)));
