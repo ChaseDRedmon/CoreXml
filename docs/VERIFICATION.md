@@ -3,6 +3,48 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 16: A47 IgnoreNullValues assessment (research only)
+
+- [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6691956496)
+  covers existing A4-O014/O14 at XML revision bfde564, not a product change or mutable assessment ledger.
+  XML keeps optional null element write omission, required nil and independent read behavior; native
+  legacy read-null suppression and obsolete/editor-hidden annotations are intentionally not imported.
+  Getters and predicates precede XML omission; true predicates do not override the global null policy.
+  Attribute/text/root/list/dictionary rules, converter precedence and existing generated settings remain.
+- Four fresh pinned-source GETs retained 129,441 raw bytes; three retained options/facade files rehashed.
+  Seven whole-file identities cover selected semantic paths, not native execution or dependency closure.
+  The read-only inspector completed once: exit 0 / 0.260 seconds, 101 selected pins.
+  Seventeen selected CP84 C# source/test files and all 50 current post-Loop9 DLLs match their pins;
+  changed GeneratorTests.cs is excluded from the CP84 source-match claim. No source-to-PE attestation.
+  Three old CP84 property/get/set rows are retained emitted metadata, not fresh current-binary API checks.
+- Retained Loop9 TRXs remain 274 generator-focused / 3,302 full Release / 3,302 full Debug passed.
+  Eight selected family totals per full profile are 40/39/15/55/22/35/15/21 = 242; focused contains zero.
+  These are whole-family cases, not 242 fresh feature-specific/native/XML comparisons. All 16 counters,
+  IDs, execution links and complete method attributes reconcile, with codeBase validated per configuration
+  before excluding only that field from identity comparison. No retained gate was replayed.
+- First inspector readiness held an unexecuted draft on Boolean metadata-key rendering. Both drafts were
+  archived before the single-line correction; renewed FIRST readiness preceded the sole execution.
+  Worker unfetched-input preparation, truncated-read and citation limits remain disclosed, not gate failures.
+- A separately reviewed publisher completed once: exit 0 / 22.982 seconds; 12 Git + 41 GET + one POST,
+  all zero/empty stderr, 610 publication pins reconciled. Same-program full-board equality preceded POST;
+  all 350 prior comment objects/order and nine bodies/states were preserved, final census 9/351.
+  POST/exact-GET raw bytes/full objects match; the new list projection differs only by avatar URL.
+  No push, issue-body rewrite or closure. Both document preimages were preserved before annotations.
+- The original local commit fence stopped before Git/staging: exit 1 / 9.173 seconds, 19 GET/0 Git/0 POST,
+  on A52 arrival 6692329577; census 9/352, old 351 comments/nine bodies/states preserved. It stopped before
+  API-main observation, so its expected remote field is not fresh evidence. That producer remains failed.
+  Full A52 reading and a separately reviewed continuation preserve proposal-only POL1: 48 pairings are
+  not passes, T01–T08 unrun. New root: `artifacts/loop16-delivery-continuation-20261106T183000Z/`.
+  Both pre-correction documents were preserved; new bytes require a fresh document-validation/commit epoch.
+- Continuation diagnostics stopped at the unsupported Markdown request: two attempts, one rejection,
+  one unrequested item. The saved error remains; earlier empty Markdown responses are not Markdown lint.
+  A separately reviewed document-only gate checks exact additions, links/anchors and whitespace; no retry.
+- Local evidence: `artifacts/loop16-scope-20261106T174956Z/`. No new .NET test/build/compiler/package,
+  benchmark, hosted dispatch, host matrix or trim/AOT gate was needed or executed for this research scope.
+  No DefaultIgnoreCondition migration, ninth setting, profile, API or proposal-only N1/C1/P1 implementation.
+  Hashes establish selected consistency, not authenticity/provenance/CAS; historical holds remain intact.
+  All 1,086 sentinels remain NotAssessed; no CP85, parity percentage or whole-goal completion.
+
 ## Loop 14: A47 UnmappedMemberHandling assessment (research only)
 
 - [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6690473656)
