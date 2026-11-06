@@ -1,5 +1,20 @@
 # Research baseline and design decisions
 
+## Versioned MaxDepth assessment handoff (#1, A47)
+
+The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6693592216)
+reuses A4-O020/O18 at XML revision a258abe. XML retains 64 and range 1–1024; zero is invalid,
+and mutability precedes range validation. Native raw zero/effective depth and counters are not equivalent.
+The native numeric-default dependency chain is not closed by the three retained options/facade files.
+The reader checks reached elements, including skipped/converter reads; arbitrary converter writes
+are not universally checked by the engine's recursive counter. Wrappers/items consume element levels.
+The inspector reconciled 84 pins, 17 CP84 C# matches, 50 current Loop9 DLLs and 200 whole-family
+cases per retained full profile, zero focused; these are not fresh feature/native comparison runs.
+An A53 arrival stopped the original publisher before POST. A new reviewed finite continuation
+preserves that failure; A53's 36 pairings are proposals, not passes or reference-feature admission.
+All 1,086 sentinels remain NotAssessed; no setter/API/profile/backend or inventory change.
+See [verification chronology](VERIFICATION.md#loop-17-a47-maxdepth-assessment-research-only).
+
 ## Versioned IgnoreNullValues assessment handoff (#1, A47)
 
 The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6691956496)
