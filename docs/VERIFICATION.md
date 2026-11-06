@@ -3,6 +3,36 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 11: A47 DictionaryKeyPolicy assessment (research only)
+
+- [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6686912834)
+  covers A4-O012/O12 at accepted local CP84 XML endpoint, not new implementation or a mutable ledger.
+  Four fresh public pinned-source GETs retained 9,477 raw bytes; five existing options/cache/facade files
+  were rehashed. Selected methods/ranges are source reasoning, not runtime/dependency closure.
+- A separately reviewed read-only inspector completed once: native exit 0 / 0.318 seconds, 307 pins.
+  Retained Loop9 TRXs remain 274 generator-focused / 3,302 full Release / 3,302 full Debug passed;
+  each full profile has the same 19 dictionary-policy cases, focused has zero. All 16 counters, IDs,
+  names, execution linkage and complete configuration-specific method attributes were checked.
+  Three saved CP84 nullable metadata rows are attributed to their old probe, not a fresh current probe.
+  All 50 current Loop9 DLL pins remain unchanged. Nine CP82 compiler controls retain four positive PEs
+  and five strict expected-code/nonzero/no-DLL negatives. The original failed CP82 focused run is preserved.
+- Four already-completed Loop10 package profiles retain matching configuration Core/consumer bytes,
+  strict runtime 10.0.8/Disable/one-framework policy and one actual dictionary-policy marker each.
+  Their 36 historical native command receipts were inspected, not replayed. The selected archive claim
+  is four members/profile, not every behavior in its 382 files. No new .NET/test/compiler/build/package gate.
+- The worker inspector draft was preserved and corrected before its first execution. A read-only schema
+  inspection failed with KeyError; reviewer filename/key and intentional-negative assumptions remain
+  disclosed as inspection stops, not new project failures or reconstructed native streams.
+- Independent actual-evidence/content and conditional readiness review preceded the sole issue-1 append:
+  native exit 0 / 22.424 seconds; 12 Git + 41 GET + one POST command sets, all zero/empty stderr.
+  Same-program full-board equality preceded POST; all 343 prior comments and nine issue bodies/states
+  were preserved, final census nine issues/344 comments. No push, body rewrite, closure or dispatch.
+- Both document preimages were retained. Local receipts: `artifacts/loop11-scope-20261106T135010Z/`.
+  Hash consistency is not authenticity/source-to-PE/CAS; CP84's ordering violation remains unrepaired
+  despite separate functional acceptance. A48/A49 stay proposals, A44 held, all 1,086 sentinels NotAssessed.
+  No CP85, new API/settings/profile or whole-goal acceptance. Older capture limitations remain historical:
+  Loop10's binary helper fix does not recover old text-decoded evidence or prove universal containment.
+
 ## Loop 6: A47 decoded char-span assessments (research only)
 
 - [Five versioned prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6683337438)
