@@ -103,6 +103,11 @@ public sealed class GeneratorTests
     {
         var (_, run) = Generate("public class Model { }", contextDeclaration: context);
         Assert.Contains(run.Diagnostics, d => d.Id == "STXG001");
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+        Assert.Equal("'Context' must be a public, concrete, partial, nonnested, nongeneric class explicitly deriving from XmlSerializerContext with an actual zero-parameter instance constructor.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(diagnostic.Location.IsInSource); Assert.Equal("Context", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
     }
 
     [Fact]
@@ -567,6 +572,10 @@ public sealed class GeneratorTests
         var (_, run) = Generate("public class Model { [XmlIgnore,XmlRequired] public required string Value {get;set;} }");
         var diagnostic = Assert.Single(run.Diagnostics);
         Assert.Equal("STXG002", diagnostic.Id); Assert.Contains("required member 'Value'", diagnostic.GetMessage());
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+        Assert.Equal("Type 'Model' is unsupported: required member 'Value' prevents generated construction", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(diagnostic.Location.IsInSource); Assert.Equal("Model", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.Null(Assert.Single(run.Results).Exception);
         Assert.DoesNotContain("conflicting XmlIgnore", diagnostic.GetMessage()); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
     }
 
@@ -643,6 +652,10 @@ public sealed class GeneratorTests
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [model, bad, good]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
             var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("STXG003", diagnostic.Id); Assert.True(diagnostic.Location.IsInSource);
+            Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+            Assert.Equal("Generated property 'CreateGeneratedOptions' or its getter conflicts with another context member. Set TypeInfoPropertyName explicitly.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal("Bad", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)); Assert.Equal(bad, diagnostic.Location.SourceTree!.ToString());
+            Assert.Null(Assert.Single(run.Results).Exception);
             Assert.Contains("CreateGeneratedOptions", diagnostic.GetMessage()); Assert.Single(Assert.Single(run.Results).GeneratedSources);
             Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534" && d.Severity == DiagnosticSeverity.Error);
             var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == bad));
