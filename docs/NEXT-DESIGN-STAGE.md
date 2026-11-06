@@ -13,6 +13,34 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Standalone CamelCase string policy (#6, A8-P013)
+
+CP83 separately admits only get-only `XmlNamingPolicy.CamelCase`, an immutable singleton with a
+private stateless implementation. Direct string conversion or existing `DictionaryKeyPolicy` use
+requires no metadata ownership or generator change. The pinned .NET uppercase-prefix/acronym
+algorithm uses invariant UTF-16 `char` casing, including its literal-space exception. Supplementary
+letters remain uncased; no normalization, trimming, scalar-aware casing or XML-name repair occurs.
+Unlike upstream runtime-null passthrough, this XML built-in rejects null with
+`ArgumentNullException` for `name`. Already-unchanged inputs retain their string reference.
+
+This is not NCName/QName validation or implicit property/root/item/attribute naming. Dictionary keys
+remain escaped attribute values with existing native character checks, ordinal collision rejection,
+literal reads, actual-options authority and no rollback. The MIT adaptation retains attribution;
+the runtime package carries the existing .NET notice as root `DOTNET-LICENSE.txt`. This does not
+settle whole-project licensing or release readiness.
+
+Options/Serializer selected API rows remain 44/41 and exported names remain 29; only the policy's
+CamelCase property/getter are added. Eight generated scalar settings and modes 0/1 remain unchanged.
+No other five built-ins, `PropertyNamingPolicy`, generated policy emission, profile or General/Web
+preset is admitted. In particular, the current board explicitly forbids the rejected General-only
+substitute. A45 constants/lifecycle source mapping does not widen this admission or authorize A44
+publication recovery. All 1,086 baseline declarations remain NotAssessed.
+
+[Checkpoint 83](VERIFICATION.md#checkpoint-83-standalone-camelcase-policy-6-a8-p013) records executed
+checks and preserved failed diagnostics. At that execution/comparison snapshot, final diagnostics,
+the planned [registry output](evidence/camel-case-policy-summary.json), and integrated delivery remain
+pending; the link itself is not evidence. Their later actual receipts are separate acceptance gates.
+
 ## Custom dictionary-key value policy (#6, A4-O12/O012)
 
 CP82 admits only an XML-owned abstract `XmlNamingPolicy.ConvertName(string)` and nullable

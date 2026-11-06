@@ -225,6 +225,16 @@ public static class Program
         Check(keyRead.Count == 1 && keyRead["key:a<&😀"] == 17 && keyPolicy.Calls == 1, "write-only dictionary key values");
         Check(ReferenceEquals(keyOptions, keyContext.Options) && ReferenceEquals(keyPolicy, new XmlSerializerOptions(keyOptions).DictionaryKeyPolicy), "actual policy options/shallow copy");
         Console.WriteLine("PACKAGE_DICTIONARY_KEY_POLICY_OK");
+        var camelOptions = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
+        var camelContext = new PackageContext(camelOptions);
+        string camelWire = Serializer.Serialize(new Dictionary<string, int> { ["URLValue<&😀"] = 17 }, camelContext);
+        Check(camelWire.Contains("key=\"urlValue&lt;&amp;😀\"", StringComparison.Ordinal) &&
+              Serializer.Deserialize<Dictionary<string, int>>(camelWire, camelContext)!["urlValue<&😀"] == 17, "camel key values/literal read");
+        Check(ReferenceEquals(XmlNamingPolicy.CamelCase, new XmlSerializerOptions(camelOptions).DictionaryKeyPolicy) &&
+              XmlNamingPolicy.CamelCase.ConvertName("ABC DEF") == "abc DEF", "camel singleton/casing");
+        try { XmlNamingPolicy.CamelCase.ConvertName(null!); throw new InvalidOperationException("Expected null rejection"); }
+        catch (ArgumentNullException error) { Check(error.ParamName == "name", "camel null parameter"); }
+        Console.WriteLine("PACKAGE_CAMEL_CASE_POLICY_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private sealed class PackageKeyPolicy : XmlNamingPolicy

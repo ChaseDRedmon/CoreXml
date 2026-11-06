@@ -3,6 +3,54 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 83: standalone CamelCase policy (#6, A8-P013)
+
+- Parent `082c1a7973f3bb5c6dd076f187515abaa066ccb2`; remote main remains
+  `c42614c536539cd0e480b20a3327f8ae970a3317`. Only get-only `XmlNamingPolicy.CamelCase` is newly
+  admitted: private stateless singleton, invariant UTF-16 prefix/acronym/literal-space algorithm,
+  deliberate null rejection for `name`. Direct strings or existing dictionary-key values only;
+  no property/root/item naming, other presets, generated policy setting, profile or General/Web.
+  The adapted MIT source retains attribution and each Core package includes the exact existing
+  root `DOTNET-LICENSE.txt`; this is not whole-project licensing/release closure.
+- Actual independent production/API/security review preceded execution. Fixture review found and
+  closed two issues: allow compiler nullability attributes while rejecting warning annotations,
+  and add `IValue → iValue` under Turkish/English cultures. The original diagnostic epoch then
+  stopped at root xUnit2029: **one error, one request, 122 unrequested, zero .NET commands**.
+  All 455 preimages were preserved before replacing `Assert.Empty(...Where(...))` by the equivalent
+  `Assert.DoesNotContain`; the failed epoch remains failed. Fresh corrective diagnostics completed
+  **123 requests/122 pins/246 raw records/25 bounded invocations; 0 errors/0 warnings/775 info/365 hints**.
+- The once-only corrected runner exited zero. **174 compiles =109 positive/65 strict negative**;
+  **28 behavioral +4 API =32 runtime processes**, **206 commands**, 270 inputs, 109 positive PE pins,
+  90 runtime inputs and 169 reference endpoints. Actual independent A/B reviews cover gap-free
+  87+87 compile packets and all 32 runtime/API packets; historical source reviews are explicitly
+  composed, not relabelled fresh reading or independent execution witnessing. Serializer **41/41**,
+  Options **44/44**, exported type names **29/29** remain exact; only CamelCase property/getter added.
+- **Seven Python tests; 1,616 focused; 3,294 full unfiltered Release and 3,294 full Debug passed**.
+  Exact **+8/-0**, all parent IDs and complete method identities retained, all 16 counters checked
+  with 13 nonprincipal counters zero. Eight Facts, not extra cases for vectors/routes/Parallel32.
+  Of 75 parent C# fixtures, 74 are byte-identical and one precisely partitions the former static-
+  property absence assertion; all 19 custom-policy Facts remain. Own-parent corpus pairs and E13
+  are unchanged; Candidate/Dtd remains 1,440/configuration, not unrestricted conformance acceptance.
+- Separate final Release/Debug builds report zero warnings/errors; all 50 tested/final DLL pins
+  match. Four local RR/RD/DR/DD profiles record **36 commands/28 zero/eight expected-negative exits**,
+  four positive consumers with all **18 markers**, eight packages/**52 members**, four strict native
+  10.0.8 Disable runtimeconfigs, 12 project XML/assets pairs, local cache/runtime/generated-source
+  closure. STXG005 with consequential CS0534 remains; package negatives are not diagnostic-exclusive.
+  Nested helper text/timeout capture remains non-lossless. Verify-only benchmark has `Trials=[]`;
+  no timing, hosted/compiler-host/IDE/TFM/trim-AOT or release acceptance is inferred.
+- The incomplete worker comparator was preserved unexecuted before coordinator completion and
+  actual readiness review. The completed comparator executed once with exit zero; capture-source
+  inventories and all historical archives have separate receipts, not provenance authentication,
+  CAS or atomic persistence. At this execution/comparison snapshot, fresh final diagnostics,
+  the planned registry output and integrated delivery remain pending; each requires separate actual
+  receipts. Execution success alone is not commit/publication or whole-goal completion.
+  Latest saved board has 236 comments (45/87/104), all 235 prior objects and issue bodies exact,
+  remote unchanged. The full A45 body was read, not its referenced sources/emitted applications;
+  A44 remains held. All 1,086 NotAssessed declarations/E13/broader holds remain. No push or hosted
+  dispatch is implied. See [scope](NEXT-DESIGN-STAGE.md#standalone-camelcase-string-policy-6-a8-p013)
+  and the planned [registry output](evidence/camel-case-policy-summary.json), which is not evidence
+  until its separately reviewed one-shot producer succeeds.
+
 ## Checkpoint 82: custom dictionary-key value policy (#6, A4-O12/O012)
 
 - Parent `21507502385126d3bdf0dc965dbe850e10e82be3`; pushed base remains
