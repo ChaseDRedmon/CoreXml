@@ -235,6 +235,30 @@ public static class Program
         try { XmlNamingPolicy.CamelCase.ConvertName(null!); throw new InvalidOperationException("Expected null rejection"); }
         catch (ArgumentNullException error) { Check(error.ParamName == "name", "camel null parameter"); }
         Console.WriteLine("PACKAGE_CAMEL_CASE_POLICY_OK");
+        foreach (var policy in new[] { XmlNamingPolicy.KebabCaseLower, XmlNamingPolicy.KebabCaseUpper,
+                     XmlNamingPolicy.SnakeCaseLower, XmlNamingPolicy.SnakeCaseUpper })
+        {
+            var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
+            var key = "URLValue<&😀";
+            var record = new Record { Id = 11, Name = "unchanged & value", Later = 17 };
+            string wireValue = Serializer.Serialize(new Dictionary<string, int> { [key] = 17 }, options);
+            string transformed = policy.ConvertName(key);
+            Check(wireValue.Contains("key=\"" + System.Security.SecurityElement.Escape(transformed) + "\"", StringComparison.Ordinal),
+                  "separator key escaping");
+            Check(Serializer.Deserialize<Dictionary<string, int>>(wireValue, options)![transformed] == 17,
+                  "separator literal key read");
+            string recordWire = Serializer.Serialize(record, options);
+            Check(recordWire.Contains("<name>unchanged &amp; value</name>", StringComparison.Ordinal) &&
+                  recordWire.Contains("<later>17</later>", StringComparison.Ordinal), "separator leaves members unchanged");
+            Check(ReferenceEquals(policy, new XmlSerializerOptions(options).DictionaryKeyPolicy) &&
+                  ReferenceEquals(policy, policy == XmlNamingPolicy.KebabCaseLower ? XmlNamingPolicy.KebabCaseLower :
+                      policy == XmlNamingPolicy.KebabCaseUpper ? XmlNamingPolicy.KebabCaseUpper :
+                      policy == XmlNamingPolicy.SnakeCaseLower ? XmlNamingPolicy.SnakeCaseLower : XmlNamingPolicy.SnakeCaseUpper),
+                  "separator singleton/shallow copy");
+            try { policy.ConvertName(null!); throw new InvalidOperationException("Expected separator null rejection"); }
+            catch (ArgumentNullException error) { Check(error.ParamName == "name", "separator null parameter"); }
+        }
+        Console.WriteLine("PACKAGE_SEPARATOR_CASE_POLICIES_OK");
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private sealed class PackageKeyPolicy : XmlNamingPolicy

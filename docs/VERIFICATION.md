@@ -3,6 +3,63 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Checkpoint 84: standalone separator policies (#6, A8-P014/P015/P017/P018)
+
+- Parent and latest observed local/API main: `b136e9182f77eb652a3036dc0a8c09fbaa4c9efd` (CP83).
+  Four new get-only kebab/snake lower/upper singletons serve direct strings or existing dictionary-key
+  attribute values; CamelCase is preserved. No PascalCase, property/root/item naming, generator policy
+  setting, XML profile, General/Web substitute or production JSON dependency is added. Eight generated
+  settings and modes 0/1 remain unchanged; MIT attribution/root package notice is retained.
+- Actual independent production/API/security/concurrency review preceded verification. All 94 inherited
+  compiler-control source files remain exact; the CP83 parent is distinct from the separately pinned
+  CP82 legacy-only no-Camel control. A worker deleted an unexecuted compiler draft without a preimage;
+  no recovered preimage is claimed. A failed preparer mkdir and the subsequent checked continuation
+  remain separate records. Four fixture/helper preimages were saved before unexecuted corrections.
+- Original pre-.NET diagnostics stopped at root xUnit2031: **one completed/123 unrequested/zero .NET**.
+  All 539 preimages were preserved before the exact `Assert.Single` predicate-overload correction.
+  The failed epoch stays failed. Fresh corrective diagnostics completed **124 requests/123 file pins/
+  248 raw records/25 bounded serial invocations; 0 errors/0 warnings/780 info/370 hints**. A coordinator
+  task incorrectly claimed compiler/runtime timeouts of 60/30 seconds; the historical reviewer HOLD
+  remains, followed by actual reconciliation of unchanged **120-second** helpers. No timeout was relaxed.
+- **Execution-ordering violation:** the fresh board preflight stopped for new architecture comment A46,
+  but a shell newline instead of `&&` allowed the once-only gate to run afterward. Native gate exit zero
+  (172.045 seconds) is observed execution, not compliant preflight ordering. No gate is replayed and
+  later reviews do not repair chronology. A separate full-body A46 boundary review permits safe evidence
+  review, finds no overlapping naming-policy change and does not grant integrated acceptance or
+  referenced-source/emitted-application closure. A44 publication remains held.
+- Observed compiler evidence: **183 compiles =117 positive/66 strict negative**, **33 behavior +4 API =37
+  runtime processes**, **220 commands**; 275 inputs, 117 positive PEs, 105 runtime inputs and 169 reference
+  endpoints. Actual independent packets cover 92+91 compile rows and all 37 runtime/API commands.
+  Parent roles are 55 positive/32 negative, Current 61/34 and legacy 1/0; packet and role boundaries differ.
+  Serializer **41**, Options **44** and exported names **29** remain exact; naming metadata retains three
+  old rows plus exactly eight property/getter rows with non-null annotations.
+- **Seven Python tests; 1,624 focused; 3,302 full Release and 3,302 full Debug passed**. Each TRX retains
+  every CP83 ID and full method identity: exact **+8/-0**, all Passed, 16 counters with 13 nonprincipal
+  counters zero. Eight Facts cover vectors/BCL comparisons, culture, long input, Unicode/control/null
+  boundaries, XML escaping/collisions, generated/reflection and typed/base metadata, copies/defaults and
+  parallel use; vectors/routes are not extra test counts. Of 76 inherited C# fixtures, 74 are byte-identical
+  and two retain all assertions with exact four-name partitions. Existing CamelCase/custom-policy Facts
+  and XML expectations remain. Matching-configuration corpus bytes and E13 are unchanged.
+- Separate final Release/Debug builds report zero warnings/errors; all **50** tested/final DLL pins match.
+  Four local RR/RD/DR/DD package profiles record **36 commands/28 zero/eight expected-negative exits**;
+  four consumers each emit **19 markers**, retaining the old 18. Eight packages contain **52 members**,
+  exact README/root MIT notice and configuration-specific DLLs. Runtimeconfigs require native **10.0.8 /
+  Disable** and no `frameworks` key. Package negatives are not diagnostic-exclusive; the nested helper's
+  text/timeout capture remains non-lossless. Verify-only benchmark has `Trials=[]`, not timing acceptance.
+- The fresh reviewed comparator ran once, native exit zero (3.551 seconds): **1,477 compiler +346 mock
+  +304 package-work captured files**, seven historical archives/1,575 members, and three new archives/
+  2,127 members: **10 ZIPs/3,702 members** total. CRC/inventory/length/hash checks establish selected
+  saved-byte consistency under trusted stable-filesystem assumptions, not authentication, independent
+  execution witnessing, source-to-PE provenance, CAS or atomic persistence. The output explicitly retains
+  the unrepaired execution-ordering violation and does not grant overall acceptance.
+- At this execution/comparison/documentation snapshot, fresh final diagnostics, the
+  [as-of registry](evidence/separator-case-policies-summary.json) and integrated acceptance remain pending;
+  later actual receipts are separate gates. Two append-only #6 progress comments report prepared/observed
+  work without claiming acceptance. Latest selected board has 241 comments (45/89/107), not a fresh census
+  of all issues. No CP84 commit, push, issue-body rewrite, closure or hosted dispatch has occurred at this
+  snapshot. All 1,086 declarations remain NotAssessed; conformance/performance/host/TFM/trim-AOT/release and
+  broader backlog holds remain. See the [bounded scope](NEXT-DESIGN-STAGE.md#standalone-separator-string-policies-6-a8-p014p015p017p018).
+
 ## Checkpoint 83: standalone CamelCase policy (#6, A8-P013)
 
 - Parent `082c1a7973f3bb5c6dd076f187515abaa066ccb2`; remote main remains
