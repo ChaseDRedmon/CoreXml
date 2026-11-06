@@ -36,7 +36,9 @@ public sealed class DictionaryKeyPolicyTests
         Assert.True(property.GetMethod!.IsPublic && property.SetMethod!.IsPublic);
         Assert.Equal(NullabilityState.Nullable, nullable.Create(property).ReadState);
         Assert.Equal(NullabilityState.Nullable, nullable.Create(property).WriteState);
-        Assert.Empty(type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly));
+        var staticProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        Assert.DoesNotContain(staticProperties, p => p.Name != nameof(XmlNamingPolicy.CamelCase));
+        Assert.Equal(nameof(XmlNamingPolicy.CamelCase), Assert.Single(staticProperties).Name);
         Assert.DoesNotContain(method.GetCustomAttributes(), a => a is System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute or System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute);
         Assert.Null(XmlSerializerOptions.Default.DictionaryKeyPolicy);
         var policy = new DelegatePolicy(s => s);
