@@ -448,8 +448,10 @@ def main():
         require(all(not f.get("projectReferences") for f in assets["project"]["restore"]["frameworks"].values()),
                 "Consumer must not resolve project references")
         run(name + "-build", ["build", str(project_path), "-c", args.consumer_configuration, "--no-restore", *properties], diagnostic)
-        if not diagnostic:
-            binary = directory / "bin" / args.consumer_configuration / "net10.0"
+        binary = directory / "bin" / args.consumer_configuration / "net10.0"
+        if diagnostic:
+            require(not (binary / "Consumer.dll").exists(), f"Rejected consumer produced a DLL: {name}")
+        else:
             runtime = json.loads((binary / "Consumer.runtimeconfig.json").read_text())
             require(isinstance(runtime, dict) and isinstance(runtime.get("runtimeOptions"), dict) and
                     runtime["runtimeOptions"].get("framework") == {"name": "Microsoft.NETCore.App", "version": "10.0.8"} and

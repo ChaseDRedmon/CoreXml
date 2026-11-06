@@ -438,6 +438,141 @@ class PackageCheckFailures(unittest.TestCase):
         self.assertEqual("stdout\nstderr\n", (output / (prefix + ".log")).read_text(encoding="utf-8"))
         self.assertFalse((output / "result.json").exists())
 
+    def test_negative_build_rejects_selected_configuration_DLL(self):
+        cases = [
+            (name, configuration, present)
+            for name in ["missing-analyzer", "invalid-setting"]
+            for configuration in ["Release", "Debug"]
+            for present in [False, True]
+        ]
+        for name, configuration, present in cases:
+            with self.subTest(name=name, configuration=configuration, dll_present=present):
+                directory = Path(tempfile.mkdtemp(prefix="stx-negative-artifact-unit-"))
+                root = directory / "repository"
+                root.mkdir()
+                (root / "README.md").write_bytes(b"# Expected readme\n")
+                for package_name in [VERIFY.RUNTIME, VERIFY.GENERATOR]:
+                    dll = root / "src" / package_name / "bin/Release/net10.0" / (package_name + ".dll")
+                    dll.parent.mkdir(parents=True)
+                    dll.write_bytes(package_name.encode())
+                output = directory / "result"
+                arguments = [str(SCRIPT), str(output)]
+                if configuration == "Debug":
+                    arguments += ["--consumer-configuration", configuration]
+
+                def command_result(command, **kwargs):
+                    self.assertEqual(root, kwargs["cwd"])
+                    if command[1] == "pack":
+                        package_name = Path(command[2]).stem
+                        description = ("Source generator for System.Text.Xml contracts." if package_name == VERIFY.GENERATOR else
+                                       "XML-first serialization with cached and generated contracts.")
+                        package = output / "feed" / f"{package_name}.{VERIFY.VERSION}.nupkg"
+                        with zipfile.ZipFile(package, "w") as archive:
+                            archive.writestr(package_name + ".nuspec", '<package><metadata><readme>README.md</readme>' +
+                                             '<repository type="git" url="https://github.com/ChaseDRedmon/System.Text.Xml" />' +
+                                             f'<description>{description}</description></metadata></package>')
+                            archive.writestr("README.md", b"# Expected readme\n")
+                            payload = (f"analyzers/dotnet/cs/{package_name}.dll" if package_name == VERIFY.GENERATOR else
+                                       f"lib/net10.0/{package_name}.dll")
+                            archive.writestr(payload, package_name.encode())
+                    elif command[1] == "restore":
+                        project = Path(command[2]).parent
+                        restored = [VERIFY.RUNTIME] + ([] if project.name == "missing-analyzer" else [VERIFY.GENERATOR])
+                        assets = project / "obj/project.assets.json"
+                        assets.parent.mkdir()
+                        assets.write_text(json.dumps({"libraries": {f"{item}/{VERIFY.VERSION}": {} for item in restored},
+                            "project": {"restore": {"sources": {str(output / "feed"): {}},
+                                "frameworks": {"net10.0": {"projectReferences": {}}}}}}))
+                    elif command[1] == "build":
+                        project = Path(command[2]).parent
+                        self.assertEqual(configuration, command[command.index("-c") + 1])
+                        binary = project / "bin" / configuration / "net10.0"
+                        if project.name == "consumer":
+                            binary.mkdir(parents=True)
+                            (binary / "Consumer.dll").write_bytes(b"positive mock consumer")
+                            (binary / "Consumer.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
+                                "framework": {"name": "Microsoft.NETCore.App", "version": "10.0.8"},
+                                "rollForward": "Disable"}}))
+                            generated = project / "obj/generated/mock/PackageContext.XmlSerializer.g.cs"
+                            generated.parent.mkdir(parents=True)
+                            generated.write_text("RecordInfo")
+                        else:
+                            opposite = project / "bin" / ("Debug" if configuration == "Release" else "Release") / "net10.0"
+                            opposite.mkdir(parents=True)
+                            (opposite / "Consumer.dll").write_bytes(b"other configuration is not selected")
+                            if present and project.name == name:
+                                binary.mkdir(parents=True)
+                                (binary / "Consumer.dll").write_bytes(b"injected rejected artifact")
+                            log = (b"error CS0534: expected\n" if project.name == "missing-analyzer" else
+                                   b"error STXG005: expected\nerror CS0534: cascade\n")
+                            return subprocess.CompletedProcess(command, 1, log, b"")
+                        return subprocess.CompletedProcess(command, 0, b"mock success\n", b"")
+                    elif command[1].endswith("Consumer.dll"):
+                        return subprocess.CompletedProcess(command, 0, b"PACKAGE_CONSUMER_OK\n", b"")
+                    else:
+                        self.fail(f"Unexpected mock command: {command}")
+                    return subprocess.CompletedProcess(command, 0, b"mock success\n", b"")
+
+                with patch.object(VERIFY, "ROOT", root), \
+                     patch.object(VERIFY.subprocess, "run", side_effect=command_result) as run, \
+                     patch("sys.argv", arguments):
+                    if present:
+                        with self.assertRaisesRegex(RuntimeError, f"^Rejected consumer produced a DLL: {name}$"):
+                            VERIFY.main()
+                    else:
+                        VERIFY.main()
+
+                expected_count = (7 if name == "missing-analyzer" else 9) if present else 9
+                self.assertEqual(expected_count, run.call_count)
+                commands = json.loads((output / "commands.json").read_text())
+                self.assertEqual(expected_count, len(commands))
+                names = ["pack-" + VERIFY.RUNTIME, "pack-" + VERIFY.GENERATOR,
+                         "consumer-restore", "consumer-build", "consumer-run",
+                         "missing-analyzer-restore", "missing-analyzer-build"]
+                if name == "invalid-setting" or not present:
+                    names += ["invalid-setting-restore", "invalid-setting-build"]
+                self.assertEqual(names, [item["name"] for item in commands])
+                self.assertEqual(expected_count, len(list(output.glob("*-attempt.json"))))
+                self.assertEqual(not present, (output / "result.json").exists())
+                work = Path((output / "work-directory.txt").read_text().strip())
+                self.assertFalse(work.is_relative_to(root))
+                self.assertEqual(["10.0.8"], [p.text for p in ET.parse(work / "consumer/Consumer.csproj").getroot().findall(
+                    "PropertyGroup/RuntimeFrameworkVersion")])
+                for call, attempt in zip(run.call_args_list, commands):
+                    command = call.args[0]
+                    self.assertEqual(["dotnet"], command[:1])
+                    self.assertEqual(command[1:], attempt["arguments"])
+                    self.assertEqual(command, attempt["command"])
+                    self.assertEqual(str(root), attempt["cwd"])
+                    self.assertEqual(180, attempt["timeout_seconds"])
+                    self.assertFalse(attempt["timed_out"])
+                    terminal = json.loads((output / (attempt["name"] + "-exit.json")).read_text())
+                    self.assertEqual(attempt["exit_code"], terminal["exit_code"])
+                    expected_log = (b"error CS0534: expected\n" if attempt["expected_diagnostic"] == "CS0534" else
+                                    b"error STXG005: expected\nerror CS0534: cascade\n" if attempt["expected_diagnostic"] else
+                                    b"PACKAGE_CONSUMER_OK\n" if attempt["name"] == "consumer-run" else b"mock success\n")
+                    self.assertEqual(1 if attempt["expected_diagnostic"] else 0, terminal["exit_code"])
+                    for stream, data in [("stdout", expected_log), ("stderr", b"")]:
+                        self.assertEqual("bytes", terminal[stream + "_kind"])
+                        self.assertEqual(terminal[stream + "_kind"], attempt[stream + "_kind"])
+                        self.assertEqual(data, (output / (attempt["name"] + "-" + stream + ".bin")).read_bytes())
+                negative = next(item for item in commands if item["name"] == name + "-build")
+                self.assertEqual(configuration, negative["arguments"][negative["arguments"].index("-c") + 1])
+                self.assertEqual("CS0534" if name == "missing-analyzer" else "STXG005", negative["expected_diagnostic"])
+                self.assertEqual(1, negative["exit_code"])
+                selected = work / name / "bin" / configuration / "net10.0/Consumer.dll"
+                self.assertEqual(present, selected.exists())
+                self.assertTrue((work / name / "bin" / ("Debug" if configuration == "Release" else "Release") /
+                                 "net10.0/Consumer.dll").exists())
+                if present:
+                    self.assertFalse((output / "result.json").exists())
+                    self.assertFalse((work / "invalid-setting").exists() if name == "missing-analyzer" else False)
+                    self.assertEqual(0, commands[4]["exit_code"])
+                else:
+                    result = json.loads((output / "result.json").read_text())
+                    self.assertEqual("passed", result["consumer"])
+                    self.assertEqual(["CS0534", "STXG005"], result["negative_controls"])
+
 
 if __name__ == "__main__":
     unittest.main()
