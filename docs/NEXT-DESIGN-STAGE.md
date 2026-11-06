@@ -13,6 +13,38 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Standalone separator string policies (#6, A8-P014/P015/P017/P018)
+
+CP84 separately admits four get-only `XmlNamingPolicy` singletons: `KebabCaseLower`,
+`KebabCaseUpper`, `SnakeCaseLower` and `SnakeCaseUpper`. They transform direct strings or existing
+`DictionaryKeyPolicy` attribute values only. Each private sealed implementation has readonly
+configuration and an invocation-local `StringBuilder`; no shared conversion state or pooling is added.
+The existing CamelCase implementation remains byte-identical.
+
+The adapted pinned .NET category/state algorithm uses invariant UTF-16 `char` casing and acronym/digit
+boundaries. Unicode `SpaceSeparator` characters trim/coalesce at word boundaries; tabs/newlines,
+punctuation, combining marks, titlecase/uncased categories and surrogate code units pass through and
+reset word state. There is no normalization, supplementary-scalar casing or XML-name validation.
+Null deliberately throws `ArgumentNullException` for `name`. Invocation-local storage scales with
+input and produced output; this is not allocation/performance or huge-input exception-timing equivalence to
+the upstream pooled implementation. MIT attribution and the existing packaged root notice remain.
+
+Dictionary keys remain escaped attribute values with native character checks, literal reads,
+ordinal transformed-key collisions and actual-options authority. Existing effects are not rolled
+back; neither options freezing nor these immutable built-ins synchronize arbitrary custom policies.
+No PascalCase, `PropertyNamingPolicy`, implicit member/root/item/attribute-name binding, generated
+policy emission, profile, General/Web substitute or production JSON dependency is introduced.
+Eight generated settings and modes 0/1, Serializer/Options rows 41/44 and 29 exported names remain
+unchanged. The policy retains its three previous metadata rows and adds exactly eight property/getter
+rows. Earlier CP82/CP83 restrictions remain historical checkpoint scopes, not retroactive admissions.
+
+[Checkpoint 84](VERIFICATION.md#checkpoint-84-standalone-separator-policies-6-a8-p014p015p017p018)
+records observed verification and the unrepaired gate-after-failed-board-preflight ordering deviation.
+At this documentation/comparison snapshot, final diagnostics and integrated acceptance are pending;
+the [as-of registry](evidence/separator-case-policies-summary.json) and later receipts are separate
+evidence, not automatic acceptance. A46's reviewed body adds no overlapping CP84 change and does not
+establish linked-source closure. A44 publication remains held; all 1,086 declarations remain NotAssessed.
+
 ## Standalone CamelCase string policy (#6, A8-P013)
 
 CP83 separately admits only get-only `XmlNamingPolicy.CamelCase`, an immutable singleton with a

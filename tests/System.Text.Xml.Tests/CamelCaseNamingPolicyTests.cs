@@ -13,7 +13,8 @@ public sealed class CamelCaseNamingPolicyTests
     [Fact]
     public void Public_member_is_one_stable_immutable_private_implementation()
     {
-        var property = Assert.Single(typeof(XmlNamingPolicy).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly));
+        var property = Assert.Single(typeof(XmlNamingPolicy).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly),
+            p => p.Name is not (nameof(XmlNamingPolicy.KebabCaseLower) or nameof(XmlNamingPolicy.KebabCaseUpper) or nameof(XmlNamingPolicy.SnakeCaseLower) or nameof(XmlNamingPolicy.SnakeCaseUpper)));
         Assert.Equal("CamelCase", property.Name);
         Assert.Equal(typeof(XmlNamingPolicy), property.PropertyType);
         var getter = property.GetMethod!;
