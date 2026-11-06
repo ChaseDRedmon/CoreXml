@@ -3,6 +3,39 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 17: A47 MaxDepth assessment (research only)
+
+- [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6693592216)
+  covers existing A4-O020/O18 at XML revision a258abe, not an implementation or mutable ledger.
+  XML retains default64, range1–1024 and mutability-first validation; native zero is a sentinel.
+  Three retained native files support selected ranges, not constant/dependency closure or execution.
+  Reader and engine-write nesting differ from opaque converter writes; no universal write quota.
+- The separately reviewed inspector completed once: exit0 / 0.264 seconds, 84 selected pins.
+  Seventeen selected CP84 C# files and 50 post-Loop9 DLLs match; old CP84 metadata stays separate.
+  Retained TRXs remain 274 focused / 3,302 full Release / 3,302 full Debug passed.
+  Runtime40 + ReaderConformance16 + ContextOptions26 + GeneratedSettings22 + OptionsCopy35 +
+  DefaultOptions15 + ContextDefaultFactory21 + ExplicitReflectionFreeze25 = 200 whole-family
+  cases per full profile, zero focused; not 200 fresh feature-specific/native/XML comparisons.
+  All16 counters/IDs/links/four method attributes reconcile; codeBase is validated per configuration
+  before excluding only that field from identity. No source-to-PE or current-ABI certification.
+- First inspector readiness held unexecuted drafts; three were archived before correction.
+  Two unexecuted publisher drafts were preserved before correcting reversed divergence expectations.
+  The original publisher then stopped before POST on A53: exit1 / 10.126 seconds, six Git/twenty GET,
+  all26 native commands zero; 9/352→353, all352 prior objects/order and nine bodies/states preserved.
+  A53 is proposal-only: 36 pairings are not passes, T01–T08 unrun; reference activation stays held.
+- A new independently reviewed finite continuation delivered one append: exit0 / 20.672 seconds,
+  12 Git/41 GET/one POST, all zero/empty stderr, 713 pins. POST/exact-GET raw/full objects match;
+  list projection differs only by avatar URL. All353 old objects/order/nine bodies/states preserved;
+  final publication census9/354. The original failed publisher remains unreplayed, not repaired.
+- Both document preimages were saved before annotations. Document verification uses exact reviewed
+  insertions, assessment URL/internal anchor, unchanged tracked bytes/modes, whitespace and six
+  rejected mutation controls. This is not generic Markdown lint; Passenger does not check Markdown.
+- Evidence roots: original `artifacts/loop17-scope-20261106T185013Z/` and continuation
+  `artifacts/loop17-delivery-continuation-20261106T192958Z/`. No new .NET test/build/compiler/package,
+  benchmark, hosted/host-matrix/trim-AOT gate, push, issue rewrite/closure or proposal implementation.
+  Hashes establish selected consistency, not authenticity/provenance/CAS. All1,086 sentinels remain
+  NotAssessed; no CP85, parity percentage, ninth setting or whole-goal completion.
+
 ## Loop 16: A47 IgnoreNullValues assessment (research only)
 
 - [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6691956496)
