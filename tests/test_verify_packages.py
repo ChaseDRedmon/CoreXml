@@ -253,7 +253,9 @@ class PackageCheckFailures(unittest.TestCase):
         for configuration in ["Release", "Debug"]:
             for variant in ["framework", "version", "missing-policy", "minor-policy",
                             "alternate-frameworks", "null-options", "null-root", "array-root",
-                            "null-frameworks", "false-frameworks"]:
+                            "null-frameworks", "false-frameworks", "false-options", "array-options",
+                            "string-options", "numeric-options", "null-framework", "false-framework",
+                            "array-framework", "string-framework", "numeric-framework"]:
                 with self.subTest(configuration=configuration, variant=variant):
                     directory = Path(tempfile.mkdtemp(prefix="stx-runtime-policy-unit-"))
                     root = directory / "repository"
@@ -303,7 +305,15 @@ class PackageCheckFailures(unittest.TestCase):
                             elif variant in ["alternate-frameworks", "null-frameworks", "false-frameworks"]:
                                 options["frameworks"] = {"alternate-frameworks": [], "null-frameworks": None,
                                                          "false-frameworks": False}[variant]
+                            elif variant in ["null-framework", "false-framework", "array-framework",
+                                             "string-framework", "numeric-framework"]:
+                                options["framework"] = {"null-framework": None, "false-framework": False,
+                                                        "array-framework": [], "string-framework": "invalid",
+                                                        "numeric-framework": 1}[variant]
                             config = {"runtimeOptions": None if variant == "null-options" else options}
+                            if variant in ["false-options", "array-options", "string-options", "numeric-options"]:
+                                config["runtimeOptions"] = {"false-options": False, "array-options": [],
+                                                            "string-options": "invalid", "numeric-options": 1}[variant]
                             if variant in ["null-root", "array-root"]:
                                 config = None if variant == "null-root" else []
                             (binary / "Consumer.runtimeconfig.json").write_text(json.dumps(config))
