@@ -1,5 +1,20 @@
 # Research baseline and design decisions
 
+## Versioned UnmappedMemberHandling assessment handoff (#1, A47)
+
+The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6690473656)
+reuses A4-O035/O31 at accepted CP84, with separate native .NET 10/.NET 11-preview source identities.
+XML validates undefined global enum values; the selected native global setters only guard mutability.
+Native nullable metadata validation and extension-data precedence are separate, not XML feature admission.
+Ordinary XML objects select metadata override or actual options; structural hosts retain global policy.
+The read-only inspector reconciled 100 pins, three old CP84 metadata rows, 50 current Loop9 DLLs and
+93 selected family cases per retained full profile, zero in generator-focused; no .NET gate was rerun.
+Initial 0/10 divergence is historical: later Git/API observed c766c5e at 0/0 without a Loop14 push.
+The original publisher stayed unexecuted/HOLD; an A51 arrival stopped a separate read-only observation.
+A new reviewed continuation delivered the assessment. A51 remains a proposal, not nullable API admission.
+All 1,086 sentinels remain NotAssessed; no new ledger/profile or parity percentage is introduced.
+See [verification chronology](VERIFICATION.md#loop-14-a47-unmappedmemberhandling-assessment-research-only).
+
 ## Versioned DictionaryKeyPolicy assessment handoff (#1, A47)
 
 The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6686912834)
