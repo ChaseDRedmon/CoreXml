@@ -3,6 +3,34 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 6: A47 decoded char-span assessments (research only)
+
+- [Five versioned prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6683337438)
+  cover A4-S008/S009/S010/S048/S049 at accepted local CP84 product endpoint
+  `af9624ea4f1d2ce33edfb82573c6e341033bdd85`, not pushed. Metadata routes require explicit options;
+  context initialization precedes copying; exact guard, binding and EOF differences remain explicit.
+  Eight pinned native .NET 10/.NET 11-preview sources total 91,319 bytes; selected dependency/facade
+  ranges are not full source closure or native runtime execution. All 1,086 sentinels remain NotAssessed.
+- A worker stopped without creating an inspector. Two read-only schema inspections failed on list/object
+  assumptions and remain failed. A separately reviewed local inspector completed once, with 210 pins:
+  five emitted metadata rows, 15 strict compiler controls plus one API receipt, three current/15 delivery
+  TRXs and selected RR/RD/DR/DD package payloads, consumer bytes, runtimeconfigs and five span markers.
+  Current TRXs remain 1,624 / 3,302 / 3,302 passed, with the same 109 selected span identities/profile;
+  counters, full method attributes and configuration-specific paths were checked. These are saved results,
+  not new tests. CP79's failed focused epoch and preservation deviation remain separate history.
+- Independent content/conditional-publication review preceded the sole publisher: native exit 0 /
+  20.448 seconds; 12 read-only Git + 41 GET + one POST command receipt sets, all zero/empty stderr.
+  Same-program nine-issue preflight preceded the append. All 337 prior full comments/nine issue bodies
+  and states remain unchanged; final census nine open issues/338 comments. POST/exact GET are identical;
+  only the new comment's avatar URL differs in the final list. No push/body rewrite/closure/dispatch.
+- Two document preimages were preserved. No tracked production/test/helper change or new .NET test,
+  compiler, build, package, benchmark, analyzer/linker or native runtime command occurred. Local receipts:
+  `artifacts/loop6-scope-20261106T102518Z/`. The byte-identical inherited-group helper was reused without
+  replaying its fixture; escaped sessions/remote cancellation remain outside its finite claim.
+  Nested package text/timeout captures remain non-lossless. CP84's ordering violation is historically
+  unrepaired despite separate functional acceptance; selected hashes are not authentication/provenance/CAS.
+  No CP85 product slice, new ledger/API/profile or global parity acceptance; broader holds remain.
+
 ## Loop 5: A47 options-lifecycle assessment (research only)
 
 - [Five versioned prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6682395085)
