@@ -61,6 +61,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     $"'{type}' Default requires a zero-parameter constructor that satisfies required members and is not marked Obsolete(error: true)."));
                 continue;
             }
+            var coreAssembly = type.BaseType!.ContainingAssembly;
             var roots = new List<INamedTypeSymbol>();
             var requests = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
             var invalid = false;
@@ -82,11 +83,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 }
             if (invalid) continue;
             var models = new List<INamedTypeSymbol>();
-            foreach (var model in roots) AddModel(model, models);
+            foreach (var model in roots) AddModel(coreAssembly, model, models);
             var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var model in models)
             {
-                if (!Validate(model, context, validated)) { invalid = true; continue; }
+                if (!Validate(coreAssembly, model, context, validated)) { invalid = true; continue; }
                 if (UnmappedAttribute(model, type.BaseType!.ContainingAssembly) is not { } unmapped) continue;
                 if (unmapped.ConstructorArguments.Length == 1 &&
                     unmapped.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int policy } && policy is 0 or 1 &&
@@ -99,7 +100,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (invalid) continue;
             var names = PropertyNames(type, models, registrations, defaults.Length != 0, context);
             if (names is null) continue;
-            var source = Generate(type, models, names, defaults);
+            var source = Generate(coreAssembly, type, models, names, defaults);
             context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
         }
     }
@@ -229,15 +230,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static bool HasBase(INamedTypeSymbol type, string name) => type.BaseType?.ToDisplayString() == name;
 
-    private static void AddModel(INamedTypeSymbol model, List<INamedTypeSymbol> models)
+    private static void AddModel(IAssemblySymbol coreAssembly, INamedTypeSymbol model, List<INamedTypeSymbol> models)
     {
         if (models.Any(t => SymbolEqualityComparer.Default.Equals(t, model))) return;
         models.Add(model);
-        foreach (var property in Properties(model).Where(p => GetKind(p) is not null))
-            foreach (var nested in ObjectTypes(property.Type)) AddModel(nested, models);
+        foreach (var property in Properties(model).Where(p => GetKind(coreAssembly, p) is not null))
+            foreach (var nested in ObjectTypes(property.Type)) AddModel(coreAssembly, nested, models);
     }
 
-    private static bool Validate(INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated)
+    private static bool Validate(IAssemblySymbol coreAssembly, INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated)
     {
         if (!validated.Add(model)) return true;
         string? reason = null;
@@ -253,19 +254,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (reason is null)
                 foreach (var property in Properties(model))
                 {
-                    if (Find(property, Ignore) is not null)
+                    if (Find(coreAssembly, property, Ignore) is not null)
                     {
-                        if (Find(property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
+                        if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
                         continue;
                     }
                     if (property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
-                    if (!ValidateType(property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
+                    if (!ValidateType(coreAssembly, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
-            if (reason is null) reason = ValidateMappings(model);
-            if (reason is null && GetRootNamespace(model) == "http://www.w3.org/2000/xmlns/") reason = "root uses a reserved xmlns name or namespace";
+            if (reason is null) reason = ValidateMappings(coreAssembly, model);
+            if (reason is null && GetRootNamespace(coreAssembly, model) == "http://www.w3.org/2000/xmlns/") reason = "root uses a reserved xmlns name or namespace";
             if (reason is null)
             {
-                var root = GetRoot(model);
+                var root = GetRoot(coreAssembly, model);
                 try { System.Xml.XmlConvert.VerifyNCName(root); }
                 catch (System.Xml.XmlException) { reason = $"root name '{root}' is not a valid XML name"; }
             }
@@ -293,21 +294,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (!field.IsStatic) yield return field;
     }
 
-    private static bool ValidateType(ITypeSymbol type, SourceProductionContext context, HashSet<INamedTypeSymbol> validated, out string? reason)
+    private static bool ValidateType(IAssemblySymbol coreAssembly, ITypeSymbol type, SourceProductionContext context, HashSet<INamedTypeSymbol> validated, out string? reason)
     {
         reason = null;
         if (IsScalar(type)) return true;
         if (type is IArrayTypeSymbol array)
         {
             if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
-            return ValidateType(array.ElementType, context, validated, out reason);
+            return ValidateType(coreAssembly, array.ElementType, context, validated, out reason);
         }
         if (TryCollection(type, out var item, out var unsupported))
-            return ValidateType(item!, context, validated, out reason);
+            return ValidateType(coreAssembly, item!, context, validated, out reason);
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
         { reason = $"unsupported type '{type}'"; return false; }
-        return Validate(named, context, validated);
+        return Validate(coreAssembly, named, context, validated);
     }
 
     private static bool TryCollection(ITypeSymbol type, out ITypeSymbol? item, out bool unsupported)
@@ -337,22 +338,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;
     }
 
-    private static string? ValidateMappings(INamedTypeSymbol model)
+    private static string? ValidateMappings(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
         var expanded = new HashSet<(string Name, string Namespace, string Kind)>();
         var textCount = 0;
-        foreach (var p in Properties(model).Where(p => GetKind(p) is not null))
+        foreach (var p in Properties(model).Where(p => GetKind(coreAssembly, p) is not null))
         {
-            var attrs = new[] { Element, Attribute, Text }.Count(name => Find(p, name) is not null);
+            var attrs = new[] { Element, Attribute, Text }.Count(name => Find(coreAssembly, p, name) is not null);
             if (attrs > 1) return $"property '{p.Name}' has conflicting mapping attributes";
-            var kind = GetKind(p)!;
+            var kind = GetKind(coreAssembly, p)!;
             if (kind == "Text")
             {
                 textCount++;
                 if (!IsScalar(p.Type)) return $"property '{p.Name}' maps a non-scalar type as Text";
                 continue;
             }
-            var name = GetMemberName(p); var ns = GetNamespace(p);
+            var name = GetMemberName(coreAssembly, p); var ns = GetNamespace(coreAssembly, p);
             try { if (kind != "Text") System.Xml.XmlConvert.VerifyNCName(name); }
             catch (System.Xml.XmlException) { return $"property '{p.Name}' has invalid XML name '{name}'"; }
             if ((kind == "Attribute" && name == "xmlns") || ns == "http://www.w3.org/2000/xmlns/" || (kind == "Attribute" && name == "nil" && ns == "http://www.w3.org/2001/XMLSchema-instance")) return $"property '{p.Name}' uses a reserved XML name or namespace";
@@ -360,7 +361,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (!expanded.Add((name, ns, kind))) return $"duplicate {kind} mapping '{{{ns}}}{name}'";
         }
         if (textCount > 1) return "only one text-mapped property is supported";
-        if (textCount > 0 && Properties(model).Any(p => GetKind(p) == "Element")) return "text and element mappings cannot be combined";
+        if (textCount > 0 && Properties(model).Any(p => GetKind(coreAssembly, p) == "Element")) return "text and element mappings cannot be combined";
         return null;
     }
 
@@ -372,7 +373,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return type.ToDisplayString() is "System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Byte[]" or "System.Uri" or "System.DateOnly" or "System.TimeOnly";
     }
 
-    private static string Generate(INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names, string defaults)
+    private static string Generate(IAssemblySymbol coreAssembly, INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names, string defaults)
     {
         var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
         var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
@@ -401,7 +402,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             string infoType = "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<" + models[i].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">";
             b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append(" = new(() => ");
-            AppendTypeInfo(b, models[i], contextType.BaseType!.ContainingAssembly);
+            AppendTypeInfo(b, models[i], coreAssembly);
             b.AppendLine(");");
             b.Append("public ").Append(infoType).Append(' ').Append(Escape(names[i])).Append(" => __xmlInfo").Append(i).AppendLine(".Value;");
         }
@@ -414,21 +415,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
-        foreach (var p in Properties(model).Where(p => GetKind(p) is not null))
+        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+        foreach (var p in Properties(model).Where(p => GetKind(coreAssembly, p) is not null))
         {
-            var kind = GetKind(p)!;
-            var name = GetMemberName(p); var nsValue = GetNamespace(p);
+            var kind = GetKind(coreAssembly, p)!;
+            var name = GetMemberName(coreAssembly, p); var nsValue = GetNamespace(coreAssembly, p);
             var pt = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var castType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
                 SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
             var prop = Escape(p.Name);
             b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(full).Append(")o).").Append(prop).Append(", ");
             b.Append(p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + full + ")o)." + prop + " = (" + castType + ")v!" : "null");
-            b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(p, Required) is not null ? "true" : "false").Append(", ")
-                .Append((Find(p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
+            b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null ? "true" : "false").Append(", ")
+                .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
         }
-        b.Append("}, ").Append(Literal(GetRootNamespace(model)));
+        b.Append("}, ").Append(Literal(GetRootNamespace(coreAssembly, model)));
         var unmapped = UnmappedAttribute(model, coreAssembly);
         if (!IsScalar(model) && !TryCollection(model, out _, out var unsupported) && !unsupported)
         {
@@ -452,28 +453,30 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return contract is null ? null : model.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract));
     }
 
-    private static string? GetKind(IPropertySymbol p)
+    private static string? GetKind(IAssemblySymbol coreAssembly, IPropertySymbol p)
     {
-        if (Find(p, Ignore) is not null) return null;
-        if (Find(p, Text) is not null) return "Text";
-        if (Find(p, Attribute) is not null) return "Attribute";
+        if (Find(coreAssembly, p, Ignore) is not null) return null;
+        if (Find(coreAssembly, p, Text) is not null) return "Text";
+        if (Find(coreAssembly, p, Attribute) is not null) return "Attribute";
         return "Element";
     }
-    private static AttributeData? Find(ISymbol symbol, string name)
+    private static AttributeData? Find(IAssemblySymbol coreAssembly, ISymbol symbol, string name)
     {
+        var contract = coreAssembly.GetTypeByMetadataName(name);
+        if (contract is null) return null;
         for (ISymbol? current = symbol; current is not null; current = current switch
         {
             IPropertySymbol { OverriddenProperty: not null } property => property.OverriddenProperty,
             INamedTypeSymbol { BaseType: not null } type => type.BaseType,
             _ => null
         })
-            if (current.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == name) is { } attribute) return attribute;
+            if (current.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract)) is { } attribute) return attribute;
         return null;
     }
-    private static string GetRoot(INamedTypeSymbol t) => Find(t, Root)?.ConstructorArguments.FirstOrDefault().Value as string ?? t.Name;
-    private static string GetRootNamespace(INamedTypeSymbol t) => Find(t, Root)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
-    private static string GetMemberName(IPropertySymbol p) => Find(p, GetKind(p) == "Attribute" ? Attribute : Element)?.ConstructorArguments.FirstOrDefault().Value as string ?? p.Name;
-    private static string GetNamespace(IPropertySymbol p) => Find(p, GetKind(p) == "Attribute" ? Attribute : Element)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
+    private static string GetRoot(IAssemblySymbol coreAssembly, INamedTypeSymbol t) => Find(coreAssembly, t, Root)?.ConstructorArguments.FirstOrDefault().Value as string ?? t.Name;
+    private static string GetRootNamespace(IAssemblySymbol coreAssembly, INamedTypeSymbol t) => Find(coreAssembly, t, Root)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
+    private static string GetMemberName(IAssemblySymbol coreAssembly, IPropertySymbol p) => Find(coreAssembly, p, GetKind(coreAssembly, p) == "Attribute" ? Attribute : Element)?.ConstructorArguments.FirstOrDefault().Value as string ?? p.Name;
+    private static string GetNamespace(IAssemblySymbol coreAssembly, IPropertySymbol p) => Find(coreAssembly, p, GetKind(coreAssembly, p) == "Attribute" ? Attribute : Element)?.NamedArguments.FirstOrDefault(a => a.Key == "Namespace").Value.Value as string ?? "";
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, true);
     // ponytail: four hex digits per UTF16 unit; compact encoding if long on-disk generated paths are required.
     private static string SafeHint(INamedTypeSymbol type) => string.Concat(type.ToDisplayString().Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
