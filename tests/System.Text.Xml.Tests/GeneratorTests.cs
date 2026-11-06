@@ -1760,6 +1760,101 @@ public sealed class GeneratorTests
     }
 
     [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Actual_core_root_and_ignore_still_apply_in_generated_and_reflected_metadata(bool inherited)
+    {
+        string carrier = inherited ? "Base" : "Model";
+        string model = $$"""
+            using System.Text.Xml.Serialization;
+            [XmlRoot("real",Namespace="urn:core")] public class {{carrier}}
+            { [XmlIgnore] public object? Unsupported {get;set;}
+              [XmlElement("value",Namespace="urn:core")] public int Value {get;set;} }
+            {{(inherited ? "public class Model:Base{}" : "")}}
+            [XmlSerializable(typeof(Model))] public partial class Context:XmlSerializerContext{}
+            """;
+        const string consumer = """
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization.Metadata;
+            public static class Consumer { public static string Run() {
+                var g=Context.Default.Model; var r=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                if(g.RootName.Name!="real"||g.RootName.Namespace!="urn:core"||!g.RootName.Equals(r.RootName)||
+                   g.Properties.Count!=1||r.Properties.Count!=1||g.Properties[0].Name!="value"||r.Properties[0].Name!="value")
+                    throw new Exception("real metadata");
+                var v=new Model{Value=7}; string xml=XmlSerializer.Serialize(v,Context.Default);
+                if(xml!="<real xmlns=\"urn:core\"><value>7</value></real>"||
+                   xml!=XmlSerializer.Serialize(v,new XmlSerializerOptions(),r)||
+                   XmlSerializer.Deserialize<Model>(xml,Context.Default)?.Value!=7||
+                   ((Model)XmlSerializer.Deserialize(xml,new XmlSerializerOptions(),r)!).Value!=7)
+                    throw new Exception("real wire/read");
+                return "ok";
+            }}
+            """;
+        var(output,run)=GenerateSources(model,consumer);
+        Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Equal("ok",EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("XmlRoot","string name")]
+    [InlineData("XmlElement","string name")]
+    [InlineData("XmlAttribute","string name")]
+    [InlineData("XmlText","")]
+    [InlineData("XmlIgnore","")]
+    [InlineData("XmlRequired","")]
+    [InlineData("XmlPropertyOrder","int order")]
+    public void Source_owned_core_mapping_lookalikes_do_not_change_generated_identity(string name, string parameters)
+    {
+        string fake = "using System; namespace System.Text.Xml.Serialization { [AttributeUsage(AttributeTargets."+
+            (name=="XmlRoot"?"Class":"Property")+")] public sealed class "+name+"Attribute:Attribute { public "+name+
+            "Attribute("+parameters+") {throw new Exception(\"fake constructed\");} public string Namespace {get;set;} = \"\"; } }";
+        string applied = "["+name+(name switch {
+            "XmlRoot" or "XmlElement" or "XmlAttribute" => "(\"changed\",Namespace=\"urn:fake\")",
+            "XmlPropertyOrder" => "(2147483647)", _ => ""
+        })+"]";
+        const string context = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model))] public partial class Context:XmlSerializerContext {}";
+        const string consumer = """
+            using System;using System.Linq;using System.Text.Xml;using System.Text.Xml.Serialization.Metadata;
+            public static class Consumer { public static string Run() {
+                var c=Context.Default; var g=c.Model; var r=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                if(!g.RootName.Equals(r.RootName)||g.Properties.Count!=r.Properties.Count)throw new Exception("root/count");
+                for(int i=0;i<g.Properties.Count;i++) {
+                    var a=g.Properties[i];var b=r.Properties[i];
+                    if(a.Name!=b.Name||a.NamespaceUri!=b.NamespaceUri||a.PropertyType!=b.PropertyType||
+                       a.Kind!=b.Kind||a.IsRequired!=b.IsRequired||a.Order!=b.Order)throw new Exception("member metadata");
+                }
+                if(g.RootName.Name!="Model"||g.RootName.Namespace!=""||g.Properties.Count!=2||
+                   g.Properties[0].Name!="V"||g.Properties[1].Name!="W"||
+                   g.Properties.Any(p=>p.Kind!=XmlMemberKind.Element||p.IsRequired||p.Order!=0)||
+                   c.GetTypeInfo(typeof(Child))==null)throw new Exception("fake applied/discovery");
+                var value=new Model{V=new Child{Value=7},W=8};
+                string wire=XmlSerializer.Serialize(value,c.Options,g);
+                if(wire!="<Model><V><Value>7</Value></V><W>8</W></Model>"||
+                   wire!=XmlSerializer.Serialize(value,new XmlSerializerOptions(),r))throw new Exception("wire");
+                Check(XmlSerializer.Deserialize<Model>(wire,c),7);
+                Check((Model?)XmlSerializer.Deserialize(wire,new XmlSerializerOptions(),r),7);
+                Check(XmlSerializer.Deserialize<Model>("<Model><W>8</W></Model>",c),0);
+                Check((Model?)XmlSerializer.Deserialize("<Model><W>8</W></Model>",new XmlSerializerOptions(),r),0);
+                return "ok";
+            }
+            static void Check(Model? m,int expected) {if(m==null||m.V?.Value!=expected||m.W!=8)throw new Exception("read");}}
+            """;
+        foreach(bool inherited in new[]{false,true}) {
+            string carrier=inherited?"Base":"Model";
+            string model="using System.Text.Xml.Serialization;public class Child{public int Value{get;set;}}"+
+                (name=="XmlRoot"?applied:"")+"public class "+carrier+"{"+(name=="XmlRoot"?"":applied)+
+                "public Child V{get;set;}=new();public int W{get;set;}}"+(inherited?"public class Model:Base{}":"");
+            string? prior=null;
+            foreach(bool reverse in new[]{false,true}) {
+                string[] sources=[fake,model,context,consumer];
+                var(output,run)=GenerateSources(reverse?sources.Reverse().ToArray():sources);
+                Assert.Empty(run.Diagnostics);var result=Assert.Single(run.Results);Assert.Null(result.Exception);
+                var generated=Assert.Single(result.GeneratedSources).SourceText.ToString();
+                if(prior is not null)Assert.Equal(prior,generated);prior=generated;
+                Assert.Equal("ok",EmitHintConsumer(output,expectedWarning:"CS0436"));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public struct Model{}", "CS0592")]
     [InlineData("[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public interface Model{}", "CS0592")]
     [InlineData("public class Model{[XmlUnmappedMemberHandling(XmlUnmappedMemberHandling.Skip)]public int V{get;set;}}", "CS0592")]
