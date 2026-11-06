@@ -1,5 +1,20 @@
 # Research baseline and design decisions
 
+## Versioned options-lifecycle assessment handoff (#1, A47)
+
+The [five separate options assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6682395085)
+cover copying, Default, IsReadOnly and both MakeReadOnly overloads at the same accepted local CP84
+product endpoint. Each preserves exact inventory identity, distinct .NET 10/.NET 11-preview source pins,
+XML revision, operation profile, differences, evidence and residuals; the issue holds the decisions.
+XML's resolver-optional freeze, null-resolver shared defaults, per-owner caches and retained converter-list
+reporting differ from native behavior. Copies share collaborators but own fresh mutable configuration/caches;
+they do not rebind contexts. Current case-insensitivity/naming-policy settings are included.
+Seven pinned source files were hashed and selected member/dependency ranges reviewed. Retained CP84
+metadata, 75 lifecycle cases per test profile and matching package DLLs are prior execution evidence,
+not new .NET/analyzer/trim-AOT or .NET 11 runtime checks. All 1,086 sentinels remain NotAssessed;
+no new API/profile, assessment ledger or parity percentage is introduced. See
+[verification chronology](VERIFICATION.md#loop-5-a47-options-lifecycle-assessment-research-only).
+
 ## Versioned naming-policy assessment handoff (#1, A47)
 
 The [eight separate prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6681309141)
