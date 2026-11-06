@@ -1,5 +1,20 @@
 # Research baseline and design decisions
 
+## Versioned decoded char-span assessment handoff (#1, A47)
+
+The [five separate span assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6683337438)
+cover A4-S008/S009/S010/S048/S049 at accepted local CP84 product endpoint
+`af9624ea4f1d2ce33edfb82573c6e341033bdd85`. Exact native IDs, distinct .NET 10/.NET 11-preview pins,
+XML revision, operation, differences and residuals stay in the existing issue, not a new ledger.
+XML metadata spans require explicit nonnullable options and metadata last; they are not native's
+owner-associated two-parameter signatures. Context options initialization precedes copying; other
+span guards/copy timing and late EOF/model effects remain overload-specific. No zero-copy or rollback.
+Eight pinned source files and selected dependencies were compared. Saved evidence reconciles five
+XML metadata rows, 15 compiler controls, 109 span cases per current test profile and four package profiles;
+these are prior execution, not new .NET tests, native runtime experiments, trim/AOT or performance checks.
+All 1,086 inventory sentinels remain NotAssessed; no API/profile/backend or parity percentage is added.
+See [verification chronology](VERIFICATION.md#loop-6-a47-decoded-char-span-assessments-research-only).
+
 ## Versioned options-lifecycle assessment handoff (#1, A47)
 
 The [five separate options assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6682395085)
