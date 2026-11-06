@@ -252,7 +252,8 @@ class PackageCheckFailures(unittest.TestCase):
     def test_emitted_runtime_policy_mismatch_stops_before_generation_or_execution(self):
         for configuration in ["Release", "Debug"]:
             for variant in ["framework", "version", "missing-policy", "minor-policy",
-                            "alternate-frameworks", "null-options", "null-root", "array-root"]:
+                            "alternate-frameworks", "null-options", "null-root", "array-root",
+                            "null-frameworks", "false-frameworks"]:
                 with self.subTest(configuration=configuration, variant=variant):
                     directory = Path(tempfile.mkdtemp(prefix="stx-runtime-policy-unit-"))
                     root = directory / "repository"
@@ -299,8 +300,9 @@ class PackageCheckFailures(unittest.TestCase):
                                 del options["rollForward"]
                             elif variant == "minor-policy":
                                 options["rollForward"] = "Minor"
-                            elif variant == "alternate-frameworks":
-                                options["frameworks"] = []
+                            elif variant in ["alternate-frameworks", "null-frameworks", "false-frameworks"]:
+                                options["frameworks"] = {"alternate-frameworks": [], "null-frameworks": None,
+                                                         "false-frameworks": False}[variant]
                             config = {"runtimeOptions": None if variant == "null-options" else options}
                             if variant in ["null-root", "array-root"]:
                                 config = None if variant == "null-root" else []
