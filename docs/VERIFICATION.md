@@ -3,6 +3,37 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 14: A47 UnmappedMemberHandling assessment (research only)
+
+- [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6690473656)
+  covers existing A4-O035/O31 at CP84, not a new implementation, profile or mutable ledger.
+  Four fresh pinned-source GETs retained 165,844 raw bytes; seven retained sources were rehashed.
+  Eleven whole-file fingerprints support selected ranges, not dependency closure or native execution.
+  XML's global enum validation differs from native setters; native metadata/extension-data rules remain distinct.
+- The separately reviewed read-only inspector completed once: exit 0 / 0.263 seconds, 100 pins.
+  Retained Loop9 TRXs remain 274 generator-focused / 3,302 full Release / 3,302 full Debug passed.
+  Each full profile contains 46 UnmappedMetadata + 32 UnmappedAttribute + 15 DefaultOptions family cases;
+  focused contains zero. All 16 counters, IDs, execution links and complete method attributes were checked,
+  with configuration-specific codeBase validation before identity comparison. These are prior results.
+  Three CP84 emitted property/get/set rows belong to the old probe, not current-binary API execution.
+  All 50 current Loop9 DLLs and 12 selected CP84 source/test pins match; not all C# is unchanged.
+- Original publication readiness held on stale ref wording/guards before any publisher execution.
+  A new read-only observation confirmed cached/API c766c5e, clean main and 0/0, then stopped with exit 1
+  on A51 arrival 6690230441. All 347 earlier comments/nine bodies/states remained exact; census 9/348.
+  The failed observation and original unexecuted publisher remain preserved, not replayed or repaired.
+- After full A51 reading and separate finite-continuation/readiness reviews, a new publisher completed once:
+  exit 0 / 21.367 seconds; 12 Git + 41 GET + one POST, all zero/empty stderr, 1,089 pins reconciled.
+  Same-program full-board equality preceded POST; all 348 prior comments/nine bodies/states were preserved,
+  final census 9/349. POST/exact-GET raw bytes/full objects match; new list projection differs only by avatar URL.
+  No Loop14 push or inference about the actor/authorization behind the external ref movement.
+- Both document preimages were preserved. Local roots: `artifacts/loop14-scope-20261106T161730Z/`
+  and `artifacts/loop14-delivery-continuation-20261106T165408Z/`. Worker path and read-only range/schema/
+  request inspection stops remain disclosed, not project failures or reconstructed native streams.
+  No new .NET test/build/compiler/package/consumer, benchmark, hosted dispatch or trim/AOT gate.
+  Hashes are selected consistency, not authenticity/provenance/CAS. A48–A51 remain proposals; A51's 36
+  bindings are not passes, T01–T08 unrun, A44 held, CP84 ordering violation historically unrepaired.
+  All 1,086 sentinels remain NotAssessed; no CP85 or whole-goal completion.
+
 ## Loop 11: A47 DictionaryKeyPolicy assessment (research only)
 
 - [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6686912834)
