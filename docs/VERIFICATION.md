@@ -3,6 +3,39 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Loop 4: A47 assessment handoff (research only)
+
+- [Eight versioned prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6681309141)
+  cover the naming type, constructor, abstract method and five presets at accepted local CP84 endpoint
+  `af9624ea4f1d2ce33edfb82573c6e341033bdd85`. That endpoint is not pushed; remote main remains CP83
+  `b136e9182f77eb652a3036dc0a8c09fbaa4c9efd`. The older checkpoint snapshots below remain historical.
+  All 1,086 inventory sentinels remain `NotAssessed`; no new persisted assessment schema or API is added.
+- Seven bounded native .NET 10 source GETs returned 200: **12,227 bytes**, fully read and hashed.
+  CamelCase plus four wrappers match saved VMR bytes; base/separator sources differ. Native null behavior
+  is source-inferred per implementation: CamelCase passes null through, while all four separators reject
+  it. XML rejects null in all five. This is not a .NET 11 runtime or full dependency-closure claim.
+- Read-only checks revalidated **108 selected evidence pins**, exact eight baseline IDs and the saved
+  compiled protected constructor/NRT profile. Existing RR/RD core DLL bytes match the Release metadata
+  probe; DR/DD match Debug bytes, without a new Debug metadata probe. CP84's compiler/runtime/TRX/build/
+  package totals are attributed prior results, **not rerun**. No new .NET test/build/compiler/package
+  command was executed here.
+- Publication readiness initially held on uncontained descendants. Three unexecuted preimages were
+  preserved before an owned-process-group correction. Its first local fixture failed during helper import
+  with SyntaxError/native coordinator exit 1; seven preimages/raw receipts were retained before two exact
+  whitespace fixes. A separate corrected fixture passed: saved coordinator exit -9, timeout partial
+  `CHILD_STARTED` and no delayed marker. This checks inherited group containment, not escaped sessions,
+  universal quiescence, remote POST cancellation or the outer timeout/drain path.
+- Actual separate content, correction, fixture and conditional publisher reviews preceded the once-only
+  assessment publisher: **native exit 0 / 21.277 seconds**. Its full nine-issue preflight precedes the sole
+  append-only #1 POST in the same program. Saved final checks preserve all 335 prior comments/nine issue
+  bodies; no push, body rewrite, closure, hosted dispatch or tracked production/test/package-helper
+  source change occurred.
+  Local receipts are under `artifacts/loop4-scope-20261106T082549Z/`, not a hosted artifact upload.
+- CP84's gate-after-failed-board-preflight violation remains historically unrepaired; later bounded
+  functional acceptance did not repair chronology. Its committed registry remains an immutable
+  pre-acceptance snapshot. A44, E13/conformance, performance, host/TFM/trim-AOT/release and broader holds
+  remain. Selected stable-file hashes are not authentication, source-to-PE provenance or atomic CAS.
+
 ## Checkpoint 84: standalone separator policies (#6, A8-P014/P015/P017/P018)
 
 - Parent and latest observed local/API main: `b136e9182f77eb652a3036dc0a8c09fbaa4c9efd` (CP83).

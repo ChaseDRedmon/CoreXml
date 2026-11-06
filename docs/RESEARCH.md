@@ -1,5 +1,25 @@
 # Research baseline and design decisions
 
+## Versioned naming-policy assessment handoff (#1, A47)
+
+The [eight separate prose assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6681309141)
+follow [A47](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6679915046), keyed by the unchanged
+reference-report hash, exact documentation ID, native version/source pin, XML revision and operation profile.
+Their XML endpoint is the separately accepted local CP84 commit `af9624ea4f1d2ce33edfb82573c6e341033bdd85`,
+**not pushed** at this handoff; remote main remains CP83 `b136e9182f77eb652a3036dc0a8c09fbaa4c9efd`.
+The inventory remains immutable: all 1,086 declarations still say `NotAssessed`. No assessment schema,
+status enum, new policy/consumer or parity percentage is introduced; the issue contains the decisions,
+not a duplicated ledger here. PascalCase remains .NET 11-only and unadmitted for XML.
+
+Fresh source review covers seven native .NET 10 files (12,227 bytes). Five match the saved VMR equivalents;
+the base and separator implementation differ. Native CamelCase's null return versus XML's null rejection
+is intentional and source-inferred; the four native separator policies already explicitly reject null.
+Selected compiled constructor/NRT and packed Release DLL checks reuse CP84 evidence, not new execution,
+whole-package ABI certification, .NET 11 runtime outputs or source-to-PE provenance. Only direct string
+conversion and existing dictionary-key attribute-value writes are assessed; broader holds remain.
+Earlier baseline-only statements below predate the separately attributed MIT-licensed CP83/84 naming
+algorithm adaptations. See [verification chronology](VERIFICATION.md#loop-4-a47-assessment-handoff-research-only).
+
 ## Pinned declared API inventory — local milestone15 (#1)
 
 The [full metadata inventory](evidence/json-api-inventory-net10.json) contains **1086 declared API rows**:
