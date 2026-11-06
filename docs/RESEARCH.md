@@ -1,5 +1,20 @@
 # Research baseline and design decisions
 
+## Versioned DictionaryKeyPolicy assessment handoff (#1, A47)
+
+The [single delivered-option assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6686912834)
+reuses A4-O012/O12 and the exact `JsonSerializerOptions.DictionaryKeyPolicy` inventory identity, distinct
+.NET 10/.NET 11-preview source pins and accepted local CP84 XML endpoint. The decision stays in issue #1:
+nullable/shallow-shared configuration with XML-adapted attribute-value writes, ordinal collision rejection
+and literal reads, not universal round trips, property-name binding or generated policy selection.
+Four fresh native converter files total 9,477 bytes; five retained options/cache/facade files are separately
+hashed. Selected source reasoning is not full dependency closure or native collision/runtime execution.
+The read-only inspector reconciled 307 pins, 19 dictionary-policy cases in each retained Loop9 full profile,
+zero in its generator-focused profile, nine historical compiler controls and four Loop10 package profiles.
+The saved CP84 metadata probe and 50 current Loop9 DLLs remain distinct epochs; no .NET gate was rerun.
+All 1,086 sentinels remain NotAssessed; no new ledger/API/profile or parity percentage is introduced.
+See [verification chronology](VERIFICATION.md#loop-11-a47-dictionarykeypolicy-assessment-research-only).
+
 ## Versioned decoded char-span assessment handoff (#1, A47)
 
 The [five separate span assessments](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6683337438)
