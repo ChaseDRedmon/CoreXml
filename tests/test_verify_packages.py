@@ -65,7 +65,7 @@ class PackageCheckFailures(unittest.TestCase):
                         archive.writestr(f"lib/net10.0/{VERIFY.RUNTIME}.dll", b"unused mock DLL")
                         if variant != "missing-payload":
                             archive.writestr("README.md", b"wrong" if variant == "wrong-bytes" else b"# Expected readme\n")
-                    return subprocess.CompletedProcess(command, 0, "mock pack\n", "")
+                    return subprocess.CompletedProcess(command, 0, b"mock pack\n", b"")
 
                 with patch.object(VERIFY, "ROOT", root), \
                      patch.object(VERIFY.subprocess, "run", side_effect=pack) as run, \
@@ -107,7 +107,7 @@ class PackageCheckFailures(unittest.TestCase):
                                          f"{repository}<description>{description}</description></metadata></package>")
                         archive.writestr("README.md", b"# Expected readme\n")
                         archive.writestr(f"lib/net10.0/{VERIFY.RUNTIME}.dll", b"unused mock DLL")
-                    return subprocess.CompletedProcess(command, 0, "mock pack\n", "")
+                    return subprocess.CompletedProcess(command, 0, b"mock pack\n", b"")
 
                 with patch.object(VERIFY, "ROOT", root), \
                      patch.object(VERIFY.subprocess, "run", side_effect=pack) as run, \
@@ -152,7 +152,7 @@ class PackageCheckFailures(unittest.TestCase):
                                          '<description>XML-first serialization with cached and generated contracts.</description></metadata></package>')
                         archive.writestr("README.md", b"# Expected readme\n")
                         archive.writestr(f"lib/net10.0/{VERIFY.RUNTIME}.dll", configuration.encode())
-                    return subprocess.CompletedProcess(command, 0, "mock pack\n", "")
+                    return subprocess.CompletedProcess(command, 0, b"mock pack\n", b"")
 
                 arguments = [str(SCRIPT), str(output)]
                 if configuration == "Debug":
@@ -217,7 +217,7 @@ class PackageCheckFailures(unittest.TestCase):
                         raise subprocess.TimeoutExpired(command, 180, output=b"consumer build timeout")
                     else:
                         self.fail(f"Unexpected mock command: {command}")
-                    return subprocess.CompletedProcess(command, 0, "mock success\n", "")
+                    return subprocess.CompletedProcess(command, 0, b"mock success\n", b"")
 
                 arguments = [str(SCRIPT), str(output)]
                 if configuration == "Debug":
@@ -307,7 +307,7 @@ class PackageCheckFailures(unittest.TestCase):
                             (binary / "Consumer.runtimeconfig.json").write_text(json.dumps(config))
                         else:
                             self.fail(f"Unexpected mock command: {command}")
-                        return subprocess.CompletedProcess(command, 0, "mock success\n", "")
+                        return subprocess.CompletedProcess(command, 0, b"mock success\n", b"")
 
                     with patch.object(VERIFY, "ROOT", root), \
                          patch.object(VERIFY.subprocess, "run", side_effect=command_result) as run, \
@@ -329,6 +329,114 @@ class PackageCheckFailures(unittest.TestCase):
                     self.assertFalse((work / "missing-analyzer").exists())
                     self.assertFalse((output / "consumer-run.log").exists())
                     self.assertFalse((output / "result.json").exists())
+
+    def test_capture_failures_retain_exact_binary_receipts_without_retry(self):
+        cases = [
+            ("completed", 0, b"stdout\r\n", b"stderr\r\n", FileNotFoundError),
+            ("nonzero", 1, b"failed\r\n", b"error\n", RuntimeError),
+            ("invalid-stdout", 0, b"\xff\r\n", b"stderr\n", UnicodeDecodeError),
+            ("invalid-stderr", 0, b"stdout\r\n", b"\xfe\n", UnicodeDecodeError),
+            ("nonbinary", 0, "synthetic text", b"stderr", TypeError),
+            ("log-write-failure", 0, b"stdout", b"stderr", OSError),
+            ("launch-failure", None, None, None, FileNotFoundError),
+            ("timeout-invalid", None, b"\xff\r\n", b"\xfe\n", RuntimeError),
+            ("timeout-none-empty", None, None, b"", RuntimeError),
+            ("timeout-empty-none", None, b"", None, RuntimeError),
+            ("timeout-none-none", None, None, None, RuntimeError),
+        ]
+        write_text = Path.write_text
+        for name, code, stdout, stderr, error_type in cases:
+            with self.subTest(name=name):
+                output = Path(tempfile.mkdtemp(prefix="stx-binary-capture-unit-")) / "result"
+                prefix = "pack-" + VERIFY.RUNTIME
+                timed_out = name.startswith("timeout-")
+                failure = (subprocess.TimeoutExpired(["dotnet", "pack"], 180, output=stdout, stderr=stderr)
+                           if timed_out else FileNotFoundError("dotnet unavailable") if name == "launch-failure" else None)
+
+                def command_result(command, **kwargs):
+                    self.assertFalse(kwargs.get("text", False))
+                    self.assertNotIn("encoding", kwargs)
+                    self.assertTrue(kwargs["capture_output"])
+                    self.assertEqual(180, kwargs["timeout"])
+                    self.assertEqual(VERIFY.ROOT, kwargs["cwd"])
+                    attempt = json.loads((output / (prefix + "-attempt.json")).read_text())
+                    self.assertEqual(command, attempt["command"])
+                    self.assertEqual(str(VERIFY.ROOT), attempt["cwd"])
+                    self.assertEqual(180, attempt["timeout_seconds"])
+                    self.assertIsNone(attempt["exit_code"])
+                    self.assertFalse((output / (prefix + "-exit.json")).exists())
+                    if failure is not None:
+                        raise failure
+                    return subprocess.CompletedProcess(command, code, stdout, stderr)
+
+                def persist(path, data, *args, **kwargs):
+                    if name == "log-write-failure" and path == output / (prefix + ".log"):
+                        raise OSError("derived log unavailable")
+                    return write_text(path, data, *args, **kwargs)
+
+                with patch.object(VERIFY.subprocess, "run", side_effect=command_result) as run, \
+                     patch.object(Path, "write_text", persist), \
+                     patch.object(VERIFY.time, "monotonic", side_effect=[100.0, 100.25]), \
+                     patch("sys.argv", [str(SCRIPT), str(output)]):
+                    with self.assertRaises(error_type) as error:
+                        VERIFY.main()
+                run.assert_called_once()
+                terminal = json.loads((output / (prefix + "-exit.json")).read_text())
+                self.assertEqual(code, terminal["exit_code"])
+                self.assertEqual(timed_out, terminal["timed_out"])
+                self.assertEqual(0.25, terminal["duration_seconds"])
+                commands = json.loads((output / "commands.json").read_text())
+                self.assertEqual(1, len(commands))
+                for key, value in terminal.items():
+                    self.assertEqual(value, commands[0][key])
+                for stream, value in [("stdout", stdout), ("stderr", stderr)]:
+                    self.assertEqual(type(value).__name__, terminal[stream + "_kind"])
+                    path = output / (prefix + "-" + stream + ".bin")
+                    if isinstance(value, str):
+                        self.assertFalse(path.exists())
+                    else:
+                        self.assertEqual(value or b"", path.read_bytes())
+                if failure is not None:
+                    self.assertEqual(type(failure).__name__, terminal["exception"]["type"])
+                    self.assertEqual(str(failure), terminal["exception"]["message"])
+                    if timed_out:
+                        self.assertIs(failure, error.exception.__cause__)
+                    else:
+                        self.assertIs(failure, error.exception)
+                log = output / (prefix + ".log")
+                if timed_out or name in ["completed", "nonzero"]:
+                    expected = (stdout or b"") + (stderr or b"")
+                    self.assertEqual(expected.decode("utf-8", errors="replace").replace("\r\n", "\n"), log.read_text(encoding="utf-8"))
+                else:
+                    self.assertFalse(log.exists())
+                self.assertFalse((output / "result.json").exists())
+                self.assertFalse((output / ("pack-" + VERIFY.GENERATOR + "-attempt.json")).exists())
+
+    def test_strict_decode_starts_after_completed_receipts(self):
+        output = Path(tempfile.mkdtemp(prefix="stx-decode-order-unit-")) / "result"
+        prefix = "pack-" + VERIFY.RUNTIME
+        checked = []
+
+        class CheckedBytes(bytes):
+            def decode(value, *args, **kwargs):
+                self.assertEqual(b"stdout\r\n", (output / (prefix + "-stdout.bin")).read_bytes())
+                self.assertEqual(b"stderr\n", (output / (prefix + "-stderr.bin")).read_bytes())
+                self.assertEqual(0, json.loads((output / (prefix + "-exit.json")).read_text())["exit_code"])
+                self.assertEqual(0, json.loads((output / "commands.json").read_text())[0]["exit_code"])
+                self.assertEqual(("utf-8",), args)
+                self.assertEqual({"errors": "strict"}, kwargs)
+                checked.append(True)
+                return super().decode(*args, **kwargs)
+
+        result = subprocess.CompletedProcess(["dotnet", "pack"], 0, CheckedBytes(b"stdout\r\n"), CheckedBytes(b"stderr\n"))
+        with patch.object(VERIFY.subprocess, "run", return_value=result) as run, \
+             patch("sys.argv", [str(SCRIPT), str(output)]):
+            with self.assertRaises(FileNotFoundError):
+                VERIFY.main()
+        run.assert_called_once()
+        self.assertEqual([True, True], checked)
+        self.assertEqual("stdout\nstderr\n", (output / (prefix + ".log")).read_text(encoding="utf-8"))
+        self.assertFalse((output / "result.json").exists())
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -333,22 +334,44 @@ def main():
 
     def run(name, arguments, diagnostic=None):
         command = ["dotnet", *arguments]
-        attempt = {"name": name, "arguments": arguments, "exit_code": None, "expected_diagnostic": diagnostic}
+        attempt = {"name": name, "arguments": arguments, "command": command, "cwd": str(ROOT), "timeout_seconds": 180,
+                   "exit_code": None, "expected_diagnostic": diagnostic}
         commands.append(attempt)
+        with (output / f"{name}-attempt.json").open("x") as stream:
+            json.dump(attempt, stream, indent=2)
         (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
-        try:
-            result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
-        except subprocess.TimeoutExpired as error:
-            partial = [p.decode(errors="replace") if isinstance(p, bytes) else (p or "")
-                       for p in (error.stdout, error.stderr)]
-            (output / f"{name}.log").write_text("".join(partial))
-            attempt["timed_out"] = True
+        started = time.monotonic()
+
+        def retain(stdout, stderr, **metadata):
+            for label, value in (("stdout", stdout), ("stderr", stderr)):
+                metadata[label + "_kind"] = type(value).__name__
+                if value is None or isinstance(value, bytes):
+                    with (output / f"{name}-{label}.bin").open("xb") as stream:
+                        stream.write(value or b"")
+            with (output / f"{name}-exit.json").open("x") as stream:
+                json.dump(metadata, stream, indent=2)
+            attempt.update(metadata)
             (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
+            if any(value is not None and not isinstance(value, bytes) for value in (stdout, stderr)):
+                raise TypeError(f"{name} output was not bytes; raw stream unavailable")
+
+        try:
+            result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=180)
+        except subprocess.TimeoutExpired as error:
+            retain(error.stdout, error.stderr, exit_code=None, timed_out=True,
+                   exception={"type": type(error).__name__, "message": str(error)}, duration_seconds=time.monotonic() - started)
+            # The log is a derived view; raw partial bytes and their kinds are canonical.
+            log = b"".join(p or b"" for p in (error.stdout, error.stderr)).decode("utf-8", errors="replace")
+            (output / f"{name}.log").write_text(log)
             raise RuntimeError(f"{name} timed out; retained partial output in {output}") from error
-        log = result.stdout + result.stderr
+        except OSError as error:
+            retain(None, None, exit_code=None, timed_out=False,
+                   exception={"type": type(error).__name__, "message": str(error)}, duration_seconds=time.monotonic() - started)
+            raise
+
+        retain(result.stdout, result.stderr, exit_code=result.returncode, timed_out=False, duration_seconds=time.monotonic() - started)
+        log = result.stdout.decode("utf-8", errors="strict") + result.stderr.decode("utf-8", errors="strict")
         (output / f"{name}.log").write_text(log)
-        attempt["exit_code"] = result.returncode
-        (output / "commands.json").write_text(json.dumps(commands, indent=2) + "\n")
         require((result.returncode != 0 and f"error {diagnostic}:" in log) if diagnostic else result.returncode == 0,
                 f"{name} failed acceptance; see {output / (name + '.log')}")
         return log
