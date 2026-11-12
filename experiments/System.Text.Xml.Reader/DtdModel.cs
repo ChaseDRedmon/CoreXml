@@ -17,7 +17,10 @@ internal sealed record DtdNotationDefinition(string Name, string? PublicId, stri
     DeclarationOrigin Origin);
 
 internal sealed record DtdAttributeDefinition(string ElementName, string Name, DtdAttributeType Type,
-    DtdDefaultKind DefaultKind, string? DefaultValue, IReadOnlyList<string> AllowedValues, DeclarationOrigin Origin);
+    DtdDefaultKind DefaultKind, string? DefaultValue, IReadOnlyList<string> AllowedValues, DeclarationOrigin Origin)
+{
+    internal IReadOnlyList<AttributeValuePart>? ValueParts { get; init; }
+}
 
 internal sealed class DtdModel
 {

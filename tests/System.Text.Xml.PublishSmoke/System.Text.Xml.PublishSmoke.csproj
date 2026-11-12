@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RuntimeFrameworkVersion>10.0.8</RuntimeFrameworkVersion>
+    <TargetLatestRuntimePatch>false</TargetLatestRuntimePatch>
+    <RollForward>Disable</RollForward>
+    <StxLibraryConfiguration Condition="'$(StxLibraryConfiguration)' == ''">Release</StxLibraryConfiguration>
+    <!-- Observe intentional warnings and actual runtime outcomes; do not suppress them. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026;IL3050</WarningsNotAsErrors>
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Use selected existing binaries, never rebuild the library or choose another configuration. -->
+    <Reference Include="System.Text.Xml" HintPath="../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.dll" />
+    <Analyzer Include="../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Publish the typed-getter control separately so other generated graphs cannot root its constructors. -->
+    <Compile Remove="Program.cs" Condition="'$(StxGetterOnly)' == 'true'" />
+    <Compile Remove="GetterOnly.cs" Condition="'$(StxGetterOnly)' != 'true'" />
+  </ItemGroup>
+  <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.dll')" Text="Selected XML runtime DLL is missing." />
+    <Error Condition="!Exists('../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll')" Text="Selected XML generator DLL is missing." />
+  </Target>
+</Project>

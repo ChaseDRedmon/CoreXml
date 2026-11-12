@@ -15,9 +15,13 @@ internal sealed partial class CandidateXmlReader
         bool Empty = false, SourceLocation Location = default)
     {
         internal List<AttributeNode> Attributes { get; init; } = [];
+        internal UnresolvedEntityReference? Reference { get; init; }
     }
     private sealed record AttributeNode(string Name, string LocalName, string Prefix, string NamespaceUri,
-        string Value, bool Default, char Quote, SourceLocation Location);
+        string Value, bool Default, char Quote, SourceLocation Location)
+    {
+        internal IReadOnlyList<AttributeValuePart>? ValueParts { get; init; }
+    }
     private sealed record ElementFrame(Node Start, long EntityId, string Lang, XmlSpace Space);
 
     private readonly ParserInput _input;
@@ -30,6 +34,7 @@ internal sealed partial class CandidateXmlReader
     private readonly bool _allowDtd;
     private readonly int _elementDepthLimit;
     private Node _node = new();
+    private Node? _pendingReference;
     private ReadState _state;
     private int _attributeIndex = -1;
     private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true, _inSubset;
@@ -65,6 +70,7 @@ internal sealed partial class CandidateXmlReader
     internal string? EncodingName => _streamInput?.EncodingName;
     internal DtdModel? Dtd { get; private set; }
     internal bool? Standalone { get; private set; }
+    internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
 
     public override bool Read()
     {
@@ -79,6 +85,13 @@ internal sealed partial class CandidateXmlReader
                 _elements.Pop();
                 _namespaces.PopScope();
                 _pendingPop = false;
+            }
+            if (_pendingReference is { } pending)
+            {
+                _pendingReference = null;
+                _node = pending;
+                _state = ReadState.Interactive;
+                return true;
             }
             while (true)
             {
@@ -155,6 +168,7 @@ internal sealed partial class CandidateXmlReader
         _attributeIndex = -1;
         _attributeValue = false;
         _attributeValueNode = null;
+        _attributePartIndex = -1;
         _valueOffset = 0;
     }
 
@@ -163,6 +177,7 @@ internal sealed partial class CandidateXmlReader
         ResetNode();
         _elements.Clear();
         _entityBoundaries.Clear();
+        _pendingReference = null;
         _namespaces = new XmlNamespaceManager(_nameTable);
         _pendingPop = false;
     }
@@ -195,7 +210,13 @@ internal sealed partial class CandidateXmlReader
             {
                 if (_elements.Count == 0) Error("References are not allowed outside the document element.");
                 long previousId = _input.Location.EntityId;
-                _lexer.ReadValueReference(value, EntityReferenceContext.Content);
+                if (_lexer.ReadValueReference(value, EntityReferenceContext.Content) is { } reference)
+                {
+                    var node = ReferenceNode(reference, _elements.Count);
+                    if (value.Length == 0) { _node = node; return; }
+                    _pendingReference = node;
+                    break;
+                }
                 if (_input.Location.EntityId != previousId)
                     _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
                 brackets = 0;
@@ -244,14 +265,20 @@ internal sealed partial class CandidateXmlReader
             char quote = (char)_input.Peek();
             bool tokenized = Dtd is not null && Dtd.Attributes.TryGetValue((name, attributeName), out var declaration) &&
                 declaration.Type != DtdAttributeType.CData;
-            string value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue);
-            attributes.Add(Attribute(attributeName, value, false, quote, location));
+            string value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue, out var parts);
+            attributes.Add(Attribute(attributeName, value, false, quote, location) with { ValueParts = parts });
         }
         if (_defaults is not null)
             foreach (var declaration in _defaults[name])
                 if (declaration.DefaultValue is not null && lexicalNames.Add(declaration.Name))
-                    attributes.Add(Attribute(declaration.Name, declaration.DefaultValue, true, '\0', declaration.Origin.Location));
+                    attributes.Add(Attribute(declaration.Name, declaration.DefaultValue, true, '\0', declaration.Origin.Location)
+                        with { ValueParts = declaration.ValueParts });
 
+        foreach (var attribute in attributes)
+            if (attribute.ValueParts is not null && (attribute.Name == "xmlns" || attribute.Prefix == "xmlns" ||
+                attribute.Prefix == "xml" && (attribute.LocalName is "space" or "lang")))
+                _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+                    "Unresolved references in namespace or XML context attributes are unsupported.", attribute.Location);
         _namespaces.PushScope();
         foreach (var attribute in attributes)
         {
@@ -334,20 +361,24 @@ internal sealed partial class CandidateXmlReader
         DtdModel? model = null;
         if (_input.Peek() == '[')
         {
+            _lexer.AllowUnresolvedReferences = Standalone != true;
             _input.Read();
             _input.BeginCapture();
             _inSubset = true;
-            try { model = _lexer.ReadModel(stopAtEndBracket: true); }
+            try { model = _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true); }
             finally { _inSubset = false; }
             subset = _input.EndCapture();
             Expect(']'); SkipSpace();
         }
         Expect('>');
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
-        // PE inclusion provenance is not implemented: exclude this profile before publishing any DTD/defaults.
-        if (Standalone == true && model?.HasParameterEntityReferences == true)
+        // Empty internal first-wins bindings cannot supply PE declarations; all expansion gates still apply.
+        // ponytail: unused nonempty bindings also reject; per-inclusion provenance before widening this profile.
+        if (Standalone == true && model?.HasParameterEntityReferences == true &&
+            model.Entities.Values.Any(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0)))
             _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
                 "Standalone documents with parameter entity references require unsupported inclusion provenance.", origin);
+        if (Standalone == true && model is not null) _lexer.RequireDeclaredEntityValueReferences();
         Dtd = model ?? new DtdModel(new(), new(), new(), new(), false);
         _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         _doctypeSeen = true;
@@ -433,6 +464,10 @@ internal sealed partial class CandidateXmlReader
         }
         _node = ValueNode(XmlNodeType.CDATA, value.ToString(), origin);
     }
+
+    private Node ReferenceNode(UnresolvedEntityReference reference, int depth) =>
+        new(XmlNodeType.EntityReference, Atom(reference.Name), Atom(reference.Name), Depth: depth,
+            Location: reference.Location) { Reference = reference };
 
     private Node ValueNode(XmlNodeType type, string value, SourceLocation location) =>
         new(type, Value: value, Depth: _elements.Count, Location: location);

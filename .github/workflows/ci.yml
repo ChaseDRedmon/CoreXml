@@ -18,9 +18,9 @@ jobs:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stx-dotnet
         with:
           global-json-file: global.json
-      - run: python3 -B -m unittest discover -s tests -p 'test_verify_packages.py'
+      - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
       - run: dotnet restore System.Text.Xml.slnx
       - run: dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
-      - run: python3 -B tools/verify-packages.py artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
-      - run: python3 -B tools/verify-packages.py artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug
+      - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
+      - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug

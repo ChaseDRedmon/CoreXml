@@ -12,8 +12,9 @@ The conformance runner opts into internal DTD processing to exercise more gramma
 From the repository directory:
 
 ```sh
-python3 tools/fetch-conformance.py --self-test
-python3 tools/fetch-conformance.py
+cargo build --locked --release --manifest-path tools/stx-workflow/Cargo.toml
+tools/stx-workflow/target/release/stx-workflow fetch-conformance --self-test
+tools/stx-workflow/target/release/stx-workflow fetch-conformance
 dotnet build System.Text.Xml.slnx -c Release
 mkdir -p artifacts
 dotnet run --project tools/XmlConformance -c Release --no-build -- \
@@ -24,7 +25,8 @@ dotnet run --project tools/XmlConformance -c Release --no-build -- \\
   --overlay tools/XmlConformance/overlays/w3c-20130923-paths.json
 ```
 
-The fetcher refuses existing destinations, verifies the pinned SHA-256, and rejects unsafe archive names,
+The Rust fetcher uses the installed `curl` for the bounded HTTPS download. It refuses existing destinations,
+verifies the pinned SHA-256, and rejects unsafe archive names,
 symlinks and excessive declared extraction size. It never deletes or overwrites an existing corpus.
 Current pinned digest: f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb.
 This download is the W3C 20130923 archive, not a claim of an exhaustive modern XML test oracle.

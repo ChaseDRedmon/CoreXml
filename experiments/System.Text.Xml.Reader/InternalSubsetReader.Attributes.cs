@@ -27,6 +27,7 @@ internal sealed partial class InternalSubsetReader
             SkipWhitespace();
             DtdDefaultKind kind;
             string? value = null;
+            IReadOnlyList<AttributeValuePart>? parts = null;
             if (_input.Peek() == '#')
             {
                 _input.Read();
@@ -43,16 +44,16 @@ internal sealed partial class InternalSubsetReader
                 if (kind == DtdDefaultKind.Fixed)
                 {
                     RequireWhitespace(); SkipWhitespace();
-                    value = ReadAttributeLiteral(type != DtdAttributeType.CData);
+                    value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts);
                 }
             }
             else
             {
                 kind = DtdDefaultKind.Default;
-                value = ReadAttributeLiteral(type != DtdAttributeType.CData);
+                value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts);
             }
             _attributes.TryAdd((elementName, name), new DtdAttributeDefinition(
-                elementName, name, type, kind, value, allowed, origin));
+                elementName, name, type, kind, value, allowed, origin) { ValueParts = parts });
         }
     }
 
@@ -109,8 +110,10 @@ internal sealed partial class InternalSubsetReader
         return name;
     }
 
-    internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context = EntityReferenceContext.AttributeDefault)
+    internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts)
     {
+        parts = null;
+        List<(int Offset, UnresolvedEntityReference Reference)>? references = null;
         int quote = _input.Peek();
         if (quote is not ('\'' or '"'))
         {
@@ -131,10 +134,33 @@ internal sealed partial class InternalSubsetReader
             if (_input.Location.EntityId == openingId && ch == quote)
             {
                 _input.Read();
-                return tokenized ? NormalizeTokenized(value) : value.ToString();
+                string result = tokenized ? NormalizeTokenized(value, references) : value.ToString();
+                if (references is not null)
+                {
+                    var segments = new List<AttributeValuePart>();
+                    int start = 0;
+                    foreach (var reference in references)
+                    {
+                        if (reference.Offset > start) segments.Add(new(result[start..reference.Offset]));
+                        string spelling = "&" + reference.Reference.Name + ";";
+                        segments.Add(new(spelling, reference.Reference));
+                        start = reference.Offset + spelling.Length;
+                    }
+                    if (start < result.Length) segments.Add(new(result[start..]));
+                    parts = segments.AsReadOnly();
+                }
+                return result;
             }
             if (ch == '<') _input.Throw(ParserErrorCode.MalformedSubset, "'<' is not permitted in an attribute value.");
-            if (ch == '&') { ReadValueReference(value, context); continue; }
+            if (ch == '&')
+            {
+                if (ReadValueReference(value, context) is { } reference)
+                {
+                    (references ??= []).Add((value.Length, reference));
+                    value.Append('&').Append(reference.Name).Append(';');
+                }
+                continue;
+            }
             bool normalized = _input.EolNormalized;
             if (ch is ' ' or '\t' or '\r' or '\n')
             {
@@ -146,14 +172,21 @@ internal sealed partial class InternalSubsetReader
         }
     }
 
-    private static string NormalizeTokenized(StringBuilder value)
+    private static string NormalizeTokenized(StringBuilder value, List<(int Offset, UnresolvedEntityReference Reference)>? references)
     {
         // GetChunks avoids quadratic indexed access across a large StringBuilder's chunks.
         var normalized = new StringBuilder(value.Length);
         bool space = false;
+        int offset = 0, referenceIndex = 0;
         foreach (var chunk in value.GetChunks())
         foreach (char ch in chunk.Span)
         {
+            if (references is not null && referenceIndex < references.Count && references[referenceIndex].Offset == offset)
+            {
+                var reference = references[referenceIndex];
+                references[referenceIndex++] = (normalized.Length + (space ? 1 : 0), reference.Reference);
+            }
+            offset++;
             if (ch == ' ') { space = normalized.Length > 0; continue; }
             if (space) { normalized.Append(' '); space = false; }
             normalized.Append(ch);

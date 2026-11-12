@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Xml;
 
@@ -6,9 +7,30 @@ namespace System.Text.Xml.Serialization.Metadata;
 /// <summary>Reflection-backed public-property contracts. Prefer generated contexts for static models.</summary>
 public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
 {
-    public static ReflectionXmlTypeInfoResolver Instance { get; } = new();
+    [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
+    [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
+    public ReflectionXmlTypeInfoResolver() { }
 
-    public XmlTypeInfo? GetTypeInfo(Type type)
+    public static ReflectionXmlTypeInfoResolver Instance
+    {
+        [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
+        [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
+        get;
+    } = CreateInstance();
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The public Instance getter warns when obtaining the shared reflection resolver.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The public Instance getter warns when obtaining the shared reflection resolver.")]
+    private static ReflectionXmlTypeInfoResolver CreateInstance() => new();
+
+    /// <remarks>Trimming and dynamic-code warnings are reported when obtaining this resolver through its constructor or Instance.
+    /// The shared resolver interface remains usable by generated and manually supplied metadata without those warnings.</remarks>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
+    public XmlTypeInfo? GetTypeInfo(Type type) => GetTypeInfoCore(type);
+
+    [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
+    [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
+    private static XmlTypeInfo? GetTypeInfoCore(Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
         if (!type.IsClass || !type.IsVisible || type == typeof(object) || type.IsAbstract || type.ContainsGenericParameters)

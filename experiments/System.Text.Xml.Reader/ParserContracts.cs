@@ -20,7 +20,10 @@ internal enum EntityReferenceContext { EntityValue, Content, AttributeValue, Att
 
 // Occurrence facts only, not a WFC/validity classification or permission to omit replacement text.
 internal sealed record UnresolvedEntityReference(string Name, EntityReferenceContext Context, SourceLocation Location,
-    bool HasParameterEntityReferences, bool IsInParameterEntity);
+    bool HasParameterEntityReferences, bool IsInParameterEntity, bool IsInParameterEntityExpansion);
+
+// Immutable backing for attribute navigation, independent of the mutable chunk remainder.
+internal readonly record struct AttributeValuePart(string Value, UnresolvedEntityReference? Reference = null);
 
 internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
     UnresolvedEntityReference? unresolvedReference = null)

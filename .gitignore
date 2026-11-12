@@ -5,3 +5,4 @@
 .serena/
 artifacts/
 corpus/
+/tools/stx-workflow/target/

@@ -1,0 +1,189 @@
+using System.Runtime.CompilerServices;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.PublishSmoke;
+
+internal static class Program
+{
+    private static int Main(string[] args)
+    {
+        try
+        {
+            Require(args.Length == 2 && args[0] is "jit" or "aot", "Expected: jit|aot CASE");
+            Require(Environment.Version.ToString() == "10.0.8", "Expected runtime 10.0.8");
+            Require(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+            Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
+            switch (args[1])
+            {
+                case "generated":
+                    RoundTrip(new SmokeContext(), null, null);
+                    break;
+                case "manual":
+                    RoundTrip(new ManualContext(), ManualRoot(), null);
+                    break;
+                case "converter":
+                    RoundTrip(new SmokeContext(), null, new OffsetIntConverter());
+                    break;
+                case "generated-interfaces":
+                    InterfaceCollections();
+                    break;
+                case "missing-contract":
+                    MissingContract();
+                    break;
+                case "reflection-new":
+                case "reflection-instance":
+                case "reflection-interface-new":
+                case "reflection-interface-instance":
+                case "reflection-composed-new":
+                case "reflection-composed-instance":
+                    Reflection(args[1]);
+                    break;
+                default:
+                    throw new ArgumentException("Unknown smoke case.");
+            }
+            Console.WriteLine($"PASS {args[1]}");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            // A failure stays nonzero, including unsupported trimmed/AOT behavior.
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static void Reflection(string mode)
+    {
+        var resolver = mode.EndsWith("-new", StringComparison.Ordinal)
+            ? new ReflectionXmlTypeInfoResolver() : ReflectionXmlTypeInfoResolver.Instance;
+        IXmlTypeInfoResolver dispatch = resolver;
+        if (mode.Contains("-composed-", StringComparison.Ordinal))
+            dispatch = XmlTypeInfoResolver.Combine(resolver).WithAddedModifier(static info => info);
+        var info = mode is "reflection-new" or "reflection-instance"
+            ? resolver.GetTypeInfo(typeof(SmokeEnvelope)) // Direct concrete dispatch.
+            : dispatch.GetTypeInfo(typeof(SmokeEnvelope));
+        Require(info is not null && info.Type == typeof(SmokeEnvelope) && info.RootName.Name == "wire", "Reflection root metadata mismatch");
+        var actual = info!.Properties.Select(p => p.Name).ToArray();
+        Require(actual.SequenceEqual(new[] { "Items", "Map", "Array", "Value" }),
+            "Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual [" + string.Join(", ", actual) + "]");
+        RoundTrip(dispatch, null, null);
+    }
+
+    private static void RoundTrip(IXmlTypeInfoResolver resolver, XmlTypeInfo<SmokeEnvelope>? root, OffsetIntConverter? converter)
+    {
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        if (converter is not null) options.Converters.Add(converter);
+        var value = new SmokeEnvelope
+        {
+            Items = [new() { Value = 11 }, new() { Value = 12 }],
+            Map = new Dictionary<string, SmokeLeaf> { ["key"] = new() { Value = 13 } },
+            Array = [new() { Value = 14 }],
+            Value = 15
+        };
+        string Write(SmokeEnvelope model) => root is null
+            ? Serializer.Serialize(model, options)
+            : Serializer.Serialize(model, options, root);
+        int offset = converter is null ? 0 : 100;
+        string name = root is null ? "wire" : "manual";
+        string expected = $"<{name}><Items><Item><Value>{11 + offset}</Value></Item><Item><Value>{12 + offset}</Value></Item></Items>" +
+            $"<Map><Entry key=\"key\"><Value><Value>{13 + offset}</Value></Value></Entry></Map>" +
+            $"<Array><Item><Value>{14 + offset}</Value></Item></Array><Value>{15 + offset}</Value></{name}>";
+        string wire = Write(value);
+        Require(wire == expected, "Serialized wire mismatch: " + wire);
+        var copy = root is null ? Serializer.Deserialize<SmokeEnvelope>(wire, options) : Serializer.Deserialize(wire, options, root);
+        Require(copy is not null, "Null deserialized root");
+        Require(copy!.Items.Count == 2 && copy.Items[0].Value == 11 && copy.Items[1].Value == 12, "List mismatch");
+        Require(copy.Map.Count == 1 && copy.Map["key"].Value == 13, "Dictionary mismatch");
+        Require(copy.Array.Length == 1 && copy.Array[0].Value == 14 && copy.Value == 15, "Array/scalar mismatch");
+        Require(Write(copy) == expected, "Rewritten wire mismatch");
+        if (converter is not null) Require(converter.Reads == 5 && converter.Writes == 10, "Converter dispatch count mismatch");
+    }
+
+    private static void InterfaceCollections()
+    {
+        var options = new XmlSerializerOptions { TypeInfoResolver = new InterfaceContext() };
+        const string wire = "<interfaces><Groups><Item><Item><Value>16</Value></Item></Item></Groups>" +
+            "<Map><Entry key=\"key\"><Value><Item><Value>17</Value></Item></Value></Entry></Map></interfaces>";
+        // Read first: the fixture never calls these concrete parameterless constructors.
+        var copy = Serializer.Deserialize<InterfaceEnvelope>(wire, options);
+        Require(copy is not null && copy.Groups.Count == 1 && copy.Groups[0].Count == 1 &&
+            copy.Groups[0][0].Value == 16 && copy.Map.Count == 1 && copy.Map["key"].Single().Value == 17, "Interface collection values mismatch");
+        Require(copy!.Groups.GetType() == typeof(List<IList<SmokeLeaf>>) && copy.Groups[0].GetType() == typeof(List<SmokeLeaf>) &&
+            copy.Map.GetType() == typeof(Dictionary<string, IReadOnlyCollection<SmokeLeaf>>) &&
+            copy.Map["key"].GetType() == typeof(List<SmokeLeaf>), "Interface collection fallback mismatch");
+        Require(Serializer.Serialize(copy, options) == wire, "Interface collection rewrite mismatch");
+    }
+
+    private static void MissingContract()
+    {
+        var options = new XmlSerializerOptions { TypeInfoResolver = new SmokeContext() };
+        Require(!options.TryGetTypeInfo(typeof(Unregistered), out var info) && info is null, "Unexpected implicit reflection fallback");
+        try { _ = options.GetTypeInfo(typeof(Unregistered)); }
+        catch (NotSupportedException error) when (error.Message == $"No XML contract was supplied for '{typeof(Unregistered)}'.") { return; }
+        throw new InvalidOperationException("Expected missing-contract rejection.");
+    }
+
+    private static XmlTypeInfo<SmokeEnvelope> ManualRoot() => new("manual", static () => new SmokeEnvelope(),
+        [
+            new("Items", typeof(List<SmokeLeaf>), static o => ((SmokeEnvelope)o).Items, static (o, v) => ((SmokeEnvelope)o).Items = (List<SmokeLeaf>)v!),
+            new("Map", typeof(Dictionary<string, SmokeLeaf>), static o => ((SmokeEnvelope)o).Map, static (o, v) => ((SmokeEnvelope)o).Map = (Dictionary<string, SmokeLeaf>)v!),
+            new("Array", typeof(SmokeLeaf[]), static o => ((SmokeEnvelope)o).Array, static (o, v) => ((SmokeEnvelope)o).Array = (SmokeLeaf[])v!),
+            new("Value", typeof(int), static o => ((SmokeEnvelope)o).Value, static (o, v) => ((SmokeEnvelope)o).Value = (int)v!)
+        ]);
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class ManualContext : XmlSerializerContext
+    {
+        public override XmlTypeInfo? GetTypeInfo(Type type) => type == typeof(SmokeLeaf)
+            ? new XmlTypeInfo<SmokeLeaf>("leaf", static () => new SmokeLeaf(),
+                [new("Value", typeof(int), static o => ((SmokeLeaf)o).Value, static (o, v) => ((SmokeLeaf)o).Value = (int)v!)])
+            : null;
+    }
+
+    private sealed class OffsetIntConverter : XmlConverter<int>
+    {
+        public int Reads, Writes;
+        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options)
+        {
+            Reads++;
+            return reader.ReadElementContentAsInt() - 100;
+        }
+        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options)
+        {
+            Writes++;
+            writer.WriteValue(value + 100);
+        }
+    }
+}
+
+[XmlRoot("wire")]
+public sealed class SmokeEnvelope
+{
+    public List<SmokeLeaf> Items { get; set; } = [];
+    public Dictionary<string, SmokeLeaf> Map { get; set; } = [];
+    public SmokeLeaf[] Array { get; set; } = [];
+    public int Value { get; set; }
+}
+
+public sealed class SmokeLeaf { public int Value { get; set; } }
+public sealed class Unregistered;
+
+[XmlSerializable(typeof(SmokeEnvelope))]
+public partial class SmokeContext : XmlSerializerContext;
+
+[XmlRoot("interfaces")]
+public sealed class InterfaceEnvelope
+{
+    public IReadOnlyList<IList<SmokeLeaf>> Groups { get; set; } = null!;
+    public IDictionary<string, IReadOnlyCollection<SmokeLeaf>> Map { get; set; } = null!;
+}
+
+[XmlSerializable(typeof(InterfaceEnvelope))]
+public partial class InterfaceContext : XmlSerializerContext;
