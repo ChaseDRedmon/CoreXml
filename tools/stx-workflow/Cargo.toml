@@ -1,0 +1,13 @@
+[package]
+name = "stx-workflow"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+[dependencies]
+libc = "=0.2.182"
+quick-xml = "=0.37.5"
+serde_json = "=1.0.149"
+sha2 = "=0.10.9"
+zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }

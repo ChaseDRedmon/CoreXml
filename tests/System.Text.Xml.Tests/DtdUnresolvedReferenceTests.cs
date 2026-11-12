@@ -23,30 +23,34 @@ public sealed class DtdUnresolvedReferenceTests
     public void Context_location_and_admitted_PE_history_describe_the_occurrence_not_future_text(string context, string? standalone, string pe)
     {
         string declaration = standalone is null ? "" : "<?xml version='1.0' standalone='" + standalone + "'?>\r\n";
-        string owner = context == "AttributeDefault" ? "<!ATTLIST r a CDATA '&missing;'>" : "<!ENTITY e '&missing;'>";
+        bool delayedSyntax = standalone == "yes" && context != "AttributeDefault";
+        string owner = context == "AttributeDefault" ? "<!ATTLIST r a CDATA '&missing;'>"
+            : delayedSyntax ? "<!ENTITY e '&#38;missing;'>" : "<!ENTITY e '&missing;'>";
         const string parameter = "<!ENTITY % p ''>%p;";
         string subset = pe == "before" ? parameter + owner : owner + (pe == "after" ? parameter : "");
         string body = context == "Content" ? "<r>&e;</r>" : context == "AttributeValue" ? "<r a='&e;'/>" : "<r/>";
         string xml = declaration + "<!DOCTYPE r [\n" + subset + "\n]>\n" + body;
-        bool profileFailure = standalone == "yes" && pe != "none" && context != "AttributeDefault";
         bool admitted = pe == "before" || (pe == "after" && context != "AttributeDefault");
         long entityId = context == "AttributeDefault" ? 0 : admitted ? 2 : 1;
-        var expected = Position(xml, xml.IndexOf("&missing;", StringComparison.Ordinal), entityId);
-        var doctype = Position(xml, xml.IndexOf("<!DOCTYPE", StringComparison.Ordinal), 0);
+        var expected = Position(xml, xml.IndexOf(delayedSyntax ? "&#38;missing;" : "&missing;", StringComparison.Ordinal), entityId);
         foreach (int chunk in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
-            var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-            if (profileFailure)
+            ParserFailure? error = null;
+            if (admitted && standalone != "yes")
             {
-                Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
-                Assert.Null(error.UnresolvedReference); Assert.Equal(doctype, error.Location); Assert.Null(reader.Dtd);
-                Assert.Equal(0, reader.Input.Budget.EntityCharacters);
+                var reference = Assert.Single(ReadReferences(reader));
+                Assert.Equal(new UnresolvedEntityReference("missing", Enum.Parse<EntityReferenceContext>(context), expected, true, false, false), reference);
+                Assert.NotNull(reader.Dtd);
+                Assert.Equal(context == "AttributeDefault" ? 0 : "&missing;".Length, reader.Input.Budget.EntityCharacters);
+                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
             }
             else
             {
+                error = Assert.Throws<ParserFailure>(() => Drain(reader));
+                // Empty PE bindings admit the standalone DTD, never an unresolved actual use.
                 AssertReference(error, "missing", context, expected, admitted, false);
                 Assert.Equal(context == "AttributeDefault", reader.Dtd is null);
                 Assert.Equal(context == "AttributeDefault" ? 0 : "&missing;".Length, reader.Input.Budget.EntityCharacters);
@@ -54,7 +58,8 @@ public sealed class DtdUnresolvedReferenceTests
             Assert.Equal(standalone is null ? (bool?)null : standalone == "yes", reader.Standalone);
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             if (bytes && chunk > 1) Assert.Contains(stream.Sizes, n => n > 1);
-            AssertStable(reader, error);
+            if (error is not null) AssertStable(reader, error);
+            else { Assert.False(reader.Read()); reader.Close(); reader.Close(); }
             Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
             Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
         }
@@ -79,10 +84,11 @@ public sealed class DtdUnresolvedReferenceTests
         foreach (int chunk in new[] { 1, 7, 64 })
         {
             using var input = new StringReader(xml); using var reader = new CandidateXmlReader(input, true, bufferSize: chunk, baseUri: Base);
-            var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+            var reference = Assert.Single(ReadReferences(reader));
             int index = xml.IndexOf(nestedGeneral ? "&missing;" : "&#38;missing;", StringComparison.Ordinal);
-            AssertReference(error, "missing", "AttributeDefault", Position(xml, index, nestedGeneral ? 2 : 1), true, !nestedGeneral);
-            Assert.Null(reader.Dtd); AssertStable(reader, error);
+            Assert.Equal(new UnresolvedEntityReference("missing", EntityReferenceContext.AttributeDefault,
+                Position(xml, index, nestedGeneral ? 2 : 1), true, !nestedGeneral, true), reference);
+            Assert.NotNull(reader.Dtd); Assert.Equal(ReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -113,6 +119,14 @@ public sealed class DtdUnresolvedReferenceTests
         Assert.Equal(9, input.Budget.DocumentCharacters); Assert.Equal(0, input.Budget.EntityCharacters); Assert.Equal(0, input.EntityDepth);
         Assert.Equal(new SourceLocation(Base, 1, 10, 0), input.Location); // Diagnostic location does not rewind the consumed cursor.
         int calls = source.Requests.Count; Assert.Equal(-1, input.Read()); input.Dispose(); Assert.Equal(calls, source.Requests.Count); Assert.False(source.IsDisposed);
+
+        const string subset = "<!ENTITY % p ''>%p;<!ATTLIST r a CDATA '&missing;'>";
+        using var strictInput = new ParserInput(new StringReader(subset), entityLimit: 1, bufferSize: 1, baseUri: Base);
+        var strictLexer = new InternalSubsetReader(strictInput);
+        var strictError = Assert.Throws<ParserFailure>(() => strictLexer.ReadModel());
+        AssertReference(strictError, "missing", "AttributeDefault", Position(subset, subset.IndexOf('&'), 0), true, false);
+        Assert.Equal(0, strictInput.Budget.EntityCharacters); Assert.Equal(ParserInputState.Error, strictInput.State);
+        Assert.Equal(-1, strictInput.Read());
     }
 
     [Fact]
@@ -180,8 +194,9 @@ public sealed class DtdUnresolvedReferenceTests
     public void Other_failure_kinds_do_not_fabricate_unresolved_general_occurrences(string xml, string code)
     {
         foreach (int chunk in new[] { 1, 7, 64 })
+        foreach (string document in new[] { xml, WithPrecedingPe(xml) })
         {
-            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: chunk);
+            using var reader = new CandidateXmlReader(new StringReader(document), true, bufferSize: chunk);
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code); Assert.Null(error.UnresolvedReference); AssertStable(reader, error);
         }
@@ -192,19 +207,22 @@ public sealed class DtdUnresolvedReferenceTests
     public void Admission_quota_failure_precedes_a_possible_unresolved_replacement(string quota)
     {
         const string xml = "<!DOCTYPE r [<!ENTITY e '&f;'><!ENTITY f '&missing;'>]><r>&e;</r>";
-        using var reader = new CandidateXmlReader(new StringReader(xml), true, documentLimit: quota == "document" ? 1 : 1000,
-            entityLimit: quota == "entity" ? 1 : 1000, entityDepthLimit: quota == "depth" ? 1 : 64, bufferSize: 1);
-        var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-        var expected = quota == "document" ? ParserErrorCode.DocumentLimit : quota == "entity" ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit;
-        Assert.Equal(expected, error.Code); AssertStable(reader, error);
-        if (quota != "document") Assert.NotNull(reader.Dtd);
-        Assert.Null(error.UnresolvedReference); Assert.Equal(0, reader.Input.EntityDepth);
         const string deferred = "<!DOCTYPE r [<!ENTITY e '&f;'><!ENTITY f '&#38;missing;'>]><r>&e;</r>";
-        using var later = new CandidateXmlReader(new StringReader(deferred), true, documentLimit: quota == "document" ? 1 : 1000,
-            entityLimit: quota == "entity" ? 1 : 1000, entityDepthLimit: quota == "depth" ? 1 : 64, bufferSize: 1);
-        var actual = Assert.Throws<ParserFailure>(() => Drain(later));
-        Assert.Equal(expected, actual.Code); Assert.Null(actual.UnresolvedReference); AssertStable(later, actual);
-        if (quota != "document") Assert.NotNull(later.Dtd);
+        foreach (bool precedingPe in new[] { false, true })
+        {
+            using var reader = new CandidateXmlReader(new StringReader(precedingPe ? WithPrecedingPe(xml) : xml), true, documentLimit: quota == "document" ? 1 : 1000,
+                entityLimit: quota == "entity" ? 1 : 1000, entityDepthLimit: quota == "depth" ? 1 : 64, bufferSize: 1);
+            var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+            var expected = quota == "document" ? ParserErrorCode.DocumentLimit : quota == "entity" ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit;
+            Assert.Equal(expected, error.Code); AssertStable(reader, error);
+            if (quota != "document") Assert.NotNull(reader.Dtd);
+            Assert.Null(error.UnresolvedReference); Assert.Equal(0, reader.Input.EntityDepth);
+            using var later = new CandidateXmlReader(new StringReader(precedingPe ? WithPrecedingPe(deferred) : deferred), true, documentLimit: quota == "document" ? 1 : 1000,
+                entityLimit: quota == "entity" ? 1 : 1000, entityDepthLimit: quota == "depth" ? 1 : 64, bufferSize: 1);
+            var actual = Assert.Throws<ParserFailure>(() => Drain(later));
+            Assert.Equal(expected, actual.Code); Assert.Null(actual.UnresolvedReference); AssertStable(later, actual);
+            if (quota != "document") Assert.NotNull(later.Dtd);
+        }
     }
 
     [Theory]
@@ -240,10 +258,233 @@ public sealed class DtdUnresolvedReferenceTests
         foreach (int chunk in new[] { 1, 7, 64 })
         {
             using var stream = new ChunkStream(bytes, chunk); using var reader = new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base);
-            var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-            AssertReference(error, "ent2", "Content", new(Base, 7, 6, 0), true, false); Assert.Null(reader.Standalone);
-            Assert.True(reader.Dtd!.HasParameterEntityReferences); AssertStable(reader, error); Assert.False(stream.IsDisposed);
+            // Retain the historical test identity, but replace the old mismatch with lossless events.
+            var reference = Assert.Single(ReadReferences(reader));
+            Assert.Equal(new UnresolvedEntityReference("ent2", EntityReferenceContext.Content, new(Base, 7, 6, 0), true, false, false), reference);
+            Assert.Null(reader.Standalone); Assert.True(reader.Dtd!.HasParameterEntityReferences);
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState); Assert.False(reader.Read()); Assert.False(stream.IsDisposed);
         }
+    }
+
+    [Fact]
+    public void Preceding_PE_preserves_adjacent_nested_and_escaped_content_references()
+    {
+        string xml = WithPrecedingPe("<!DOCTYPE r [<!ENTITY e 'X&nested;Y'>]><r>a&missing;&other;b&e;&amp;literal;&#38;literal;</r>");
+        foreach (int chunk in new[] { 1, 7, 64 })
+        {
+            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: chunk, baseUri: Base);
+            var nodes = new List<(XmlNodeType Type, string Name, string Value)>();
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EntityReference) AssertReferenceNode(reader);
+                if (reader.NodeType is XmlNodeType.Text or XmlNodeType.EntityReference) nodes.Add((reader.NodeType, reader.Name, reader.Value));
+            }
+            Assert.Equal(new[] { (XmlNodeType.Text, "", "a"), (XmlNodeType.EntityReference, "missing", ""),
+                (XmlNodeType.EntityReference, "other", ""), (XmlNodeType.Text, "", "bX"),
+                (XmlNodeType.EntityReference, "nested", ""), (XmlNodeType.Text, "", "Y&literal;&literal;") }, nodes);
+            Assert.Equal("X&nested;Y".Length, reader.Input.Budget.EntityCharacters);
+        }
+    }
+
+    [Fact]
+    public void Attribute_segments_survive_partial_spelling_chunks_and_normalization()
+    {
+        const string literal = "  a   &missing;&other;  &amp;literal; 😀  ";
+        foreach (int chunk in new[] { 1, 7, 64 })
+        foreach (bool defaults in new[] { false, true })
+        foreach (string type in new[] { "CDATA", "NMTOKENS", "NMTOKENS #FIXED" })
+        {
+            string xml = WithPrecedingPe("<!DOCTYPE r [<!ATTLIST r a " + type + " '" + literal + "'>]>" +
+                (defaults ? "<r/>" : "<r a='" + literal + "'/>"));
+            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: chunk);
+            Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a")); Assert.Equal(defaults, reader.IsDefault);
+            string expected = type == "CDATA" ? "  a   &missing;&other;  &literal; 😀  " : "a &missing;&other; &literal; 😀";
+            Assert.Equal(expected, reader.Value);
+            int consumed = expected.IndexOf('&') + 3;
+            Assert.Equal(consumed, reader.ReadValueChunk(new char[consumed], 0, consumed));
+            Assert.False(reader.MoveToAttribute("absent")); Assert.Equal(expected[consumed..], reader.Value);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var text = new StringBuilder(); var references = new List<string>();
+                while (reader.ReadAttributeValue())
+                {
+                    if (reader.NodeType == XmlNodeType.EntityReference) { AssertReferenceNode(reader); references.Add(reader.Name); text.Append('&').Append(reader.Name).Append(';'); }
+                    else
+                    {
+                        var buffer = new char[3]; int count;
+                        while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0) text.Append(buffer, 0, count);
+                    }
+                }
+                Assert.Equal(expected, text.ToString()); Assert.Equal(new[] { "missing", "other" }, references);
+                Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToAttribute("a"));
+            }
+            Assert.True(reader.MoveToElement()); Drain(reader); Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        }
+    }
+
+    [Fact]
+    public void Defaults_keep_encounter_time_reference_identity_and_first_binding()
+    {
+        foreach (bool explicitValue in new[] { false, true })
+        {
+            string xml = WithPrecedingPe("<!DOCTYPE r [<!ATTLIST r a CDATA '&late;'><!ENTITY late 'bound'>" +
+                "<!ATTLIST r a CDATA '&losing;'>]>" + (explicitValue ? "<r a='&late;'/>": "<r/>"));
+            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1);
+            Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.Equal(explicitValue ? "bound" : "&late;", reader.GetAttribute("a"));
+            var declaration = reader.Dtd!.Attributes[("r", "a")]; Assert.Equal("&late;", declaration.DefaultValue);
+            Assert.Equal("late", Assert.Single(declaration.ValueParts!).Reference!.Name);
+            Assert.True(reader.MoveToAttribute("a"));
+            var names = new List<string>(); while (reader.ReadAttributeValue()) if (reader.NodeType == XmlNodeType.EntityReference) names.Add(reader.Name);
+            Assert.Equal(explicitValue ? Array.Empty<string>() : new[] { "late" }, names);
+            Assert.True(reader.MoveToElement()); Drain(reader);
+        }
+    }
+
+    [Fact]
+    public void Unresolved_namespace_and_XML_context_attributes_are_explicitly_unsupported()
+    {
+        foreach (string name in new[] { "xmlns", "xmlns:p", "xml:space", "xml:lang" })
+        foreach (bool defaults in new[] { false, true })
+        {
+            string xml = WithPrecedingPe("<!DOCTYPE r [" + (defaults ? "<!ATTLIST r " + name + " CDATA '&missing;'>" : "") + "]>" +
+                (defaults ? "<r/>" : "<r " + name + "='&missing;'/>") );
+            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1);
+            var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
+            AssertStable(reader, error);
+        }
+    }
+
+    [Fact]
+    public void Pending_content_reference_is_cleared_on_close_or_chunk_fault()
+    {
+        foreach (bool fault in new[] { false, true })
+        {
+            string xml = WithPrecedingPe("<r>😀prefix&missing;</r>");
+            using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1);
+            using var reader = new CandidateXmlReader(stream, true, bufferSize: 1);
+            Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType);
+            int calls = stream.Calls; var cursor = reader.Input.Location; long position = stream.Position;
+            long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
+            Assert.True(stream.Position < stream.Length);
+            if (fault)
+            {
+                var error = Assert.Throws<ParserFailure>(() => reader.ReadValueChunk(new char[1], 0, 1));
+                Assert.Equal(ParserErrorCode.ValueChunkCapacity, error.Code); AssertStable(reader, error);
+            }
+            else reader.Close();
+            Assert.Null(reader.UnresolvedReference); Assert.Equal(XmlNodeType.None, reader.NodeType);
+            for (int i = 0; i < 4; i++) { Assert.False(reader.Read()); reader.Close(); }
+            Assert.Equal(calls, stream.Calls); Assert.Equal(cursor, reader.Input.Location); Assert.Equal(position, stream.Position);
+            Assert.Equal(document, reader.Input.Budget.DocumentCharacters); Assert.Equal(entity, reader.Input.Budget.EntityCharacters);
+            Assert.False(stream.IsDisposed);
+        }
+    }
+
+    [Fact]
+    public void Active_PE_inclusion_is_observation_not_declaration_origin_or_permission()
+    {
+        foreach (int buffer in new[] { 1, 7, 64 })
+        {
+            using var source = new RecordingReader("unread root", buffer);
+            using var input = new ParserInput(source, bufferSize: buffer);
+            Observe(input, source, false);
+            input.PushEntity(new EntityDefinition("same", true, ""));
+            Assert.Equal(-1, input.Peek()); Observe(input, source, true); // Exhaustion is not Pop.
+            input.PushEntity(new EntityDefinition("same", false, ""));
+            Assert.False(input.InParameterEntity); Observe(input, source, true); // Distinct Name+Kind keys.
+            input.PushEntity(new EntityDefinition("inner", false, "")); Observe(input, source, true);
+            input.PopEntity(); Assert.False(input.InParameterEntity); Observe(input, source, true);
+            input.PopEntity(); Assert.True(input.InParameterEntity); Observe(input, source, true);
+            input.PushEntity(new EntityDefinition("inner", true, "")); Observe(input, source, true);
+            input.PopEntity(); Observe(input, source, true); // Outer PE survives inner PE exit.
+            input.PopEntity(); Observe(input, source, false);
+            input.PushEntity(new EntityDefinition("same", false, "")); Observe(input, source, false);
+            input.PopEntity(); input.PushEntity(new EntityDefinition("same", true, "")); Observe(input, source, true);
+            input.Dispose(); Observe(input, source, false); Assert.False(source.IsDisposed);
+
+            const string xml = "<!DOCTYPE r [<!ENTITY % p \"<!ENTITY g '&#38;missing;'>\">%p;]><r>&g;</r>";
+            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: buffer);
+            var reference = Assert.Single(ReadReferences(reader));
+            Assert.True(reader.Dtd!.Entities[("g", false)].Origin!.Value.IsFromParameterEntity);
+            Assert.True(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
+            Assert.False(reference.IsInParameterEntityExpansion); // Declaration origin is not active inclusion.
+            reader.Close(); Assert.False(reference.IsInParameterEntityExpansion);
+        }
+        foreach (int generalDepth in new[] { 0, 1, 2 })
+        {
+            using var source = new RecordingReader("unread root", 1);
+            using var input = new ParserInput(source, bufferSize: 1);
+            input.PushEntity(new EntityDefinition("p", true, generalDepth == 0 ? "&missing;" : "", Base, 3, 5));
+            if (generalDepth > 0) input.PushEntity(new EntityDefinition("g", false, generalDepth == 1 ? "&missing;" : "", Base, 7, 9));
+            if (generalDepth > 1) input.PushEntity(new EntityDefinition("h", false, "&missing;", Base, 11, 13));
+            var value = new StringBuilder("kept"); var lexer = new InternalSubsetReader(input);
+            var error = Assert.Throws<ParserFailure>(() => lexer.ReadValueReference(value, EntityReferenceContext.Content));
+            AssertReference(error, "missing", "Content", new(Base, 3 + 4 * generalDepth, 5 + 4 * generalDepth, generalDepth + 1), false, generalDepth == 0);
+            var reference = error.UnresolvedReference!; Assert.True(reference.IsInParameterEntityExpansion);
+            Assert.Equal("kept", value.ToString()); Assert.Equal("&missing;".Length, input.Budget.EntityCharacters);
+            Assert.Equal(ParserInputState.Error, input.State); Observe(input, source, false);
+            input.Dispose(); Observe(input, source, false); Assert.True(reference.IsInParameterEntityExpansion);
+            Assert.Empty(source.Requests); Assert.False(source.IsDisposed);
+        }
+        foreach (string failure in new[] { "external", "unparsed", "recursive", "quota", "depth" })
+        {
+            using var source = new RecordingReader("unread root", 1);
+            using var input = new ParserInput(source, entityLimit: 1, entityDepthLimit: failure == "depth" ? 1 : 64, bufferSize: 1);
+            input.PushEntity(new EntityDefinition("same", true, "")); Observe(input, source, true);
+            var entity = failure switch
+            {
+                "external" => new EntityDefinition("g", false, "", SystemId: ""),
+                "unparsed" => new EntityDefinition("g", false, "", NotationName: "n"),
+                "recursive" => new EntityDefinition("same", true, ""),
+                _ => new EntityDefinition("g", false, "xx")
+            };
+            var error = Assert.Throws<ParserFailure>(() => input.PushEntity(entity));
+            Assert.Equal(failure switch { "external" => ParserErrorCode.ExternalResource, "unparsed" => ParserErrorCode.MalformedSubset,
+                "recursive" => ParserErrorCode.RecursiveEntity, "quota" => ParserErrorCode.EntityLimit, _ => ParserErrorCode.EntityNestingLimit }, error.Code);
+            Assert.Null(error.UnresolvedReference); Assert.Equal(ParserInputState.Error, input.State);
+            Assert.Equal(0, input.Budget.DocumentCharacters); Assert.Equal(0, input.Budget.EntityCharacters);
+            Observe(input, source, false); Assert.Empty(source.Requests); Assert.False(source.IsDisposed);
+        }
+
+        static void Observe(ParserInput input, RecordingReader source, bool expected)
+        {
+            var before = (input.State, input.Location, input.EntityDepth, input.Budget.DocumentCharacters, input.Budget.EntityCharacters, source.Requests.Count);
+            for (int i = 0; i < 5; i++) Assert.Equal(expected, input.InParameterEntityExpansion);
+            Assert.Equal(before, (input.State, input.Location, input.EntityDepth, input.Budget.DocumentCharacters, input.Budget.EntityCharacters, source.Requests.Count));
+        }
+    }
+
+    private static string WithPrecedingPe(string xml)
+    {
+        const string pe = "<!ENTITY % preceding ''>%preceding;";
+        return xml.Contains("<!DOCTYPE r [", StringComparison.Ordinal)
+            ? xml.Replace("<!DOCTYPE r [", "<!DOCTYPE r [" + pe, StringComparison.Ordinal) : "<!DOCTYPE r [" + pe + "]>" + xml;
+    }
+    private static List<UnresolvedEntityReference> ReadReferences(CandidateXmlReader reader)
+    {
+        var references = new List<UnresolvedEntityReference>();
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EntityReference) { AssertReferenceNode(reader); references.Add(reader.UnresolvedReference!); }
+            if (reader.NodeType != XmlNodeType.Element) continue;
+            for (int i = 0; i < reader.AttributeCount; i++)
+            {
+                reader.MoveToAttribute(i);
+                while (reader.ReadAttributeValue())
+                    if (reader.NodeType == XmlNodeType.EntityReference) { AssertReferenceNode(reader); references.Add(reader.UnresolvedReference!); }
+                Assert.True(reader.MoveToElement());
+            }
+        }
+        return references;
+    }
+    private static void AssertReferenceNode(CandidateXmlReader reader)
+    {
+        var reference = Assert.IsType<UnresolvedEntityReference>(reader.UnresolvedReference);
+        Assert.Equal(reference.Name, reader.Name); Assert.Equal(reader.Name, reader.LocalName); Assert.Equal("", reader.Prefix); Assert.Equal("", reader.NamespaceURI);
+        Assert.Equal("", reader.Value); Assert.False(reader.HasValue); Assert.False(reader.CanResolveEntity);
+        Assert.Equal(reference.Location.Line, reader.LineNumber); Assert.Equal(reference.Location.Column, reader.LinePosition);
+        Assert.Throws<InvalidOperationException>(() => reader.ReadValueChunk(new char[1], 0, 1));
+        Assert.Throws<InvalidOperationException>(() => reader.ResolveEntity()); Assert.Equal(ReadState.Interactive, reader.ReadState);
     }
 
     private static SourceLocation Position(string text, int index, long entityId)

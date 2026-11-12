@@ -24,11 +24,14 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
     private bool _read, _hasParameterEntityReferences;
 
+    // Only the whole-document reader can establish the supported non-standalone profile.
+    internal bool AllowUnresolvedReferences { get; set; }
+
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
     // Nonvalidating declaration model only, not standalone/document acceptance.
     // Preloaded ParserInput fragments do not establish whole-document PE history.
-    internal DtdModel ReadModel(bool stopAtEndBracket = false)
+    internal DtdModel ReadModel(bool stopAtEndBracket = false, bool retainEntityValueReferences = false)
     {
         if (_read || _input.State != ParserInputState.Active)
             throw new InvalidOperationException("Subset reader can only be read once from active input.");
@@ -45,27 +48,39 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (_input.InEntity && (!stopAtEndBracket || _input.Location.EntityId != subsetEntityId))
                 { _input.PopEntity(); continue; }
                 if (stopAtEndBracket) Truncated("Unterminated DOCTYPE internal subset.");
-                return PublishModel();
+                return PublishModel(retainEntityValueReferences);
             }
             if (stopAtEndBracket && ch == ']' && _input.Location.EntityId == subsetEntityId)
-                return PublishModel();
+                return PublishModel(retainEntityValueReferences);
             if (ch == '<') { ReadDeclaration(); continue; }
             if (ch == '%') { ExpandReference(); continue; }
             _input.Throw(ParserErrorCode.MalformedSubset, "Invalid internal subset token.");
         }
     }
 
-    private DtdModel PublishModel()
+    private DtdModel PublishModel(bool retainEntityValueReferences)
     {
         // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
-        // Other general references stay bypassed (§4.4.7/§4.5); actual scanners perform expanding lookups.
-        // This compatibility policy does not resolve the literal §4.1 wording tension (see PROVENANCE.md).
+        // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
         foreach (var reference in _entityValueReferences)
             if (_entities.TryGetValue((reference.Name, false), out var target) && target.IsUnparsed)
                 _input.Throw(ParserErrorCode.MalformedSubset,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
-        _entityValueReferences.Clear();
+        if (!retainEntityValueReferences) _entityValueReferences.Clear();
         return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences);
+    }
+
+    // Whole-document standalone=yes only, after closing grammar and the supported-profile gate.
+    internal void RequireDeclaredEntityValueReferences()
+    {
+        try
+        {
+            foreach (var reference in _entityValueReferences)
+                if (PredefinedCharacter(reference.Name) is null && !_entities.ContainsKey((reference.Name, false)))
+                    _input.Throw(ParserErrorCode.MalformedSubset,
+                        $"EntityValue references undeclared entity '{reference.Name}'.", reference.Location);
+        }
+        finally { _entityValueReferences.Clear(); }
     }
 
     private void SkipWhitespace()
@@ -135,7 +150,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     }
 
     // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now; bypass general refs in EntityValue.
-    internal void ReadValueReference(System.Text.StringBuilder value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
+    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
     {
         var location = _input.Location;
         Expect('&');
@@ -154,14 +169,15 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (!_entities.TryGetValue((name, false), out var entity))
                 {
                     var reference = new UnresolvedEntityReference(name, context, location,
-                        _hasParameterEntityReferences, _input.InParameterEntity);
+                        _hasParameterEntityReferences, _input.InParameterEntity, _input.InParameterEntityExpansion);
+                    if (AllowUnresolvedReferences && _hasParameterEntityReferences) return reference;
                     string kind = context == EntityReferenceContext.Content ? "content" : "attribute-value";
                     _input.Throw(ParserErrorCode.MalformedSubset, $"Undefined {kind} entity '{name}'.", location,
                         unresolvedReference: reference);
                 }
                 _input.PushEntity(entity);
             }
-            return;
+            return null;
         }
 
         _input.Read();
@@ -188,6 +204,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (!IsXmlCharacter(scalar)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character reference.");
         // This character is not rescanned as syntax or subjected to source EOL normalization.
         value.Append(char.ConvertFromUtf32(scalar));
+        return null;
     }
 
     private static char? PredefinedCharacter(string name) => name switch

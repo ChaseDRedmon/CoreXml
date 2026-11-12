@@ -1,16 +1,19 @@
 using System.Xml;
 using System.Net;
+using System.Runtime.ExceptionServices;
 
 namespace System.Text.Xml;
 
 /// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
 internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
-    private bool _failed;
+    private ExceptionDispatchInfo? _failure;
+
+    internal void ThrowIfFailed() => _failure?.Throw();
 
     public override bool Read()
     {
-        if (_failed) return false;
+        if (_failure is not null) return false;
         try
         {
             bool result = inner.Read();
@@ -32,9 +35,9 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
             }
             return true;
         }
-        catch
+        catch (Exception error)
         {
-            _failed = true;
+            _failure ??= ExceptionDispatchInfo.Capture(error);
             throw;
         }
     }
@@ -50,7 +53,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
     public override XmlNameTable NameTable => inner.NameTable;
     public override XmlNodeType NodeType => inner.NodeType;
     public override string Prefix => inner.Prefix;
-    public override ReadState ReadState => inner.ReadState == ReadState.Closed ? ReadState.Closed : _failed ? ReadState.Error : inner.ReadState;
+    public override ReadState ReadState => inner.ReadState == ReadState.Closed ? ReadState.Closed : _failure is not null ? ReadState.Error : inner.ReadState;
     public override string Value => inner.Value;
     public override string Name => inner.Name;
     public override char QuoteChar => inner.QuoteChar;

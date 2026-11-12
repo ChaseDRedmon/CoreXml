@@ -23,7 +23,7 @@ public sealed class DtdContextDeferralTests
             string xml = Document(subset, "<r>&e;</r>", standalone);
             bool inert = kind is "cdata" or "comment" or "pi";
             string? native = null;
-            if (inert)
+            if (inert && standalone != "yes")
             {
                 using var oracle = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
                 { DtdProcessing = DtdProcessing.Parse, XmlResolver = null, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 });
@@ -32,7 +32,11 @@ public sealed class DtdContextDeferralTests
             }
             Exercise(xml, reader =>
             {
-                if (!inert)
+                if (standalone == "yes" && kind != "charref")
+                {
+                    RawMissing(Assert.Throws<ParserFailure>(() => Drain(reader)), xml, "missing"); Assert.Null(reader.Dtd);
+                }
+                else if (!inert)
                 {
                     var error = Assert.Throws<ParserFailure>(() => Drain(reader));
                     Reference(error, "missing", "Content", kind == "relay" ? 2 : 1);
@@ -72,19 +76,25 @@ public sealed class DtdContextDeferralTests
             Exercise(xml, reader =>
             {
                 var events = new List<XmlNodeType>();
-                if (standalone == "yes" && admitted)
+                // Preserve historical case identities; empty effective bindings no longer exclude standalone=yes.
+                if (standalone == "yes" && kind == "late")
+                {
+                    RawMissing(Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); }), xml, "missing");
+                    Assert.Null(reader.Dtd); Assert.DoesNotContain(XmlNodeType.DocumentType, events); Assert.DoesNotContain(XmlNodeType.Element, events);
+                }
+                else if (standalone == "yes" && admitted && kind is not ("empty" or "late" or "duplicate"))
                 {
                     var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); });
                     Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference);
                     Assert.Equal(At(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
                     Assert.Null(reader.Dtd); Assert.DoesNotContain(XmlNodeType.DocumentType, events); Assert.DoesNotContain(XmlNodeType.Element, events);
                     Assert.Equal(At(xml, "<r/>"), reader.Input.Location); Assert.Equal(0, reader.Input.EntityDepth);
-                    if (kind is "empty" or "late" or "duplicate") Assert.Equal(0, reader.Input.Budget.EntityCharacters);
                 }
                 else
                 {
                     var document = XDocument.Load(reader); Drain(reader);
                     Assert.Equal(admitted, reader.Dtd!.HasParameterEntityReferences);
+                    if (kind is "empty" or "late" or "duplicate") Assert.Equal(0, reader.Input.Budget.EntityCharacters);
                     if (kind == "default") Assert.Equal("from-pe", document.Root!.Attribute("a")!.Value);
                     if (kind == "late") Assert.Equal("&missing;", reader.Dtd.Entities[("unused", false)].Text);
                 }
@@ -118,8 +128,10 @@ public sealed class DtdContextDeferralTests
                 else
                 {
                     var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-                    Assert.Equal(defaults, reader.Dtd is null);
-                    if (shape == "external") { Assert.Equal(ParserErrorCode.ExternalResource, error.Code); Assert.Null(error.UnresolvedReference); }
+                    bool rawFailure = standalone == "yes" && !defaults && (shape is "raw" or "relay" or "cdata");
+                    Assert.Equal(defaults || rawFailure, reader.Dtd is null);
+                    if (rawFailure) RawMissing(error, xml, "missing");
+                    else if (shape == "external") { Assert.Equal(ParserErrorCode.ExternalResource, error.Code); Assert.Null(error.UnresolvedReference); }
                     else if (shape == "cdata") { Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Contains("'<' is not permitted", error.Message); Assert.Null(error.UnresolvedReference); }
                     else
                     {
@@ -151,8 +163,9 @@ public sealed class DtdContextDeferralTests
                 }
                 else
                 {
-                    var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Reference(error, name, context, 1);
-                    Assert.Equal(At(xml, "&" + name + ";", 1), error.Location); Assert.Equal(defaults, reader.Dtd is null);
+                    var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+                    if (!defaults) { RawMissing(error, xml, name); Assert.Null(reader.Dtd); }
+                    else { Reference(error, name, context, 1); Assert.Equal(At(xml, "&" + name + ";", 1), error.Location); Assert.Null(reader.Dtd); }
                 }
             });
         }
@@ -234,6 +247,13 @@ public sealed class DtdContextDeferralTests
     {
         int index = xml.IndexOf(token, StringComparison.Ordinal); Assert.True(index >= 0);
         return new(Base, xml.AsSpan(0, index).Count('\n') + 1, index - xml.LastIndexOf('\n', index), id);
+    }
+    private static void RawMissing(ParserFailure error, string xml, string name)
+    {
+        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+        Assert.Contains($"EntityValue references undeclared entity '{name}'.", error.Message);
+        Assert.Equal(At(xml, "&" + name + ";"), error.Location);
+        Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
     }
     private static void Reference(ParserFailure error, string name, string context, long id, bool hasPe = false)
     {

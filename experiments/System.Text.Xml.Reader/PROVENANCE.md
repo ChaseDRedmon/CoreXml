@@ -3,6 +3,85 @@
 Experimental only; NOT wired into System.Text.Xml or a complete XmlReader/DTD implementation.
 All types are internal. Only the test project references this assembly; it is not packable.
 
+## Current preceding-PE unresolved-reference profile
+
+The whole-document candidate now preserves an absent general binding only when standalone is omitted
+or `no` **and an internal parameter-entity reference has already been successfully admitted**. Direct
+`InternalSubsetReader` use remains strict by default. A later PE cannot authorize an earlier default;
+a later general declaration cannot retroactively replace its preserved unresolved identity.
+
+Content exposes `XmlNodeType.EntityReference`, Name/LocalName and saved occurrence metadata/location,
+with empty Value, HasValue=false and CanResolveEntity=false; ResolveEntity remains unsupported.
+Explicit attributes and defaults retain literal `&name;` spelling plus immutable value segments.
+ReadAttributeValue traverses text/reference segments, restarting that immutable representation on
+attribute reselection even after Value trims the cached string remainder. Escaped literal spellings
+remain text, not references. Text-fragment locations retain the existing normalized-coordinate ceiling.
+Unresolved namespace, xml:lang and xml:space values explicitly fail UnsupportedDtdProfile before binding.
+
+Known bindings still use unchanged external/unparsed/recursion/depth/atomic-quota checks. Missing
+references create no replacement frame, resolver access or replacement charge. Standalone=yes with
+admitted PEs is limited to the closed empty-binding profile below; full inclusion provenance,
+unread-PE/validity classification and late-PE cases are not resolved. Earlier strict-lookup/profile
+statements below describe their historical scopes; these current sections supersede them only for the
+specified profiles. Production remains native System.Xml; the candidate is internal, nonpackable and unwired.
+
+Unresolved occurrences separately record `IsInParameterEntityExpansion`: whether any logically active
+entity frame is a PE, including suspended parents. This differs from the current-frame
+`IsInParameterEntity`, prior-admission `HasParameterEntityReferences`, and declaration origin. A
+PE-declared GE used later in root content has no active PE inclusion; a root-declared GE invoked by a
+PE-supplied default does. The existing active Name/Kind set supplies the observation in O(entity depth)
+on missing bindings, without a new cache or permission predicate. A preloaded PE can yield true while
+prior-admission history is false and strict lexical use still fails. Captured scalar facts survive
+fault/close; live inclusion clears with the existing Pop/Fault/Dispose lifecycle. This observation is
+not full inclusion provenance or a standalone/validity classifier and changes no acceptance policy.
+
+### Closed standalone=yes empty-PE profile
+
+After successful subset parsing, standalone=yes may publish a DTD with admitted PE references only
+when every effective first-wins parameter binding is internal and has empty replacement text. Every
+successful PE lookup uses those retained bindings, so none can supply an external markup declaration
+in the XML §2.9 sense. Root declarations can still supply defaults, normalization and ordinary bindings.
+The conservative scan also excludes unused nonempty/whitespace/external effective PE bindings when
+PE history exists; without PE history the previous behavior is unchanged. Losing declarations remain
+scanned and first binding wins. No new inclusion cache, permission flag or public API is introduced.
+
+Actual-use missing references remain fatal for standalone=yes in content, explicit attributes and
+defaults, with saved occurrence metadata. Raw EntityValue declaration checking for standalone=yes is
+specified below; other bypass policies retain their documented §4.1 tension. Internal-subset grammar,
+known-unparsed validation, external-resource,
+recursion, depth, atomic quotas and borrowed-source lifecycle retain their shared guards. This closed
+profile is not a general standalone/validity classifier, full inclusion provenance or production adoption.
+
+### Standalone=yes raw EntityValue declaration checking
+
+For the admitted whole-document standalone=yes profiles, XML §4.1 Entity Declared now also checks raw
+general references in unused and losing EntityValue declarations. Bypass (§4.4.7/§4.5) still leaves the
+replacement spelling unexpanded. After closing DOCTYPE grammar and the existing PE profile gate,
+before publishing Dtd/defaults/DocumentType, the reader checks saved raw names against final first-wins
+**general** bindings or predefined names. Later declarations are permitted; attribute-default visibility
+still uses its encounter-time rules. A root-declared parameter owner is not an occurrence inside a PE.
+
+Only original raw references are checked: CharRef-produced ampersands and replacement markup are
+not rescanned. Failure is MalformedSubset at the saved ampersand location, without an expansion-time
+UnresolvedReference record, replacement frame, charge or I/O. Existing known-unparsed validation runs
+first; grammar, quota, source/reentry and unsupported nonempty-PE failures retain precedence over this
+new check. The temporary ledger clears after validation; unsupported faults can retain budget-bounded
+managed tuples until the reader is collected (the configurable character quota is not a total-memory cap).
+
+Direct ReadModel/ReadAll and non-yes bypass behavior remain unchanged. Original valid-sa-114 has no
+standalone declaration and remains outside this correction. Broader §4.1/non-yes policy, unused cycles,
+full inclusion provenance, validity, native parity and production adoption remain unclaimed. Historical
+sections below describe their original scopes; this section supersedes their standalone=yes bypass only.
+
+Local Loop40 final gates recorded 117 focused and 3349 unfiltered tests in each Release/Debug build,
+3344 retained identities, five added and none retired; separate builds had zero warnings/errors.
+The first full Release run retained two stale-fixture failures before their reviewed correction.
+The original 252-byte E13 fixture now produces the preserved ent2 reference at 7:6 at buffers1/7/64.
+Both Stream reports change exactly those three rows to accept/pass; all other rows and input hashes
+are unchanged, and decoded-name reports remain byte-identical. This is bounded nonvalidating-profile
+evidence, not full XML conformance or general DOM/helper compatibility. Local receipts and reviews:
+[Loop40 evidence](../../artifacts/loop40-discovery-20261109T011635Z/).
+
 ## Pinned upstream basis
 
 dotnet/runtime v10.0.8, commit b82454cad0aaaae3db2cf18fbf2cccc36e201ccc:
@@ -199,7 +278,7 @@ Normative basis: [XML1.0 Fifth Edition](https://www.w3.org/TR/2008/REC-xml-20081
 §2.8–2.9/§2.11/§3.2–3.3/§4.1/§4.2.2/§4.4.7–9/§4.5–4.7/§5.1; and
 [Namespaces1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance).
 
-## Parsed DTD/document policy metadata
+## Parsed DTD/document policy metadata (historical foundation)
 
 DtdModel.HasParameterEntityReferences records whether the internal-subset scanner successfully admitted
 at least one top-level PE reference (including nested replacement frames and empty PEs). It is set only
@@ -246,7 +325,7 @@ permission, complete declaration-order/standalone policy or production integrati
 See [source/test/evidence](../../docs/evidence/unresolved-reference-summary.json) and
 [verification checkpoint23](../../docs/VERIFICATION.md) for checks.
 
-## Current EntityValue policy: M23 A3-P context-aware deferral and restricted profile
+## EntityValue policy: M23 A3-P context-aware deferral and restricted profile
 
 Mapper [A3-P](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580) supersedes
 the historical eager M21/M22/M23 missing-binding and PE-origin predicates together. General references
@@ -390,8 +469,8 @@ integration and production factory wiring. Two bounded native DOM fixtures pass,
 compatibility; native DOM consumers may perform their own DTD parsing and native writer/DOM/helper
 name validation can still reject Fifth Edition names. The decoded-name probe still passes313 cases
 at three refill sizes. A separate bounded Stream discovery now accounts for all2585 catalog IDs at
-buffers1/7/64, selecting1718 cases:1706 match per buffer, one E13 mismatch,11 external-policy outcomes,
-867 catalog skips. Policy/skips are not passes. All313 previously triaged name cases also accept through
+buffers1/7/64, selecting1718 cases:1707 match per buffer, zero E13 mismatches,11 policy/quota outcomes,
+867 catalog skips. Loop40 changed only the three E13 outcome rows; prior discovery reports are retained. Policy/skips are not passes. All313 previously triaged name cases also accept through
 actual byte Stream input. The accounting test does not assert zero conformance mismatches; it checks
 coverage, no harness/unexpected failures and buffer-outcome consistency, persisting all results first.
 Original bytes are loaded through a bounded16MiB-plus-one-probe snapshot and hashed once; this bounds

@@ -32,6 +32,8 @@ public static class XmlSerializer
         return options;
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
 
     /// <summary>Serializes with explicit options and an authoritative, operation-local root definition.</summary>
@@ -65,6 +67,8 @@ public static class XmlSerializer
         return buffer.ToString();
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize(object? value, Type inputType, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(inputType);
@@ -76,6 +80,8 @@ public static class XmlSerializer
         return buffer.ToString();
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerOptions? options = null)
     {
         using var stream = new MemoryStream();
@@ -150,6 +156,8 @@ public static class XmlSerializer
     }
 
     /// <summary>Writes UTF-8 without a BOM; leaves the caller's stream open. Errors may leave partial output.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static void Serialize<T>(Stream utf8Xml, T value, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
@@ -172,6 +180,8 @@ public static class XmlSerializer
         WriteRoot(writer, value, inputType, options);
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) => (T?)Deserialize(xml, typeof(T), options);
 
     /// <summary>Reads a complete decoded XML document using the declared generic type and actual options.</summary>
@@ -230,6 +240,8 @@ public static class XmlSerializer
         return Deserialize(xml.ToString(), options, typeInfo);
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(string xml, Type returnType, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -253,6 +265,8 @@ public static class XmlSerializer
     }
 
     /// <summary>Honors BOMs and XML encoding declarations. Leaves the caller's stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -303,6 +317,8 @@ public static class XmlSerializer
     }
 
     /// <summary>Contiguous input convenience API. Currently copies to an owned stream; no zero-copy claim.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
         using var stream = new MemoryStream(utf8Xml.ToArray(), false);
@@ -345,8 +361,12 @@ public static class XmlSerializer
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize<T>(T value, XmlSerializerContext context) => Serialize(value, typeof(T), context);
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize(object? value, Type inputType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(inputType);
@@ -355,6 +375,8 @@ public static class XmlSerializer
         return Serialize(value, inputType, context.Options);
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -374,6 +396,8 @@ public static class XmlSerializer
     }
 
     /// <summary>Writes UTF-8 without a BOM using the context's options; leaves the stream open. Failure may leave partial output.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static void Serialize<T>(Stream utf8Xml, T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
@@ -394,8 +418,12 @@ public static class XmlSerializer
         Serialize(utf8Xml, value, inputType, context.Options);
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(string xml, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -418,6 +446,8 @@ public static class XmlSerializer
     }
 
     /// <summary>Honors BOMs and encoding declarations using the context's options; leaves the input stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -439,6 +469,8 @@ public static class XmlSerializer
     }
 
     /// <summary>Contiguous input convenience API using context options; retains the existing owned-copy behavior.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -492,10 +524,15 @@ public static class XmlSerializer
     {
         ValidateRootContract(options, rootInfo);
         var root = RootName(type, options, rootInfo);
+        var guarded = (DepthLimitedXmlReader)reader;
+        guarded.ThrowIfFailed();
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         object? result = ReadElement(reader, type, options, rootInfo);
-        if (reader.MoveToContent() != XmlNodeType.None) throw Error(reader, "Content after the root element.");
+        guarded.ThrowIfFailed();
+        var trailing = reader.MoveToContent();
+        guarded.ThrowIfFailed();
+        if (trailing != XmlNodeType.None) throw Error(reader, "Content after the root element.");
         return result;
     }
 
@@ -621,15 +658,21 @@ public static class XmlSerializer
         var converter = options.FindConverter(type);
         if (converter is not null)
         {
-            // Sandbox consumption so a converter cannot read sibling elements accidentally.
+            // Limit consumption so a converter cannot read sibling elements accidentally.
+            var guarded = (DepthLimitedXmlReader)reader;
+            object? result;
             using (var subtree = reader.ReadSubtree())
             {
                 subtree.Read();
-                var result = converter.ReadCore(subtree, options);
+                result = converter.ReadCore(subtree, options);
+                guarded.ThrowIfFailed();
                 if (!subtree.EOF) throw Error(subtree, "Converter must consume exactly one complete element.");
-                reader.Read();
-                return result;
             }
+            // Native subtree Close can swallow a reader failure; successful callbacks cannot hide it.
+            guarded.ThrowIfFailed();
+            reader.Read();
+            guarded.ThrowIfFailed();
+            return result;
         }
         if (Scalar.IsSupported(type))
         {

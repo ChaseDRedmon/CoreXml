@@ -1,0 +1,135 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using Xunit;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+public sealed class TrimWarningTests
+{
+    private const string Ruc = "Nested XML contracts may reflect over members removed by trimming.";
+    private const string Rdc = "XML collection construction and nested contracts may require runtime code generation.";
+
+    [Fact]
+    public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
+    {
+        var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        Assert.Equal(41, methods.Length);
+        Assert.Equal(14, methods.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
+        Assert.Equal(13, methods.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)));
+        Assert.Equal(14, methods.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)));
+        Assert.All(methods, m =>
+        {
+            Assert.Equal(Ruc, Assert.Single(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
+            Assert.Equal(Rdc, Assert.Single(m.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+        });
+    }
+
+    [Theory]
+    [InlineData(0)] // Default reflection
+    [InlineData(1)] // Generated context
+    [InlineData(2)] // Explicit root metadata, generated nested contract
+    [InlineData(3)] // Generated context and converter
+    public void Public_serializer_routes_roundtrip_nested_contracts(int mode)
+    {
+        var value = new TrimWarningEnvelope
+        {
+            Items = [new() { Value = 11 }, new() { Value = 12 }],
+            Map = new Dictionary<string, TrimWarningLeaf> { ["key"] = new() { Value = 13 } },
+            Array = [new() { Value = 14 }]
+        };
+        var context = new TrimWarningContext();
+        var options = new XmlSerializerOptions
+        {
+            TypeInfoResolver = mode == 0 ? null : context
+        };
+        if (mode == 3) options.Converters.Add(new OffsetIntConverter());
+
+        string Write(TrimWarningEnvelope model) => mode switch
+        {
+            1 => Serializer.Serialize(model, context),
+            2 => Serializer.Serialize(model, options, Envelope),
+            _ => Serializer.Serialize(model, options)
+        };
+        var wire = Write(value);
+        Assert.StartsWith(mode == 2 ? "<manual>" : "<wire>", wire);
+        if (mode == 3) Assert.Contains("<Value>111</Value>", wire);
+        var copy = mode switch
+        {
+            1 => Serializer.Deserialize<TrimWarningEnvelope>(wire, context)!,
+            2 => (TrimWarningEnvelope)Serializer.Deserialize(wire, options, Envelope)!,
+            _ => Serializer.Deserialize<TrimWarningEnvelope>(wire, options)!
+        };
+        Assert.Equal(new[] { 11, 12 }, copy.Items.Select(item => item.Value));
+        Assert.Equal(13, copy.Map["key"].Value);
+        Assert.Equal(14, Assert.Single(copy.Array).Value);
+        Assert.Equal(wire, Write(copy));
+    }
+
+    [Fact]
+    public void Reflection_resolver_keeps_public_abi_and_warning_boundaries()
+    {
+        var type = typeof(ReflectionXmlTypeInfoResolver);
+        var ctor = Assert.Single(type.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+        Assert.Empty(ctor.GetParameters());
+        const string reflectionRuc = "Reflection-based XML contracts may reference members removed by trimming.";
+        const string reflectionRdc = "Reflection-based XML contracts may require runtime code generation.";
+        Assert.Equal(reflectionRuc, Assert.Single(ctor.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
+        Assert.Equal(reflectionRdc, Assert.Single(ctor.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+        Assert.True(type.Attributes.HasFlag(TypeAttributes.BeforeFieldInit));
+
+        var property = Assert.Single(type.GetProperties(BindingFlags.Public | BindingFlags.Static));
+        Assert.Equal(nameof(ReflectionXmlTypeInfoResolver.Instance), property.Name);
+        Assert.False(property.CanWrite);
+        Assert.Equal(reflectionRuc, Assert.Single(property.GetMethod!.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
+        Assert.Equal(reflectionRdc, Assert.Single(property.GetMethod!.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+        Assert.Same(ReflectionXmlTypeInfoResolver.Instance, ReflectionXmlTypeInfoResolver.Instance);
+        Assert.NotSame(new ReflectionXmlTypeInfoResolver(), ReflectionXmlTypeInfoResolver.Instance);
+        var nullError = Assert.Throws<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(null!));
+        Assert.Equal("type", nullError.ParamName);
+
+        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => m.Name == nameof(IXmlTypeInfoResolver.GetTypeInfo));
+        Assert.Null(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
+        Assert.Null(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+        foreach (var dispatch in new[] { typeof(IXmlTypeInfoResolver), typeof(XmlSerializerContext), typeof(TrimWarningContext) })
+        {
+            var query = dispatch.GetMethod(nameof(IXmlTypeInfoResolver.GetTypeInfo))!;
+            Assert.Null(query.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
+            Assert.Null(query.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+        }
+        Assert.All(typeof(XmlTypeInfoResolver).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly), m =>
+        {
+            Assert.Null(m.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
+            Assert.Null(m.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+        });
+    }
+
+    private static readonly XmlTypeInfo Envelope = new(typeof(TrimWarningEnvelope), "manual", () => new TrimWarningEnvelope(),
+        [
+            new(nameof(TrimWarningEnvelope.Items), typeof(List<TrimWarningLeaf>), o => ((TrimWarningEnvelope)o).Items, (o, v) => ((TrimWarningEnvelope)o).Items = (List<TrimWarningLeaf>)v!),
+            new(nameof(TrimWarningEnvelope.Map), typeof(Dictionary<string, TrimWarningLeaf>), o => ((TrimWarningEnvelope)o).Map, (o, v) => ((TrimWarningEnvelope)o).Map = (Dictionary<string, TrimWarningLeaf>)v!),
+            new(nameof(TrimWarningEnvelope.Array), typeof(TrimWarningLeaf[]), o => ((TrimWarningEnvelope)o).Array, (o, v) => ((TrimWarningEnvelope)o).Array = (TrimWarningLeaf[])v!)
+        ]);
+
+    private sealed class OffsetIntConverter : XmlConverter<int>
+    {
+        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+    }
+}
+
+[XmlRoot("wire")]
+public sealed class TrimWarningEnvelope
+{
+    public List<TrimWarningLeaf> Items { get; set; } = [];
+    public Dictionary<string, TrimWarningLeaf> Map { get; set; } = [];
+    public TrimWarningLeaf[] Array { get; set; } = [];
+}
+
+public sealed class TrimWarningLeaf { public int Value { get; set; } }
+
+[XmlSerializable(typeof(TrimWarningEnvelope))]
+public partial class TrimWarningContext : XmlSerializerContext;

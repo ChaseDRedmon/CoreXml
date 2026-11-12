@@ -25,14 +25,1011 @@ public sealed class GeneratorTests
         return GenerateSources(code);
     }
 
-    private static (Compilation Output, GeneratorDriverRunResult Run) GenerateSources(params string[] sources)
+    private static (Compilation Output, GeneratorDriverRunResult Run) GenerateSources(params string[] sources) => GenerateSources(LanguageVersion.Latest, sources);
+
+    private static (Compilation Output, GeneratorDriverRunResult Run) GenerateSources(LanguageVersion language, params string[] sources)
     {
+        var parseOptions = new CSharpParseOptions(language);
         var compilation = CSharpCompilation.Create("GeneratorProbe",
-            sources.Select(code => CSharpSyntaxTree.ParseText(code, new CSharpParseOptions(LanguageVersion.Latest))), References,
+            sources.Select(code => CSharpSyntaxTree.ParseText(code, parseOptions)), References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new XmlSerializerGenerator().AsSourceGenerator());
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new[] { new XmlSerializerGenerator().AsSourceGenerator() }, parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         return (output, driver.GetRunResult());
+    }
+
+    [Fact]
+    public void Nonenumerable_generic_interface_names_do_not_obstruct_ordinary_contracts()
+    {
+        // Inspect the genuine definitions from the actual referenced BCL assembly before the loop.
+        var baseline = CSharpCompilation.Create("BclInterfaceInheritance", references: References);
+        var genericEnumerable = baseline.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
+        var coreEnumerable = genericEnumerable.ContainingAssembly;
+        var contracts = new[] {
+            ("ICollection`1", "System.Collections.Generic.ICollection<T>"),
+            ("IList`1", "System.Collections.Generic.IList<T>"),
+            ("IReadOnlyList`1", "System.Collections.Generic.IReadOnlyList<T>"),
+            ("IReadOnlyCollection`1", "System.Collections.Generic.IReadOnlyCollection<T>"),
+            ("IReadOnlyDictionary`2", "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>"),
+            ("IDictionary`2", "System.Collections.Generic.IDictionary<TKey, TValue>")
+        };
+        foreach (var (metadataName, displayName) in contracts)
+        {
+            var definition = coreEnumerable.GetTypeByMetadataName("System.Collections.Generic." + metadataName)!;
+            Assert.Equal(displayName, definition.ToDisplayString());
+            Assert.Contains(definition.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, genericEnumerable));
+        }
+
+        var cases = new[] {
+            ("ICollection`1", "ICollection<int>"), ("IList`1", "IList<int>"),
+            ("IReadOnlyList`1", "IReadOnlyList<int>"), ("IReadOnlyCollection`1", "IReadOnlyCollection<int>"),
+            ("IReadOnlyDictionary`2", "IReadOnlyDictionary<string,int>"), ("IDictionary`2", "IDictionary<string,int>")
+        };
+        foreach (var (metadataName, fakeUse) in cases)
+        {
+            string fakeType = metadataName.EndsWith("`2", StringComparison.Ordinal) ? "<TKey,TValue>" : "<T>";
+            string fakeDeclaration = "namespace System.Collections.Generic { public interface " + metadataName[..metadataName.IndexOf('`')] + fakeType + " {} }";
+            string source = $$"""
+                #nullable enable
+                using System;
+                using System.Collections.Generic;
+                using System.Linq;
+                using System.Text.Xml;
+                using System.Text.Xml.Serialization;
+                using System.Text.Xml.Serialization.Metadata;
+                using S = System.Text.Xml.XmlSerializer;
+                {{fakeDeclaration}}
+                public class Leaf { public string Name {get;set;} = ""; }
+                [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)]
+                public class Ordinary : global::System.Collections.Generic.{{fakeUse}}, IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized {
+                    public static int Created, Serializing, Serialized, Deserializing, Deserialized;
+                    public Ordinary(){Created++;}
+                    public int Value {get;set;}
+                    public Leaf? Leaf {get;set;}
+                    public void OnSerializing()=>Serializing++;
+                    public void OnSerialized()=>Serialized++;
+                    public void OnDeserializing()=>Deserializing++;
+                    public void OnDeserialized()=>Deserialized++;
+                }
+                public class Plain : global::System.Collections.Generic.{{fakeUse}}, IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized {
+                    public static int Calls;
+                    public int Value {get;set;}
+                    public void OnSerializing()=>Calls++;
+                    public void OnSerialized()=>Calls++;
+                    public void OnDeserializing()=>Calls++;
+                    public void OnDeserialized()=>Calls++;
+                }
+                public class Model { public Ordinary? Item {get;set;} public Plain? Plain {get;set;} public Ordinary[]? Array {get;set;} public List<Ordinary>? List {get;set;} public Dictionary<string,Ordinary>? Map {get;set;} }
+                [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}
+                public static class Consumer {
+                    public static string Run(){
+                        var realEnumerable=typeof(int[]).GetInterfaces().Single(t=>t.IsGenericType&&t.GetGenericTypeDefinition().FullName=="System.Collections.Generic.IEnumerable`1");
+                        var symbol=Context.Default.GetTypeInfo(typeof(Ordinary));
+                        if(symbol is null || Context.Default.GetTypeInfo(typeof(Leaf)) is null)throw new Exception("transitive discovery");
+                        var ordinary=typeof(Ordinary);
+                        if(realEnumerable.IsAssignableFrom(ordinary))throw new Exception("fake runtime interface");
+                        if(Ordinary.Created+Ordinary.Serializing+Ordinary.Serialized+Ordinary.Deserializing+Ordinary.Deserialized!=0)throw new Exception("metadata invoked callbacks");
+                        string xml="<Model><Item><Value>7</Value><Leaf><Name>x</Name></Leaf></Item><Plain><Value>4</Value></Plain><Array><Item><Value>8</Value></Item></Array><List><Item><Value>9</Value></Item></List><Map><Entry key=\"k\"><Value><Value>10</Value></Value></Entry></Map></Model>";
+                        if(symbol.Type!=typeof(Ordinary)||symbol.Properties.Count!=2||symbol.CreateObject is null||symbol.OnSerializing is null||symbol.OnSerialized is null||symbol.OnDeserializing is null||symbol.OnDeserialized is null||symbol.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Disallow)throw new Exception("metadata identity/slots");
+                        var options=new XmlSerializerOptions{TypeInfoResolver=Context.Default,IgnoreNullValues=true};
+                        var value=S.Deserialize<Model>(xml,options)!;
+                        if(value.Item?.Value!=7||value.Item.Leaf?.Name!="x"||value.Array?[0].Value!=8||value.List?[0].Value!=9||value.Map?["k"].Value!=10||value.Plain?.Value!=4)throw new Exception("deserialize");
+                        if(Ordinary.Deserializing!=4||Ordinary.Deserialized!=4||Plain.Calls!=2)throw new Exception("deserialize callbacks");
+                        if(S.Serialize(value,options)!=xml||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Plain.Calls!=4)throw new Exception("serialize callbacks/rewrite");
+                        Ordinary.Serializing=Ordinary.Serialized=Ordinary.Deserializing=Ordinary.Deserialized=0; Plain.Calls=0;
+                        var reflected=new XmlSerializerOptions{TypeInfoResolver=ReflectionXmlTypeInfoResolver.Instance,IgnoreNullValues=true};
+                        if(S.Serialize(S.Deserialize<Model>(xml,reflected)!,reflected)!=xml||Plain.Calls!=4||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Ordinary.Deserializing!=4||Ordinary.Deserialized!=4)throw new Exception("reflection sibling");
+                        bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Xml.XmlException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
+                        if(!rejected)throw new Exception("unmapped disallow");
+                        return "nonenumerable-interface-identity";
+                    }
+                }
+                """;
+            var (output, run) = GenerateSources(source);
+            Assert.Empty(run.Diagnostics);
+            var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+            var fake = output.GetTypeByMetadataName("System.Collections.Generic." + metadataName)!;
+            Assert.Equal(SpecialType.None, fake.SpecialType);
+            Assert.Equal("System.Collections.Generic." + metadataName[..metadataName.IndexOf('`')] + (fakeType == "<T>" ? "<T>" : "<TKey, TValue>"), fake.ToDisplayString());
+            var ordinarySymbol = output.GetTypeByMetadataName("Ordinary")!;
+            Assert.Contains(ordinarySymbol.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, fake));
+            Assert.DoesNotContain(ordinarySymbol.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, output.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T)));
+            Assert.DoesNotContain(ordinarySymbol.AllInterfaces, i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+            Assert.Contains("global::Ordinary", generated); Assert.Contains("global::Leaf", generated);
+            Assert.DoesNotContain("typeof(global::System.Collections.Generic." + fakeUse.Replace(",", ", ") + ")", generated);
+            var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+            Assert.Equal(2, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
+            Assert.Equal("nonenumerable-interface-identity", EmitHintConsumer(output, "CS0436", expectedWarningCount: 2));
+
+            string unique = metadataName.Replace('`', '_');
+            string metadataModel = "using System.Collections.Generic; using System.Text.Xml.Serialization; namespace System.Collections.Generic { public interface " + metadataName[..metadataName.IndexOf('`')] + fakeType + " {} } public class Leaf { public int Value {get;set;} } [System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)] public class Ordinary : " + fakeUse + ", System.Text.Xml.Serialization.IXmlOnSerialized { public Leaf? Child {get;set;} public void OnSerialized(){} } public class Parent { public Ordinary? Item {get;set;} }";
+            var library = CSharpCompilation.Create("FakeInterfaceMetadata_" + unique, [CSharpSyntaxTree.ParseText(metadataModel)], References,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            using var pe = new MemoryStream(); var emitted = library.Emit(pe);
+            Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics)); Assert.NotEqual(0, pe.Length);
+            Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics, d => d.Severity == DiagnosticSeverity.Warning).Id);
+            var reference = MetadataReference.CreateFromImage(pe.ToArray());
+            string consumerSource = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Parent))] public partial class ConsumerContext : XmlSerializerContext {}";
+            var input = CSharpCompilation.Create("FakeInterfaceConsumer_" + unique, [CSharpSyntaxTree.ParseText(consumerSource)], References.Append(reference),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
+            var metadataFake = metadataAssembly.GetTypeByMetadataName("System.Collections.Generic." + metadataName)!;
+            Assert.Equal(SpecialType.None, metadataFake.SpecialType);
+            Assert.Equal(fake.ToDisplayString(), metadataFake.ToDisplayString());
+            var metadataOrdinary = metadataAssembly.GetTypeByMetadataName("Ordinary")!;
+            Assert.Contains(metadataOrdinary.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, metadataFake));
+            Assert.DoesNotContain(metadataOrdinary.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, input.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T)));
+            Assert.DoesNotContain(metadataOrdinary.AllInterfaces, i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+            Assert.Equal("System.Collections.Generic." + metadataName[..metadataName.IndexOf('`')] + (fakeType == "<T>" ? "<T>" : "<TKey, TValue>"), metadataFake.ToDisplayString());
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var metadataOutput, out _);
+            var metadataRun = driver.GetRunResult(); Assert.Empty(metadataRun.Diagnostics);
+            Assert.Null(Assert.Single(metadataRun.Results).Exception);
+            string metadataGenerated = Assert.Single(Assert.Single(metadataRun.Results).GeneratedSources).SourceText.ToString();
+            Assert.Contains("global::Parent", metadataGenerated); Assert.Contains("global::Ordinary", metadataGenerated); Assert.Contains("global::Leaf", metadataGenerated);
+            Assert.DoesNotContain("typeof(global::System.Collections.Generic." + fakeUse.Replace(",", ", ") + ")", metadataGenerated);
+            Assert.Empty(metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            using var metadataConsumerPe = new MemoryStream(); Assert.True(metadataOutput.Emit(metadataConsumerPe).Success);
+            Assert.NotEqual(0, metadataConsumerPe.Length);
+        }
+
+        const string fakeDictionary = "namespace System.Collections.Generic { public interface IDictionary<TKey,TValue> {} } public class Real : IDictionary<string,int>, global::System.Collections.Generic.IEnumerable<int> { global::System.Collections.Generic.IEnumerator<int> global::System.Collections.Generic.IEnumerable<int>.GetEnumerator() => throw new global::System.NotSupportedException(); global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => throw new global::System.NotSupportedException(); } public class Model { public Real? Item {get;set;} }";
+        var (dictionaryOutput, dictionaryRun) = Generate(fakeDictionary);
+        var dictionaryDiagnostic = Assert.Single(dictionaryRun.Diagnostics);
+        Assert.Equal("STXG002", dictionaryDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, dictionaryDiagnostic.Severity);
+        Assert.Equal("System.Text.Xml", dictionaryDiagnostic.Descriptor.Category);
+        Assert.Equal(dictionaryOutput.GetTypeByMetadataName("Model")!.Locations.Single(), dictionaryDiagnostic.Location);
+        Assert.Null(Assert.Single(dictionaryRun.Results).Exception);
+        Assert.Equal("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'", dictionaryDiagnostic.GetMessage());
+        Assert.Equal("CS0436", Assert.Single(dictionaryOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Warning).Id);
+        Assert.Equal("CS0534", Assert.Single(dictionaryOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error).Id);
+        Assert.Empty(Assert.Single(dictionaryRun.Results).GeneratedSources);
+        using var dictionaryPe = new MemoryStream(); Assert.False(dictionaryOutput.Emit(dictionaryPe).Success); Assert.Equal(0, dictionaryPe.Length);
+
+    }
+
+    [Fact]
+    public void Generic_enumerable_obstruction_requires_runtime_interface_identity()
+    {
+        const string source = """
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using S = System.Text.Xml.XmlSerializer;
+            namespace System.Collections.Generic { public interface IEnumerable<T> {} }
+            public class Leaf { public string Name {get;set;} = ""; }
+            [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)]
+            public class Ordinary : global::System.Collections.Generic.IEnumerable<int>, IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized {
+                public static int Created, Serializing, Serialized, Deserializing, Deserialized;
+                public Ordinary(){Created++;}
+                public int Value {get;set;}
+                public Leaf? Leaf {get;set;}
+                public void OnSerializing()=>Serializing++;
+                public void OnSerialized()=>Serialized++;
+                public void OnDeserializing()=>Deserializing++;
+                public void OnDeserialized()=>Deserialized++;
+            }
+            public class Plain : global::System.Collections.Generic.IEnumerable<int>, IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized {
+                public static int Calls;
+                public int Value {get;set;}
+                public void OnSerializing()=>Calls++;
+                public void OnSerialized()=>Calls++;
+                public void OnDeserializing()=>Calls++;
+                public void OnDeserialized()=>Calls++;
+            }
+            public class Model { public Ordinary? Item {get;set;} public Plain? Plain {get;set;} public Ordinary[]? Array {get;set;} public List<Ordinary>? List {get;set;} public Dictionary<string,Ordinary>? Map {get;set;} }
+            [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                public static string Run(){
+                    var realEnumerable=typeof(global::System.Collections.Generic.IList<int>).GetInterfaces().Single(t=>t.IsGenericType&&t.GetGenericTypeDefinition().FullName=="System.Collections.Generic.IEnumerable`1");
+                    var symbol=Context.Default.GetTypeInfo(typeof(Ordinary));
+                    if(symbol is null || Context.Default.GetTypeInfo(typeof(Leaf)) is null)throw new Exception("transitive discovery");
+                    var ordinary=typeof(Ordinary);
+                    if(realEnumerable.IsAssignableFrom(ordinary))throw new Exception("fake runtime interface");
+                    if(Ordinary.Created+Ordinary.Serializing+Ordinary.Serialized+Ordinary.Deserializing+Ordinary.Deserialized!=0)throw new Exception("metadata invoked callbacks");
+                    string xml="<Model><Item><Value>7</Value><Leaf><Name>x</Name></Leaf></Item><Plain><Value>4</Value></Plain><Array><Item><Value>8</Value></Item></Array><List><Item><Value>9</Value></Item></List><Map><Entry key=\"k\"><Value><Value>10</Value></Value></Entry></Map></Model>";
+                    if(symbol.Type!=typeof(Ordinary)||symbol.Properties.Count!=2||symbol.CreateObject is null||symbol.OnSerializing is null||symbol.OnSerialized is null||symbol.OnDeserializing is null||symbol.OnDeserialized is null||symbol.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Disallow)throw new Exception("metadata identity/slots");
+                    var options=new XmlSerializerOptions{TypeInfoResolver=Context.Default,IgnoreNullValues=true};
+                    var value=S.Deserialize<Model>(xml,options)!;
+                    if(value.Item?.Value!=7||value.Item.Leaf?.Name!="x"||value.Array?[0].Value!=8||value.List?[0].Value!=9||value.Map?["k"].Value!=10||value.Plain?.Value!=4)throw new Exception("deserialize");
+                    if(Ordinary.Deserializing!=4||Ordinary.Deserialized!=4||Plain.Calls!=2)throw new Exception("deserialize callbacks");
+                    if(S.Serialize(value,options)!=xml||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Plain.Calls!=4)throw new Exception("serialize callbacks/rewrite");
+                    Ordinary.Serializing=Ordinary.Serialized=Ordinary.Deserializing=Ordinary.Deserialized=0; Plain.Calls=0;
+                    var reflected=new XmlSerializerOptions{TypeInfoResolver=ReflectionXmlTypeInfoResolver.Instance,IgnoreNullValues=true};
+                    if(S.Serialize(S.Deserialize<Model>(xml,reflected)!,reflected)!=xml||Plain.Calls!=4||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Ordinary.Deserializing!=4||Ordinary.Deserialized!=4)throw new Exception("reflection sibling");
+                    bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Xml.XmlException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
+                    if(!rejected)throw new Exception("unmapped disallow");
+                    return "generic-enumerable-identity";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(source);
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        var fake = output.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1")!;
+        Assert.Equal(SpecialType.None, fake.SpecialType);
+        var coreEnumerable = output.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
+        Assert.DoesNotContain(output.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, coreEnumerable));
+        Assert.Contains("global::Ordinary", generated); Assert.Contains("global::Leaf", generated);
+        Assert.DoesNotContain("typeof(global::System.Collections.Generic.IEnumerable<int>)", generated);
+        var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+        Assert.Equal(2, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
+        Assert.Equal("generic-enumerable-identity", EmitHintConsumer(output, "CS0436", expectedWarningCount: 2));
+
+        const string metadataModel = "using System.Collections.Generic; using System.Text.Xml.Serialization; namespace System.Collections.Generic { public interface IEnumerable<T> {} } public class Leaf { public int Value {get;set;} } [System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)] public class Ordinary : IEnumerable<int>, System.Text.Xml.Serialization.IXmlOnSerialized { public Leaf? Child {get;set;} public void OnSerialized(){} } public class Parent { public Ordinary? Item {get;set;} }";
+        var library = CSharpCompilation.Create("FakeGenericEnumerableMetadata", [CSharpSyntaxTree.ParseText(metadataModel)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        using var pe = new MemoryStream(); var emitted = library.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+        var reference = MetadataReference.CreateFromImage(pe.ToArray());
+        var consumerSource = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Parent))] public partial class ConsumerContext : XmlSerializerContext {}";
+        var input = CSharpCompilation.Create("MetadataGenericEnumerableConsumer", [CSharpSyntaxTree.ParseText(consumerSource)], References.Append(reference),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
+        var metadataFake = metadataAssembly.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1")!;
+        Assert.Equal(SpecialType.None, metadataFake.SpecialType);
+        Assert.Equal("System.Collections.Generic.IEnumerable<T>", metadataFake.ToDisplayString());
+        Assert.DoesNotContain(metadataAssembly.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+        driver = driver.RunGeneratorsAndUpdateCompilation(input, out var metadataOutput, out _);
+        var metadataRun = driver.GetRunResult(); Assert.Empty(metadataRun.Diagnostics);
+        Assert.Null(Assert.Single(metadataRun.Results).Exception);
+        string metadataGenerated = Assert.Single(Assert.Single(metadataRun.Results).GeneratedSources).SourceText.ToString();
+        Assert.Contains("global::Parent", metadataGenerated); Assert.Contains("global::Ordinary", metadataGenerated); Assert.Contains("global::Leaf", metadataGenerated);
+        Assert.DoesNotContain("global::System.Collections.Generic.IEnumerable<int>", metadataGenerated);
+        Assert.Empty(metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+        using var metadataConsumerPe = new MemoryStream(); Assert.True(metadataOutput.Emit(metadataConsumerPe).Success);
+        Assert.NotEqual(0, metadataConsumerPe.Length);
+
+        foreach (string body in new[] {
+            "public class Real : System.Collections.Generic.IEnumerable<int> { public System.Collections.Generic.IEnumerator<int> GetEnumerator()=>throw new System.NotImplementedException(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator(); }",
+            "public class Base : System.Collections.Generic.IEnumerable<int> { public System.Collections.Generic.IEnumerator<int> GetEnumerator()=>throw new System.NotImplementedException(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator(); } public class Real : Base {}"
+        }) {
+            var (rejected, rejectedRun) = Generate(body + " public class Model { public Real? Item {get;set;} }");
+            var diagnostic = Assert.Single(rejectedRun.Diagnostics);
+            Assert.Equal("STXG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+            Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+            Assert.Equal("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'", diagnostic.GetMessage());
+            Assert.Equal(rejected.GetTypeByMetadataName("Model")!.Locations.Single(), diagnostic.Location);
+            Assert.Null(Assert.Single(rejectedRun.Results).Exception); Assert.Empty(Assert.Single(rejectedRun.Results).GeneratedSources);
+            Assert.Empty(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            Assert.Equal("CS0534", Assert.Single(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+            using var rejectedPe = new MemoryStream(); Assert.False(rejected.Emit(rejectedPe).Success); Assert.Equal(0, rejectedPe.Length);
+        }
+        const string realCallback = "public class Real : System.Collections.Generic.IEnumerable<int>, IXmlOnSerialized { public System.Collections.Generic.IEnumerator<int> GetEnumerator()=>throw new System.NotImplementedException(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator(); public void OnSerialized(){} }";
+        var (realOutput, realRun) = Generate(realCallback, "Real");
+        Assert.Empty(realRun.Diagnostics); Assert.Null(Assert.Single(realRun.Results).Exception);
+        string realGenerated = Assert.Single(Assert.Single(realRun.Results).GeneratedSources).SourceText.ToString();
+        Assert.DoesNotContain("IXmlOnSerialized", realGenerated);
+        Assert.DoesNotContain(realOutput.GetDiagnostics(), d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
+        using var realPe = new MemoryStream(); Assert.True(realOutput.Emit(realPe).Success); Assert.NotEqual(0, realPe.Length);
+        var (policyOutput, policyRun) = Generate("[XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)]" + realCallback, "Real");
+        var policyDiagnostic = Assert.Single(policyRun.Diagnostics);
+        Assert.Equal("STXG002", policyDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, policyDiagnostic.Severity);
+        Assert.Equal("System.Text.Xml", policyDiagnostic.Descriptor.Category);
+        Assert.Equal("Type 'Real' is unsupported: XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.", policyDiagnostic.GetMessage());
+        Assert.Null(Assert.Single(policyRun.Results).Exception); Assert.Empty(Assert.Single(policyRun.Results).GeneratedSources);
+        Assert.Empty(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+        Assert.Equal("CS0534", Assert.Single(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+        using var policyPe = new MemoryStream(); Assert.False(policyOutput.Emit(policyPe).Success); Assert.Equal(0, policyPe.Length);
+    }
+
+    [Fact]
+    public void Nongeneric_enumerable_classification_requires_runtime_interface_identity()
+    {
+        const string source = """
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using S = System.Text.Xml.XmlSerializer;
+            namespace System.Collections { public interface IEnumerable {} }
+            public class Leaf { public string Name {get;set;} = ""; }
+            [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)]
+            public class Ordinary : global::System.Collections.IEnumerable, IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized {
+                public static int Created, Serializing, Serialized, Deserializing, Deserialized;
+                public Ordinary(){Created++;}
+                public int Value {get;set;}
+                public Leaf? Leaf {get;set;}
+                public void OnSerializing()=>Serializing++;
+                public void OnSerialized()=>Serialized++;
+                public void OnDeserializing()=>Deserializing++;
+                public void OnDeserialized()=>Deserialized++;
+            }
+            public class Plain : global::System.Collections.IEnumerable, IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, IXmlOnDeserialized {
+                public static int Calls;
+                public int Value {get;set;}
+                public void OnSerializing()=>Calls++;
+                public void OnSerialized()=>Calls++;
+                public void OnDeserializing()=>Calls++;
+                public void OnDeserialized()=>Calls++;
+            }
+            public class Model { public Ordinary? Item {get;set;} public Plain? Plain {get;set;} public Ordinary[]? Array {get;set;} public List<Ordinary>? List {get;set;} public Dictionary<string,Ordinary>? Map {get;set;} }
+            [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                public static string Run(){
+                    var realEnumerable=typeof(global::System.Collections.IList).GetInterfaces().Single(t=>t.FullName=="System.Collections.IEnumerable");
+                    var symbol=Context.Default.GetTypeInfo(typeof(Ordinary));
+                    if(symbol is null || Context.Default.GetTypeInfo(typeof(Leaf)) is null)throw new Exception("transitive discovery");
+                    var ordinary=typeof(Ordinary);
+                    if(realEnumerable.IsAssignableFrom(ordinary))throw new Exception("fake runtime interface");
+                    if(Ordinary.Created+Ordinary.Serializing+Ordinary.Serialized+Ordinary.Deserializing+Ordinary.Deserialized!=0)throw new Exception("metadata invoked callbacks");
+                    string xml="<Model><Item><Value>7</Value><Leaf><Name>x</Name></Leaf></Item><Plain><Value>4</Value></Plain><Array><Item><Value>8</Value></Item></Array><List><Item><Value>9</Value></Item></List><Map><Entry key=\"k\"><Value><Value>10</Value></Value></Entry></Map></Model>";
+                    if(symbol.Type!=typeof(Ordinary)||symbol.Properties.Count!=2||symbol.CreateObject is null||symbol.OnSerializing is null||symbol.OnSerialized is null||symbol.OnDeserializing is null||symbol.OnDeserialized is null||symbol.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Disallow)throw new Exception("metadata identity/slots");
+                    var options=new XmlSerializerOptions{TypeInfoResolver=Context.Default,IgnoreNullValues=true};
+                    var value=S.Deserialize<Model>(xml,options)!;
+                    if(value.Item?.Value!=7||value.Item.Leaf?.Name!="x"||value.Array?[0].Value!=8||value.List?[0].Value!=9||value.Map?["k"].Value!=10||value.Plain?.Value!=4)throw new Exception("deserialize");
+                    if(Ordinary.Deserializing!=4||Ordinary.Deserialized!=4||Plain.Calls!=2)throw new Exception("deserialize callbacks");
+                    if(S.Serialize(value,options)!=xml||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Plain.Calls!=4)throw new Exception("serialize callbacks/rewrite");
+                    Ordinary.Serializing=Ordinary.Serialized=Ordinary.Deserializing=Ordinary.Deserialized=0; Plain.Calls=0;
+                    var reflected=new XmlSerializerOptions{TypeInfoResolver=ReflectionXmlTypeInfoResolver.Instance,IgnoreNullValues=true};
+                    if(S.Serialize(S.Deserialize<Model>(xml,reflected)!,reflected)!=xml||Plain.Calls!=4||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Ordinary.Deserializing!=4||Ordinary.Deserialized!=4)throw new Exception("reflection sibling");
+                    bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Xml.XmlException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
+                    if(!rejected)throw new Exception("unmapped disallow");
+                    return "nongeneric-identity";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(source);
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        var fake = output.GetTypeByMetadataName("System.Collections.IEnumerable")!;
+        Assert.Equal(SpecialType.None, fake.SpecialType);
+        var coreEnumerable = output.GetSpecialType(SpecialType.System_Collections_IEnumerable);
+        Assert.DoesNotContain(output.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i, coreEnumerable));
+        Assert.Contains("global::Ordinary", generated); Assert.Contains("global::Leaf", generated);
+        Assert.DoesNotContain("typeof(global::System.Collections.IEnumerable)", generated);
+        var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+        Assert.Equal(2, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
+        Assert.Equal("nongeneric-identity", EmitHintConsumer(output, "CS0436", expectedWarningCount: 2));
+
+        const string metadataModel = "using System.Collections; using System.Text.Xml.Serialization; namespace System.Collections { public interface IEnumerable {} } public class Leaf { public int Value {get;set;} } [System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)] public class Ordinary : IEnumerable, System.Text.Xml.Serialization.IXmlOnSerialized { public Leaf? Child {get;set;} public void OnSerialized(){} } public class Parent { public Ordinary? Item {get;set;} }";
+        var library = CSharpCompilation.Create("FakeEnumerableMetadata", [CSharpSyntaxTree.ParseText(metadataModel)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        using var pe = new MemoryStream(); var emitted = library.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+        var reference = MetadataReference.CreateFromImage(pe.ToArray());
+        var consumerSource = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Parent))] public partial class ConsumerContext : XmlSerializerContext {}";
+        var input = CSharpCompilation.Create("MetadataEnumerableConsumer", [CSharpSyntaxTree.ParseText(consumerSource)], References.Append(reference),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
+        var metadataFake = metadataAssembly.GetTypeByMetadataName("System.Collections.IEnumerable")!;
+        Assert.Equal(SpecialType.None, metadataFake.SpecialType);
+        Assert.Equal("System.Collections.IEnumerable", metadataFake.ToDisplayString());
+        Assert.DoesNotContain(metadataAssembly.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+        driver = driver.RunGeneratorsAndUpdateCompilation(input, out var metadataOutput, out _);
+        var metadataRun = driver.GetRunResult(); Assert.Empty(metadataRun.Diagnostics);
+        Assert.Null(Assert.Single(metadataRun.Results).Exception);
+        string metadataGenerated = Assert.Single(Assert.Single(metadataRun.Results).GeneratedSources).SourceText.ToString();
+        Assert.Contains("global::Parent", metadataGenerated); Assert.Contains("global::Ordinary", metadataGenerated); Assert.Contains("global::Leaf", metadataGenerated);
+        Assert.DoesNotContain("global::System.Collections.IEnumerable", metadataGenerated);
+        Assert.Empty(metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+        using var metadataConsumerPe = new MemoryStream(); Assert.True(metadataOutput.Emit(metadataConsumerPe).Success);
+        Assert.NotEqual(0, metadataConsumerPe.Length);
+
+        foreach (string body in new[] {
+            "public class Real : System.Collections.IEnumerable { public System.Collections.IEnumerator GetEnumerator()=>throw new System.NotImplementedException(); }",
+            "public class Base : System.Collections.IEnumerable { public System.Collections.IEnumerator GetEnumerator()=>throw new System.NotImplementedException(); } public class Real : Base {}"
+        }) {
+            var (rejected, rejectedRun) = Generate(body + " public class Model { public Real? Item {get;set;} }");
+            var diagnostic = Assert.Single(rejectedRun.Diagnostics);
+            Assert.Equal("STXG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+            Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+            Assert.Equal("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'", diagnostic.GetMessage());
+            Assert.Equal(rejected.GetTypeByMetadataName("Model")!.Locations.Single(), diagnostic.Location);
+            Assert.Null(Assert.Single(rejectedRun.Results).Exception); Assert.Empty(Assert.Single(rejectedRun.Results).GeneratedSources);
+            Assert.Empty(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            Assert.Equal("CS0534", Assert.Single(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+            using var rejectedPe = new MemoryStream(); Assert.False(rejected.Emit(rejectedPe).Success); Assert.Equal(0, rejectedPe.Length);
+        }
+        const string realCallback = "public class Real : System.Collections.IEnumerable, IXmlOnSerialized { public System.Collections.IEnumerator GetEnumerator()=>throw new System.NotImplementedException(); public void OnSerialized(){} }";
+        var (realOutput, realRun) = Generate(realCallback, "Real");
+        Assert.Empty(realRun.Diagnostics); Assert.Null(Assert.Single(realRun.Results).Exception);
+        string realGenerated = Assert.Single(Assert.Single(realRun.Results).GeneratedSources).SourceText.ToString();
+        Assert.DoesNotContain("IXmlOnSerialized", realGenerated);
+        Assert.DoesNotContain(realOutput.GetDiagnostics(), d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
+        using var realPe = new MemoryStream(); Assert.True(realOutput.Emit(realPe).Success); Assert.NotEqual(0, realPe.Length);
+        var (policyOutput, policyRun) = Generate("[XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)]" + realCallback, "Real");
+        var policyDiagnostic = Assert.Single(policyRun.Diagnostics);
+        Assert.Equal("STXG002", policyDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, policyDiagnostic.Severity);
+        Assert.Equal("System.Text.Xml", policyDiagnostic.Descriptor.Category);
+        Assert.Equal("Type 'Real' is unsupported: XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.", policyDiagnostic.GetMessage());
+        Assert.Null(Assert.Single(policyRun.Results).Exception); Assert.Empty(Assert.Single(policyRun.Results).GeneratedSources);
+        Assert.Empty(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+        Assert.Equal("CS0534", Assert.Single(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+        using var policyPe = new MemoryStream(); Assert.False(policyOutput.Emit(policyPe).Success); Assert.Equal(0, policyPe.Length);
+    }
+
+    [Fact]
+    public void Named_scalar_classification_requires_runtime_symbol_identity()
+    {
+        string[] names = ["DateTime", "DateTimeOffset", "TimeSpan", "Guid", "Uri", "DateOnly", "TimeOnly"];
+        string declarations = string.Join("\n", names.Select(n =>
+            $"namespace System {{ [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandling(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)] public class {n} : global::System.Text.Xml.Serialization.IXmlOnSerialized {{ public static int Calls; public {n}(){{Calls++;}} public int Number {{get;set;}} public Leaf? Leaf {{get;set;}} public void OnSerialized(){{}} }} }}")) +
+            "\npublic class Leaf { public string Name {get;set;} = \"\"; }";
+        const string fakeTemplate = """
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using S = System.Text.Xml.XmlSerializer;
+            DECLARATIONS
+            [XmlRoot("wire")]
+            public class Model {
+            PROPERTIES
+                public global::System.Uri[]? Array {get;set;}
+                public List<global::System.Guid>? List {get;set;}
+                public IDictionary<string,global::System.TimeSpan>? Map {get;set;}
+            }
+            [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                public static string Run(){
+                    var c=Context.Default;
+                    Type[] types=[TYPES];
+                    foreach(var type in types){
+                        var item=c.GetTypeInfo(type);
+                        if(item is null)throw new Exception("Transitive named-scalar contract is missing.");
+                        if(item.Type!=type||item.Properties.Count!=2||item.CreateObject is null||item.OnSerialized is null||item.OnSerializing is not null||item.OnDeserializing is not null||item.OnDeserialized is not null||item.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Disallow)throw new Exception("fake metadata");
+                    }
+                    if(c.Model.Properties.Count!=10||c.GetTypeInfo(typeof(Leaf))?.Properties.Count!=1||CALLS!=0)throw new Exception("dormancy/root");
+                    const string wire="WIRE";
+                    int round=0;
+                    foreach(var resolver in new IXmlTypeInfoResolver[]{c,ReflectionXmlTypeInfoResolver.Instance}){
+                        var options=new XmlSerializerOptions{TypeInfoResolver=resolver,IgnoreNullValues=true};
+                        var a=S.Deserialize<Model>(wire,options)!;
+                        if(CALLS!=10*++round||a.Array?.Length!=1||a.Array[0].Number!=8||a.List?.Count!=1||a.List[0].Number!=9||a.Map?["k"].Number!=10||S.Serialize(a,options)!=wire)throw new Exception("read-first/collections/wire");
+                        for(int i=0;i<types.Length;i++){
+                            var item=c.Model.Properties[i].Get(a)!;
+                            var info=c.GetTypeInfo(types[i])!;
+                            var reflected=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(types[i])!;
+                            var number=info.Properties.Single(p=>p.Name=="Number");
+                            var other=reflected.Properties.Single(p=>p.Name=="Number");
+                            if(item.GetType()!=types[i]||(int)number.Get(item)! !=7||((Leaf)info.Properties.Single(p=>p.Name=="Leaf").Get(item)!).Name!="x")throw new Exception("graph identity");
+                            number.Set!(item,11);if((int)other.Get(item)! !=11)throw new Exception("setter");
+                            other.Set!(item,7);if((int)number.Get(item)! !=7)throw new Exception("getter");
+                        }
+                        var reflectedModel=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                        if(S.Serialize(a,options,c.Model)!=wire||S.Serialize(a,options,reflectedModel)!=wire||S.Serialize(c.Model.CreateObject!(),options,c.Model)!="<wire />")throw new Exception("rewrite/null parity");
+                    }
+                    foreach(var type in types)if(c.GetTypeInfo(type)!.CreateObject!().GetType()!=type)throw new Exception("factory identity");
+                    if(CALLS!=27)throw new Exception("factory count");
+                    return "named-scalars";
+                }
+            }
+            """;
+        string wire = "<wire>" + string.Concat(names.Select(n => $"<{n}><Number>7</Number><Leaf><Name>x</Name></Leaf></{n}>")) +
+            "<Array><Item><Number>8</Number></Item></Array><List><Item><Number>9</Number></Item></List><Map><Entry key=\"k\"><Value><Number>10</Number></Value></Entry></Map></wire>";
+        string source = fakeTemplate.Replace("DECLARATIONS", declarations)
+            .Replace("PROPERTIES", string.Join("\n", names.Select(n => $"    public global::System.{n}? {n} {{get;set;}}")))
+            .Replace("TYPES", string.Join(",", names.Select(n => $"typeof(global::System.{n})")))
+            .Replace("CALLS", "(" + string.Join("+", names.Select(n => $"global::System.{n}.Calls")) + ")")
+            .Replace("\"WIRE\"", SymbolDisplay.FormatLiteral(wire, true));
+        var (output, run) = GenerateSources(source);
+        Assert.Empty(run.Diagnostics);
+        Assert.Null(Assert.Single(run.Results).Exception);
+        string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+        var core = output.GetTypeByMetadataName("Context")!.BaseType!.ContainingAssembly;
+        foreach (string name in names)
+        {
+            var fake = output.GetTypeByMetadataName("System." + name)!;
+            Assert.Equal(SpecialType.None, fake.SpecialType);
+            Assert.Equal(TypeKind.Class, fake.TypeKind);
+            Assert.True(SymbolEqualityComparer.Default.Equals(output.Assembly, fake.ContainingAssembly));
+            Assert.DoesNotContain(core.Modules.SelectMany(m => m.ReferencedAssemblySymbols), a =>
+                SymbolEqualityComparer.Default.Equals(fake, a.GetTypeByMetadataName("System." + name) ?? a.ResolveForwardedType("System." + name)));
+        }
+        string[] roots = CSharpSyntaxTree.ParseText(generated).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+            .Where(a => a.Name.ToString().EndsWith(".DynamicDependency", StringComparison.Ordinal))
+            .SelectMany(a => a.ArgumentList!.Arguments.Select(x => x.Expression).OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>())
+            .Select(x => x.Type.ToString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "global::System.Collections.Generic.Dictionary<string, global::System.TimeSpan>", "global::System.Collections.Generic.List<global::System.Guid>" }, roots);
+        var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+        Assert.NotEmpty(warnings);
+        Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
+        Assert.Equal("named-scalars", EmitHintConsumer(output, "CS0436", expectedWarningCount: warnings.Length));
+
+        static (Compilation Output, GeneratorDriverRunResult Run) Run(CSharpCompilation input)
+        {
+            GeneratorDriver driver = CSharpGeneratorDriver.Create(new XmlSerializerGenerator().AsSourceGenerator());
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var result, out _);
+            return (result, driver.GetRunResult());
+        }
+        static void Reject(Compilation rejected, GeneratorDriverRunResult result, string reason, bool sourceLocation)
+        {
+            var d = Assert.Single(result.Diagnostics);
+            Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+            Assert.Equal("System.Text.Xml", d.Descriptor.Category);
+            Assert.Equal("Type 'Model' is unsupported: property 'Value' maps a non-scalar type as " + reason, d.GetMessage());
+            Assert.Equal(sourceLocation, d.Location.IsInSource);
+            if (sourceLocation)
+                Assert.Equal("Model", d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan));
+            else
+            {
+                Assert.Equal(rejected.GetTypeByMetadataName("Model")!.Locations.Single(), d.Location);
+                Assert.Equal(LocationKind.MetadataFile, d.Location.Kind);
+                Assert.True(d.Location.IsInMetadata);
+                Assert.False(d.Location.IsInSource);
+                Assert.Null(d.Location.SourceTree);
+            }
+            var generator = Assert.Single(result.Results);
+            Assert.Null(generator.Exception); Assert.Empty(generator.GeneratedSources);
+            var error = Assert.Single(rejected.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error));
+            Assert.Equal("CS0534", error.Id);
+            Assert.Equal("'Context' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'", error.GetMessage());
+            using var pe = new MemoryStream();
+            Assert.False(rejected.Emit(pe).Success); Assert.Equal(0, pe.Length);
+        }
+        MetadataReference? unrelated = null;
+        foreach (string name in names)
+            foreach (string kind in new[] { "Attribute", "Text" })
+            {
+                string mapping = kind == "Attribute" ? "[XmlAttribute(\"Value\")]" : "[XmlText]";
+                string model = "#nullable enable\nusing System.Text.Xml.Serialization;\n" + declarations +
+                    $"\npublic class Model {{ {mapping} public global::System.{name}? Value {{get;set;}} }}";
+                const string context = "using System.Text.Xml.Serialization; [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
+                var (sourceRejected, sourceRun) = GenerateSources(model, context);
+                Reject(sourceRejected, sourceRun, kind, true);
+                Assert.Equal("CS0436", Assert.Single(sourceRejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+
+                // Metadata lookalikes are inspected by Roslyn only: their PE is never runtime-loaded or executed.
+                var library = CSharpCompilation.Create("NamedScalarLookalikes" + name + kind, [CSharpSyntaxTree.ParseText(model)], References,
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+                using var metadataPe = new MemoryStream();
+                var emitted = library.Emit(metadataPe);
+                Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+                Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+                var reference = MetadataReference.CreateFromImage(metadataPe.ToArray());
+                unrelated ??= reference.WithAliases(["impostor"]);
+                var input = CSharpCompilation.Create("MetadataNamedScalarProbe", [CSharpSyntaxTree.ParseText(context)], References.Append(reference),
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+                var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
+                var fake = metadataAssembly.GetTypeByMetadataName("System." + name)!;
+                Assert.Equal(SpecialType.None, fake.SpecialType); Assert.False(fake.Locations.Any(l => l.IsInSource));
+                var (metadataRejected, metadataRun) = Run(input);
+                Reject(metadataRejected, metadataRun, kind, false);
+                Assert.Empty(metadataRejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            }
+
+        const string realTemplate = """
+            #nullable enable
+            using System;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using S = System.Text.Xml.XmlSerializer;
+            [XmlRoot("wire")] public class Model { MAPPING public TYPEOPTIONAL Value {get;set;} = EXPRESSION; }
+            [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                public static string Run(){
+                    var c=Context.Default;var p=c.Model.Properties[0];
+                    var reflected=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                    var q=reflected.Properties[0];
+                    if(c.Model.Properties.Count!=1||reflected.Properties.Count!=1||(Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType)!=typeof(TYPE)||p.PropertyType!=q.PropertyType||p.Kind!=q.Kind||p.Name!=q.Name||c.GetTypeInfo(typeof(TYPE))!=null)throw new Exception("real metadata");
+                    var created=c.Model.CreateObject!();object? other=typeof(TYPE).IsValueType?Activator.CreateInstance(typeof(TYPE)):null;
+                    p.Set!(created,other);if(!Equals(p.Get(created),other))throw new Exception("real setter mutation");
+                    p.Set!(created,EXPRESSION);
+                    if(!Equals(p.Get(created),EXPRESSION))throw new Exception("real delegates");
+                    string wire="WIRE";bool optional=ISOPTIONAL;
+                    foreach(var resolver in new IXmlTypeInfoResolver[]{c,ReflectionXmlTypeInfoResolver.Instance}){
+                        var options=new XmlSerializerOptions{TypeInfoResolver=resolver};
+                        var a=S.Deserialize<Model>(wire,options)!;
+                        if(!Equals(p.Get(a),EXPRESSION)||S.Serialize(a,options)!=wire||S.Serialize(a,options,c.Model)!=wire)throw new Exception("real read-first/wire");
+                        if(optional&&p.Kind!=XmlMemberKind.Text){
+                            p.Set!(a,null);
+                            string empty=S.Serialize(a,options);
+                            if(p.Kind==XmlMemberKind.Attribute&&empty!="<wire />")throw new Exception("null attribute");
+                            if(!Equals(p.Get(S.Deserialize<Model>(empty,options)!),p.Kind==XmlMemberKind.Attribute?(object)EXPRESSION:null))throw new Exception("null/absent roundtrip");
+                            if(S.Serialize(a,new XmlSerializerOptions{TypeInfoResolver=resolver,IgnoreNullValues=true})!="<wire />")throw new Exception("null omission");
+                        }
+                    }
+                    return "real-named-scalars";
+                }
+            }
+            """;
+        (string Name, string Expression, string Lexical)[] values = [
+            ("DateTime", "new DateTime(2020,1,2,3,4,5,DateTimeKind.Utc)", "2020-01-02T03:04:05Z"),
+            ("DateTimeOffset", "new DateTimeOffset(2020,1,2,3,4,5,TimeSpan.FromMinutes(330))", "2020-01-02T03:04:05+05:30"),
+            ("TimeSpan", "TimeSpan.FromSeconds(7)", "PT7S"),
+            ("Guid", "Guid.Parse(\"00112233-4455-6677-8899-aabbccddeeff\")", "00112233-4455-6677-8899-aabbccddeeff"),
+            ("Uri", "new Uri(\"https://example.test/a?x=1&y=2\")", "https://example.test/a?x=1&amp;y=2"),
+            ("DateOnly", "new DateOnly(2020,1,2)", "2020-01-02"),
+            ("TimeOnly", "new TimeOnly(3,4,5)", "03:04:05.0000000")
+        ];
+        string? baselineUri = null, uriSource = null;
+        foreach (var value in values)
+            foreach (string kind in new[] { "Element", "Attribute", "Text" })
+                foreach (bool nullable in new[] { false, true })
+                {
+                    string mapping = kind == "Text" ? "[XmlText]" : $"[Xml{kind}(\"Value\")]";
+                    string expected = kind switch {
+                        "Element" => $"<wire><Value>{value.Lexical}</Value></wire>",
+                        "Attribute" => $"<wire Value=\"{value.Lexical}\" />",
+                        _ => $"<wire>{value.Lexical}</wire>"
+                    };
+                    string sample = realTemplate.Replace("MAPPING", mapping)
+                        .Replace("TYPEOPTIONAL", "global::System." + value.Name + (nullable ? "?" : ""))
+                        .Replace("TYPE", "global::System." + value.Name).Replace("EXPRESSION", value.Expression)
+                        .Replace("ISOPTIONAL", nullable ? "true" : "false").Replace("\"WIRE\"", SymbolDisplay.FormatLiteral(expected, true));
+                    var (actual, actualRun) = GenerateSources(sample);
+                    Assert.Empty(actualRun.Diagnostics); Assert.Null(Assert.Single(actualRun.Results).Exception);
+                    Assert.Empty(actual.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+                    string text = Assert.Single(Assert.Single(actualRun.Results).GeneratedSources).SourceText.ToString();
+                    Assert.Contains("typeof(global::System." + value.Name + (nullable && value.Name != "Uri" ? "?" : "") + ")", text);
+                    var modelType = ((IPropertySymbol)actual.GetTypeByMetadataName("Model")!.GetMembers("Value").Single()).Type;
+                    if (modelType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } wrapped)
+                        modelType = wrapped.TypeArguments[0];
+                    var actualCore = actual.GetTypeByMetadataName("Context")!.BaseType!.ContainingAssembly;
+                    var facade = Assert.Single(actualCore.Modules.SelectMany(m => m.ReferencedAssemblySymbols), a => a.Identity.Name == "System.Runtime");
+                    Assert.Null(facade.GetTypeByMetadataName("System." + value.Name));
+                    Assert.True(SymbolEqualityComparer.Default.Equals(modelType, facade.ResolveForwardedType("System." + value.Name)));
+                    Assert.Equal("real-named-scalars", EmitHintConsumer(actual));
+                    if (value.Name == "Uri" && kind == "Element" && !nullable) { baselineUri = text; uriSource = sample; }
+                }
+        Assert.NotNull(baselineUri); Assert.NotNull(uriSource); Assert.NotNull(unrelated);
+        foreach (var references in new[] { References.Prepend(unrelated), References.Append(unrelated) })
+        {
+            var input = CSharpCompilation.Create("GeneratorProbe", [CSharpSyntaxTree.ParseText(uriSource)], references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            var (actual, actualRun) = Run(input);
+            Assert.Empty(actualRun.Diagnostics); Assert.Null(Assert.Single(actualRun.Results).Exception);
+            Assert.Empty(actual.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+            Assert.Equal(baselineUri, Assert.Single(Assert.Single(actualRun.Results).GeneratedSources).SourceText.ToString());
+        }
+    }
+
+    [Fact]
+    public void Byte_array_scalar_classification_requires_builtin_element_identity()
+    {
+        const string fakeSource = """
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using FakeByte = System.Byte;
+            using S = System.Text.Xml.XmlSerializer;
+            namespace System {
+                public class Byte {
+                    public static int Calls;
+                    public Byte(){Calls++;}
+                    public int Value {get;set;}
+                    public Leaf? Leaf {get;set;}
+                }
+            }
+            public class Leaf { public string Name {get;set;} = ""; }
+            [XmlRoot("wire")]
+            public class Model {
+                public FakeByte[]? Items {get;set;}
+                public FakeByte[][]? Nested {get;set;}
+                public List<FakeByte[]>? Lists {get;set;}
+                public IDictionary<string,FakeByte[]>? Map {get;set;}
+                public byte[] Real {get;set;} = [];
+            }
+            [XmlSerializable(typeof(Model))]
+            public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                public static string Run(){
+                    var c=Context.Default;
+                    var item=c.GetTypeInfo(typeof(FakeByte));
+                    if(item is null)throw new Exception("Transitive fake-byte contract is missing.");
+                    var leaf=c.GetTypeInfo(typeof(Leaf));
+                    if(item.Type!=typeof(FakeByte)||item.Properties.Count!=2||leaf is null||leaf.Type!=typeof(Leaf)||leaf.Properties.Count!=1||
+                       c.Model.Properties.Count!=5||c.GetTypeInfo(typeof(byte))!=null||c.GetTypeInfo(typeof(byte[]))!=null||
+                       typeof(FakeByte)==typeof(byte)||!typeof(FakeByte).IsClass||FakeByte.Calls!=0)throw new Exception("contract identity/dormancy");
+                    var reflected=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(FakeByte))!;
+                    var value=item.Properties.Single(p=>p.Name=="Value");
+                    var reflectedValue=reflected.Properties.Single(p=>p.Name=="Value");
+                    var options=new XmlSerializerOptions{TypeInfoResolver=c,IgnoreNullValues=true};
+                    const string first="<wire><Items><Item><Value>7</Value><Leaf><Name>x</Name></Leaf></Item></Items><Real>AQID</Real></wire>";
+                    var a=S.Deserialize<Model>(first,options,c.Model)!;
+                    if(a.Items?.Length!=1||a.Items[0].GetType()!=typeof(FakeByte)||a.Items[0].Value!=7||a.Items[0].Leaf?.Name!="x"||
+                       !a.Real.SequenceEqual(new byte[]{1,2,3})||FakeByte.Calls!=1||S.Serialize(a,options,c.Model)!=first)throw new Exception("read-first");
+                    value.Set!(a.Items[0],11);
+                    if((int)reflectedValue.Get(a.Items[0])! !=11)throw new Exception("generated setter");
+                    reflectedValue.Set!(a.Items[0],7);
+                    if((int)value.Get(a.Items[0])! !=7)throw new Exception("generated getter");
+                    a.Nested=[a.Items];a.Lists=[a.Items];a.Map=new Dictionary<string,FakeByte[]>{{"k",a.Items}};
+                    string xml=S.Serialize(a,options,c.Model);
+                    var reflectedModel=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                    if(S.Serialize(a,options,reflectedModel)!=xml)throw new Exception("reflection parity");
+                    var b=S.Deserialize<Model>(xml,options,c.Model)!;
+                    if(b.Nested?[0][0].Value!=7||b.Lists?[0][0].Leaf?.Name!="x"||b.Map?["k"][0].Value!=7||
+                       S.Serialize(b,options,c.Model)!=xml)throw new Exception("nested/list/dictionary rewrite");
+                    b.Items=null;b.Nested=null;b.Lists=null;b.Map=null;b.Real=[0,255];
+                    if(S.Serialize(b,options,c.Model)!="<wire><Real>AP8=</Real></wire>")throw new Exception("null/builtin base64");
+                    return "fake-byte-array";
+                }
+            }
+
+            """;
+        var (output, run) = GenerateSources(fakeSource);
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results);
+        Assert.Null(result.Exception);
+        var generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        var sourceByte = output.GetTypeByMetadataName("System.Byte")!;
+        Assert.Equal(TypeKind.Class, sourceByte.TypeKind);
+        Assert.Equal(SpecialType.None, sourceByte.SpecialType);
+        Assert.True(SymbolEqualityComparer.Default.Equals(output.Assembly, sourceByte.ContainingAssembly));
+        var model = output.GetTypeByMetadataName("Model")!;
+        var fakeArray = Assert.IsAssignableFrom<IArrayTypeSymbol>(Assert.Single(model.GetMembers("Items").OfType<IPropertySymbol>()).Type);
+        var realArray = Assert.IsAssignableFrom<IArrayTypeSymbol>(Assert.Single(model.GetMembers("Real").OfType<IPropertySymbol>()).Type);
+        Assert.Equal("System.Byte[]", fakeArray.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString());
+        Assert.True(SymbolEqualityComparer.Default.Equals(sourceByte, fakeArray.ElementType));
+        Assert.Equal(SpecialType.System_Byte, realArray.ElementType.SpecialType);
+        Assert.False(SymbolEqualityComparer.Default.Equals(sourceByte, realArray.ElementType));
+        Assert.Equal(1, fakeArray.Rank); Assert.True(fakeArray.IsSZArray);
+        var context = output.GetTypeByMetadataName("Context")!;
+        Assert.Single(context.GetMembers("Byte").OfType<IPropertySymbol>());
+        Assert.Single(context.GetMembers("Leaf").OfType<IPropertySymbol>());
+        Assert.Contains("new global::System.Collections.Generic.List<global::System.Byte[]>();", generated);
+        Assert.Contains("new global::System.Collections.Generic.Dictionary<string, global::System.Byte[]>();", generated);
+        Assert.DoesNotContain("new global::System.Collections.Generic.List<global::System.Byte>();", generated);
+        var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+        Assert.NotEmpty(warnings); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
+        Assert.Contains(warnings, d => d.Location.SourceTree!.ToString() == fakeSource);
+        Assert.Contains(warnings, d => d.Location.SourceTree!.ToString() == generated);
+        Assert.Equal("fake-byte-array", EmitHintConsumer(output, "CS0436", expectedWarningCount: warnings.Length));
+
+        const string realTemplate = """
+            #nullable enable
+            using System;
+            using System.Linq;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using S = System.Text.Xml.XmlSerializer;
+            [XmlRoot("wire")]
+            public class Model { MAPPING public byte[]NULLABLE Value {get;set;} = [1,2,3]; }
+            [XmlSerializable(typeof(Model))]
+            public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                public static string Run(){
+                    var c=Context.Default;var info=c.Model;
+                    if(info.Properties.Count!=1||info.Properties[0].PropertyType!=typeof(byte[])||
+                       c.GetTypeInfo(typeof(byte))!=null)throw new Exception("builtin metadata");
+                    var options=new XmlSerializerOptions{TypeInfoResolver=c};
+                    string xml=S.Serialize(new Model(),options,info);
+                    var root=System.Xml.Linq.XElement.Parse(xml);
+                    string? text=KIND==1?root.Attribute("Value")?.Value:KIND==2?root.Value:root.Element("Value")?.Value;
+                    if(text!="AQID"||!S.Deserialize<Model>(xml,options,info)!.Value.SequenceEqual(new byte[]{1,2,3})||
+                       S.Serialize(S.Deserialize<Model>(xml,options,info)!,options,info)!=xml)throw new Exception("builtin base64");
+                    return "real-byte-array";
+                }
+            }
+
+            """;
+        foreach (var (mapping, kind) in new[] { ("[XmlElement(\"Value\")]", 0), ("[XmlAttribute(\"Value\")]", 1), ("[XmlText]", 2) })
+            foreach (string nullable in new[] { "", "?" })
+            {
+                string source = realTemplate.Replace("MAPPING", mapping).Replace("NULLABLE", nullable)
+                    .Replace("KIND", kind.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+                var (realOutput, realRun) = GenerateSources(source);
+                Assert.Empty(realRun.Diagnostics); Assert.Null(Assert.Single(realRun.Results).Exception);
+                Assert.DoesNotContain("XmlTypeInfo<byte>", Assert.Single(Assert.Single(realRun.Results).GeneratedSources).SourceText.ToString());
+                Assert.Equal("real-byte-array", EmitHintConsumer(realOutput));
+            }
+
+        foreach (var (type, mapping, reason) in new[] {
+            ("FakeByte[]", "[XmlAttribute(\"Value\")]", "property 'Value' maps a non-scalar type as Attribute"),
+            ("FakeByte[]", "[XmlText]", "property 'Value' maps a non-scalar type as Text"),
+            ("FakeByte[,]", "", ""),
+            ("byte[,]", "", "")
+        })
+        {
+            string source = "#nullable enable\nusing System;\nusing System.Text.Xml.Serialization;\nusing FakeByte = System.Byte;\n" +
+                "namespace System { public class Byte { public int Value {get;set;} } }\n" +
+                $"public class Model {{ {mapping} public {type} Value {{get;set;}} = null!; }}\n" +
+                "[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
+            var (rejected, rejectedRun) = GenerateSources(source);
+            var rejectedResult = Assert.Single(rejectedRun.Results);
+            Assert.Null(rejectedResult.Exception); Assert.Empty(rejectedResult.GeneratedSources);
+            var diagnostic = Assert.Single(rejectedRun.Diagnostics);
+            Assert.Equal("STXG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+            Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+            var propertyType = Assert.Single(rejected.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type;
+            string detail = reason.Length != 0 ? reason : $"property 'Value': unsupported array type '{propertyType}'";
+            Assert.Equal("Type 'Model' is unsupported: " + detail, diagnostic.GetMessage());
+            Assert.Equal("Model", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+            Assert.Equal(source.IndexOf("class Model", StringComparison.Ordinal) + "class ".Length, diagnostic.Location.SourceSpan.Start);
+            var errors = rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert.Equal("CS0534", Assert.Single(errors).Id);
+            var conflict = Assert.Single(rejected.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Warning);
+            Assert.Equal("CS0436", conflict.Id);
+            using var pe = new MemoryStream(); var emitted = rejected.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Equal("CS0534", Assert.Single(emitted.Diagnostics, d => d.Severity == DiagnosticSeverity.Error).Id);
+        }
+        var md = new global::System.Reflection.Metadata.Ecma335.MetadataBuilder();
+        md.AddModule(0, md.GetOrAddString("NonSzMetadata.dll"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
+        md.AddAssembly(md.GetOrAddString("NonSzMetadata"), new Version(1, 0, 0, 0), default, default, 0, global::System.Reflection.AssemblyHashAlgorithm.None);
+        var coreName = typeof(object).Assembly.GetName();
+        var core = md.AddAssemblyReference(md.GetOrAddString(coreName.Name!), coreName.Version!, default,
+            md.GetOrAddBlob(coreName.GetPublicKeyToken()!), 0, default);
+        var objectType = md.AddTypeReference(core, md.GetOrAddString("System"), md.GetOrAddString("Object"));
+        md.AddTypeDefinition(0, default, md.GetOrAddString("<Module>"), default,
+            global::System.Reflection.Metadata.Ecma335.MetadataTokens.FieldDefinitionHandle(1),
+            global::System.Reflection.Metadata.Ecma335.MetadataTokens.MethodDefinitionHandle(1));
+        var modelType = md.AddTypeDefinition(global::System.Reflection.TypeAttributes.Public, default, md.GetOrAddString("NonSzModel"), objectType,
+            global::System.Reflection.Metadata.Ecma335.MetadataTokens.FieldDefinitionHandle(1),
+            global::System.Reflection.Metadata.Ecma335.MetadataTokens.MethodDefinitionHandle(1));
+        var ctorSig = new global::System.Reflection.Metadata.BlobBuilder();
+        new global::System.Reflection.Metadata.Ecma335.BlobEncoder(ctorSig).MethodSignature(isInstanceMethod: true)
+            .Parameters(0, r => r.Void(), _ => { });
+        md.AddMethodDefinition(global::System.Reflection.MethodAttributes.Public | global::System.Reflection.MethodAttributes.SpecialName |
+            global::System.Reflection.MethodAttributes.RTSpecialName, global::System.Reflection.MethodImplAttributes.Runtime,
+            md.GetOrAddString(".ctor"), md.GetOrAddBlob(ctorSig), -1, global::System.Reflection.Metadata.Ecma335.MetadataTokens.ParameterHandle(1));
+        static void NonSzReturn(global::System.Reflection.Metadata.Ecma335.ReturnTypeEncoder r) =>
+            r.Type().Array(t => t.Byte(), shape => shape.Shape(1, [], [0]));
+        var getterSig = new global::System.Reflection.Metadata.BlobBuilder();
+        new global::System.Reflection.Metadata.Ecma335.BlobEncoder(getterSig).MethodSignature(isInstanceMethod: true)
+            .Parameters(0, NonSzReturn, _ => { });
+        var getter = md.AddMethodDefinition(global::System.Reflection.MethodAttributes.Public | global::System.Reflection.MethodAttributes.SpecialName |
+            global::System.Reflection.MethodAttributes.HideBySig, global::System.Reflection.MethodImplAttributes.Runtime,
+            md.GetOrAddString("get_Value"), md.GetOrAddBlob(getterSig), -1, global::System.Reflection.Metadata.Ecma335.MetadataTokens.ParameterHandle(1));
+        var propertySig = new global::System.Reflection.Metadata.BlobBuilder();
+        new global::System.Reflection.Metadata.Ecma335.BlobEncoder(propertySig).PropertySignature(isInstanceProperty: true)
+            .Parameters(0, NonSzReturn, _ => { });
+        var property = md.AddProperty(global::System.Reflection.PropertyAttributes.None, md.GetOrAddString("Value"), md.GetOrAddBlob(propertySig));
+        md.AddPropertyMap(modelType, property); md.AddMethodSemantics(property, global::System.Reflection.MethodSemanticsAttributes.Getter, getter);
+        var metadata = new global::System.Reflection.Metadata.BlobBuilder();
+        new global::System.Reflection.PortableExecutable.ManagedPEBuilder(
+            new global::System.Reflection.PortableExecutable.PEHeaderBuilder(imageCharacteristics:
+                global::System.Reflection.PortableExecutable.Characteristics.ExecutableImage | global::System.Reflection.PortableExecutable.Characteristics.Dll),
+            new global::System.Reflection.Metadata.Ecma335.MetadataRootBuilder(md), new global::System.Reflection.Metadata.BlobBuilder()).Serialize(metadata);
+        var parse = new CSharpParseOptions(LanguageVersion.Latest);
+        var nonSz = CSharpCompilation.Create("NonSzProbe",
+            [CSharpSyntaxTree.ParseText("using System.Text.Xml.Serialization; [XmlSerializable(typeof(NonSzModel))] public partial class Context : XmlSerializerContext {}", parse)],
+            References.Append(MetadataReference.CreateFromImage(metadata.ToArray())), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var array = Assert.IsAssignableFrom<IArrayTypeSymbol>(Assert.Single(nonSz.GetTypeByMetadataName("NonSzModel")!.GetMembers("Value").OfType<IPropertySymbol>()).Type);
+        Assert.Equal(1, array.Rank); Assert.False(array.IsSZArray); Assert.Equal(SpecialType.System_Byte, array.ElementType.SpecialType);
+        GeneratorDriver nonSzDriver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parse);
+        nonSzDriver = nonSzDriver.RunGeneratorsAndUpdateCompilation(nonSz, out var nonSzOutput, out _);
+        var nonSzRun = nonSzDriver.GetRunResult(); var nonSzResult = Assert.Single(nonSzRun.Results);
+        Assert.Null(nonSzResult.Exception); Assert.Empty(nonSzResult.GeneratedSources);
+        var nonSzDiagnostic = Assert.Single(nonSzRun.Diagnostics);
+        Assert.Equal("STXG002", nonSzDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, nonSzDiagnostic.Severity);
+        Assert.Equal($"Type 'NonSzModel' is unsupported: property 'Value': unsupported array type '{array}'", nonSzDiagnostic.GetMessage());
+        Assert.False(nonSzDiagnostic.Location.IsInSource);
+        Assert.Empty(nonSzOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+        Assert.Equal("CS0534", Assert.Single(nonSzOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error).Id);
+        using var nonSzPe = new MemoryStream(); Assert.False(nonSzOutput.Emit(nonSzPe).Success); Assert.Equal(0, nonSzPe.Length);
+    }
+
+    [Fact]
+    public void Inherited_property_access_uses_selected_declaring_type()
+    {
+        const string source = """
+            #nullable enable
+            using System;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            using S = System.Text.Xml.XmlSerializer;
+            [XmlRoot("wire")]
+            public class Base { [XmlElement("value"), XmlPropertyOrder(-2)] public int Value {get;set;} = 11; }
+            public class Same : Base { public new int Value = 901; }
+            public class Different : Base { public new string Value = "shadow"; }
+            public class StaticHide : Base { public new static int Value = 903; }
+            public class MethodHide : Base { public int Calls; public new int Value(){Calls++;return 904;} }
+            public class EventHide : Base {
+                public int Adds, Removes;
+                public new event Action? Value { add {Adds++;} remove {Removes++;} }
+            }
+            public class NestedHide : Base { public new class Value {} }
+            public class Plain : Base {}
+            [XmlRoot("wire")]
+            public class GenericBase<T> { [XmlElement("value"), XmlPropertyOrder(-2)] public T Value {get;set;} = default!; }
+            public class GenericDerived : GenericBase<int> { public new int Value = 905; }
+            public class RealProperty : Base {
+                [XmlElement("value"), XmlPropertyOrder(-2)] public new int Value {get;set;} = 906;
+            }
+            public class IgnoredProperty : Base {
+                [XmlIgnore] public new int Value {get=>throw new Exception("ignored getter");set=>throw new Exception("ignored setter");}
+            }
+            [XmlRoot("wire")]
+            public class GetterBase { [XmlElement("value"), XmlPropertyOrder(-2)] public int Value => 51; }
+            public class GetterOnly : GetterBase { public new int Value = 907; }
+            [XmlRoot("wire")]
+            public class VirtualBase { [XmlElement("value"), XmlPropertyOrder(-2)] public virtual int Value {get;set;} }
+            public class VirtualCarrier : VirtualBase {}
+            public class RuntimeOverride : VirtualCarrier {
+                public int Gets, Sets;
+                public override int Value {get{Gets++;return base.Value;}set{Sets++;base.Value=value;}}
+            }
+            [XmlSerializable(typeof(Same)), XmlSerializable(typeof(Different)), XmlSerializable(typeof(StaticHide))]
+            [XmlSerializable(typeof(MethodHide)), XmlSerializable(typeof(EventHide)), XmlSerializable(typeof(NestedHide))]
+            [XmlSerializable(typeof(Plain)), XmlSerializable(typeof(GenericDerived)), XmlSerializable(typeof(RealProperty))]
+            [XmlSerializable(typeof(IgnoredProperty)), XmlSerializable(typeof(GetterOnly)), XmlSerializable(typeof(VirtualCarrier))]
+            public partial class Context : XmlSerializerContext {}
+            public static class Consumer {
+                static string Wire(int n)=>"<wire><value>"+n+"</value></wire>";
+                static void Check<T>(XmlTypeInfo<T> g, Action<T,int> set, Func<T,int> get, Func<T,string> shadow) where T:class {
+                    var r=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(T))!;
+                    if(g.Type!=typeof(T)||g.CreateObject!().GetType()!=typeof(T)||g.Properties.Count!=1||r.Properties.Count!=1||
+                       g.RootName.Name!="wire"||!g.RootName.Equals(r.RootName))throw new Exception("model/factory/property count");
+                    var p=g.Properties[0];var q=r.Properties[0];
+                    if(p.Name!="value"||p.PropertyType!=typeof(int)||p.Order!=-2||p.Kind!=XmlMemberKind.Element||p.NamespaceUri!=""||
+                       p.IsRequired||p.Set==null||q.Name!=p.Name||q.PropertyType!=p.PropertyType||q.Order!=p.Order||
+                       q.Kind!=p.Kind||q.NamespaceUri!=p.NamespaceUri||q.IsRequired!=p.IsRequired||q.Set==null)throw new Exception("metadata");
+                    var v=(T)g.CreateObject!();string originalShadow=shadow(v);set(v,17);
+                    if((int)p.Get(v)! !=17||(int)q.Get(v)! !=17)throw new Exception("selected getter");
+                    p.Set!(v,23);if(get(v)!=23||shadow(v)!=originalShadow)throw new Exception("selected setter/shadow");
+                    q.Set!(v,29);if(get(v)!=29||(int)p.Get(v)! !=29||shadow(v)!=originalShadow)throw new Exception("reflected setter/shadow");
+                    var options=new XmlSerializerOptions{TypeInfoResolver=Context.Default,WriteIndented=false};
+                    if(S.Serialize(v,options,g)!=Wire(29)||S.Serialize(v,options,r)!=Wire(29))throw new Exception("wire equivalence");
+                    var a=S.Deserialize<T>(Wire(31),options,g)!;var b=(T)S.Deserialize(Wire(31),options,r)!;
+                    if(a.GetType()!=typeof(T)||b.GetType()!=typeof(T)||get(a)!=31||get(b)!=31||
+                       shadow(a)!=originalShadow||shadow(b)!=originalShadow||S.Serialize(a,options,g)!=Wire(31))throw new Exception("read/rewrite/storage");
+                }
+                public static string Run(){
+                    var c=Context.Default;
+                    Check(c.Same,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>v.Value.ToString());
+                    Check(c.Different,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>v.Value);
+                    Check(c.StaticHide,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>StaticHide.Value.ToString());
+                    Check(c.MethodHide,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>v.Calls.ToString());
+                    Check(c.EventHide,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>v.Adds+":"+v.Removes);
+                    Check(c.NestedHide,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>typeof(NestedHide.Value).Name);
+                    Check(c.Plain,(v,n)=>((Base)v).Value=n,v=>((Base)v).Value,v=>"plain");
+                    Check(c.GenericDerived,(v,n)=>((GenericBase<int>)v).Value=n,v=>((GenericBase<int>)v).Value,v=>v.Value.ToString());
+                    Check(c.RealProperty,(v,n)=>v.Value=n,v=>v.Value,v=>((Base)v).Value.ToString());
+                    var ignored=c.IgnoredProperty;var reflectedIgnore=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(IgnoredProperty))!;
+                    if(ignored.Properties.Count!=0||reflectedIgnore.Properties.Count!=0)throw new Exception("ignored hiding selection");
+                    var options=new XmlSerializerOptions{TypeInfoResolver=c};
+                    if(System.Xml.Linq.XElement.Parse(S.Serialize(new IgnoredProperty(),options,ignored)).HasElements||
+                       ((Base)S.Deserialize<IgnoredProperty>("<wire/>",options,ignored)!).Value!=11)throw new Exception("ignored delegates reached");
+                    var getter=c.GetterOnly.Properties[0];var reflectedGetter=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(GetterOnly))!.Properties[0];
+                    var readOnly=new GetterOnly();
+                    if(getter.Set!=null||reflectedGetter.Set!=null||(int)getter.Get(readOnly)! !=51||(int)reflectedGetter.Get(readOnly)! !=51||
+                       readOnly.Value!=907||S.Serialize(readOnly,options,c.GetterOnly)!=Wire(51))throw new Exception("getter-only hiding");
+                    var instance=new RuntimeOverride();var virtualProperty=c.VirtualCarrier.Properties[0];
+                    virtualProperty.Set!(instance,41);
+                    if((int)virtualProperty.Get(instance)! !=41||instance.Gets!=1||instance.Sets!=1)throw new Exception("ordinary virtual dispatch");
+                    var reflectedVirtual=ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(VirtualCarrier))!.Properties[0];
+                    reflectedVirtual.Set!(instance,43);
+                    if((int)reflectedVirtual.Get(instance)! !=43||instance.Gets!=2||instance.Sets!=2)throw new Exception("reflected virtual dispatch");
+                    bool rejected=false;
+                    try{S.Serialize<VirtualCarrier>(instance,options,c.VirtualCarrier);}
+                    catch(NotSupportedException ex){rejected=ex.Message=="Polymorphism requires an explicit converter (not implicit type truncation).";}
+                    if(!rejected||S.Serialize(new VirtualCarrier{Value=43},options,c.VirtualCarrier)!=Wire(43))throw new Exception("polymorphism boundary");
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(source);
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results);
+        Assert.Null(result.Exception);
+        Assert.Empty(result.Diagnostics);
+        var generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        Assert.Contains("((global::Base)o).Value", generated);
+        Assert.Contains("((global::GenericBase<int>)o).Value", generated);
+        Assert.Contains("((global::RealProperty)o).Value", generated);
+        Assert.Contains("((global::GetterBase)o).Value", generated);
+        Assert.Contains("((global::VirtualBase)o).Value", generated);
+        Assert.Contains("XmlTypeInfo<global::Different>", generated);
+        Assert.Contains("new global::Different()", generated);
+        Assert.DoesNotContain("((global::Different)o).Value", generated);
+        Assert.DoesNotContain("((global::IgnoredProperty)o).Value", generated);
+        Assert.Equal("ok", EmitHintConsumer(output));
     }
 
     [Fact]
@@ -62,6 +1059,511 @@ public sealed class GeneratorTests
         Assert.Contains("global::System.Lazy", source);
         Assert.DoesNotContain("ReflectionXmlTypeInfoResolver", source);
         Assert.DoesNotContain("Secret", source);
+    }
+
+    [Theory]
+    [InlineData(LanguageVersion.CSharp9, "global")]
+    [InlineData(LanguageVersion.CSharp9, "block")]
+    [InlineData(LanguageVersion.CSharp10, "global")]
+    [InlineData(LanguageVersion.CSharp10, "block")]
+    [InlineData(LanguageVersion.CSharp10, "file")]
+    [InlineData(LanguageVersion.CSharp14, "global")]
+    [InlineData(LanguageVersion.CSharp14, "block")]
+    [InlineData(LanguageVersion.CSharp14, "file")]
+    public void Generated_namespaces_compile_for_explicit_consumer_language(LanguageVersion language, string scope)
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Linq;
+            using System.Reflection;
+            using System.Runtime.CompilerServices;
+            using System.Text.Xml;
+            using System.Text.Xml.Serialization;
+            using System.Text.Xml.Serialization.Metadata;
+            __OPEN__
+            [XmlRoot("wire")]
+            public class Model
+            {
+                public int Value { get; set; }
+                public IList<Leaf> Items { get; set; } = new List<Leaf>();
+                public IDictionary<string, Leaf> Map { get; set; } = new Dictionary<string, Leaf>();
+                public Leaf[] Array { get; set; } = System.Array.Empty<Leaf>();
+            }
+            public class Leaf { public int Value { get; set; } }
+            [XmlSourceGenerationOptions(WriteIndented = true)]
+            [XmlSerializable(typeof(Model), TypeInfoPropertyName = "Entry")]
+            public partial class Context : XmlSerializerContext { }
+            __CLOSE__
+            public static class Consumer
+            {
+                public static string Run()
+                {
+                    var context = new __PREFIX__Context();
+                    var info = context.Entry;
+                    if (info.Type != typeof(__PREFIX__Model) || !ReferenceEquals(info, context.GetTypeInfo(typeof(__PREFIX__Model))) ||
+                        context.Leaf.Type != typeof(__PREFIX__Leaf) || !context.Options.WriteIndented ||
+                        !__PREFIX__Context.Default.Options.WriteIndented)
+                        throw new Exception("metadata/defaults");
+                    var model = new __PREFIX__Model { Value = 7,
+                        Items = new List<__PREFIX__Leaf> { new __PREFIX__Leaf { Value = 8 } },
+                        Map = new Dictionary<string, __PREFIX__Leaf> { ["key"] = new __PREFIX__Leaf { Value = 9 } },
+                        Array = new __PREFIX__Leaf[] { new __PREFIX__Leaf { Value = 10 } } };
+                    const string expected = "<wire><Value>7</Value><Items><Item><Value>8</Value></Item></Items><Map><Entry key=\"key\"><Value><Value>9</Value></Value></Entry></Map><Array><Item><Value>10</Value></Item></Array></wire>";
+                    var options = new XmlSerializerOptions { TypeInfoResolver = context, WriteIndented = false };
+                    var wire = XmlSerializer.Serialize(model, options, info);
+                    var read = XmlSerializer.Deserialize(wire, options, info)!;
+                    if (wire != expected || read.Value != 7 || read.Items.Single().Value != 8 || read.Map["key"].Value != 9 ||
+                        read.Array.Single().Value != 10 || !options.IsReadOnly || !context.Options.WriteIndented ||
+                        XmlSerializer.Serialize(read, options, info) != expected || !XmlSerializer.Serialize(model, context).Contains("\n"))
+                        throw new Exception("wire/read/options");
+                    var field = typeof(__PREFIX__Context).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
+                        .Single(f => f.FieldType == typeof(Lazy<XmlTypeInfo<__PREFIX__Model>>));
+                    var dependencies = field.GetCustomAttributesData().Where(a => a.AttributeType == typeof(DynamicDependencyAttribute)).ToArray();
+                    var constructors = dependencies.Where(a => a.ConstructorArguments.Count == 2).ToArray();
+                    var roots = dependencies.Where(a => a.ConstructorArguments.Count == 1).ToArray();
+                    if (dependencies.Length != 3 || constructors.Length != 2 || roots.Length != 1 ||
+                        constructors.Any(a => (int)a.ConstructorArguments[0].Value! != (int)DynamicallyAccessedMemberTypes.PublicParameterlessConstructor) ||
+                        !constructors.Select(a => (Type)a.ConstructorArguments[1].Value!).ToHashSet().SetEquals(
+                            new[] { typeof(List<__PREFIX__Leaf>), typeof(Dictionary<string, __PREFIX__Leaf>) }) ||
+                        (string?)roots[0].ConstructorArguments[0].Value != field.Name + "Collections")
+                        throw new Exception("exact constructor roots");
+                    return wire;
+                }
+            }
+            public static class Program
+            {
+                public static void Main()
+                {
+                    if (Environment.Version != new Version(10, 0, 8) || !RuntimeFeature.IsDynamicCodeSupported) throw new Exception("runtime");
+                    Console.WriteLine(Consumer.Run());
+                    Console.WriteLine("PASS namespace");
+                }
+            }
+            """;
+        bool global = scope == "global";
+        string source = code.Replace("__OPEN__", global ? "" : scope == "file" ? "namespace Compatibility.@event;" : "namespace Compatibility.@event {")
+            .Replace("__CLOSE__", scope == "block" ? "}" : "")
+            .Replace("__PREFIX__", global ? "global::" : "global::Compatibility.@event.");
+        var (output, run) = GenerateSources(language, source);
+        Assert.Empty(run.Diagnostics); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        var generated = Assert.Single(result.GeneratedSources);
+        var syntax = generated.SyntaxTree.GetRoot();
+        Assert.DoesNotContain(syntax.DescendantNodes(), n => n is Microsoft.CodeAnalysis.CSharp.Syntax.FileScopedNamespaceDeclarationSyntax);
+        var namespaces = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.NamespaceDeclarationSyntax>().ToArray();
+        Assert.Equal(global ? 0 : 1, namespaces.Length);
+        if (!global) Assert.Equal("Compatibility.@event", Assert.Single(namespaces).Name.ToString());
+        var symbol = output.GetTypeByMetadataName(global ? "Context" : "Compatibility.event.Context")!;
+        Assert.Equal(global, symbol.ContainingNamespace.IsGlobalNamespace);
+        string hint = string.Concat(symbol.ToDisplayString().Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture))) + ".XmlSerializer.g.cs";
+        Assert.Equal(hint, generated.HintName);
+        Assert.Equal(language, ((CSharpParseOptions)generated.SyntaxTree.Options).LanguageVersion);
+        const string wire = "<wire><Value>7</Value><Items><Item><Value>8</Value></Item></Items><Map><Entry key=\"key\"><Value><Value>9</Value></Value></Entry></Map><Array><Item><Value>10</Value></Item></Array></wire>";
+        Assert.Equal(wire, EmitHintConsumer(output, consumerType: scope == "file" ? "Compatibility.event.Consumer" : "Consumer"));
+    }
+
+    [Fact]
+    public void Unsupported_generic_model_discovery_does_not_expand_type_arguments()
+    {
+        const string growing = """
+            public class Growing<T> {
+                public Growing<List<T>> Next { get; set; } = null!;
+                public Unreachable Hidden { get; set; } = null!;
+            }
+            public class Unreachable { private Unreachable() {} }
+            """;
+        const string reason = "only public, nonnested, nongeneric concrete classes are supported";
+        static void Reject(string model, string registration, string? shape = null, string identifier = "Growing")
+        {
+            var (output, run) = Generate(model, registration);
+            var result = Assert.Single(run.Results);
+            Assert.Null(result.Exception); Assert.Empty(result.GeneratedSources);
+            ITypeSymbol rejected = shape is null
+                ? (INamedTypeSymbol)output.GetTypeByMetadataName("Context")!.GetAttributes().Single().ConstructorArguments[0].Value!
+                : output.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>().Single().Type;
+            while (true)
+            {
+                if (rejected is IArrayTypeSymbol array) { rejected = array.ElementType; continue; }
+                if (rejected is INamedTypeSymbol named && named.Name != "Growing" && named.Name != "Nested")
+                { rejected = named.TypeArguments.Last(); continue; }
+                break;
+            }
+            Assert.True(((INamedTypeSymbol)rejected).IsGenericType);
+            string message = "Type '" + rejected.ToDisplayString() + "' is unsupported: " + reason;
+            string[] expected = shape is null ? [message] : [message, "Type 'Model' is unsupported: property 'Value': "];
+            Assert.Equal(expected.OrderBy(m => m, StringComparer.Ordinal),
+                run.Diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).OrderBy(m => m, StringComparer.Ordinal));
+            Assert.All(run.Diagnostics, d =>
+            {
+                Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+                Assert.Equal("System.Text.Xml", d.Descriptor.Category); Assert.True(d.Location.IsInSource);
+                string text = d.Location.SourceTree!.GetText().ToString();
+                string name = shape is not null && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).StartsWith("Type 'Model'", StringComparison.Ordinal) ? "Model" : identifier;
+                Assert.Equal(name, text.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length));
+                Assert.Equal(text.IndexOf("public class " + name, StringComparison.Ordinal) + "public class ".Length, d.Location.SourceSpan.Start);
+            });
+            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Warning);
+            Assert.Equal(new[] { "CS0534" }, output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Equal(new[] { "CS0534" }, emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+        }
+        Reject(growing, "Growing<int>");
+        Reject(growing, "Growing<>");
+        foreach (string shape in new[] { "Growing<int>", "Growing<int>?", "Growing<int>[]", "List<Growing<int>>",
+            "IDictionary<string, Growing<int>>", "IEnumerable<Growing<int>>", "List<Growing<int>[]>" })
+            Reject(growing + "public class Model { public " + shape + " Value { get; set; } = null!; }", "Model", shape);
+        Reject("public class Outer<T> { public class Nested { public Outer<List<T>>.Nested Next { get; set; } = null!; } }", "Outer<int>.Nested", identifier: "Nested");
+        const string finite = "public class Growing<T> { public Growing<T>? Next { get; set; } }";
+        Reject(finite, "Growing<int>");
+        Reject(finite + "public class Model { public Growing<int> Value { get; set; } = null!; }", "Model", "Growing<int>");
+
+        const string positive = """
+            public class GenericBase<T> { public T Value { get; set; } = default!; }
+            public class Derived : GenericBase<int> {}
+            public class Node { public int Value { get; set; } public Node? Next { get; set; } }
+            [XmlRoot("wire")]
+            public class Model {
+                public Derived First { get; set; } = new();
+                public Derived Second { get; set; } = new();
+                public List<Derived> Items { get; set; } = new();
+                public Node? Head { get; set; }
+            }
+            """;
+        const string consumer = """
+            public static class Consumer {
+                public static string Run() {
+                    var c = Context.Default; var info = c.Model;
+                    if(c.Derived.Type != typeof(Derived) || c.Node.Type != typeof(Node) ||
+                       c.GetTypeInfo(typeof(GenericBase<int>)) != null || c.GetTypeInfo(typeof(List<Derived>)) != null ||
+                       info.Properties.Count != 4 || c.Node.Properties.Count != 2 || c.Derived.Properties.Count != 1)
+                        throw new Exception("ordinary graph discovery");
+                    var node = new Node { Value = 5 }; node.Next = node;
+                    var next = global::System.Linq.Enumerable.Single(c.Node.Properties, p => p.Name == "Next");
+                    if(!ReferenceEquals(next.Get(node), node)) throw new Exception("recursive metadata");
+                    next.Set!(node, null);
+                    var model = new Model { First = new Derived { Value = 1 }, Second = new Derived { Value = 2 },
+                        Items = new List<Derived> { new() { Value = 3 } }, Head = node };
+                    var options = new global::System.Text.Xml.XmlSerializerOptions { TypeInfoResolver = c };
+                    const string wire = "<wire><First><Value>1</Value></First><Second><Value>2</Value></Second><Items><Item><Value>3</Value></Item></Items><Head><Value>5</Value><Next xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></Head></wire>";
+                    var reflected = global::System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Model))!;
+                    if(global::System.Text.Xml.XmlSerializer.Serialize(model, options, info) != wire ||
+                       global::System.Text.Xml.XmlSerializer.Serialize(model, options, reflected) != wire)
+                        throw new Exception("ordinary graph wire");
+                    var copy = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(wire, options, info)!;
+                    if(copy.First.Value != 1 || copy.Second.Value != 2 || copy.Items.Count != 1 || copy.Items[0].Value != 3 ||
+                       copy.Head!.Value != 5 || copy.Head.Next != null || global::System.Text.Xml.XmlSerializer.Serialize(copy, options, info) != wire)
+                        throw new Exception("ordinary graph read/rewrite");
+                    return "ok";
+                }
+            }
+            """;
+        var (accepted, generated) = Generate(positive);
+        Assert.Empty(generated.Diagnostics); Assert.Null(Assert.Single(generated.Results).Exception);
+        var source = Assert.Single(Assert.Single(generated.Results).GeneratedSources).SourceText.ToString();
+        Assert.Contains("new global::System.Collections.Generic.List<global::Derived>();", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("new global::System.Collections.Generic.List<global::Node>();", source, StringComparison.Ordinal);
+        var (output, run) = GenerateSources(accepted.SyntaxTrees.First().GetText().ToString() + consumer);
+        Assert.Empty(run.Diagnostics); Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Fact]
+    public void Collection_dependencies_do_not_bind_context_nameof_members()
+    {
+        const string models = """
+            public enum Number { Seven = 7, Eight = 8, Nine = 9 }
+            [XmlRoot("wire")] public class Model {
+                public IList<Number> Items { get; set; } = null!;
+                public IDictionary<string, Number> Map { get; set; } = null!;
+            }
+            """;
+        const string consumer = """
+            public static class Consumer {
+                public static string Run() {
+                    var c = __CONTEXT__.Default; var info = c.__INFO__;
+                    __CHECK__
+                    if(info.Type != typeof(Model) || info.CreateObject!().GetType() != typeof(Model) || info.Properties.Count != 2 ||
+                        !ReferenceEquals(info, c.GetTypeInfo(typeof(Model)))) throw new Exception("metadata/factory");
+                    var field = typeof(__CONTEXT__).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                        .Single(f => f.FieldType == typeof(Lazy<global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<Model>>));
+                    var dependencies = field.GetCustomAttributesData().Where(a => a.AttributeType == typeof(System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute)).ToArray();
+                    var helper = dependencies.Single(a => a.ConstructorArguments.Count == 1);
+                    var constructors = dependencies.Where(a => a.ConstructorArguments.Count == 2).ToArray();
+                    if(dependencies.Length != 3 || (string?)helper.ConstructorArguments[0].Value != field.Name + "Collections" ||
+                        constructors.Length != 2 || constructors.Any(a => (int)a.ConstructorArguments[0].Value! !=
+                            (int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor) ||
+                        !constructors.Select(a => (Type)a.ConstructorArguments[1].Value!).ToHashSet().SetEquals(
+                            new[] { typeof(List<Number>), typeof(Dictionary<string, Number>) })) throw new Exception("dependency identity");
+                    var options = new global::System.Text.Xml.XmlSerializerOptions { TypeInfoResolver = c };
+                    const string wire = "<wire><Items><Item>Seven</Item><Item>Eight</Item></Items><Map><Entry key=\"key\"><Value>Nine</Value></Entry></Map></wire>";
+                    const string empty = "<wire><Items /><Map /></wire>";
+                    var model = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(wire, options, info)!;
+                    if(model.Items.GetType() != typeof(List<Number>) || model.Map.GetType() != typeof(Dictionary<string, Number>) ||
+                        !model.Items.SequenceEqual(new[] { Number.Seven, Number.Eight }) || model.Map.Count != 1 || model.Map["key"] != Number.Nine ||
+                        global::System.Text.Xml.XmlSerializer.Serialize(model, options, info) != wire) throw new Exception("populated graph");
+                    var cleared = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(empty, options, info)!;
+                    if(cleared.Items.Count != 0 || cleared.Map.Count != 0 ||
+                        global::System.Text.Xml.XmlSerializer.Serialize(cleared, options, info) != empty) throw new Exception("empty graph");
+                    __CHECK__
+                    return "ok";
+                }
+            }
+            """;
+        var cases = new[] {
+            (Context: "Context", Info: "Model", Members: "", Check: ""),
+            (Context: "Context", Info: "Model", Members: "public static string nameof(Action value) => throw new Exception(\"unexpected method\");", Check: ""),
+            (Context: "Context", Info: "Model", Members: "public static int nameof = 901;", Check: "if(Context.nameof != 901) throw new Exception(\"static field\");"),
+            (Context: "Context", Info: "Model", Members: "public int nameof = 901;", Check: "if(c.nameof != 901) throw new Exception(\"instance field\");"),
+            (Context: "Context", Info: "Model", Members: "public static int nameof { get => throw new Exception(\"unexpected getter\"); }", Check: ""),
+            (Context: "Context", Info: "Model", Members: "public class nameof {}", Check: "if(typeof(Context.nameof).DeclaringType != typeof(Context)) throw new Exception(\"nested type\");"),
+            (Context: "Context", Info: "nameof", Members: "", Check: ""),
+            (Context: "nameof", Info: "Model", Members: "", Check: "")
+        };
+        foreach (var item in cases)
+        {
+            // CS8981 only concerns lowercase user type names, not generated dependency binding.
+            string source = "#nullable enable\n#pragma warning disable CS8981\nusing System; using System.Linq; using System.Collections.Generic; using System.Text.Xml.Serialization; " + models +
+                "[XmlSerializable(typeof(Model), TypeInfoPropertyName=\"" + item.Info + "\")] public partial class " + item.Context + " : XmlSerializerContext { " + item.Members + " }" +
+                consumer.Replace("__CONTEXT__", item.Context).Replace("__INFO__", item.Info).Replace("__CHECK__", item.Check);
+            var (output, run) = GenerateSources(source);
+            Assert.Empty(run.Diagnostics); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            Assert.Empty(result.Diagnostics);
+            var tree = Assert.Single(result.GeneratedSources).SyntaxTree;
+            var syntax = tree.GetRoot(); var semantic = output.GetSemanticModel(tree);
+            var field = Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax>(),
+                f => f.Declaration.Variables.Single().Identifier.ValueText == "__xmlInfo0");
+            var root = Assert.Single(field.AttributeLists.SelectMany(a => a.Attributes), a => a.ArgumentList!.Arguments.Count == 1);
+            var literal = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax>(root.ArgumentList!.Arguments.Single().Expression);
+            Assert.True(literal.IsKind(SyntaxKind.StringLiteralExpression));
+            Assert.Equal("__xmlInfo0Collections", literal.Token.ValueText);
+            Assert.Equal("__xmlInfo0Collections", semantic.GetConstantValue(literal).Value);
+            Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>(), m => m.Identifier.ValueText == "__xmlInfo0Collections");
+            Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>(), n => n.Identifier.ValueText == "__xmlInfo0Collections");
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Fact]
+    public void Collection_constructor_helpers_do_not_bind_context_underscore_members()
+    {
+        const string models = """
+            public enum Number { Seven = 7, Eight = 8, Nine = 9 }
+            [XmlRoot("wire")] public class Model {
+                public IList<Number> Items { get; set; } = null!;
+                public IDictionary<string, Number> Map { get; set; } = null!;
+            }
+            """;
+        const string consumer = """
+            public static class Consumer {
+                public static string Run() {
+                    var c = __CONTEXT__.Default; var info = c.__INFO__;
+                    __CHECK__
+                    if(info.Type != typeof(Model) || info.CreateObject!().GetType() != typeof(Model) || info.Properties.Count != 2) throw new Exception("model/factory");
+                    var options = new global::System.Text.Xml.XmlSerializerOptions { TypeInfoResolver = c };
+                    const string wire = "<wire><Items><Item>Seven</Item><Item>Eight</Item></Items><Map><Entry key=\"key\"><Value>Nine</Value></Entry></Map></wire>";
+                    const string empty = "<wire><Items /><Map /></wire>";
+                    var model = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(wire, options, info)!;
+                    if(model.Items.GetType() != typeof(List<Number>) || model.Map.GetType() != typeof(Dictionary<string, Number>) ||
+                        !model.Items.SequenceEqual(new[] { Number.Seven, Number.Eight }) || model.Map.Count != 1 || model.Map["key"] != Number.Nine ||
+                        global::System.Text.Xml.XmlSerializer.Serialize(model, options, info) != wire) throw new Exception("populated graph");
+                    var cleared = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(empty, options, info)!;
+                    if(cleared.Items.GetType() != typeof(List<Number>) || cleared.Map.GetType() != typeof(Dictionary<string, Number>) ||
+                        cleared.Items.Count != 0 || cleared.Map.Count != 0 || global::System.Text.Xml.XmlSerializer.Serialize(cleared, options, info) != empty) throw new Exception("empty graph");
+                    if(!ReferenceEquals(info, c.GetTypeInfo(typeof(Model)))) throw new Exception("metadata identity");
+                    __CHECK__
+                    return "ok";
+                }
+            }
+            """;
+        var cases = new[] {
+            (Context: "Context", Info: "Model", Members: "public static int _ = 901;", Check: "if(Context._ != 901) throw new Exception(\"static field\");"),
+            (Context: "Context", Info: "Model", Members: "public int _ = 901;", Check: "if(c._ != 901) throw new Exception(\"instance field\");"),
+            (Context: "Context", Info: "Model", Members: "public static int _ { get => throw new Exception(\"unexpected getter\"); set => throw new Exception(\"unexpected setter\"); }", Check: ""),
+            (Context: "Context", Info: "Model", Members: "public static int _(int value) => value;", Check: "if(Context._(901) != 901) throw new Exception(\"method\");"),
+            (Context: "Context", Info: "Model", Members: "public const int _ = 901;", Check: "if(Context._.ToString(global::System.Globalization.CultureInfo.InvariantCulture) != \"901\") throw new Exception(\"constant\");"),
+            (Context: "Context", Info: "Model", Members: "public class _ {}", Check: "if(typeof(Context._).DeclaringType != typeof(Context)) throw new Exception(\"nested type\");"),
+            (Context: "Context", Info: "_", Members: "", Check: ""),
+            (Context: "_", Info: "Model", Members: "", Check: ""),
+            (Context: "Context", Info: "Model", Members: "public static readonly object Token = new(); public static object _ = Token;", Check: "if(!ReferenceEquals(Context._, Context.Token)) throw new Exception(\"object sentinel\");")
+        };
+        foreach (var item in cases)
+        {
+            string source = "using System; using System.Linq; using System.Collections.Generic; using System.Text.Xml.Serialization; " + models +
+                "[XmlSerializable(typeof(Model), TypeInfoPropertyName=\"" + item.Info + "\")] public partial class " + item.Context + " : XmlSerializerContext { " + item.Members + " }" +
+                consumer.Replace("__CONTEXT__", item.Context).Replace("__INFO__", item.Info).Replace("__CHECK__", item.Check);
+            var (output, run) = GenerateSources(source);
+            Assert.Empty(run.Diagnostics); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            var tree = Assert.Single(result.GeneratedSources).SyntaxTree;
+            var syntax = tree.GetRoot(); var model = output.GetSemanticModel(tree);
+            var helper = Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>(), m => m.Identifier.ValueText == "__xmlInfo0Collections");
+            Assert.Equal(new[] { SyntaxKind.PrivateKeyword, SyntaxKind.StaticKeyword }, helper.Modifiers.Select(m => m.Kind()));
+            Assert.Equal("void", helper.ReturnType.ToString()); Assert.Empty(helper.ParameterList.Parameters); Assert.Null(helper.ExpressionBody);
+            var types = helper.Body!.Statements.Select(s =>
+            {
+                var creation = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>(Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax>(s).Expression);
+                Assert.Empty(creation.ArgumentList!.Arguments); Assert.Null(creation.Initializer);
+                var constructor = Assert.IsAssignableFrom<IMethodSymbol>(model.GetSymbolInfo(creation).Symbol);
+                Assert.Equal(MethodKind.Constructor, constructor.MethodKind); Assert.Equal(Accessibility.Public, constructor.DeclaredAccessibility);
+                return creation.Type.ToString();
+            });
+            Assert.Equal(new[] { "global::System.Collections.Generic.Dictionary<string, global::Number>", "global::System.Collections.Generic.List<global::Number>" }, types);
+            Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>(), n => n.Identifier.ValueText == "__xmlInfo0Collections");
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Fact]
+    public void Collection_constructor_dependencies_are_exact_per_model()
+    {
+        var (output, run) = Generate("""
+            using System.Linq;
+            public class @event
+            {
+                public IList<Leaf> Interfaces { get; set; } = null!;
+                public ICollection<Leaf> Collection { get; set; } = null!;
+                public IEnumerable<Leaf> Enumerable { get; set; } = null!;
+                public IReadOnlyList<Leaf> ReadOnlyList { get; set; } = null!;
+                public IReadOnlyCollection<Leaf> ReadOnlyCollection { get; set; } = null!;
+                public List<Leaf> Items { get; set; } = null!;
+                public List<Leaf?> NullableItems { get; set; } = null!;
+                public Dictionary<string, Leaf> Map { get; set; } = null!;
+                public IDictionary<string, Leaf> MapInterface { get; set; } = null!;
+                public IDictionary<string, string?> TextMap { get; set; } = null!;
+                public List<List<Leaf>> Nested { get; set; } = null!;
+                public List<IDictionary<string, Leaf>> NestedInterface { get; set; } = null!;
+                public List<Leaf[]> Arrays { get; set; } = null!;
+                public List<Leaf>[] ArrayOfLists { get; set; } = null!;
+                public Leaf[] Objects { get; set; } = null!;
+                public List<int?> NullableValues { get; set; } = null!;
+                public List<string?> NullableText { get; set; } = null!;
+                public Other? Child { get; set; }
+                [XmlIgnore] public HashSet<decimal> Ignored { get; set; } = null!;
+                public static List<double> Static { get; set; } = null!;
+                public List<double> this[int i] { get => null!; set { } }
+                public List<double> HiddenGetter { private get; set; } = null!;
+            }
+            public class Other
+            {
+                public Dictionary<string, int> Values { get; set; } = null!;
+                public Other? Next { get; set; }
+                public @event? Parent { get; set; }
+            }
+            public class Leaf { public byte[] Bytes { get; set; } = []; }
+            public static class Consumer
+            {
+                public static string Run()
+                {
+                    var expected = new Dictionary<Type, Type[]>
+                    {
+                        [typeof(@event)] = [typeof(Dictionary<string, Leaf>), typeof(Dictionary<string, string>),
+                            typeof(List<Leaf>), typeof(List<Leaf[]>), typeof(List<List<Leaf>>),
+                            typeof(List<IDictionary<string, Leaf>>), typeof(List<int?>), typeof(List<string>)],
+                        [typeof(Leaf)] = [],
+                        [typeof(Other)] = [typeof(Dictionary<string, int>)]
+                    };
+                    var fields = typeof(Context).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+                        .Where(f => f.Name != "__xmlInfoDefault").ToArray();
+                    if (fields.Length != expected.Count) throw new Exception("metadata field count");
+                    foreach (var field in fields)
+                    {
+                        var model = field.FieldType.GetGenericArguments()[0].GetGenericArguments()[0];
+                        var attrs = field.GetCustomAttributesData()
+                            .Where(a => a.AttributeType == typeof(System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute)).ToArray();
+                        var constructors = attrs.Where(a => a.ConstructorArguments.Count == 2).ToArray();
+                        var roots = attrs.Where(a => a.ConstructorArguments.Count == 1).ToArray();
+                        if (attrs.Length != constructors.Length + roots.Length || constructors.Any(a =>
+                            (int)a.ConstructorArguments[0].Value! != (int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor))
+                            throw new Exception("broad dependency");
+                        var types = constructors.Select(a => (Type)a.ConstructorArguments[1].Value!).ToArray();
+                        if (types.Length != expected[model].Length || !types.ToHashSet().SetEquals(expected[model]))
+                            throw new Exception("wrong dependencies: " + model);
+                        string helperName = field.Name + "Collections";
+                        var helper = typeof(Context).GetMethod(helperName, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                        if (roots.Length != (types.Length == 0 ? 0 : 1) || (types.Length == 0 ? helper != null :
+                            (string?)roots[0].ConstructorArguments[0].Value != helperName || helper == null ||
+                            !helper.IsPrivate || !helper.IsStatic || helper.ReturnType != typeof(void) || helper.GetParameters().Length != 0))
+                            throw new Exception("native constructor reference root");
+                    }
+                    return "ok";
+                }
+            }
+            """, "@event");
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["event"] = ["global::System.Collections.Generic.Dictionary<string, global::Leaf>",
+                "global::System.Collections.Generic.Dictionary<string, string>",
+                "global::System.Collections.Generic.List<global::Leaf>",
+                "global::System.Collections.Generic.List<global::Leaf[]>",
+                "global::System.Collections.Generic.List<global::System.Collections.Generic.IDictionary<string, global::Leaf>>",
+                "global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::Leaf>>",
+                "global::System.Collections.Generic.List<int?>", "global::System.Collections.Generic.List<string>"],
+            ["Leaf"] = [],
+            ["Other"] = ["global::System.Collections.Generic.Dictionary<string, int>"]
+        };
+        var tree = Assert.Single(result.GeneratedSources).SyntaxTree;
+        var methods = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Where(m => m.Identifier.ValueText.StartsWith("__xmlInfo", StringComparison.Ordinal) && m.Identifier.ValueText.EndsWith("Collections", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, methods.Length);
+        var fields = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax>()
+            .Where(f => f.Declaration.Variables.Single().Identifier.ValueText != "__xmlInfoDefault").ToArray();
+        Assert.Equal(expected.Count, fields.Length);
+        foreach (var field in fields)
+        {
+            var symbol = (IFieldSymbol)output.GetSemanticModel(tree).GetDeclaredSymbol(field.Declaration.Variables.Single())!;
+            var model = ((INamedTypeSymbol)((INamedTypeSymbol)symbol.Type).TypeArguments[0]).TypeArguments[0].Name;
+            var attributes = field.AttributeLists.SelectMany(a => a.Attributes).ToArray();
+            Assert.All(attributes, a => Assert.Equal("global::System.Diagnostics.CodeAnalysis.DynamicDependency", a.Name.ToString()));
+            var constructors = attributes.Where(a => a.ArgumentList!.Arguments.Count == 2).ToArray();
+            var roots = attributes.Where(a => a.ArgumentList!.Arguments.Count == 1).ToArray();
+            Assert.Equal(attributes.Length, constructors.Length + roots.Length);
+            var actual = constructors.Select(a => a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>().Single().Type.ToString()).ToArray();
+            Assert.Equal(expected[model].OrderBy(t => t, StringComparer.Ordinal), actual);
+            string helperName = symbol.Name + "Collections";
+            if (expected[model].Length == 0)
+            {
+                Assert.Empty(roots); Assert.DoesNotContain(methods, m => m.Identifier.ValueText == helperName); continue;
+            }
+            var root = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax>(Assert.Single(roots).ArgumentList!.Arguments.Single().Expression);
+            Assert.True(root.IsKind(SyntaxKind.StringLiteralExpression)); Assert.Equal(helperName, root.Token.ValueText);
+            Assert.Equal(helperName, output.GetSemanticModel(tree).GetConstantValue(root).Value);
+            var method = Assert.Single(methods, m => m.Identifier.ValueText == helperName);
+            Assert.Equal(new[] { SyntaxKind.PrivateKeyword, SyntaxKind.StaticKeyword }, method.Modifiers.Select(m => m.Kind()));
+            Assert.Equal("void", method.ReturnType.ToString()); Assert.Empty(method.ParameterList.Parameters);
+            Assert.Null(method.ExpressionBody);
+            var creations = method.Body!.Statements.Select(s =>
+            {
+                var creation = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>(Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax>(s).Expression);
+                Assert.Empty(creation.ArgumentList!.Arguments); Assert.Null(creation.Initializer); return creation.Type.ToString();
+            });
+            Assert.Equal(expected[model].OrderBy(t => t, StringComparer.Ordinal), creations);
+            // A literal dependency name leaves no invocation, delegate or initializer reference.
+            Assert.DoesNotContain(tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>(), n => n.Identifier.ValueText == helperName);
+        }
+        Assert.Equal("ok", EmitHintConsumer(output));
+        foreach (string unsupported in new[] { "HashSet<int>", "Bag<int>", "Dictionary<int, string>" })
+        {
+            var (_, rejected) = Generate("public class Bag<T> : List<T> {} public class Model { public " + unsupported + " Values { get; set; } = null!; }");
+            Assert.Contains(rejected.Diagnostics, d => d.Id == "STXG002" && d.Severity == DiagnosticSeverity.Error);
+            Assert.Null(Assert.Single(rejected.Results).Exception);
+            Assert.Empty(Assert.Single(rejected.Results).GeneratedSources);
+        }
+        foreach (string member in new[] { "private static void __xmlInfo0Collections() {}", "public int __xmlInfo0Collections;", "public class __xmlInfo0Collections {}" })
+        {
+            var (_, rejected) = GenerateSources("using System.Collections.Generic; using System.Text.Xml.Serialization; public class Model { public List<int> Values { get; set; } = null!; } [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { " + member + " }");
+            var error = Assert.Single(rejected.Diagnostics); Assert.Equal("STXG003", error.Id);
+            Assert.Equal("Context 'Context' already declares reserved generated member '__xmlInfo0Collections'.", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Null(Assert.Single(rejected.Results).Exception); Assert.Empty(Assert.Single(rejected.Results).GeneratedSources);
+        }
+        var (_, nameCollision) = Generate("public class Model { public List<int> Values { get; set; } = null!; }", "Model", "public partial class __xmlInfo0Collections : XmlSerializerContext");
+        Assert.Equal("STXG003", Assert.Single(nameCollision.Diagnostics).Id); Assert.Empty(Assert.Single(nameCollision.Results).GeneratedSources);
+        var (empty, allowed) = GenerateSources("using System.Text.Xml.Serialization; public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { private static void __xmlInfo0Collections() {} } public static class Consumer { public static string Run() => new Context().Model.RootName.Name; }");
+        Assert.Empty(allowed.Diagnostics); Assert.Equal("Model", EmitHintConsumer(empty));
     }
 
     [Fact]
@@ -94,6 +1596,494 @@ public sealed class GeneratorTests
         var (_, run) = Generate(model);
         Assert.Contains(run.Diagnostics, d => d.Id == "STXG002" && d.Severity == DiagnosticSeverity.Error);
         Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+    }
+
+    [Fact]
+    public void Error_obsolete_generated_property_access_is_rejected()
+    {
+        const string hard = "[Obsolete(\"hard\", true)]";
+        const string reason = "property 'Value' requires generated access not marked Obsolete(error: true)";
+        static string Property(string property = "", string getter = "", string setter = "", string setterAccess = "") =>
+            property + " public int Value { " + getter + " get => storage; " + setter + " " + setterAccess + " set => storage = value; }";
+        static string Model(string members) => "[XmlRoot(\"wire\")] public class Model { protected int storage = 7; public int Stored() => storage; " + members + " }";
+        static string Derived(string members, string baseMembers) =>
+            "public class Base { protected int storage = 7; public int Stored() => storage; " + baseMembers + " } [XmlRoot(\"wire\")] public class Model : Base { " + members + " }";
+        static void Reject(string source, params string[] messages)
+        {
+            var (output, run) = Generate(source);
+            Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+            Assert.All(run.Diagnostics, d =>
+            {
+                Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+                Assert.Equal("System.Text.Xml", d.Descriptor.Category); Assert.True(d.Location.IsInSource);
+                string text = d.Location.SourceTree!.GetText().ToString(), name = text.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length);
+                Assert.Equal(text.IndexOf("public class " + name, StringComparison.Ordinal) + "public class ".Length, d.Location.SourceSpan.Start);
+            });
+            Assert.Equal(messages.OrderBy(m => m, StringComparer.Ordinal), run.Diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).OrderBy(m => m, StringComparer.Ordinal));
+            Assert.Equal(new[] { "CS0534" }, output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            Assert.All(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning), d =>
+            { Assert.Equal("CS0672", d.Id); Assert.Equal(output.SyntaxTrees.First(), d.Location.SourceTree); });
+            using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Equal(new[] { "CS0534" }, emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+        }
+        string message = "Type 'Model' is unsupported: " + reason;
+        foreach (string member in new[] { Property(hard), Property(getter: hard), Property(setter: hard),
+            Property("[Obsolete(\"soft\", false)]", hard), Property("[Obsolete(\"soft\", false)]", setter: hard),
+            Property("[Obsolete(\"\", true)]") }) Reject(Model(member), message);
+        Reject(Derived("", Property(hard)), message);
+        Reject(Derived("public override int Value { get => storage; set => storage = value; }", hard + " public virtual int Value { get => storage; set => storage = value; }"), message);
+        Reject(Derived("public override int Value { get => storage; set => storage = value; }", "public virtual int Value { " + hard + " get => storage; set => storage = value; }"), message);
+        Reject(Derived("public override int Value { get => storage; set => storage = value; }", "public virtual int Value { get => storage; " + hard + " set => storage = value; }"), message);
+        Reject("public class GenericBase<T> { " + hard + " public T Value { get; set; } = default!; } public class Model : GenericBase<int> { }", message);
+        Reject("public class Base { " + hard + " public virtual int Value { get; set; } } public class Middle : Base { public override int Value { get; set; } } public class Model : Middle { public override int Value { get; set; } }", message);
+        foreach (string shape in new[] { "Bad?", "List<Bad>", "Dictionary<string, Bad>", "Bad[]" })
+        {
+            string bad = "public class Bad { " + hard + " public int Value { get; set; } }";
+            Reject(bad + "public class Model { public " + shape + " Child { get; set; } = default!; }",
+                "Type '" + (shape == "Bad?" ? "Bad?" : "Bad") + "' is unsupported: " + reason,
+                "Type 'Model' is unsupported: property 'Child': ");
+        }
+        Reject("public class Model { public Model(int unused) {} " + hard + " public int Value { get; set; } }", "Type 'Model' is unsupported: a public parameterless constructor is required");
+        Reject("public class Model { public required int Needed { get; set; } " + hard + " public int Value { get; set; } }", "Type 'Model' is unsupported: required member 'Needed' prevents generated construction");
+        Reject(Model("[XmlIgnore, XmlRequired] " + Property(hard)), "Type 'Model' is unsupported: property 'Value' has conflicting XmlIgnore and XmlRequired attributes");
+        Reject("public class Model { " + hard + " public int Value { get; init; } }", "Type 'Model' is unsupported: property 'Value' is init-only");
+
+        const string consumer = """
+            public static class Consumer {
+                static string Wire(int n) => "<wire><Value>" + n + "</Value></wire>";
+                public static string Run() {
+                    var c = Context.Default; var info = c.Model;
+                    if(info.Type != typeof(Model) || info.CreateObject!().GetType() != typeof(Model) || info.Properties.Count != 1) throw new Exception("model/factory/selection");
+                    var p = info.Properties[0]; var model = new Model();
+                    if(p.PropertyType != typeof(int) || p.Name != "Value" || (int)p.Get(model)! != 7 || model.Stored() != 7) throw new Exception("getter");
+                    if(p.Set is not null) { p.Set(model, 23); if(model.Stored() != 23) throw new Exception("setter"); }
+                    var options = new global::System.Text.Xml.XmlSerializerOptions { TypeInfoResolver = c };
+                    string xml = global::System.Text.Xml.XmlSerializer.Serialize(model, options, info);
+                    if(xml != Wire(model.Stored())) throw new Exception("wire");
+                    if(p.Set is not null) {
+                        var copy = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(Wire(31), options, info)!;
+                        if(copy.Stored() != 31 || global::System.Text.Xml.XmlSerializer.Serialize(copy, options, info) != Wire(31)) throw new Exception("read/rewrite");
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var positives = new[] {
+            (Source: Model(Property("[Obsolete(\"soft\", false)]")), Warning: "CS0618", Count: 2),
+            (Source: Model(Property("[Obsolete]")), Warning: "CS0612", Count: 2),
+            (Source: Model(Property("[Obsolete(null, true)]")), Warning: "CS0612", Count: 2),
+            (Source: Model(Property(getter: "[Obsolete(\"soft\", false)]")), Warning: "CS0618", Count: 1),
+            (Source: Model(Property(setter: "[Obsolete(\"soft\", false)]")), Warning: "CS0618", Count: 1),
+            (Source: Model(Property(getter: "[Obsolete(null, true)]")), Warning: "CS0612", Count: 1),
+            (Source: Model(Property(setter: "[Obsolete(null, true)]")), Warning: "CS0612", Count: 1),
+            (Source: Derived(hard + " public override int Value { get => storage; set => storage = value; }", "public virtual int Value { get => storage; set => storage = value; }"), Warning: "CS0809", Count: 1),
+            (Source: Derived("public override int Value { " + hard + " get => storage; set => storage = value; }", "public virtual int Value { get => storage; set => storage = value; }"), Warning: "CS0809", Count: 1),
+            (Source: Derived("public override int Value { get => storage; " + hard + " set => storage = value; }", "public virtual int Value { get => storage; set => storage = value; }"), Warning: "CS0809", Count: 1),
+            (Source: Derived("public new int Value { get => storage; set => storage = value; }", Property(hard)), Warning: (string?)null, Count: 0),
+            (Source: Model(Property(setter: hard, setterAccess: "private")), Warning: (string?)null, Count: 0),
+            (Source: Model(Property(setter: hard, setterAccess: "protected")), Warning: (string?)null, Count: 0),
+            (Source: Model(Property(setter: hard, setterAccess: "internal")), Warning: (string?)null, Count: 0),
+            (Source: Model("[XmlElement(\"Value\")] public int Kept { get => storage; set => storage = value; } [XmlIgnore] " + hard + " public int Value { get; init; }"), Warning: (string?)null, Count: 0),
+            (Source: Model("[XmlElement(\"Value\")] public int Kept { get => storage; set => storage = value; } " + hard + " public static int Value { get; set; }"), Warning: (string?)null, Count: 0),
+            (Source: Model("[XmlElement(\"Value\")] public int Kept { get => storage; set => storage = value; } " + hard + " public int this[int index] { get => 0; set {} }"), Warning: (string?)null, Count: 0),
+            (Source: Model("[XmlElement(\"Value\")] public int Kept { get => storage; set => storage = value; } " + hard + " public int Value { private get; set; }"), Warning: (string?)null, Count: 0)
+        };
+        foreach (var item in positives)
+        {
+            var (output, run) = Generate(item.Source + consumer);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception); Assert.Single(Assert.Single(run.Results).GeneratedSources);
+            var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
+            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+            Assert.All(warnings, d => Assert.Equal(item.Warning, d.Id));
+            Assert.Equal(item.Count, warnings.Length);
+            Assert.Equal("ok", EmitHintConsumer(output, item.Warning, expectedWarningCount: warnings.Length));
+            if (item.Warning is not null)
+            {
+                var strict = output.WithOptions(((CSharpCompilationOptions)output.Options).WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+                using var pe = new MemoryStream(); var emitted = strict.Emit(pe);
+                Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+                Assert.All(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), d => Assert.Equal(item.Warning, d.Id));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("property")]
+    [InlineData("list")]
+    [InlineData("dictionary")]
+    public void Error_obsolete_model_constructor_is_rejected_before_generation(string shape)
+    {
+        string root = shape switch
+        {
+            "direct" => "",
+            "property" => "public class Model { public Bad? Value { get; set; } }",
+            "list" => "public class Model { public List<Bad> Value { get; set; } = []; }",
+            "dictionary" => "public class Model { public Dictionary<string, Bad> Value { get; set; } = []; }",
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        };
+        var (output, run) = Generate("public class Bad { [Obsolete(\"not callable\", true)] public Bad() {} }\n" + root, root.Length == 0 ? "Bad" : "Model");
+        const string bad = "Type 'Bad' is unsupported: a public parameterless constructor not marked Obsolete(error: true) is required";
+        const string badNullable = "Type 'Bad?' is unsupported: a public parameterless constructor not marked Obsolete(error: true) is required";
+        var expected = root.Length == 0 ? new[] { ("Bad", bad) } : new[] { ("Bad", shape == "property" ? badNullable : bad), ("Model", "Type 'Model' is unsupported: property 'Value': ") };
+        Assert.All(run.Diagnostics, d =>
+        {
+            Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+            Assert.Equal("System.Text.Xml", d.Descriptor.Category); Assert.True(d.Location.IsInSource);
+            string text = d.Location.SourceTree!.GetText().ToString(), name = text.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length);
+            Assert.Equal(text.IndexOf("public class " + name, StringComparison.Ordinal) + "public class ".Length, d.Location.SourceSpan.Start);
+        });
+        Assert.Equal(expected, run.Diagnostics.Select(d => (Name: d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan), Message: d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))).OrderBy(v => v.Name, StringComparer.Ordinal).ToArray());
+        Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        Assert.Equal(new[] { "CS0534" }, output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).ToArray());
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+        using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+        Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+        Assert.Equal(new[] { "CS0534" }, emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).ToArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Warning_only_or_unrelated_obsolete_constructors_remain_callable(bool warningOnly)
+    {
+        string constructor = warningOnly ? "[Obsolete(\"soft\", false)] public Model() { Calls++; }" :
+            "public Model() { Calls++; } [Obsolete(\"not callable\", true)] public Model(int unused) { Other++; }";
+        var (output, run) = Generate($$"""
+            [XmlRoot("wire")] public class Model {
+                public static int Calls, Other;
+                {{constructor}}
+                public int Value { get; set; }
+            }
+            public static class Consumer {
+                public static string Run() {
+                    var context = Context.Default;
+                    var model = (Model)context.Model.CreateObject!(); model.Value = 7;
+                    string xml = global::System.Text.Xml.XmlSerializer.Serialize(model, context);
+                    var read = global::System.Text.Xml.XmlSerializer.Deserialize<Model>(xml, context)!;
+                    if(read.Value != 7 || Model.Calls != 2 || Model.Other != 0) throw new Exception("constructor route");
+                    return xml;
+                }
+            }
+            """);
+        Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Single(Assert.Single(run.Results).GeneratedSources);
+        Assert.Equal("<wire><Value>7</Value></wire>", EmitHintConsumer(output, warningOnly ? "CS0618" : null));
+    }
+
+
+    [Fact]
+    public void Nullable_URI_scalar_classification_preserves_emitted_annotations()
+    {
+        const string preamble = "#nullable enable\nusing System;\nusing System.Collections.Generic;\nusing System.Text.Xml;\nusing System.Text.Xml.Serialization;\nusing System.Text.Xml.Serialization.Metadata;\nusing U = System.Uri;\n";
+        const string registration = "[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { }\n";
+        const string directConsumer = """
+            public static class Consumer
+            {
+                public static string Run()
+                {
+                    var context = (XmlSerializerContext)typeof(Context).GetProperty("Default")!.GetValue(null)!;
+                    var generated = (XmlTypeInfo<Model>)typeof(Context).GetProperty("Model")!.GetValue(context)!;
+                    var reflected = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(Model))!;
+                    if (context.GetTypeInfo(typeof(Uri)) is not null || generated.Properties.Count != 1 || reflected.Properties.Count != 1)
+                        throw new Exception("Unexpected URI object contract or property count.");
+                    var p = generated.Properties[0]; var q = reflected.Properties[0]; string kind = p.Kind.ToString();
+                    if (generated.RootName.Name != "wire" || p.PropertyType != typeof(Uri) || kind != "__KIND__" ||
+                        p.Name != "Value" || p.Name != q.Name || p.PropertyType != q.PropertyType || p.Kind != q.Kind ||
+                        p.NamespaceUri != q.NamespaceUri || p.IsRequired != q.IsRequired || p.Order != q.Order || p.Set is null || q.Set is null)
+                        throw new Exception("Generated/reflection URI metadata mismatch.");
+                    var created = generated.CreateObject!();
+                    p.Set(created, new Uri("factory", UriKind.Relative));
+                    if (((Uri)p.Get(created)!).OriginalString != "factory") throw new Exception("Generated URI accessors.");
+                    var generatedOptions = new XmlSerializerOptions { TypeInfoResolver = context };
+                    foreach (var options in new[] { generatedOptions, new XmlSerializerOptions { TypeInfoResolver = new ReflectionXmlTypeInfoResolver() } })
+                    {
+                        foreach (string lexical in new[] { "part?a=1&b=2", "https://example.test/p?a=1&b=2" })
+                        {
+                            string escaped = lexical.Replace("&", "&amp;");
+                            string wire = kind switch
+                            {
+                                "Element" => "<wire><Value>" + escaped + "</Value></wire>",
+                                "Attribute" => "<wire Value=\"" + escaped + "\" />",
+                                _ => "<wire>" + escaped + "</wire>"
+                            };
+                            var value = new Model { Value = new Uri(lexical, UriKind.RelativeOrAbsolute) };
+                            if (XmlSerializer.Serialize(value, options) != wire) throw new Exception("URI exact wire.");
+                            var read = XmlSerializer.Deserialize<Model>(wire, options)!;
+                            if (read.Value!.OriginalString != lexical || XmlSerializer.Serialize(read, options) != wire)
+                                throw new Exception("URI original-string/read/rewrite.");
+                        }
+                        var empty = new Model { Value = null! };
+                        if (kind == "Text")
+                        {
+                            try { XmlSerializer.Serialize(empty, options); throw new Exception("Null URI Text accepted."); }
+                            catch (System.Xml.XmlException error) when (error.Message == "Null text 'Value' has no unambiguous XML representation; use an element member.") { }
+                        }
+                        else
+                        {
+                            string wire = XmlSerializer.Serialize(empty, options);
+                            if (kind == "Attribute" && wire != "<wire />") throw new Exception("Null URI attribute not omitted.");
+                            if (kind == "Element")
+                            {
+                                var node = System.Xml.Linq.XElement.Parse(wire).Element("Value")!;
+                                if ((string?)node.Attribute(System.Xml.Linq.XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance")) != "true")
+                                    throw new Exception("Null URI element lacks nil marker.");
+                            }
+                            if (XmlSerializer.Deserialize<Model>(wire, options)!.Value is not null) throw new Exception("Null URI roundtrip.");
+                        }
+                    }
+                    if (kind == "Element" && XmlSerializer.Serialize(new Model { Value = null! },
+                        new XmlSerializerOptions { TypeInfoResolver = context, IgnoreNullValues = true }) != "<wire />")
+                        throw new Exception("Optional URI nil omission.");
+                    return "nullable-uri";
+                }
+            }
+            """;
+        foreach (string kind in new[] { "Element", "Attribute", "Text" })
+        foreach (bool nullable in new[] { false, true })
+        {
+            string marker = kind == "Text" ? "[XmlText]" : "[Xml" + kind + "(\"Value\")]";
+            string source = preamble + "[XmlRoot(\"wire\")] public class Model { " + marker + " public U" +
+                (nullable ? "?" : "") + " Value { get; set; } = null!; }\n" + registration + directConsumer.Replace("__KIND__", kind, StringComparison.Ordinal);
+            var (output, run) = GenerateSources(source);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            var property = Assert.Single(output.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>());
+            Assert.Equal(nullable ? NullableAnnotation.Annotated : NullableAnnotation.NotAnnotated, property.Type.NullableAnnotation);
+            Assert.Equal(nullable ? "System.Uri?" : "System.Uri", property.Type.ToDisplayString());
+            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+            Assert.DoesNotContain("XmlTypeInfo<global::System.Uri", generated);
+            Assert.Contains(nullable ? "(global::System.Uri?)v!" : "(global::System.Uri)v!", generated);
+            Assert.Equal("nullable-uri", EmitHintConsumer(output));
+        }
+        {
+            string source = preamble + "public class Base { [XmlAttribute(\"Value\")] public U? Value { get; set; } } " +
+                "[XmlRoot(\"wire\")] public class Model : Base { }\n" + registration + directConsumer.Replace("__KIND__", "Attribute", StringComparison.Ordinal);
+            var (output, run) = GenerateSources(source); Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+            Assert.Contains("((global::Base)o).Value = (global::System.Uri?)v!", generated);
+            Assert.DoesNotContain("XmlTypeInfo<global::System.Uri", generated);
+            Assert.Equal("nullable-uri", EmitHintConsumer(output));
+        }
+        {
+            const string model = "[XmlRoot(\"wire\")] public class Model { public Uri?[] Array { get; set; } = []; public List<Uri?> Items { get; set; } = []; public Dictionary<string, Uri?> Map { get; set; } = []; }\n";
+            const string consumer = """
+                public static class Consumer
+                {
+                    public static string Run()
+                    {
+                        var context = (XmlSerializerContext)typeof(Context).GetProperty("Default")!.GetValue(null)!;
+                        var info = (XmlTypeInfo<Model>)typeof(Context).GetProperty("Model")!.GetValue(context)!;
+                        if (context.GetTypeInfo(typeof(Uri)) is not null || info.Properties.Count != 3) throw new Exception("URI graph metadata.");
+                        const string wire = "<wire><Array><Item>relative</Item><Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></Array><Items><Item>https://example.test/?a=1&amp;b=2</Item></Items><Map><Entry key=\"key\"><Value>part</Value></Entry></Map></wire>";
+                        foreach (var options in new[] { new XmlSerializerOptions { TypeInfoResolver = context },
+                            new XmlSerializerOptions { TypeInfoResolver = new ReflectionXmlTypeInfoResolver() } })
+                        {
+                            var read = XmlSerializer.Deserialize<Model>(wire, options)!;
+                            if (read.Array.Length != 2 || read.Array[0]!.OriginalString != "relative" || read.Array[1] is not null ||
+                                read.Items.Count != 1 || read.Items[0]!.OriginalString != "https://example.test/?a=1&b=2" ||
+                                read.Map.Count != 1 || read.Map["key"]!.OriginalString != "part" || XmlSerializer.Serialize(read, options) != wire)
+                                throw new Exception("URI graph exact read-first/wire.");
+                        }
+                        return "nullable-uri";
+                    }
+                }
+                """;
+            var (output, run) = GenerateSources(preamble + model + registration + consumer);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+            Assert.DoesNotContain("XmlTypeInfo<global::System.Uri", generated);
+            Assert.Contains("(global::System.Uri?[])v!", generated);
+            Assert.Contains("(global::System.Collections.Generic.List<global::System.Uri?>)v!", generated);
+            Assert.Contains("new global::System.Collections.Generic.List<global::System.Uri>();", generated);
+            Assert.Contains("new global::System.Collections.Generic.Dictionary<string, global::System.Uri>();", generated);
+            Assert.Equal("nullable-uri", EmitHintConsumer(output));
+        }
+        {
+            var (output, run) = GenerateSources(preamble + """
+                namespace Other { public class Uri { public int Number { get; set; } } }
+                [XmlRoot("wire")] public class Model { public Other.Uri? Value { get; set; } }
+                """ + registration + """
+                public static class Consumer { public static string Run() {
+                    var context = Context.Default;
+                    if (context.GetTypeInfo(typeof(Other.Uri)) is null) throw new Exception("Ordinary nullable class lost metadata.");
+                    const string wire = "<wire><Value><Number>7</Number></Value></wire>";
+                    var value = XmlSerializer.Deserialize<Model>(wire, context)!;
+                    if (value.Value!.Number != 7 || XmlSerializer.Serialize(value, context) != wire) throw new Exception("Ordinary nullable class wire.");
+                    return "nullable-uri";
+                } }
+                """);
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+            Assert.Equal("nullable-uri", EmitHintConsumer(output));
+        }
+        static void Reject(string model, string reason)
+        {
+            var (output, run) = Generate(model);
+            var result = Assert.Single(run.Results); Assert.Null(result.Exception); Assert.Empty(result.GeneratedSources);
+            var diagnostic = Assert.Single(run.Diagnostics);
+            Assert.Equal("STXG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+            Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+            Assert.Equal("Type 'Model' is unsupported: " + reason, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(diagnostic.Location.IsInSource);
+            string text = diagnostic.Location.SourceTree!.GetText().ToString();
+            Assert.Equal("Model", text.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+            Assert.Equal(text.IndexOf("public class Model", StringComparison.Ordinal) + "public class ".Length, diagnostic.Location.SourceSpan.Start);
+            Assert.Equal(new[] { "CS0534" }, output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Equal(new[] { "CS0534" }, emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+        }
+        foreach (string kind in new[] { "Attribute", "Text" })
+            Reject("namespace Other { public class Uri { } } public class Model { [Xml" + kind + (kind == "Attribute" ? "(\"Value\")" : "") + "] public Other.Uri? Value { get; set; } }",
+                "property 'Value' maps a non-scalar type as " + kind);
+        Reject("public class Model { [XmlAttribute(\"Value\"), XmlElement(\"Value\")] public Uri? Value { get; set; } }", "property 'Value' has conflicting mapping attributes");
+        Reject("public class Model { [XmlAttribute(\"a:b\")] public Uri? Value { get; set; } }", "property 'Value' has invalid XML name 'a:b'");
+        Reject("public class Model { [XmlAttribute(\"xmlns\")] public Uri? Value { get; set; } }", "property 'Value' uses a reserved XML name or namespace");
+        Reject("public class Model { [XmlAttribute(\"dup\")] public Uri? Value { get; set; } [XmlAttribute(\"dup\")] public Uri? Other { get; set; } }", "duplicate Attribute mapping '{}dup'");
+        Reject("public class Model { [XmlText] public Uri? Value { get; set; } [XmlText] public Uri? Other { get; set; } }", "only one text-mapped property is supported");
+        Reject("public class Model { [XmlText] public Uri? Value { get; set; } public int Other { get; set; } }", "text and element mappings cannot be combined");
+        Reject("public class Model { private Model() { } public Uri? Value { get; set; } }", "a public parameterless constructor is required");
+    }
+
+    [Fact]
+    public void Constructor_obsolete_null_messages_remain_warning_only()
+    {
+        string[] shapes = ["direct", "property", "list", "dictionary", "array"];
+        string Root(string shape) => shape switch
+        {
+            "direct" => "",
+            "property" => "[XmlRoot(\"outer\")] public class Model { public Bad? Value { get; set; } }",
+            "list" => "[XmlRoot(\"outer\")] public class Model { public List<Bad> Value { get; set; } = null!; }",
+            "dictionary" => "[XmlRoot(\"outer\")] public class Model { public Dictionary<string, Bad> Value { get; set; } = null!; }",
+            "array" => "[XmlRoot(\"outer\")] public class Model { public Bad[] Value { get; set; } = null!; }",
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        };
+        foreach (var (annotation, shape) in shapes.Select(s => ("[Obsolete(null, true)]", s)).Concat(new[]
+        {
+            ("[Obsolete((string?)null, true)]", "direct"), ("[Obsolete(null, false)]", "direct"),
+            ("[Obsolete]", "direct"), ("[Obsolete(\"soft\", false)]", "direct")
+        }))
+        {
+            string rootType = shape == "direct" ? "Bad" : "Model";
+            string value = shape switch
+            {
+                "direct" => "", "property" => "root.Value = bad;",
+                "list" => "root.Value = new List<Bad> { bad };",
+                "dictionary" => "root.Value = new Dictionary<string, Bad> { [\"key\"] = bad };",
+                _ => "root.Value = new[] { bad };"
+            };
+            string readValue = shape switch
+            {
+                "direct" => "read.Value", "property" => "read.Value!.Value",
+                "dictionary" => "read.Value[\"key\"].Value", _ => "read.Value[0].Value"
+            };
+            string wire = shape switch
+            {
+                "direct" => "<wire><Value>7</Value></wire>",
+                "property" => "<outer><Value><Value>7</Value></Value></outer>",
+                "dictionary" => "<outer><Value><Entry key=\"key\"><Value><Value>7</Value></Value></Entry></Value></outer>",
+                _ => "<outer><Value><Item><Value>7</Value></Item></Value></outer>"
+            };
+            var (output, run) = Generate($$"""
+                [XmlRoot("wire")] public class Bad {
+                    public static int Calls, Other;
+                    {{annotation}} public Bad() { Calls++; }
+                    [Obsolete("unused", true)] public Bad(int unused) { Other++; }
+                    public int Value { get; set; }
+                }
+                {{Root(shape)}}
+                public static class Consumer {
+                    public static string Run() {
+                        var context = Context.Default;
+                        if(context.Bad.Type != typeof(Bad) || context.Bad.CreateObject == null ||
+                           !object.ReferenceEquals(context.Bad, context.GetTypeInfo(typeof(Bad)))) throw new Exception("metadata");
+                        var bad = (Bad)context.Bad.CreateObject!(); bad.Value = 7;
+                        {{(shape == "direct" ? "var root = bad;" : "var root = (Model)context.Model.CreateObject!();")}}
+                        {{value}}
+                        string xml = global::System.Text.Xml.XmlSerializer.Serialize(root, context);
+                        var read = global::System.Text.Xml.XmlSerializer.Deserialize<{{rootType}}>(xml, context)!;
+                        if({{readValue}} != 7 || Bad.Calls != 2 || Bad.Other != 0 ||
+                           global::System.Text.Xml.XmlSerializer.Serialize(read, context) != xml) throw new Exception("constructor graph");
+                        return xml;
+                    }
+                }
+                """, rootType);
+            Positive(output, run, annotation.Contains("soft", StringComparison.Ordinal) ? "CS0618" : "CS0612", wire);
+        }
+        foreach (string access in new[] { "public", "private" })
+            foreach (string annotation in new[] { "[Obsolete(null, true)]", "[Obsolete(null, false)]", "[Obsolete]", "[Obsolete(\"soft\", false)]" })
+            {
+                var (output, run) = GenerateSources($$"""
+                    #nullable enable
+                    using System; using System.Text.Xml; using System.Text.Xml.Serialization;
+                    [XmlRoot("wire")] public class Model { public int Value { get; set; } }
+                    [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {
+                        public static int Calls;
+                        {{annotation}} {{access}} Context() { Calls++; }
+                    }
+                    public static class Consumer {
+                        public static string Run() {
+                            var options = new XmlSerializerOptions(); var supplied = new Context(options);
+                            if(Context.Calls != 0 || !object.ReferenceEquals(supplied.Options, options) || !options.IsReadOnly ||
+                               !object.ReferenceEquals(options.TypeInfoResolver, supplied)) throw new Exception("options constructor");
+                            var context = Context.Default;
+                            if(Context.Calls != 1 || !object.ReferenceEquals(context, Context.Default) ||
+                               !object.ReferenceEquals(context.Model, supplied.Model) ||
+                               !object.ReferenceEquals(context.Model, context.GetTypeInfo(typeof(Model)))) throw new Exception("Default");
+                            var model = (Model)context.Model.CreateObject!(); model.Value = 7;
+                            string xml = XmlSerializer.Serialize(model, context);
+                            var read = XmlSerializer.Deserialize<Model>(xml, context)!;
+                            if(read.Value != 7 || Context.Calls != 1 || XmlSerializer.Serialize(read, context) != xml) throw new Exception("read");
+                            return xml;
+                        }
+                    }
+                    """);
+                Positive(output, run, annotation.Contains("soft", StringComparison.Ordinal) ? "CS0618" : "CS0612", "<wire><Value>7</Value></wire>");
+            }
+        foreach (string shape in shapes)
+        {
+            var (output, run) = Generate("public class Bad { [Obsolete(\"\", true)] public Bad() {} }" + Root(shape), shape == "direct" ? "Bad" : "Model");
+            string name = shape == "property" ? "Bad?" : "Bad";
+            var expected = shape == "direct" ? new[] { ("Bad", $"Type '{name}' is unsupported: a public parameterless constructor not marked Obsolete(error: true) is required") } :
+                new[] { ("Bad", $"Type '{name}' is unsupported: a public parameterless constructor not marked Obsolete(error: true) is required"), ("Model", "Type 'Model' is unsupported: property 'Value': ") };
+            Rejected(output, run, "STXG002", expected);
+        }
+        var (hardOutput, hardRun) = Generate("public class Bad { [Obsolete(\"hard\", true)] public Bad() {} }", "Bad");
+        Rejected(hardOutput, hardRun, "STXG002", [("Bad", "Type 'Bad' is unsupported: a public parameterless constructor not marked Obsolete(error: true) is required")]);
+        foreach (string access in new[] { "public", "private" })
+        {
+            var (output, run) = GenerateSources("using System; using System.Text.Xml.Serialization; public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { [Obsolete(\"\", true)] " + access + " Context() {} }");
+            Rejected(output, run, "STXG001", [("Context", "'Context' Default requires a zero-parameter constructor that satisfies required members and is not marked Obsolete(error: true).")]);
+        }
+
+        static void Positive(Compilation output, GeneratorDriverRunResult run, string warning, string wire)
+        {
+            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception); Assert.Single(Assert.Single(run.Results).GeneratedSources);
+            var diagnostic = Assert.Single(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            Assert.Equal(warning, diagnostic.Id); Assert.EndsWith(".XmlSerializer.g.cs", diagnostic.Location.SourceTree!.FilePath);
+            Assert.Equal(wire, EmitHintConsumer(output, warning));
+            var strict = output.WithOptions(((CSharpCompilationOptions)output.Options).WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+            using var pe = new MemoryStream(); var emitted = strict.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Equal(warning, Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+        }
+        static void Rejected(Compilation output, GeneratorDriverRunResult run, string id, (string Name, string Message)[] expected)
+        {
+            Assert.Equal(expected, run.Diagnostics.Select(d => (Name: d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan), Message: d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))).OrderBy(d => d.Name, StringComparer.Ordinal).ToArray());
+            Assert.All(run.Diagnostics, d =>
+            {
+                Assert.Equal(id, d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.Equal("System.Text.Xml", d.Descriptor.Category);
+                string text = d.Location.SourceTree!.GetText().ToString(), name = text.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length);
+                Assert.Equal(text.IndexOf("public " + (name == "Context" ? "partial " : "") + "class " + name, StringComparison.Ordinal) + ("public " + (name == "Context" ? "partial " : "") + "class ").Length, d.Location.SourceSpan.Start);
+            });
+            Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+            Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+            Assert.Equal("CS0534", Assert.Single(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+            using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Equal("CS0534", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
+        }
     }
 
     [Theory]
@@ -193,16 +2183,16 @@ public sealed class GeneratorTests
 
     private const string HintModel = "#nullable enable\n[System.Text.Xml.Serialization.XmlRoot(\"wire\")] public class Model { public int Value {get;set;} }";
     private static string HintContext(string ns, string name) => "namespace " + ns + " { [System.Text.Xml.Serialization.XmlSerializable(typeof(global::Model),TypeInfoPropertyName=\"Entry\")] public partial class " + name + " : System.Text.Xml.Serialization.XmlSerializerContext { } }";
-    private static string EmitHintConsumer(Compilation output, string? expectedWarning = null)
+    private static string EmitHintConsumer(Compilation output, string? expectedWarning = null, string consumerType = "Consumer", int expectedWarningCount = 1)
     {
         var diagnostics = output.GetDiagnostics();
         Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error || (d.Severity == DiagnosticSeverity.Warning && d.Id != expectedWarning));
-        if (expectedWarning is not null) Assert.Single(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning && d.Id == expectedWarning));
+        if (expectedWarning is not null) Assert.Equal(expectedWarningCount, diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning && d.Id == expectedWarning));
         using var pe = new MemoryStream(); var emitted = output.Emit(pe);
         Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics)); pe.Position = 0;
         var context = new AssemblyLoadContext("SourceHintProbe", isCollectible: true);
         context.Resolving += (_, name) => name.Name == typeof(XmlSerializerContext).Assembly.GetName().Name ? typeof(XmlSerializerContext).Assembly : null;
-        try { return (string)context.LoadFromStream(pe).GetType("Consumer")!.GetMethod("Run")!.Invoke(null, null)!; }
+        try { return (string)context.LoadFromStream(pe).GetType(consumerType)!.GetMethod("Run")!.Invoke(null, null)!; }
         finally { context.Unload(); }
     }
 

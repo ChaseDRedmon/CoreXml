@@ -32,14 +32,15 @@ GitHub verification is manual-dispatch only; no hosted workflows or paid service
 
 ## Local package verification
 
-Requires Python 3 (standard library only) and the repository-pinned .NET SDK. The helper invokes
-`dotnet` directly; RTK is not required.
+Requires Rust 1.93 or newer, a Unix host, and the repository-pinned .NET SDK. Build the reusable
+workflow tool once; it invokes `dotnet` directly, without Python or RTK. Rust dependencies are
+locked separately from the .NET projects; neither library package gains a NuGet dependency.
 
 After the Release build, verify the two packages without publishing them:
 
 ```sh
-python3 -B -m unittest discover -s tests -p 'test_verify_packages.py'
-python3 -B tools/verify-packages.py artifacts/package-check
+cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
+tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check
 ```
 
 The evidence directory must not already exist. The check packs existing outputs from the selected
@@ -56,7 +57,7 @@ To check Debug package DLLs, build those outputs first and use a separate eviden
 
 ```sh
 dotnet build System.Text.Xml.slnx -c Debug --no-restore
-python3 -B tools/verify-packages.py artifacts/package-check-debug --configuration Debug
+tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-debug --configuration Debug
 ```
 
 `--configuration` selects package inputs; `--consumer-configuration` independently selects the external
@@ -65,6 +66,10 @@ a Debug consumer, append `--consumer-configuration Debug`. The check never build
 
 Both packages embed this file through NuGet's native readme metadata. The check requires exactly one
 root `README.md` with bytes equal to this file, not rendered-link or complete release-metadata approval.
+
+See [workflow tools](tools/stx-workflow/README.md) for reusable capture, corpus download, inventory,
+and historical-source archival commands. Historical verification records are not rewritten or replayed
+by the tooling migration; archive relocation does not recertify their original results.
 
 The consumer uses both package references (configure the local feed explicitly):
 
@@ -76,6 +81,29 @@ The consumer uses both package references (configure the local feed explicitly):
 The runtime package supplies `lib/net10.0`; the separate generator package's only executable asset is
 its analyzer DLL under `analyzers/dotnet/cs`. It does not bundle Roslyn or add a runtime dependency. The generator
 must be referenced explicitly; the runtime package alone does not enable source generation.
+
+Generator entry contracts come from the unique referenced assembly defining the public
+`System.Text.Xml.XmlSerializer` API. Registration/settings attributes and the direct context base
+must match that assembly's symbols, not just their names. Source-owned shadows and forwarding
+facades are not anchors. Missing contracts or multiple defining anchors disable generation for the
+compilation, even if an additional anchor is unused. References are trusted dependencies, not
+cryptographically authenticated publishers; a unique complete unsigned substitute is not detected.
+C# aliases and fully qualified genuine contracts are supported. Core must also be globally available
+because emitted runtime names use `global::System.Text.Xml`; extern-alias-only Core is not supported.
+
+Supported generic collection definitions are matched by symbol identity against the consumer's
+referenced assemblies, excluding source declarations—not displayed type names. Core reference assemblies
+can omit private framework dependencies, so this lookup is independent of Core's bound dependencies.
+Forwarders to the same public non-error definition are deduplicated; missing or multiple distinct
+definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
+recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
+genuine definition is not detected. The existing closed collection whitelist,
+string-key dictionary and genuine enumerable guards remain; no new collection capabilities are added.
+Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
+closed concrete preservation target must bind to the expected symbols in the consumer compilation.
+Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
+shadows) reject the entire context with STXG002; preservation is never silently omitted or redirected.
+Extern-alias-only framework-name emission is not supported.
 
 ## Use
 
@@ -151,7 +179,11 @@ See the [binding scope](docs/NEXT-DESIGN-STAGE.md#case-insensitive-ordinary-memb
 
 DTD processing defaults to prohibited. Opt-in AllowDtd supports internal entities only; external
 resolution always throws without I/O. This is not a validating parser or XSD validator.
-Read converters consume exactly one element; write converters are trusted and responsible for their own depth.
+Read converters consume exactly one element; closing/disposing a subtree may legally drain that element.
+A successful callback cannot hide a parser or reader-guard failure, even when subtree cleanup suppresses
+it. The first reader failure is rethrown; a propagating callback/binding exception remains primary over
+cleanup failures. This does not prevalidate converter code or roll back its side effects.
+Write converters are trusted and responsible for their own depth.
 
 ## Current boundaries
 

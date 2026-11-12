@@ -50,6 +50,8 @@ internal sealed class ParserInput : IDisposable
     internal SourceLocation Location => _current?.Location ?? _lastLocation;
     internal bool InEntity => _current?.Entity is not null;
     internal bool InParameterEntity => _current?.Entity?.IsParameter == true;
+    // ponytail: O(entity depth) on missing bindings; cache per-frame ancestry only if profiling warrants it.
+    internal bool InParameterEntityExpansion => _activeEntities.Any(static entity => entity.IsParameter);
     internal int EntityDepth => _parents.Count;
     internal bool SourceExhausted => _current?.SourceExhausted ?? true;
     internal bool EolNormalized => _current?.EolNormalized ?? false;

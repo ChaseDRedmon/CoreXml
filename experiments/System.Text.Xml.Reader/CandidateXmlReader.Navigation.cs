@@ -9,6 +9,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
 {
     private Node? _attributeValueNode;
     private int _valueOffset;
+    private int _attributePartIndex = -1;
 
     public override XmlNodeType NodeType => _attributeValueNode?.Type ?? (_attributeIndex >= 0 ? XmlNodeType.Attribute : _node.Type);
     public override string Name => _attributeValueNode?.Name ?? (_attributeIndex >= 0 ? CurrentAttribute.Name : _node.Name);
@@ -148,6 +149,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         _attributeIndex = -1;
         _attributeValue = false;
         _attributeValueNode = null;
+        _attributePartIndex = -1;
         _valueOffset = 0;
         return true;
     }
@@ -155,11 +157,24 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     public override bool ReadAttributeValue()
     {
         GuardNavigation();
-        if (_attributeValue) return false;
         if (_attributeIndex < 0) return false;
         var attribute = CurrentAttribute;
+        if (attribute.ValueParts is { } parts)
+        {
+            int next = _attributePartIndex + 1;
+            if (next >= parts.Count) return false;
+            var part = parts[next];
+            _attributeValueNode = part.Reference is { } reference ? ReferenceNode(reference, _node.Depth + 2)
+                : new Node(XmlNodeType.Text, Value: part.Value, Depth: _node.Depth + 2, Location: attribute.Location);
+            _attributePartIndex = next;
+        }
+        else
+        {
+            if (_attributeValue) return false;
+            _attributeValueNode = new Node(XmlNodeType.Text, Value: attribute.Value, Depth: _node.Depth + 2, Location: attribute.Location);
+        }
+        // Navigation restarts immutable segments, even when Value trimmed the materialized remainder.
         _valueOffset = 0;
-        _attributeValueNode = new Node(XmlNodeType.Text, "", "", "", "", attribute.Value, _node.Depth + 2, false, attribute.Location);
         _attributeValue = true;
         return true;
     }
@@ -180,7 +195,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     public override void ResolveEntity()
     {
         GuardNavigation();
-        throw new InvalidOperationException("No entity reference is exposed by this reader.");
+        throw new InvalidOperationException("Entity resolution is unsupported by this reader.");
     }
 
     public bool HasLineInfo() => CurrentLocation.Line > 0;
@@ -194,6 +209,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         _attributeIndex = index;
         _attributeValue = false;
         _attributeValueNode = null;
+        _attributePartIndex = -1;
         _valueOffset = 0;
     }
 }
