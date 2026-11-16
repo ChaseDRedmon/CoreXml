@@ -18,6 +18,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
     [CorpusFact]
     public void Fifth_edition_name_cases_match_without_policy_or_unsupported_passes()
     {
+        string repository = CorpusRepository.Root;
         string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
         string manifest = Path.Combine(root, "xmlconf.xml");
         Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
@@ -27,7 +28,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
         XDocument catalog;
         using (var reader = XmlReader.Create(manifest, settings)) catalog = XDocument.Load(reader);
         var all = Catalog.Validate(catalog);
-        using var evidence = JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "docs/evidence/conformance-step2-summary.json")));
+        using var evidence = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "docs/evidence/conformance-step2-summary.json")));
         var ids = evidence.RootElement.GetProperty("RemainingFailureIdsByTriageGroup").GetProperty("fifth-edition-names")
             .EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
         Assert.Equal(ExpectedCases, ids.Count);
@@ -77,7 +78,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 records.Add(new CaseResult(id, buffer, kind, "accept", actual, status, reason, sourceHash));
             }
         }
-        string reportDir = Path.Combine(FindRepoRoot(), "artifacts");
+        string reportDir = Path.Combine(repository, "artifacts");
         Directory.CreateDirectory(reportDir);
         string reportPath = Path.Combine(reportDir, $"candidate-name-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
         using (var file = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -92,12 +93,6 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
 
     private sealed record CaseResult(string Id, int Buffer, string CatalogType, string Expected, string Actual, string Status, string Reason, string SourceSha256);
 
-    private static string FindRepoRoot()
-    {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "docs/evidence/conformance-step2-summary.json"))) return dir.FullName;
-        throw new DirectoryNotFoundException("Repository evidence marker not found.");
-    }
 }
 
 public sealed class CorpusFactAttribute : FactAttribute
