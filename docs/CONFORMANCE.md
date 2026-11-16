@@ -88,6 +88,21 @@ eduni/misc/ files. No silent path repair was applied. The later opt-in overlay a
 A supplemental run against eduni/misc/ht-bh.xml resolves those files directly:
 **8 pass, 1 mismatch**. It is separate evidence, not added to the primary counts.
 
+## Experimental Stream start-tag boundary proof (#9)
+
+The [loop-11 criterion](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9#issuecomment-6932764990)
+adds an independent expected-output matrix for the existing `CandidateXmlReader(Stream)` path:
+complete start-element/attribute publication, literal-versus-reference whitespace normalization,
+namespace rebinding/reset/restoration, malformed input, UTF-16 quotas and terminal I/O ownership.
+Contiguous transport, every interior two-part byte cut and repeated one-byte reads are exercised.
+A transport-helper regression ensures an upstream short read cannot consume the selected cut.
+Character-reference CR followed by LF remains CRLF; it is not literal-source EOL normalization.
+
+This is missing verification of implemented experimental code, not production parser adoption,
+public Utf8XmlReader/nonfinal checkpoints or ReadOnlySequence support. No native conformance
+counts above are upgraded. See the [evidence registry](evidence/reader-start-tag-boundaries-summary.json)
+for executed author results, retained attempts, source hashes and independent acceptance status.
+
 ## What this does NOT establish
 
 This is a syntax accept/reject harness, not full XML certification.
