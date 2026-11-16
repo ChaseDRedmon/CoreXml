@@ -199,7 +199,12 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var includingContextCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        var includingGenericContextCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(14, includingGenericContextCharSpan.Length);
+        var genericContextCharSpan = Assert.Single(includingGenericContextCharSpan, m => m.GetDocumentationCommentId() ==
+            "M:System.Text.Xml.XmlSerializer.Deserialize``1(System.ReadOnlySpan{System.Char},System.Text.Xml.Serialization.XmlSerializerContext)");
+        Assert.True(genericContextCharSpan.IsStatic); Assert.True(genericContextCharSpan.IsGenericMethod);
+        var includingContextCharSpan = includingGenericContextCharSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, genericContextCharSpan)).ToArray();
         Assert.Equal(13, includingContextCharSpan.Length);
         var addedContextCharSpan = Assert.Single(includingContextCharSpan, m => m.GetDocumentationCommentId() ==
             "M:System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan{System.Char},System.Type,System.Text.Xml.Serialization.XmlSerializerContext)");
