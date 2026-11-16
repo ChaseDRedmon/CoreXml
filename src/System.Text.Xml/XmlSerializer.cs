@@ -574,9 +574,11 @@ public static class XmlSerializer
                 {
                     if (shape.IsDictionary)
                     {
+                        if (value is not IDictionary dictionary)
+                            throw new NotSupportedException("Dictionary values must implement non-generic IDictionary.");
                         var keyPolicy = options.DictionaryKeyPolicy;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
-                        foreach (DictionaryEntry item in (IDictionary)value)
+                        foreach (DictionaryEntry item in dictionary)
                         {
                             if (depth + 1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
                             string? key = null;
@@ -786,14 +788,14 @@ public static class XmlSerializer
                 {
                     var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
                     ValidateAttributes(reader, options, allowKey: true, allowNil: false);
+                    var dictionary = (IDictionary)target;
+                    if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
                     reader.ReadStartElement();
                     if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
                         throw Error(reader, "A dictionary entry needs one Value element.");
                     object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
                     if (reader.MoveToContent() != XmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
                     reader.ReadEndElement();
-                    var dictionary = (IDictionary)target;
-                    if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
                     dictionary.Add(key, item);
                 }
                 else ((IList)target).Add(ReadElement(reader, shape.ItemType!, options, rootInfo));
