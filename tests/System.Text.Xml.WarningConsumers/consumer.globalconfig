@@ -1,0 +1,4 @@
+is_global = true
+build_property.EnableTrimAnalyzer = true
+build_property.EnableAotAnalyzer = true
+build_property.EnableSingleFileAnalyzer = false
