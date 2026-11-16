@@ -179,6 +179,9 @@ See the [binding scope](docs/NEXT-DESIGN-STAGE.md#case-insensitive-ordinary-memb
 
 DTD processing defaults to prohibited. Opt-in AllowDtd supports internal entities only; external
 resolution always throws without I/O. This is not a validating parser or XSD validator.
+The bounded reader rejects unexpanded entity-reference events, including segmented attribute/default
+values, before binding can treat them as complete. Production still uses the native reader; this is
+not experimental-reader adoption. Earlier constructors, callbacks or assignments are not rolled back.
 Read converters consume exactly one element; closing/disposing a subtree may legally drain that element.
 A successful callback cannot hide a parser or reader-guard failure, even when subtree cleanup suppresses
 it. The first reader failure is rethrown; a propagating callback/binding exception remains primary over

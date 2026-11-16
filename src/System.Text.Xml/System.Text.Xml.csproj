@@ -7,6 +7,7 @@
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Include="../../experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>

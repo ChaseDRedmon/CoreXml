@@ -28,6 +28,21 @@ public sealed class TrimWarningTests
         });
     }
 
+    [Fact]
+    public void Manual_property_metadata_preserves_declared_collection_parameterless_constructors()
+    {
+        const DynamicallyAccessedMemberTypes expected = DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
+        var constructors = typeof(XmlPropertyInfo).GetConstructors();
+        Assert.Equal(3, constructors.Length);
+        Assert.All(constructors, constructor =>
+        {
+            var parameter = Assert.Single(constructor.GetParameters(), p => p.Name == "propertyType");
+            Assert.Equal(expected, parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
+        });
+        var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.PropertyType))!;
+        Assert.Equal(expected, property.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
+    }
+
     [Theory]
     [InlineData(0)] // Default reflection
     [InlineData(1)] // Generated context
