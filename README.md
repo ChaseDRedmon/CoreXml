@@ -143,6 +143,13 @@ Element namespaces default to empty, not to the root namespace.
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
 
+The declared `IReadOnlyDictionary<string,T>` interface is supported for roots and members; reads
+create `Dictionary<string,T>`. Writing still requires a non-generic `IDictionary` backing value
+(such as `Dictionary` or `ReadOnlyDictionary`), not an arbitrary generic-only implementation.
+Dictionary reads reject a repeated key after Entry attribute validation and before its Value is
+processed. This intentionally suppresses repeated-value effects that older versions allowed;
+prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
+
 ## Reader and native DOM interoperability
 
 ```csharp
