@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "refs": [
+    14,
+    3,
+    6
+  ],
+  "scope": "Paired finite caller-preservation publish-and-execute proof plus historical reconciliation; no production fix or arbitrary trim/AOT support claim.",
+  "base_commit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "implementation_commit": "Commit containing this witness and summary; exact SHA recorded in the PR/issue handoff.",
+  "branch": "sol/reflection-preservation-contrast",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/14#issuecomment-6929973846",
+  "design_disposition": "Existing reflection resolver and conservative acquisition/public serializer warnings retained. XML adaptation is narrower than JSON reflection defaults; no global reflection-disable flag admitted.",
+  "implementation_status": "Production unchanged. Added one analyzer-independent-of-XML-generation consumer source compiled with/without five explicit DynamicDependency roots, plus a configured-empty-resolver miss control.",
+  "verification_status": "Six published images and42 fresh process executions:36 succeeded,6 unpreserved NativeAOT reflection cases failed. Failures retained, not counted as passes. Current3358-test suite and separate clean Release build passed. Broad #14 and independent exact-SHA acceptance remain open.",
+  "upstream": {
+    "target": "net10.0",
+    "version": "10.0.8",
+    "comparison_commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "inventory": "docs/evidence/json-api-inventory-net10.json",
+    "sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "ids": [
+      "M:System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.GetTypeInfo(System.Type,System.Text.Json.JsonSerializerOptions)",
+      "P:System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault"
+    ],
+    "mapping": "Existing default-resolver/reflection policy mapping; not a new unmapped family. XML concrete constructor/Instance acquisition warns; shared resolver dispatch remains unannotated. JSON's reflection-default feature switch has no implemented XML counterpart."
+  },
+  "source": {
+    "directory": "tests/System.Text.Xml.ReflectionContrast",
+    "sha256": {
+      "Program.cs": "1a0af4cf28717d58ca12f13a91d4b7c93fb90c9487f09bc385c81c49f4408358",
+      "System.Text.Xml.ReflectionContrast.csproj": "cde978fb3a4c3a4352cf5a70076103dfe2de6acb3ee39f29ec21fb973a93322d",
+      "README.md": "3d0f40474e5bb468b120dada6267eeca944c92974a7a34610c87df1d5a4991b6"
+    },
+    "variants": "Same Program.cs and selected Core. Only compile-time printed marker and five DynamicDependency(All) roots differ: Envelope, Leaf, List<Leaf>, Dictionary<string,Leaf>, Leaf[]. No XML source-generator/analyzer or shared generated metadata roots.",
+    "assertions": "Runtime10.0.8/dynamic-code mode, exact root/member metadata and factories, independent XML21-25, list/dictionary/array/scalar values and rewrite. Missing-contract control accepts only exact Envelope missing-contract error.",
+    "route_isolation": "Six reflection routes are separate processes sharing each image's finite graph, not six separately isolated images.",
+    "source_ownership": "Original dirty main publish-smoke sources/docs and all old evidence untouched; not copied/adopted into this branch."
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "runtime": "10.0.8",
+    "platform": "Linux x64 CachyOS",
+    "linker": "Microsoft.NET.ILLink.Tasks/10.0.8",
+    "aot_compiler": "Microsoft.DotNet.ILCompiler/10.0.8 + runtime.linux-x64.Microsoft.DotNet.ILCompiler/10.0.8",
+    "tool_host_roll_forward": "LatestPatch",
+    "consumer_policy": "JIT explicitly --fx-version10.0.8 --roll-forwardDisable; self-contained trimmed/AOT include10.0.8 and assert actual version/dynamic-code mode."
+  },
+  "results": {
+    "image_count": 6,
+    "executed_processes": 42,
+    "succeeded": 36,
+    "failed": 6,
+    "profiles": [
+      {
+        "mode": "jit",
+        "preserved": "false",
+        "label": "publish-jit-false-01",
+        "raw_warning_occurrences": {
+          "IL2026": 0,
+          "IL3050": 0,
+          "IL2104": 0,
+          "IL3053": 0
+        },
+        "successes": 7,
+        "failures": 0
+      },
+      {
+        "mode": "jit",
+        "preserved": "true",
+        "label": "publish-jit-true-01",
+        "raw_warning_occurrences": {
+          "IL2026": 0,
+          "IL3050": 0,
+          "IL2104": 0,
+          "IL3053": 0
+        },
+        "successes": 7,
+        "failures": 0
+      },
+      {
+        "mode": "trimmed",
+        "preserved": "false",
+        "label": "publish-trimmed-false-02",
+        "raw_warning_occurrences": {
+          "IL2026": 12,
+          "IL3050": 0,
+          "IL2104": 1,
+          "IL3053": 0
+        },
+        "successes": 7,
+        "failures": 0
+      },
+      {
+        "mode": "trimmed",
+        "preserved": "true",
+        "label": "publish-trimmed-true-02",
+        "raw_warning_occurrences": {
+          "IL2026": 12,
+          "IL3050": 0,
+          "IL2104": 1,
+          "IL3053": 0
+        },
+        "successes": 7,
+        "failures": 0
+      },
+      {
+        "mode": "aot",
+        "preserved": "false",
+        "label": "publish-aot-false-02",
+        "raw_warning_occurrences": {
+          "IL2026": 12,
+          "IL3050": 12,
+          "IL2104": 1,
+          "IL3053": 1
+        },
+        "successes": 1,
+        "failures": 6
+      },
+      {
+        "mode": "aot",
+        "preserved": "true",
+        "label": "publish-aot-true-02",
+        "raw_warning_occurrences": {
+          "IL2026": 12,
+          "IL3050": 12,
+          "IL2104": 1,
+          "IL3053": 1
+        },
+        "successes": 7,
+        "failures": 0
+      }
+    ],
+    "unpreserved_aot_failures": [
+      {
+        "route": "reflection-new",
+        "exit_code": 1,
+        "label": "run-aot-false-reflection-new-01",
+        "message": "System.InvalidOperationException: Property metadata mismatch; actual []."
+      },
+      {
+        "route": "reflection-instance",
+        "exit_code": 1,
+        "label": "run-aot-false-reflection-instance-01",
+        "message": "System.InvalidOperationException: Property metadata mismatch; actual []."
+      },
+      {
+        "route": "reflection-interface-new",
+        "exit_code": 1,
+        "label": "run-aot-false-reflection-interface-new-01",
+        "message": "System.InvalidOperationException: Property metadata mismatch; actual []."
+      },
+      {
+        "route": "reflection-interface-instance",
+        "exit_code": 1,
+        "label": "run-aot-false-reflection-interface-instance-01",
+        "message": "System.InvalidOperationException: Property metadata mismatch; actual []."
+      },
+      {
+        "route": "reflection-composed-new",
+        "exit_code": 1,
+        "label": "run-aot-false-reflection-composed-new-01",
+        "message": "System.InvalidOperationException: Property metadata mismatch; actual []."
+      },
+      {
+        "route": "reflection-composed-instance",
+        "exit_code": 1,
+        "label": "run-aot-false-reflection-composed-instance-01",
+        "message": "System.InvalidOperationException: Property metadata mismatch; actual []."
+      }
+    ],
+    "policy_controls": "Configured-empty-resolver missing-contract passed in all6 images. This demonstrates no implicit object fallback for this control, not disabled collection/XML/global reflection. SDK-emitted System.Text.Json reflection switches are not XML switches.",
+    "interpretation": "In this new matched source graph, explicit caller preservation changes NativeAOT reflection outcome from6 failures(actual property metadata[]) to6 successes; JIT/full-trimmed succeed in both variants. No inference that unpreserved support is guaranteed in another graph/toolchain.",
+    "warnings": "Raw publish occurrences, not unique diagnostic sites: trimmed per-image IL2026=12/IL2104=1; AOT per-image IL2026=12/IL3050=12/IL2104=1/IL3053=1. JIT publish has no such diagnostics because trim/AOT analysis is not enabled there. Warnings remain visible; this is not clean analyzer/linker acceptance."
+  },
+  "historical_reconciliation": {
+    "older_v2": {
+      "directory": "artifacts/loop25-generated-collection-constructors-20261107T141215Z",
+      "source_epoch": "c4b15cca2567201aac05118325c771f4f2a54512 plus frozen dirty work; not current main.",
+      "selected_runtime_sha256": "02b188f04ba122beef184df868dda7314acc812027db8de5c2f40b99b106ae94",
+      "selected_generator_sha256": "8a170e77d569d43273f872522475e7d4a2606a2add955cf39c68dec1e4ccc1e2",
+      "graph": "Legacy shared-image collection graph without the later explicit caller-preservation fixture.",
+      "verified_raw_receipts": [
+        {
+          "route": "reflection-new",
+          "exit": 1,
+          "stderr": "System.InvalidOperationException: Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual []\n   at SystemTextXml.PublishSmoke.Program.Reflection(String) + 0x35b\n   at SystemTextXml.PublishSmoke.Program.Main(String[] args) + 0x450\n"
+        },
+        {
+          "route": "reflection-instance",
+          "exit": 1,
+          "stderr": "System.InvalidOperationException: Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual []\n   at SystemTextXml.PublishSmoke.Program.Reflection(String) + 0x35b\n   at SystemTextXml.PublishSmoke.Program.Main(String[] args) + 0x450\n"
+        },
+        {
+          "route": "reflection-interface-new",
+          "exit": 1,
+          "stderr": "System.InvalidOperationException: Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual []\n   at SystemTextXml.PublishSmoke.Program.Reflection(String) + 0x35b\n   at SystemTextXml.PublishSmoke.Program.Main(String[] args) + 0x450\n"
+        },
+        {
+          "route": "reflection-interface-instance",
+          "exit": 1,
+          "stderr": "System.InvalidOperationException: Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual []\n   at SystemTextXml.PublishSmoke.Program.Reflection(String) + 0x35b\n   at SystemTextXml.PublishSmoke.Program.Main(String[] args) + 0x450\n"
+        },
+        {
+          "route": "reflection-composed-new",
+          "exit": 1,
+          "stderr": "System.InvalidOperationException: Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual []\n   at SystemTextXml.PublishSmoke.Program.Reflection(String) + 0x35b\n   at SystemTextXml.PublishSmoke.Program.Main(String[] args) + 0x450\n"
+        },
+        {
+          "route": "reflection-composed-instance",
+          "exit": 1,
+          "stderr": "System.InvalidOperationException: Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual []\n   at SystemTextXml.PublishSmoke.Program.Reflection(String) + 0x35b\n   at SystemTextXml.PublishSmoke.Program.Main(String[] args) + 0x450\n"
+        }
+      ],
+      "total_retained_result": "36 executions:30 successes/6 failures; normal JIT11/11,trim11/11,AOT5/11 plusisolatedgetter1perprofile. Counts are retained historical evidence, not fresh replay.",
+      "limitation": "Six original failed runs remain failed; no silent rerun/reclassification or causal explanation of those exact binaries."
+    },
+    "later_loop57": {
+      "directory": "artifacts/loop57-preserved-reflection-20261116T165456Z",
+      "source_epoch": "bf9709e970a9c6d86dc279ccf8a48de31fa79017 plus separately retained dirty publish-smoke fixtures/docs; baseline.json and selected producers retained.",
+      "graph": "Four independently compiled object strategies excluding collections; reflection explicitly preserves Record/Base/Child/Empty. Separate caller-preserved collection image has6 route processes per mode.",
+      "verified_object_receipts": [
+        {
+          "testCase": "generated",
+          "mode": "jit",
+          "label": "run-generated-jit-generated-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS generated\n"
+        },
+        {
+          "testCase": "generated",
+          "mode": "trimmed",
+          "label": "run-generated-trimmed-generated-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS generated\n"
+        },
+        {
+          "testCase": "generated",
+          "mode": "aot",
+          "label": "run-generated-aot-generated-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 aot\nPASS generated\n"
+        },
+        {
+          "testCase": "manual",
+          "mode": "jit",
+          "label": "run-manual-jit-manual-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS manual\n"
+        },
+        {
+          "testCase": "manual",
+          "mode": "trimmed",
+          "label": "run-manual-trimmed-manual-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS manual\n"
+        },
+        {
+          "testCase": "manual",
+          "mode": "aot",
+          "label": "run-manual-aot-manual-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 aot\nPASS manual\n"
+        },
+        {
+          "testCase": "converter",
+          "mode": "jit",
+          "label": "run-converter-jit-converter-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS converter\n"
+        },
+        {
+          "testCase": "converter",
+          "mode": "trimmed",
+          "label": "run-converter-trimmed-converter-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS converter\n"
+        },
+        {
+          "testCase": "converter",
+          "mode": "aot",
+          "label": "run-converter-aot-converter-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 aot\nPASS converter\n"
+        },
+        {
+          "testCase": "reflection",
+          "mode": "jit",
+          "label": "run-reflection-jit-reflection-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS reflection\n"
+        },
+        {
+          "testCase": "reflection",
+          "mode": "trimmed",
+          "label": "run-reflection-trimmed-reflection-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 jit\nPASS reflection\n"
+        },
+        {
+          "testCase": "reflection",
+          "mode": "aot",
+          "label": "run-reflection-aot-reflection-generated-path-corrected",
+          "exit": 0,
+          "stdout": "RUNTIME 10.0.8 aot\nPASS reflection\n"
+        }
+      ],
+      "retained_totals": "12 successful object executions +18 successful explicitly preserved collection-route executions. Not rerun here; research delegate separately ran freshcurrentJIT collection6routes.",
+      "limitation": "Different graphs/preservation/source/producer epochs fromV2. Synthetic run-policy checker validates receipt shape only, not runtime reflection-disable or consumer analyzer support."
+    },
+    "conclusion": "The old6 failures and later12 object successes are not contradictory totals for the same test. Newpaired36/6 outcome demonstrates a controlled current-graph ceiling, not the historical failure cause. Incomplete preservation remains unsupported; no production empty-property heuristic or universal completeness detector was added."
+  },
+  "local_evidence": {
+    "directory": "/tmp/stx-reflection-contrast-20261116/artifacts/goal-loop6-reflection-contrast-20261116",
+    "portability": "Raw logs, binaries, caches, TRX and historical artifacts are machine-local, not published provenance.",
+    "core_input_sha256": "1e6d70b01a588187614abe6fee587322cace0923b7b5b59f72a9287354b3c92e",
+    "input_consistency": "Core hash checked before/after process matrix; both JIT copiedCore DLLs match. Managed trimmed payloads and native ELF payloads separately identified; native input/reference consistency is not authenticated source-to-native attestation.",
+    "payload_sha256": {
+      "jit-false/pub/System.Text.Xml.ReflectionContrast.dll": "b17c66591bf9d0c6089f548f4d7b0de293b1643e3ed3e61bdd7f8f222748324f",
+      "jit-true/pub/System.Text.Xml.ReflectionContrast.dll": "2df1f9aa9c92f12709a030ae803cff5de9b0c779fb4805ea2a5338e21fc56a36",
+      "trimmed-false-02/pub/System.Text.Xml.ReflectionContrast.dll": "811d03832482cf8b48544f172c19a94ce619c1699ca14f8c193244fe641730e0",
+      "trimmed-true-02/pub/System.Text.Xml.ReflectionContrast.dll": "d543438ade47069085565bf207ba457b415d2841e4d60cfe107dcd53f39ed89c",
+      "aot-false-02/pub/System.Text.Xml.ReflectionContrast": "e699acba68927a348a217c58202621b9f530a87b4fa68b954b89f288d447a50e",
+      "aot-true-02/pub/System.Text.Xml.ReflectionContrast": "ede7219d28faa6441313ae1e3168916867dec6cb0b1bdb0478170001b5c1028d"
+    },
+    "commands": [
+      "profile-commands.json",
+      "run-commands.json"
+    ],
+    "records": "executions.json",
+    "offline": "Cleared package sources, NuGetAuditfalse, explicit cached NUGET_PACKAGES=/home/chase/.nuget/packages, freshCLIhome/obj/bin/pub, telemetry/workload/certificate notifications disabled. SDK controls—not OS network hermeticity. No downloads/installs.",
+    "retained_restore_failures": "First4 trimmed/AOT restores failed NU1101 because isolatedCLIhome changed effective cache to empty cli-home/.nuget/packages. Verified existing required cached10.0.8 packages, selectedNUGET_PACKAGES explicitly, reran fresh02 directories/labels. Failed01 receipts remain intact; no source/runtime/feed expansion.",
+    "unit_suite": {
+      "passed": 3358,
+      "failed": 0,
+      "skipped": 0,
+      "total": 3358,
+      "command": "dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -p:RestoreConfigFile=<cleared-config> -p:NuGetAudit=false --logger trx --results-directory <fresh>",
+      "trx_sha256": "9aaf5fd810d0f04b6e22aab6fda2ddfb25410a0488f0a2cd3091e83b8498effc"
+    },
+    "strict_trx": {
+      "retained": 3358,
+      "added": 0,
+      "retired": 0,
+      "accepted": true
+    },
+    "separate_release_build": {
+      "warnings": 0,
+      "errors": 0,
+      "exit_code": 0
+    },
+    "capture_tool": "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+    "capture_tool_sha256": "0f972449a48dbb3289532910608ec94da9dbc8e1ed7d1b03e40a9d5fcf7fe3d3"
+  },
+  "review": "Pre-gate independent source review caught an overbroad NotSupportedException acceptance in the miss control. Narrowed to exact expected error; independent recheck cleared. Final read-only independent review verified all42 process records/receipts, source and payload hashes, tool assets, unit identities, warnings and historical6/12/18 receipts; no blockers found. Fresh isolated exact-SHA research acceptance remains separate.",
+  "remaining": [
+    "Broad#14 warning-policy/compatibility acceptance and exactcurrentall-routeconsumerdiagnostics beyondthisfinitepublishfixture",
+    "True global XML reflection-disable or provedclosed-generated path notimplemented/admitted",
+    "Arbitrarygraphs/incompletepreservationunsupported; no automaticdetector",
+    "No package/host/crossOS/performance/conformance acceptance",
+    "No historical#16CS0144 comparison replay",
+    "No merges/releases/externalpublication/hostedCI"
+  ]
+}
