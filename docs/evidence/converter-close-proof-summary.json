@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "scope": "Newly executed historical/current #17 proof for an existing production fix; no production code or API change.",
+  "refs": [
+    17,
+    6,
+    4,
+    7,
+    9
+  ],
+  "base_commit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "implementation_commit": "Commit containing this witness/summary; exact handoff SHA recorded on the PR and #17.",
+  "branch": "sol/converter-close-proof",
+  "production_fix_commit": "a28cad07b2d4147c96a44293e6eb8af7c9e34ced",
+  "design_disposition": "Existing narrower XML converter adaptation plus XML-only error-terminal/cleanup semantics, not a new JSON member family or token-pipeline parity.",
+  "implementation_status": "Production fix already implemented; added a selectable-DLL executable regression witness and reproduction instructions.",
+  "verification_status": "Observed selected historical failure and current rejection; full current Release suite, strict identity retention, separate solution build and executed witness checks passed. Independent exact-SHA research acceptance and broad issue closure remain separate.",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/17#issuecomment-6929178708",
+  "criterion_refinement": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/17#issuecomment-6929315394",
+  "upstream": {
+    "target": "net10.0",
+    "version": "10.0.8",
+    "runtime_comparison_commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "inventory": "docs/evidence/json-api-inventory-net10.json",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "ids": [
+      "M:System.Text.Json.Serialization.JsonConverter`1.Read(System.Text.Json.Utf8JsonReader@,System.Type,System.Text.Json.JsonSerializerOptions)",
+      "M:System.Text.Json.JsonSerializer.Deserialize``1(System.String,System.Text.Json.JsonSerializerOptions)"
+    ],
+    "existing_mapping": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6704630404",
+    "source_files": [
+      {
+        "path": "src/libraries/System.Private.Xml/src/System/Xml/Core/XmlSubtreeReader.cs",
+        "sha256": "15e8035f7112f125773bb3b30d6c0f78713b669a232b2f6f2fdab76019806f7a"
+      },
+      {
+        "path": "src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonConverterOfT.cs",
+        "sha256": "8a305bb27d94088a6b52a258aa9c3e67dc44bb7fb7735cb0f4b7561fc0989d1a"
+      },
+      {
+        "path": "src/libraries/System.Text.Json/src/System/Text/Json/Serialization/JsonConverterOfT.ReadCore.cs",
+        "sha256": "cf8ce16f663ad35e6bc7ffcf5e8da5063fa0f590c45d8d9d53b50ce4751d8975"
+      }
+    ],
+    "installed_native_xml": {
+      "Location": "/home/chase/.dotnet/shared/Microsoft.NETCore.App/10.0.8/System.Private.Xml.dll",
+      "Sha256": "02bc99436b4600ca393be72df2c3732054b2743ee2f895b8644df79819cf093d",
+      "InformationalVersion": "10.0.8-servicing.26229.119+94ea82652cdd4e0f8046b5bd5becbd11461482ca"
+    },
+    "native_version_reconciliation": "Installed XML assembly metadata names VMR 94ea82652cdd4e0f8046b5bd5becbd11461482ca, not the runtime-repository comparison commit. The VMR's src/runtime/.../XmlSubtreeReader.cs was freshly retrieved and is byte-identical to the b824 comparison file (15e8035f...). This one-file match is not full source/dependency closure or authenticated PE attestation. An initial lookup of 94ea in dotnet/runtime returned404; the dotnet/dotnet VMR lookup succeeded."
+  },
+  "witness_source": {
+    "directory": "tests/System.Text.Xml.ConverterCloseWitness",
+    "files_sha256": {
+      "Program.cs": "0fe34fd26bbc5c79afbe2e13f6866eaa02c235d00441935e9962766381818c23",
+      "System.Text.Xml.ConverterCloseWitness.csproj": "bb182eeebc137fe742a63de5563ed7260e4c1ed57e87bf3956903b6873c49074",
+      "README.md": "084e0ed60cf0398a1636c71c3d6a50ad5ee25aa3ca6e9ddae6da2181fa5b3339"
+    },
+    "build": "dotnet build tests/System.Text.Xml.ConverterCloseWitness/System.Text.Xml.ConverterCloseWitness.csproj -c Release -p:StxCoreDll=<selected-absolute-runtime-dll> -p:BaseIntermediateOutputPath=<fresh-obj>/ -p:OutputPath=<fresh-bin>/ -p:UseSharedCompilation=false",
+    "run": "dotnet <fresh-bin>/System.Text.Xml.ConverterCloseWitness.dll <selected-runtime-SHA256>",
+    "runtime": "10.0.8",
+    "roll_forward": "Disable",
+    "executed_profiles": 2,
+    "distinction": "10 console case rows + one separate parent probe per selected PE, not xUnit identities. Builds alone are not counted as execution."
+  },
+  "exact_observation": {
+    "input": "<Int32>",
+    "converter": "XmlConverter<int>.Read calls supplied reader.Close(), then returns42.",
+    "historical": {
+      "commit": "c766c5e52866d824f30fe862df3654ca2f4e3cce",
+      "core": {
+        "Location": "/tmp/stx-converter-close-proof-20261116/artifacts/goal-loop5-converter-close-20261116/legacy-bin-02/System.Text.Xml.dll",
+        "Sha256": "86a1fa77f464e0a7dda9c2c0ef350d47697c5db9f67a72be9127809660dab2a7",
+        "Mvid": "d95a0ddd-9a30-462f-918c-6f86e90cdd13",
+        "InformationalVersion": "1.0.0+c766c5e52866d824f30fe862df3654ca2f4e3cce"
+      },
+      "result": "String, byte-span and borrowed-stream routes each returned42 with no exception; callback entered/returned once. Caught-first-parser-error row also returned42.",
+      "secure_expectations_met": false,
+      "exit_code": 3,
+      "case_rows_met": 6,
+      "case_rows_total": 10,
+      "interpretation": "Observed malformed success in a selected historical build; retained failed security check, not an intended-negative pass, universal parser/XXE exploit, or current-main bug."
+    },
+    "current": {
+      "commit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+      "core": {
+        "Location": "/tmp/stx-converter-close-proof-20261116/artifacts/goal-loop5-converter-close-20261116/current-bin-02/System.Text.Xml.dll",
+        "Sha256": "88fa2d009b82fe1a7b97345dc9c957a5e299f7fd277527c5a4adc657d195a973",
+        "Mvid": "1cd4974b-0861-405a-b943-9516d60c8852",
+        "InformationalVersion": "1.0.0+bf9709e970a9c6d86dc279ccf8a48de31fa79017"
+      },
+      "result": "All three exact routes threw System.Xml.XmlException at line1/position8 after callback entered/returned once; caught-first-error row rethrew the same exception instance.",
+      "secure_expectations_met": true,
+      "exit_code": 0,
+      "case_rows_met": 10,
+      "case_rows_total": 10
+    },
+    "controls": "Valid empty/content Close and full consumption return42; nonclosing underread rejects; callback-thrown InvalidOperationException remains the same primary instance; built-in scalar rejects the truncated input. Borrowed streams stay open, no serializer disposals.",
+    "guarded_parent": {
+      "State": "Error",
+      "NodeType": "None",
+      "SubtreeState": "Error",
+      "SubtreeEof": true,
+      "TerminalWithoutMoreReads": true,
+      "BorrowedStreamOpen": true,
+      "Expected": true,
+      "ExceptionType": null,
+      "Message": null
+    },
+    "state_note": "Close sets native internal Closed, but public subtree ReadState remains Error when the parent is Error; EOF is true. Parent Error/NodeType.None therefore cannot be treated as valid root completion. Both selected PEs show this state, and terminal reads perform no more instrumented synchronous read calls.",
+    "failed_security_rows_legacy": [
+      "exact-close-string",
+      "exact-close-bytes",
+      "exact-close-stream",
+      "caught-first-parser-failure"
+    ]
+  },
+  "current_source_sha256": {
+    "src/System.Text.Xml/DepthLimitedXmlReader.cs": "a65695cc51bce14e70c49f84ffe17422ada9663f1d57263bab8dc54ddb0e6ad7",
+    "src/System.Text.Xml/XmlSerializer.cs": "0e88d7d526bde3204216e482af6b049050eceb05c9698973e507b96022c3f36f"
+  },
+  "historical_source_sha256": {
+    "src/System.Text.Xml/DepthLimitedXmlReader.cs": "a52ee7ca3c3b84005371672d6fad876439d7698bbd4b3eb6beb70efe85028af2",
+    "src/System.Text.Xml/XmlSerializer.cs": "c379f0f4f250c31167315d9523f314f91ef3bd6f41601771c53c2236b84ad857"
+  },
+  "local_evidence": {
+    "directory": "/tmp/stx-converter-close-proof-20261116/artifacts/goal-loop5-converter-close-20261116",
+    "portability": "Raw captures, TRX, compiled witnesses and detached historical checkout are machine-local, not published provenance.",
+    "historical_checkout": "/tmp/stx-loop5-legacy-c766",
+    "capture_tool": "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+    "capture_tool_sha256": "0f972449a48dbb3289532910608ec94da9dbc8e1ed7d1b03e40a9d5fcf7fe3d3",
+    "sdk": "10.0.300",
+    "platform": "Linux x64 CachyOS",
+    "application_runtime": ".NET 10.0.8",
+    "final_labels": [
+      "legacy-runtime-build-01",
+      "full-release-02",
+      "release-build-02",
+      "legacy-witness-build-02",
+      "current-witness-build-02",
+      "legacy-witness-run-02",
+      "current-witness-run-02",
+      "wrong-hash-control-01",
+      "trx-check-02",
+      "compare-trx-01"
+    ],
+    "full_test_command": "env DOTNET_ROLL_FORWARD=LatestPatch STX_XML5_CORPUS_ROOT=<existing-local-corpus> dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-build --logger 'trx;LogFileName=full-release.trx' --results-directory <fresh-dir>",
+    "full_test": {
+      "passed": 3358,
+      "failed": 0,
+      "skipped": 0,
+      "total": 3358
+    },
+    "identity_comparison": {
+      "accepted": true,
+      "retained": 3358,
+      "added": 0,
+      "retired": 0,
+      "file": "identity-comparison.json"
+    },
+    "existing_terminal_matrix": "SystemTextXml.Tests.ConverterTerminalFailureTests.Converter_subtree_terminal_failures_survive_close_and_root_completion is one executed xUnit Fact; it contains the broader routes/context/manual metadata, Close/Dispose/consume, siblings/collections, malformed-tail, quotas/external-denial, primary/first-error identity, I/O and terminality controls.",
+    "release_solution_build": {
+      "warnings": 0,
+      "errors": 0,
+      "exit_code": 0,
+      "separate": true
+    },
+    "specialist_builds": {
+      "historical_runtime": "0 warnings/errors",
+      "legacy_witness": "0 warnings/errors",
+      "current_witness": "0 warnings/errors"
+    },
+    "wrong_hash_control": {
+      "exit_code": 2,
+      "stderr": "Selected runtime DLL hash mismatch.",
+      "interpretation": "Intentional fixture input rejection; not a security contract failure or a passing malformed XML row."
+    },
+    "hashes": {
+      "trx-02/full-release.trx": "42473f28a59629b9a4c21ad92133c741fbd53bae94c49f0e6255fe4703a12aab",
+      "legacy-witness-run-02-stdout.bin": "994a26d65611a9ef908da7a102586944b334d3f28575ed08a72cdc071fd84a54",
+      "current-witness-run-02-stdout.bin": "eaea5544f880629a699f4d6577a63402368e7a6b64713b14a79c9ac836a792ac",
+      "legacy-bin-02/System.Text.Xml.ConverterCloseWitness.dll": "cc84718f5bf4732e294393565387cae2a87bda0db5268a01158678dd8504e8fd",
+      "current-bin-02/System.Text.Xml.ConverterCloseWitness.dll": "65a592c4efdb79db8a0c4110a39a9c8b3d87472bef514e18c366eaf18b797e11"
+    },
+    "retained_superseded_attempts": "All01 captures/binaries retained: same historical failure/current acceptance before ReadByte instrumentation and native-XML metadata were added. Final witness compiled/executed in fresh02 object/output directories. Full current suite/build were rerun. No unexpected compiler/test failure occurred.",
+    "provenance_limit": "Fresh recorded source builds, selected/loaded copied-DLL hashes/MVID/version and executed app bytes are local consistency evidence, not authenticated source-to-binary attestation."
+  },
+  "review": "Independent pre-gate review found two fixture issues (public Error/EOF oracle and unguarded parent-probe exceptions). Both were corrected and independently rechecked before execution. Final independent read-only review checked final source/PDB checksums, loaded/selected PE hashes, observed outcomes, raw receipts, TRX identities and scope; no blockers were found. This is not fresh isolated research-owner acceptance.",
+  "limitations": [
+    "No production fix authored in this slice",
+    "No whole-issue independent acceptance or closure",
+    "No arbitrary converter sandbox/prevalidation or side-effect rollback",
+    "No package verification or new package claim for this witness-only slice",
+    "No AOT/trim/performance or full XML conformance/parser adoption claim",
+    "No historical #16 CS0144 comparison replay",
+    "No merge/release/publication/hosted CI"
+  ]
+}
