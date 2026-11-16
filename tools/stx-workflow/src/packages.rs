@@ -320,10 +320,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         let nupkg = feed.join(format!("{name}.{VERSION}.nupkg"));
         let package_bytes = fs::read(&nupkg)?;
         let mut zip = ZipArchive::new(std::io::Cursor::new(&package_bytes))?;
-        crate::zip_guard::unique(&package_bytes, &zip)?;
+        crate::zip_guard::unique(&package_bytes, &mut zip)?;
         let names = (0..zip.len())
-            .map(|i| zip.by_index(i).map(|f| f.name().to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|i| Ok(zip.by_index(i)?.name()?.into_owned()))
+            .collect::<Result<Vec<_>, zip::result::ZipError>>()?;
         require(
             names
                 .iter()
