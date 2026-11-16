@@ -520,7 +520,8 @@ public static class XmlSerializer
         WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo);
     }
 
-    private static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    // Shared production binding seam; internal callers supply prepared options and an owned, depth-limited document reader.
+    internal static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
         ValidateRootContract(options, rootInfo);
         var root = RootName(type, options, rootInfo);

@@ -18,6 +18,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
         {
             bool result = inner.Read();
             if (!result) return false;
+            RejectEntityReference();
             if (inner.NodeType == XmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
@@ -25,6 +26,15 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
                 if (inner.Prefix == "xmlns")
                     throw new XmlException("Element names must not have the reserved 'xmlns' prefix.", null, LineNumber, LinePosition);
+                // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
+                if (inner.MoveToFirstAttribute())
+                {
+                    do
+                    {
+                        while (inner.ReadAttributeValue()) RejectEntityReference();
+                    } while (inner.MoveToNextAttribute());
+                    inner.MoveToElement();
+                }
             }
             else if (inner.NodeType == XmlNodeType.XmlDeclaration)
             {
@@ -41,6 +51,12 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
             throw;
         }
     }
+    private void RejectEntityReference()
+    {
+        if (inner.NodeType == XmlNodeType.EntityReference)
+            throw new XmlException("Unexpanded XML entity references cannot be consumed as complete values.", null, LineNumber, LinePosition);
+    }
+
     public override int AttributeCount => inner.AttributeCount;
     public override string BaseURI => inner.BaseURI;
     public override int Depth => inner.Depth;

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Xml;
 
 namespace System.Text.Xml.Serialization.Metadata;
@@ -12,7 +13,9 @@ public interface IXmlTypeInfoResolver
 
 public sealed class XmlPropertyInfo
 {
-    public XmlPropertyInfo(string name, Type propertyType, Func<object, object?> get, Action<object, object?>? set,
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
         XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false)
     {
         ArgumentNullException.ThrowIfNull(propertyType);
@@ -34,12 +37,16 @@ public sealed class XmlPropertyInfo
     }
 
     /// <summary>Constructs an immutable member with signed output order; the original overload uses zero.</summary>
-    public XmlPropertyInfo(string name, Type propertyType, Func<object, object?> get, Action<object, object?>? set,
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
         XmlMemberKind kind, string namespaceUri, bool isRequired, int order)
         : this(name, propertyType, get, set, kind, namespaceUri, isRequired) => Order = order;
 
     /// <summary>Constructs an immutable member with a write predicate evaluated after its getter.</summary>
-    public XmlPropertyInfo(string name, Type propertyType, Func<object, object?> get, Action<object, object?>? set,
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
         XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize)
         : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order) => ShouldSerialize = shouldSerialize;
 
@@ -49,6 +56,8 @@ public sealed class XmlPropertyInfo
     public int Order { get; }
     public string Name { get; }
     public string NamespaceUri { get; }
+    /// <summary>Declared member type; retains public parameterless constructors for concrete collection construction.</summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     public Type PropertyType { get; }
     public Func<object, object?> Get { get; }
     public Action<object, object?>? Set { get; }
