@@ -621,7 +621,13 @@ public static class XmlSerializer
                         if (!ShouldWriteMember(p, value, member)) continue;
                         if (p.Kind == XmlMemberKind.Text)
                         {
-                            if (member is not null) writer.WriteString(Scalar.Format(member, p.PropertyType));
+                            if (member is not null)
+                            {
+                                string text = Scalar.Format(member, p.PropertyType);
+                                if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
+                                    throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                writer.WriteString(text);
+                            }
                             else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
                                 throw new XmlException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
                         }

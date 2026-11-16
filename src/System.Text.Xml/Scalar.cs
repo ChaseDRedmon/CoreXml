@@ -14,6 +14,7 @@ internal static class Scalar
             || type == typeof(float) || type == typeof(double) || type == typeof(decimal)
             || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
             || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri)
+            || type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)
             || type == typeof(DateOnly) || type == typeof(TimeOnly);
     }
 
@@ -21,7 +22,7 @@ internal static class Scalar
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type.IsEnum) return Enum.Format(type, value, "G");
-        return value switch
+        string result = value switch
         {
             string v => v, char v => v.ToString(), bool v => XmlConvert.ToString(v),
             byte v => XmlConvert.ToString(v), sbyte v => XmlConvert.ToString(v),
@@ -32,10 +33,14 @@ internal static class Scalar
             DateTime v => XmlConvert.ToString(v, XmlDateTimeSerializationMode.RoundtripKind),
             DateTimeOffset v => XmlConvert.ToString(v), TimeSpan v => XmlConvert.ToString(v),
             Guid v => XmlConvert.ToString(v), byte[] v => Convert.ToBase64String(v),
+            Memory<byte> v => Convert.ToBase64String(v.Span), ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
             _ => throw new NotSupportedException($"'{type}' is not a scalar XML value.")
         };
+        // Retain a custom memory manager while its borrowed span is encoded.
+        GC.KeepAlive(value);
+        return result;
     }
 
     internal static object Parse(string text, Type type)
@@ -60,6 +65,8 @@ internal static class Scalar
         if (type == typeof(TimeSpan)) return XmlConvert.ToTimeSpan(text);
         if (type == typeof(Guid)) return XmlConvert.ToGuid(text);
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
+        if (type == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
+        if (type == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(Convert.FromBase64String(text));
         if (type == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
