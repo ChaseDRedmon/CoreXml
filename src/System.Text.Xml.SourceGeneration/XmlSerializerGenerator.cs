@@ -327,7 +327,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static bool ValidateType(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type, SourceProductionContext context, HashSet<INamedTypeSymbol> validated, out string? reason)
     {
         reason = null;
-        if (IsScalar(coreAssembly, type)) return true;
+        if (IsScalar(coreAssembly, type))
+        {
+            if (CanEmitType(binding, type)) return true;
+            reason = $"scalar type '{type}' cannot be emitted with the expected globally bound identity";
+            return false;
+        }
         if (type is IArrayTypeSymbol array)
         {
             if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
@@ -353,14 +358,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var definition = compilation.GetTypeByMetadataName(metadataName);
         if (definition is null || !IsFrameworkType(compilation.SourceModule, definition, metadataName)) return false;
         var concrete = dictionary ? definition.Construct(compilation.GetSpecialType(SpecialType.System_String), item) : definition.Construct(item);
-        return Matches(type) && Matches(concrete);
+        return CanEmitType(binding, type) && CanEmitType(binding, concrete);
+    }
 
-        bool Matches(ITypeSymbol expected)
-        {
-            var spelling = SyntaxFactory.ParseTypeName(expected.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-            var actual = binding.Model.GetSpeculativeTypeInfo(binding.Position, spelling, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
-            return actual is not null && actual.TypeKind != TypeKind.Error && SymbolEqualityComparer.Default.Equals(expected, actual);
-        }
+    private static bool CanEmitType((SemanticModel Model, int Position) binding, ITypeSymbol expected)
+    {
+        var spelling = SyntaxFactory.ParseTypeName(expected.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+        var actual = binding.Model.GetSpeculativeTypeInfo(binding.Position, spelling, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+        return actual is not null && actual.TypeKind != TypeKind.Error && SymbolEqualityComparer.Default.Equals(expected, actual);
     }
 
     private static bool TryCollection(IModuleSymbol module, ITypeSymbol type, out ITypeSymbol? item, out bool unsupported)
@@ -442,6 +447,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte, Rank: 1, IsSZArray: true }) return true;
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) type = nullable.TypeArguments[0];
         if (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal) return true;
+        if (type is INamedTypeSymbol memory && memory.TypeArguments is [{ SpecialType: SpecialType.System_Byte }] &&
+            memory.OriginalDefinition.MetadataName is "Memory`1" or "ReadOnlyMemory`1")
+        {
+            string metadataName = "System." + memory.OriginalDefinition.MetadataName;
+            return coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
+                SymbolEqualityComparer.Default.Equals(memory.OriginalDefinition, a.GetTypeByMetadataName(metadataName) ?? a.ResolveForwardedType(metadataName)));
+        }
         string name = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString();
         return name is ("System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Uri" or "System.DateOnly" or "System.TimeOnly") &&
             coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>

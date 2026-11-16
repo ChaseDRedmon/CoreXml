@@ -143,6 +143,18 @@ Element namespaces default to empty, not to the root namespace.
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
 
+`Memory<byte>` and `ReadOnlyMemory<byte>` are Base64 scalars using the existing `byte[]` Convert
+profile, not byte-item collections, raw XML, or strict XSD Base64 validation. Writes honor slices;
+reads wrap owned decoded arrays without an extra payload copy. Default/empty means empty bytes,
+not nil; nonnullable memory rejects nil, while nullable memory can represent it. Backing identity
+is not transported. Keep caller backing valid and stable during synchronous writes; readonly memory
+is not a lease or freeze, and custom manager callbacks remain trusted caller code.
+Empty nullable text still reads as null. Present nullable values formatting empty now reject on write
+instead of silently losing presence; use element mappings to distinguish empty payload from nil.
+Document/entity quotas bound input before decoding, not total process memory or output allocation.
+Generated scalar global names must bind to the recognized symbols; rebinding rejects with STXG002.
+Generated struct roots and arbitrary Memory<T> remain unsupported.
+
 ## Reader and native DOM interoperability
 
 ```csharp
