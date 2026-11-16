@@ -19,6 +19,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     [CorpusFact]
     public void Fifth_edition_stream_corpus_discovery_accounts_for_every_case_and_buffer()
     {
+        string repository = CorpusRepository.Root;
         string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
         string manifest = Path.Combine(root, "xmlconf.xml");
         Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
@@ -39,7 +40,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
         using (var reader = XmlReader.Create(manifest, settings)) catalog = XDocument.Load(reader);
         var all = Catalog.Validate(catalog);
         var appliedOverlay = CatalogOverlay.Apply(catalog, manifest,
-            Path.Combine(FindRepoRoot(), "tools/XmlConformance/overlays/w3c-20130923-paths.json"));
+            Path.Combine(repository, "tools/XmlConformance/overlays/w3c-20130923-paths.json"));
         var byId = all.ToDictionary(x => (string)x.Attribute("ID")!, StringComparer.Ordinal);
         Assert.Equal(RequiredIds, byId.Count);
 
@@ -115,7 +116,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
         }
 
         var counts = records.GroupBy(x => x.Status).ToDictionary(g => g.Key, g => g.Count());
-        var reportPath = Path.Combine(FindRepoRoot(), "artifacts", $"candidate-stream-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
+        var reportPath = Path.Combine(repository, "artifacts", $"candidate-stream-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         using (var file = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             JsonSerializer.Serialize(file, new
@@ -182,10 +183,4 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    private static string FindRepoRoot()
-    {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "tools/XmlConformance/overlays/w3c-20130923-paths.json"))) return dir.FullName;
-        throw new DirectoryNotFoundException("Repository overlay marker not found.");
-    }
 }
