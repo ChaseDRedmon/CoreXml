@@ -15,7 +15,7 @@ public sealed class GenericCharSpanTests
     public void Signature_generic_constraints_nullability_defaults_and_warnings_are_exact()
     {
         var method = Assert.Single(typeof(S).GetMethods(), m => m.Name == nameof(S.Deserialize) && m.IsGenericMethodDefinition &&
-            m.GetParameters() is var p && p.Length == 2 && p[0].ParameterType == typeof(ReadOnlySpan<char>));
+            m.GetParameters() is var p && p.Length == 2 && p[0].ParameterType == typeof(ReadOnlySpan<char>) && p[1].ParameterType == typeof(XmlSerializerOptions));
         var t = Assert.Single(method.GetGenericArguments()); Assert.Equal(GenericParameterAttributes.None, t.GenericParameterAttributes);
         Assert.Empty(t.GetGenericParameterConstraints()); Assert.Equal(t, method.ReturnType);
         var p = method.GetParameters(); Assert.Equal(new[] { "xml", "options" }, p.Select(v => v.Name));
@@ -31,7 +31,7 @@ public sealed class GenericCharSpanTests
     public void Null_options_share_defaults_and_empty_default_and_selected_slices_use_text_engine()
     {
         Assert.Equal(17, S.Deserialize<int>("<Int32>17</Int32>".AsSpan()));
-        Assert.Equal(17, S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), null)); Assert.True(XmlSerializerOptions.Default.IsReadOnly);
+        Assert.Equal(17, S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), (XmlSerializerOptions?)null)); Assert.True(XmlSerializerOptions.Default.IsReadOnly);
         Assert.Throws<XmlException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty));
         Assert.Throws<XmlException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>)));
         char[] chars = "noise<Int32>17</Int32>tail".ToCharArray(), before = (char[])chars.Clone();
