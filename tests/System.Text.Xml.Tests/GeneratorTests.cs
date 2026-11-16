@@ -38,6 +38,17 @@ public sealed class GeneratorTests
         return (output, driver.GetRunResult());
     }
 
+    [Theory]
+    [InlineData("[XmlAttribute(\"h\")]")]
+    [InlineData("[XmlText]")]
+    public void Source_owned_Half_lookalikes_do_not_gain_scalar_mapping(string mapping)
+    {
+        var (_, run) = Generate("namespace System { public sealed class Half {} } " +
+            "public class Model { " + mapping + " public global::System.Half Value { get; set; } = new(); }");
+        Assert.Equal("STXG002", Assert.Single(run.Diagnostics).Id);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+    }
+
     [Fact]
     public void Nonenumerable_generic_interface_names_do_not_obstruct_ordinary_contracts()
     {
