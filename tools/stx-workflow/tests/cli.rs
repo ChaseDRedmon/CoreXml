@@ -110,13 +110,14 @@ fn alter_readme(root: &Path, name: &str, missing: bool) {
         let mut entry = original.by_index(i).unwrap();
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).unwrap();
-        if entry.name() == "README.md" {
+        let name = entry.name().unwrap().into_owned();
+        if name == "README.md" {
             if missing {
                 continue;
             }
             bytes = b"wrong readme".to_vec();
         }
-        entries.push((entry.name().to_string(), bytes));
+        entries.push((name, bytes));
     }
     drop(original);
     let mut writer = ZipWriter::new(fs::File::create(path).unwrap());
