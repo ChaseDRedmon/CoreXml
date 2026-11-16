@@ -143,6 +143,12 @@ Element namespaces default to empty, not to the root namespace.
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
 
+`Half` is a built-in scalar with the existing `XmlConvert.ToSingle` lexical admission policy and
+invariant direct-to-binary16 numeric rounding. Overflow rounds to signed infinity; underflow retains
+signed zero/subnormals. Output uses XML float formatting after exact widening, including `INF`, `-INF`,
+`NaN` and `-0`; finite spelling need not be Half-shortest. NaN payload/sign bits are not preserved.
+Generated object members use the same codec; generated struct-root metadata remains unsupported.
+
 ## Reader and native DOM interoperability
 
 ```csharp
