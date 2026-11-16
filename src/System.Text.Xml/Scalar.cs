@@ -14,7 +14,7 @@ internal static class Scalar
             || type == typeof(float) || type == typeof(double) || type == typeof(decimal)
             || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
             || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri)
-            || type == typeof(DateOnly) || type == typeof(TimeOnly);
+            || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version);
     }
 
     internal static string Format(object value, Type type)
@@ -33,7 +33,7 @@ internal static class Scalar
             DateTimeOffset v => XmlConvert.ToString(v), TimeSpan v => XmlConvert.ToString(v),
             Guid v => XmlConvert.ToString(v), byte[] v => Convert.ToBase64String(v),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+            TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), Version v => v.ToString(),
             _ => throw new NotSupportedException($"'{type}' is not a scalar XML value.")
         };
     }
@@ -61,6 +61,7 @@ internal static class Scalar
         if (type == typeof(Guid)) return XmlConvert.ToGuid(text);
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
         if (type == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
+        if (type == typeof(Version)) return Version.Parse(text);
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
         if (type.IsEnum) return Enum.Parse(type, text, false);
