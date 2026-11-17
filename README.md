@@ -180,6 +180,19 @@ Dictionary reads reject a repeated key after Entry attribute validation and befo
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
 
+Exact declared `ImmutableList<T>` uses root `ImmutableList` and unqualified `Item` children.
+Reads stage completely converted items in an operation-owned `List<T>`, then call genuine native
+`ImmutableList.CreateRange<T>` after the collection container completes. Results are immutable lists,
+not mutable list substitutes; wire order, duplicates and nullable positions remain. Missing members
+retain defaults, nil collections are null, and both empty container spellings complete to native empty
+(shared `Empty` identity is allowed). Getter-only population remains unsupported. Generated ordinary
+containers preserve closed builder constructors and static factory code edges with recursive item
+metadata; generic generated roots, immutable interfaces, custom creators and general trim/AOT acceptance
+remain outside this slice. Immutable topology does not deep-freeze referenced items or make the whole
+document transactional: prior callbacks or completed-child assignments can survive a later failure.
+Existing reader security, quotas and borrowed-stream ownership remain. See the
+[bounded evidence](docs/evidence/immutable-list-collections-summary.json).
+
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
 Each wire item converts before one Add attempt; comparer-equal duplicates coalesce, including

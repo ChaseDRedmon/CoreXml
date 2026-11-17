@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Reflection;
 
 namespace System.Text.Xml;
@@ -14,6 +15,7 @@ internal sealed class CollectionShape
     internal bool IsConcurrentStack { get; private init; }
     internal Func<object>? Create { get; private init; }
     internal Action<object, object?>? Add { get; private init; }
+    internal Func<object, object>? Complete { get; private init; }
 
     internal static CollectionShape Inspect(Type type)
     {
@@ -22,6 +24,22 @@ internal sealed class CollectionShape
         {
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
             return new() { ItemType = type.GetElementType()!, IsArray = true };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableList<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            var factory = typeof(ImmutableList).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == typeof(ImmutableList) && m.Name == nameof(ImmutableList.CreateRange) &&
+                    m.IsGenericMethodDefinition && m.GetGenericArguments() is [var parameter] &&
+                    m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(parameter) &&
+                    m.ReturnType == typeof(ImmutableList<>).MakeGenericType(parameter));
+            var invoker = MethodInvoker.Create(factory.MakeGenericMethod(itemType));
+            return new()
+            {
+                ItemType = itemType,
+                Create = Factory(typeof(List<>).MakeGenericType(itemType)),
+                Complete = target => invoker.Invoke(null, target)!
+            };
         }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
         var dictionary = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));

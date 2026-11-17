@@ -17,6 +17,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Ignore = "System.Text.Xml.Serialization.XmlIgnoreAttribute";
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
     private const string PropertyOrder = "System.Text.Xml.Serialization.XmlPropertyOrderAttribute";
+    private const string ImmutableListPrefix = "global::System.Collections.Immutable.ImmutableList<";
     private static readonly DiagnosticDescriptor InvalidContext = new("STXG001", "Invalid XML serializer context", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("STXG003", "Invalid generated XML metadata member", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
@@ -364,7 +365,29 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var definition = compilation.GetTypeByMetadataName(metadataName);
         if (definition is null || !IsFrameworkType(compilation.SourceModule, definition, metadataName)) return false;
         var concrete = dictionary ? definition.Construct(compilation.GetSpecialType(SpecialType.System_String), item) : definition.Construct(item);
-        return CanEmitType(binding, type) && CanEmitType(binding, concrete);
+        if (!CanEmitType(binding, type) || !CanEmitType(binding, concrete)) return false;
+        if (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
+        {
+            var factoryType = compilation.GetTypeByMetadataName("System.Collections.Immutable.ImmutableList");
+            if (factoryType is null || !IsFrameworkType(compilation.SourceModule, factoryType, "System.Collections.Immutable.ImmutableList") ||
+                !SymbolEqualityComparer.Default.Equals(factoryType.ContainingAssembly, type.ContainingAssembly) ||
+                !CanEmitType(binding, factoryType)) return false;
+            var factories = factoryType.GetMembers("CreateRange").OfType<IMethodSymbol>()
+                .Where(m => m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 1 &&
+                    SymbolEqualityComparer.Default.Equals(m.ContainingType, factoryType) &&
+                    m.Parameters is [{ RefKind: RefKind.None, Type: INamedTypeSymbol argument }] &&
+                    argument.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                    SymbolEqualityComparer.Default.Equals(argument.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0])))
+                .Take(2).ToArray();
+            if (factories.Length != 1) return false;
+            var call = SyntaxFactory.ParseExpression("global::System.Collections.Immutable.ImmutableList.CreateRange<" +
+                item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(new " +
+                concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "())");
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
+            if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(item))) return false;
+        }
+        return true;
     }
 
     private static bool CanEmitType((SemanticModel Model, int Position) binding, ITypeSymbol expected)
@@ -392,7 +415,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.HashSet`1") ||
              IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.ISet`1")))
         { item = named.TypeArguments[0]; return true; }
-        var allowed = new[] { "System.Collections.Concurrent.ConcurrentStack`1", "System.Collections.Concurrent.ConcurrentQueue`1", "System.Collections.Generic.Stack`1", "System.Collections.Generic.Queue`1", "System.Collections.Generic.List`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IReadOnlyCollection`1" };
+        var allowed = new[] { "System.Collections.Immutable.ImmutableList`1", "System.Collections.Concurrent.ConcurrentStack`1", "System.Collections.Concurrent.ConcurrentQueue`1", "System.Collections.Generic.Stack`1", "System.Collections.Generic.Queue`1", "System.Collections.Generic.List`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IReadOnlyCollection`1" };
         if (named.TypeArguments.Length == 1 && allowed.Any(name => IsFrameworkType(module, named.OriginalDefinition, name)))
         { item = named.TypeArguments[0]; return true; }
         var any = definitions.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
@@ -423,6 +446,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.HashSet`1") || IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.ISet`1")
                     ? "global::System.Collections.Generic.HashSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Queue`1") ? "global::System.Collections.Generic.Queue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Stack`1") ? "global::System.Collections.Generic.Stack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1") ? "global::System.Collections.Concurrent.ConcurrentQueue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1") ? "global::System.Collections.Concurrent.ConcurrentStack<" : "global::System.Collections.Generic.List<";
             collections.Add(concrete + item!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
+                collections.Add(ImmutableListPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
             foreach (var nested in ObjectTypes(coreAssembly, module, item, collections)) yield return nested;
             yield break;
         }
@@ -507,6 +532,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal("__xmlInfo" + i + "Collections")).AppendLine(")]");
             foreach (var collection in collections[models[i]])
             {
+                if (collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal)) continue;
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(collection).AppendLine("))]");
                 if (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal))
                     b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(collection).AppendLine("))]");
@@ -525,10 +551,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("public ").Append(infoType).Append(' ').Append(Escape(names[i])).Append(" => __xmlInfo").Append(i).AppendLine(".Value;");
             if (collections[models[i]].Count != 0)
             {
-                // Root closed constructor/Add code edges as well as metadata; this helper is never invoked.
+                // Root closed constructor/Add/factory code edges as well as metadata; this helper is never invoked.
                 b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
                 foreach (var collection in collections[models[i]])
+                {
+                    if (collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal))
+                    {
+                        var arguments = collection.Substring(ImmutableListPrefix.Length);
+                        b.Append("global::System.Collections.Immutable.ImmutableList.CreateRange<").Append(arguments)
+                            .Append("(new global::System.Collections.Generic.List<").Append(arguments).AppendLine("());");
+                        continue;
+                    }
                     b.Append("new ").Append(collection).AppendLine(collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ? "().Add(default!);" : collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ? "().Push(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal) ? "().Push(default!);" : "();");
+                }
                 b.AppendLine("}");
             }
         }
