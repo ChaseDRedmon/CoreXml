@@ -37,7 +37,7 @@ and private explicit-interface implementations are outside that profile. Issue#1
 | Constructor/immutable binding | public parameterless classes only | Open #6 | constructor binding and diagnostics |
 | Nullable annotations/required constructor params | unsupported; C# required rejected | Open #6 | static/runtime enforcement |
 | Scalar built-ins | XML lexical values via XmlConvert; dates, enums, bytes | Implemented subset | invariant lexical boundary tests |
-| Collections | arrays, List-compatible IList and common interfaces | Implemented subset | empty/null/nested objects |
+| Collections | arrays, List-compatible IList/common interfaces and exact direct declared Queue<T> | Implemented subset | empty/null/nested objects; FIFO duplicate retention, once-only conversion/Enqueue, concurrent independent targets and genuine closed constructor/Enqueue roots ([queue scope/evidence](evidence/queue-collections-summary.json)); no populate/concurrent-queue/general AOT promise |
 | Dictionaries | string keys in Entry key/Value, not element names; optional custom or built-in `DictionaryKeyPolicy` transforms only key attribute values during serialization; reads stay literal; structural Entry rejects xsi:nil in both modes | Implemented subset | escaped/duplicate keys, transformed-key collisions and host-specific protocol attributes ([custom policy](NEXT-DESIGN-STAGE.md#custom-dictionary-key-value-policy-6-a4-o12o012), [scope](NEXT-DESIGN-STAGE.md#host-specific-protocol-attributes-13)) |
 | Object/unknown-type handling | no weakly typed object inference | Open #6 | explicit safe type contracts |
 | Polymorphism | explicit converter only, implicit truncation rejected | Open #6 | allowlisted discriminators |

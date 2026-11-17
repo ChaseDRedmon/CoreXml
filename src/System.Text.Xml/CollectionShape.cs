@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 
 namespace System.Text.Xml;
 
@@ -9,6 +10,7 @@ internal sealed class CollectionShape
     internal bool IsDictionary { get; private init; }
     internal bool IsArray { get; private init; }
     internal Func<object>? Create { get; private init; }
+    internal Action<object, object?>? Add { get; private init; }
 
     internal static CollectionShape Inspect(Type type)
     {
@@ -28,6 +30,12 @@ internal sealed class CollectionShape
             if (!type.IsAssignableFrom(concrete) || !typeof(IDictionary).IsAssignableFrom(concrete))
                 throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
             return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete) };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Queue<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<int>.Enqueue), [itemType])!);
+            return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
         var enumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
         if (enumerable is not null)
