@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/concurrent-stacks/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -97,8 +97,8 @@ can omit private framework dependencies, so this lookup is independent of Core's
 Forwarders to the same public non-error definition are deduplicated; missing or multiple distinct
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
-genuine definition is not detected. The existing closed collection whitelist,
-string-key dictionary and genuine enumerable guards remain; no new collection capabilities are added.
+genuine definition is not detected. The closed collection whitelist includes direct declared
+ConcurrentStack<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -142,6 +142,22 @@ System.Xml.Serialization attributes and do not imply compatibility with that ser
 Element namespaces default to empty, not to the root namespace.
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
+
+Exact declared/runtime `ConcurrentStack<T>` uses root `ConcurrentStack` and unqualified `Item`
+children. Reads convert each complete item once, then Push once in wire order: **wire1,2,3 reads
+with top/pop3,2,1; top-first serialize/deserialize roundtrip order intentionally reverses.**
+There is no reverse staging, sorting, draining or lossless top-first promise. Writes reuse the
+native head snapshot captured at GetEnumerator before item callbacks. Subsequent safe Push,
+TryPop or Clear operations do not change the captured chain; host getter work occurs before
+capture. This is not serializer-entry/whole-document snapshotting or a deep freeze: later item
+object mutations remain visible and need separate coordination. Normal writes reject derived
+runtime backing before enumeration; whole-stack converters retain their authority. Existing
+missing/nil/empty, nullable positions and getter-only refusal remain. CAS/backoff operations
+are synchronous, not wait-free/bounded-latency/promptly cancellable; old chains can be retained.
+No hard item/work/capacity/memory guarantee. Generated containers root genuine closed ctor/Push
+metadata/code, not general trim/AOT acceptance. Derived/nongeneric/other-concurrent/immutable
+declarations, generic generated roots and populate/custom creators remain excluded.
+See [bounded evidence](docs/evidence/concurrent-stack-collections-summary.json).
 
 ## Reader and native DOM interoperability
 
