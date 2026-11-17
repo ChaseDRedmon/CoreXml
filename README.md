@@ -227,7 +227,10 @@ Write converters are trusted and responsible for their own depth.
 - C# required/init-only model members are rejected until their contracts are implemented.
   XmlRequired currently enforces presence, not non-nullability.
 - Object binding is not lossless XML; use the native DOM for mixed content, comments and lexical structure.
-- Span deserialization currently copies. Benchmarks are provisional, not a performance guarantee.
+- Span deserialization currently copies. The XML-only `Deserialize<T>(ReadOnlySpan<char>, XmlSerializerContext)`
+  convenience uses context options before copying. Untyped `null`, `default` or `new()` second arguments
+  are ambiguous; omit options or explicitly type/cast the options/context. See the [migration](docs/NEXT-DESIGN-STAGE.md#generic-context-decoded-character-span-input-6-xml-only-convenience).
+  Benchmarks are provisional, not a performance guarantee.
 - Writer/format/contract errors may use XmlException, ArgumentException, FormatException,
   OverflowException, NotSupportedException or reflected accessor exceptions; uniform paths are pending.
 - Failed serialization can leave partial output. Use an application-owned buffer for atomic output.

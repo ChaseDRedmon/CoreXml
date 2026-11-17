@@ -422,6 +422,13 @@ public static class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
 
+    /// <summary>Reads a complete decoded XML document using the declared generic type and the context's actual options.</summary>
+    /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerContext context)
+        => (T?)Deserialize(xml, typeof(T), context);
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(string xml, Type returnType, XmlSerializerContext context)
