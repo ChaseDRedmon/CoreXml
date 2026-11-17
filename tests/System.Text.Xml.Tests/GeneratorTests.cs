@@ -1628,7 +1628,7 @@ public sealed class GeneratorTests
             Assert.DoesNotContain(tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>(), n => n.Identifier.ValueText == helperName);
         }
         Assert.Equal("ok", EmitHintConsumer(output));
-        foreach (string unsupported in new[] { "HashSet<int>", "Bag<int>", "Dictionary<int, string>" })
+        foreach (string unsupported in new[] { "Bag<int>", "Dictionary<int, string>" })
         {
             var (_, rejected) = Generate("public class Bag<T> : List<T> {} public class Model { public " + unsupported + " Values { get; set; } = null!; }");
             Assert.Contains(rejected.Diagnostics, d => d.Id == "STXG002" && d.Severity == DiagnosticSeverity.Error);
@@ -1668,7 +1668,6 @@ public sealed class GeneratorTests
     [InlineData("public class Model { [XmlAttribute(\"nil\", Namespace=\"http://www.w3.org/2001/XMLSchema-instance\")] public bool Nil { get; set; } }")]
     [InlineData("public class Model { [XmlElement(\"a:b\")] public string Name { get; set; } = \"\"; }")]
     [InlineData("public class Model { public byte[,] Value { get; set; } = new byte[1,1]; }")]
-    [InlineData("public class Model { public HashSet<int> Value { get; set; } = new(); }")]
     [InlineData("public class Model { public Dictionary<int,string> Value { get; set; } = new(); }")]
     [InlineData("public class Model { [XmlElement(\"a\")] public int A { get; set; } [XmlElement(\"a\")] public int B { get; set; } }")]
     [InlineData("public class Model { [XmlElement(\"a\"),XmlAttribute(\"b\")] public int A { get; set; } }")]

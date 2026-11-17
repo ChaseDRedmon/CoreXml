@@ -1,0 +1,424 @@
+{
+  "schema": 1,
+  "scope": "Closed direct declared HashSet<T>/ISet<T> XML sequence support; not whole collection parity or A37 adoption",
+  "issue": 6,
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6934085569",
+  "testMigration": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6934331283",
+  "base": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "testedState": "base plus recorded sourceInputs; precommit package metadata can retain base, not authenticated attestation",
+  "contractMap": {
+    "upstreamId": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateISetInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0})",
+    "signature": "public static JsonTypeInfo<TCollection> CreateISetInfo<TCollection,TElement>(JsonSerializerOptions options, JsonCollectionInfoValues<TCollection> collectionInfo) where TCollection : ISet<TElement>",
+    "runtimePin": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "inventory": "docs/evidence/json-api-inventory-net10.json",
+    "inventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "designDisposition": "XML adaptation through existing serializer/metadata seam, no public CreateISetInfo mirror",
+    "implementation": "implemented direct HashSet<T>/ISet<T>, default HashSet creation, once-converted Add and genuine generated members",
+    "authorVerification": "executed bounded full suite, packages and generated consumer",
+    "independentVerification": "committed-SHA execution pending; independent source/pre-gate and post-gate receipt review separate",
+    "existingMap": "#6/6634025645 A37 historical source epoch, not immutable inventory identities"
+  },
+  "behavior": {
+    "roots": [
+      "HashSet",
+      "ISet"
+    ],
+    "items": "unqualified Item repeated children; mapped member hosts unchanged",
+    "reads": "new exact HashSet<T> with default equality, one conversion then one Add; bool false coalesces after user item effects",
+    "writes": "one supplied enumeration through existing shared path, no sorting/dedupe or ordering/multiplicity/comparer roundtrip promise",
+    "presence": "absent retains default, nil collection null, empty new empty set, nullable/reference nil items admitted, nonnullable nil rejected",
+    "effects": "original hash/equality exception identity preserved by standard MethodInvoker; no rollback/retry/populate/disposal of sets/items",
+    "concurrency": "cache captures invoker, not target; per-operation targets, caller-quiescent topology/hash state",
+    "generation": "direct genuine framework definitions, exact closed HashSet ctor/Add type/method bindings, constructor/Add metadata plus never-invoked direct-code helper",
+    "excluded": [
+      "arbitrary derived/read-only/frozen/immutable/struct set construction",
+      "explicit generic/interface generated root registration",
+      "populate/custom creator/custom comparer restoration",
+      "hard item/hash/work/capacity/physical-memory limits",
+      "async/public segmented readers/parser adoption",
+      "general trim/AOT/compiler/IDE/TFM/ABI guarantees"
+    ]
+  },
+  "sourceInputs": {
+    "README.md": "bdaa15475d8a7321810bb9c62302f0055baa11e35b8984b4e57eb4817f641525",
+    "docs/FEATURES.md": "7d69a345858fd85cb6383ba0f1f29c11a7b4005eba76bc8dae9404de6fd70b2b",
+    "src/System.Text.Xml/CollectionShape.cs": "f2349eb833e568f5b9d69ec6a5890feeba0808b39ed87c63aa65a46a8ee45142",
+    "src/System.Text.Xml/XmlSerializer.cs": "1953fd9323c5cfbb872a2831efad661fee10cad2540fe40be72eab1c60fdcd35",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "a3b43f53100a6e8d8e8840aa2cc39cd437291dba4c902860c9b6442063ce2169",
+    "tests/System.Text.Xml.Tests/SetCollectionTests.cs": "7e0a8508a1015f879c32b4f71a2c4fec6cb29ee901e5de3f6061e64c2f7f632f",
+    "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "92c41456ba0281fcb594162cee07c1a74ead492047b134ebcf87efc0b940d381",
+    "tests/System.Text.Xml.Tests/GeneratorTests.cs": "feb2401977249ab9348434d41d384ad496f681c1d9b5d67adb4b4c19a304fab2"
+  },
+  "toolchain": {
+    "sdk": "10.0.300",
+    "runtime": "10.0.8",
+    "target": "net10.0",
+    "os": "Linux x64",
+    "tests": "LatestPatch testhost, corpus opt-in, cleared NuGet feeds/cached packages",
+    "witness": "actual10.0.8/Disable",
+    "workflow": "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow"
+  },
+  "evidenceRoot": "/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117",
+  "evidenceMeaning": "machine-local consistency/proof receipts, not published/authenticated provenance",
+  "verification": {
+    "tests": {
+      "passed": 3372,
+      "failed": 0,
+      "skipped": 0,
+      "trx": "trx-03/full.trx",
+      "sha256": "fa2d0d26726a967253e092de152b141c72a769b0314df8dd10f6dfb575410762",
+      "strictCurrentLinks": true,
+      "identityMigration": {
+        "accepted": true,
+        "strict_current_trx_check": true,
+        "baseline_sha256": "7624dbcb3da82637d6401ed3774aa3e35c35f229d0f36b435d3b43ba7e63f0fc",
+        "baseline_count": 3358,
+        "current_count": 3372,
+        "retained": 3357,
+        "retired": {
+          "18c70a4b-576c-2e48-951d-a4289bfb3695": {
+            "method": {
+              "adapterTypeName": "executor://xunit/VsTestRunner3/netcore/",
+              "className": "SystemTextXml.Tests.GeneratorTests",
+              "name": "Unsupported_models_report_actionable_diagnostic"
+            },
+            "testName": "SystemTextXml.Tests.GeneratorTests.Unsupported_models_report_actionable_diagnostic(model: \"public class Model { public HashSet<int> Value { g\"···)"
+          }
+        },
+        "additions": {
+          "SystemTextXml.Tests.SetCollectionTests.Other_declared_collection_shapes_are_not_silently_admitted": 4,
+          "SystemTextXml.Tests.SetCollectionTests.Closed_set_roots_use_default_equality_and_unqualified_items": 2,
+          "SystemTextXml.Tests.SetCollectionTests.Writes_escape_content_and_do_not_restore_a_custom_comparer": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Reflection_manual_generated_and_context_routes_share_nested_set_wire": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Every_duplicate_wire_item_converts_once_and_later_failure_does_not_undo_effects": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Exact_collection_converter_precedes_shape_but_nil_precedes_converter": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Concurrent_reads_share_options_and_invokers_but_not_population_targets": 1,
+          "SystemTextXml.Tests.GeneratorCollectionIdentityTests.Current_set_definitions_and_closed_constructor_Add_roots_bind_to_genuine_symbols": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Structural_names_limits_and_document_completion_still_apply": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Absent_nil_empty_and_nullable_items_remain_distinct": 1,
+          "SystemTextXml.Tests.SetCollectionTests.Hash_and_equality_faults_keep_original_exception_identity_on_repeated_invocation": 1
+        },
+        "added_count": 15,
+        "tool_compare_trx_applicable": false,
+        "reason": "One explicitly admitted obsolete negative retirement; original baseline unchanged."
+      },
+      "unchangedIdentityDoesNotMeanUnchangedAssertion": true
+    },
+    "build": {
+      "label": "release-build-01",
+      "warnings": 0,
+      "errors": 0
+    },
+    "packages": {
+      "label": "packages-01",
+      "result": "packages-01/result.json",
+      "expected": "seven successful commands plus CS0534/STXG005 intentional exit1 controls"
+    },
+    "runtimeWitness": {
+      "sourceRoot": "/tmp/stx-set-package-witness-20261117",
+      "sources": {
+        "/tmp/stx-set-package-witness-20261117/Program.cs": "4c09fe16ac1b59f11d642b552958825f91060eb270989667bec2061db37f5257",
+        "/tmp/stx-set-package-witness-20261117/NuGet.Config": "8befa94138c9a6eba33ca054cd97c1d06096f98e9085fbdf110746b25d7f7fc5",
+        "/tmp/stx-set-package-witness-20261117/Witness.csproj": "ed285dfd41faa4436ca600e78290f63bc22fa10839b61f61688f8020c713e746"
+      },
+      "outcome": {
+        "checks": 24,
+        "path": "/tmp/stx-set-package-witness-20261117/bin/Release/net10.0/System.Text.Xml.dll",
+        "sha": "ebb13b1ec1b5e18a03b4fb673db3ee34d149250f54b09f4c6a3b8c653099b9dc",
+        "mvid": "1f653618-40e4-4d62-a0aa-6aeea942d7f0",
+        "runtime": "10.0.8",
+        "assembly": "System.Text.Xml, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "generated": "System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1[[Envelope, Witness, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+      },
+      "meaning": "24 actual checks across reflection/generated/context/explicit-metadata and borrowed-stream paths, not compile-only or reflection-disable"
+    },
+    "capturedAttempts": {
+      "identity-migration-01": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "python3",
+            "/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/check-identity-migration.py"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 0.040474045,
+          "exit_code": 0,
+          "owned_pgid": 404565,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "set-witness-run-01": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "dotnet",
+            "exec",
+            "--fx-version",
+            "10.0.8",
+            "--roll-forward",
+            "Disable",
+            "/tmp/stx-set-package-witness-20261117/bin/Release/net10.0/Witness.dll",
+            "/tmp/stx-set-package-witness-20261117/bin/Release/net10.0/System.Text.Xml.dll",
+            "ebb13b1ec1b5e18a03b4fb673db3ee34d149250f54b09f4c6a3b8c653099b9dc"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 0.091411839,
+          "exit_code": 0,
+          "owned_pgid": 404485,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "set-witness-build-01": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "dotnet",
+            "build",
+            "/tmp/stx-set-package-witness-20261117/Witness.csproj",
+            "-c",
+            "Release",
+            "-p:RestorePackagesPath=/tmp/stx-set-package-witness-20261117/packages",
+            "-p:NuGetAudit=false"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 2.153397479,
+          "exit_code": 0,
+          "owned_pgid": 404370,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "packages-01": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+            "--root",
+            "/tmp/stx-set-collections-20261117",
+            "verify-packages",
+            "/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/packages-01"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 7.673272744,
+          "exit_code": 0,
+          "owned_pgid": 403954,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "release-build-01": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "env",
+            "NUGET_PACKAGES=/home/chase/.nuget/packages",
+            "dotnet",
+            "build",
+            "/tmp/stx-set-collections-20261117/System.Text.Xml.slnx",
+            "-c",
+            "Release",
+            "-p:RestoreConfigFile=/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/NuGet.Config",
+            "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+            "-p:NuGetAudit=false"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 2.555934931,
+          "exit_code": 0,
+          "owned_pgid": 403632,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "full-release-03": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "env",
+            "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+            "DOTNET_ROLL_FORWARD=LatestPatch",
+            "NUGET_PACKAGES=/home/chase/.nuget/packages",
+            "dotnet",
+            "test",
+            "/tmp/stx-set-collections-20261117/tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+            "-c",
+            "Release",
+            "-p:RestoreConfigFile=/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/NuGet.Config",
+            "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+            "-p:NuGetAudit=false",
+            "--logger",
+            "trx;LogFileName=full.trx",
+            "--results-directory",
+            "/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/trx-03"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 29.949853394,
+          "exit_code": 0,
+          "owned_pgid": 403201,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "full-release-02": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "env",
+            "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+            "DOTNET_ROLL_FORWARD=LatestPatch",
+            "NUGET_PACKAGES=/home/chase/.nuget/packages",
+            "dotnet",
+            "test",
+            "/tmp/stx-set-collections-20261117/tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+            "-c",
+            "Release",
+            "-p:RestoreConfigFile=/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/NuGet.Config",
+            "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+            "-p:NuGetAudit=false",
+            "--logger",
+            "trx;LogFileName=full.trx",
+            "--results-directory",
+            "/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/trx-02"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 5.651207961,
+          "exit_code": 1,
+          "owned_pgid": 402927,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      },
+      "full-release-01": {
+        "attempt": {
+          "automatic_retry": false,
+          "command": [
+            "env",
+            "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+            "DOTNET_ROLL_FORWARD=LatestPatch",
+            "NUGET_PACKAGES=/home/chase/.nuget/packages",
+            "dotnet",
+            "test",
+            "/tmp/stx-set-collections-20261117/tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+            "-c",
+            "Release",
+            "-p:RestoreConfigFile=/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/NuGet.Config",
+            "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+            "-p:NuGetAudit=false",
+            "--logger",
+            "trx;LogFileName=full.trx",
+            "--results-directory",
+            "/tmp/stx-set-collections-20261117/artifacts/goal-loop13-sets-20261117/trx-01"
+          ],
+          "cwd": "/tmp/stx-set-collections-20261117",
+          "owned_process_group": true,
+          "post_termination_drain_seconds": 5,
+          "timeout_seconds": 600
+        },
+        "exit": {
+          "duration_seconds": 3.471666772,
+          "exit_code": 1,
+          "owned_pgid": 402630,
+          "raw_before_decode": true,
+          "signal": null,
+          "stderr_kind": "bytes",
+          "stdout_kind": "bytes",
+          "streams_complete": true,
+          "timed_out": false
+        }
+      }
+    }
+  },
+  "retainedFailures": [
+    {
+      "label": "full-release-01",
+      "kind": "compilation before tests",
+      "diagnostic": "CS0136",
+      "cause": "ObjectTypes worker local named conflicted with later pattern named; source review missed it",
+      "fix": "rename collectionType; full batch rerun"
+    },
+    {
+      "label": "full-release-02",
+      "kind": "test compilation before execution",
+      "diagnostic": "xUnit2027",
+      "cause": "set-versus-enumerable order assertion rejected by analyzer; source review/IDE missed it",
+      "fix": "compare concrete encountered enumeration arrays; full batch rerun03 passed"
+    }
+  ],
+  "reviews": {
+    "preTest": "Independent reviewer identified missing Add reflection metadata; fixed before tests. No other source defect reported.",
+    "preGate": "Independent reviewer accepted six scoped files source-only; actual compiler later found the two retained diagnostics.",
+    "postGate": "Independent reviewer accepted final source and retained receipts: all8source hashes, native linked3372 TRX, exact3357+15/one-retirement migration, builds/packages byte equality and24 actual consumer checks. No actionable defect. This is not fresh committed-SHA execution; that remains pending."
+  },
+  "restrictions": {
+    "historicalCS0144": "#16/6788708260 restricted and UNRUN; legacy:true case/expectation semantics preserved, not replayed",
+    "integration": "all independent drafts including PR30 remain unmerged/nonadditive; overlapping collection/generator hunks require operator integration and aggregate gates",
+    "dependabot": "five default-branch alerts remain pending PR22 integration/reevaluation",
+    "productionParser": "System.Xml remains in use; bounded corpus outcomes are not full conformance",
+    "authority": "no merge/release/external package publication/hosted dispatch"
+  },
+  "nextAction": "Independent exact-SHA acceptance, then next already-mapped Queue<T> slice at current main; no overall/issue closure."
+}
