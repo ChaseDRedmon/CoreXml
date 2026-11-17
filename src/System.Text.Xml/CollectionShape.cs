@@ -43,6 +43,12 @@ internal sealed class CollectionShape
             var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<int>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Stack<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            var push = MethodInvoker.Create(type.GetMethod(nameof(Stack<int>.Push), [itemType])!);
+            return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
+        }
         var enumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
         if (enumerable is not null)
         {
