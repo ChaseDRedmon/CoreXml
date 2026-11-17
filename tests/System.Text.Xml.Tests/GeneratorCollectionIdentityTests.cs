@@ -40,6 +40,85 @@ public class GeneratorCollectionIdentityTests
         }
     }
 
+    [Fact]
+    public void Current_generator_preserves_only_genuine_read_only_dictionary_identity()
+    {
+        const string family = "System.Collections.Generic.IReadOnlyDictionary`2";
+        const string model = "public class Model { public global::System.Collections.Generic.IReadOnlyDictionary<string,Payload> Value {get;set;} = null!; }";
+        const string fake = "namespace System.Collections.Generic { public interface IReadOnlyDictionary<TKey,TValue> : framework::System.Collections.Generic.IEnumerable<TValue> {} }";
+        var input = Input(Payload + "public class Model { public global::System.Collections.Generic.IReadOnlyDictionary<string,global::System.Collections.Generic.List<Payload>> Value {get;set;} = null!; }")
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration));
+        Assert.True(SymbolEqualityComparer.Default.Equals(PropertyType(input).OriginalDefinition, Framework(input).GetTypeByMetadataName(family)));
+        var (output, source) = Generate(input, []);
+        Preservation(source, ["global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.List<global::Payload>>", "global::System.Collections.Generic.List<global::Payload>"]);
+        var expected = Framework(output).GetTypeByMetadataName("System.Collections.Generic.Dictionary`2")!
+            .Construct(output.GetSpecialType(SpecialType.System_String), PropertyType(output).TypeArguments[1]);
+        var generatedTree = Assert.Single(output.SyntaxTrees.Skip(input.SyntaxTrees.Count()));
+        var semantic = output.GetSemanticModel(generatedTree);
+        Assert.Contains(generatedTree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>(),
+            n => SymbolEqualityComparer.Default.Equals(semantic.GetTypeInfo(n.Type).Type, expected));
+        Assert.Contains(generatedTree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>(),
+            n => SymbolEqualityComparer.Default.Equals((semantic.GetSymbolInfo(n).Symbol as IMethodSymbol)?.ContainingType, expected));
+
+        foreach (bool metadata in new[] { false, true })
+        {
+            var foreign = Foreign("extern alias framework; " + fake);
+            var references = metadata ? References.Append(foreign.Reference) : References.AsEnumerable();
+            string models = "extern alias framework; " + (metadata ? "extern alias foreign; " : "") + Payload +
+                (metadata ? model.Replace("global::", "foreign::", StringComparison.Ordinal) : model + fake);
+            var runtime = Input(models, references);
+            var owner = metadata ? (IAssemblySymbol)runtime.GetAssemblyOrModuleSymbol(foreign.Reference)! : runtime.Assembly;
+            Assert.True(SymbolEqualityComparer.Default.Equals(PropertyType(runtime).OriginalDefinition, owner.GetTypeByMetadataName(family)));
+            Assert.False(SymbolEqualityComparer.Default.Equals(PropertyType(runtime).OriginalDefinition, Framework(runtime).GetTypeByMetadataName(family)));
+            Generate(runtime.AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), ["STXG002"]);
+            using var pe = new MemoryStream(); EmitClean(runtime, pe);
+            var load = new AssemblyLoadContext("readonly-dictionary-lookalike", isCollectible: true);
+            try
+            {
+                if (metadata) load.Resolving += (_, requested) => requested.Name == "ForeignCollections" ? load.LoadFromStream(new MemoryStream(foreign.Pe, writable: false)) : null;
+                var type = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false)).GetType("Model")!.GetProperty("Value")!.PropertyType;
+                var inspect = typeof(XmlSerializer).Assembly.GetType("System.Text.Xml.CollectionShape")!.GetMethod("Inspect", BindingFlags.NonPublic | BindingFlags.Static)!;
+                Assert.IsType<NotSupportedException>(Assert.Throws<TargetInvocationException>(() => inspect.Invoke(null, [type])).InnerException);
+            }
+            finally { load.Unload(); }
+        }
+        var duplicate = Foreign("namespace System.Collections.Generic { public interface IReadOnlyDictionary<TKey,TValue> {} }", "UnusedReadOnlyDictionary");
+        var ambiguous = Input(Payload + model, References.Append(duplicate.Reference)).AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration));
+        Assert.True(SymbolEqualityComparer.Default.Equals(PropertyType(ambiguous).OriginalDefinition, Framework(ambiguous).GetTypeByMetadataName(family)));
+        Generate(ambiguous, ["STXG002"]);
+        foreach (string constructor in new[] { "public Dictionary() {}", "private Dictionary() {}" })
+        {
+            var mixed = Input("extern alias framework; " + Payload + model.Replace("global::", "framework::", StringComparison.Ordinal) +
+                "namespace System.Collections.Generic { public class Dictionary<TKey,TValue> { " + constructor + " } }")
+                .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration));
+            Assert.True(SymbolEqualityComparer.Default.Equals(PropertyType(mixed).OriginalDefinition, Framework(mixed).GetTypeByMetadataName(family)));
+            Generate(mixed, ["STXG002"]);
+        }
+        var rebound = Input("extern alias framework; " + Payload + model.Replace("global::", "framework::", StringComparison.Ordinal) + fake)
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration));
+        Assert.True(SymbolEqualityComparer.Default.Equals(PropertyType(rebound).OriginalDefinition, Framework(rebound).GetTypeByMetadataName(family)));
+        Generate(rebound, ["STXG002"]);
+        foreach (var (type, count) in new[] { ("global::System.Collections.Generic.IReadOnlyDictionary<int,Payload>", 1), ("global::System.Collections.ObjectModel.ReadOnlyDictionary<string,Payload>", 2), ("Derived", 1) })
+            Generate(Input(Payload + "public interface Derived : global::System.Collections.Generic.IReadOnlyDictionary<string,Payload> {} public class Model { public " + type + " Value {get;set;} = null!; }")
+                .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), Enumerable.Repeat("STXG002", count).ToArray());
+        Generate(Input("extern alias core; [core::System.Text.Xml.Serialization.XmlSerializable(typeof(global::System.Collections.Generic.IReadOnlyDictionary<string,int>))] public partial class Context : core::System.Text.Xml.Serialization.XmlSerializerContext {}"), ["STXG002"]);
+
+        static INamedTypeSymbol PropertyType(CSharpCompilation compilation) => Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(compilation.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type);
+        static IAssemblySymbol Framework(CSharpCompilation compilation) => (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(List<>).Assembly.Location))!;
+        static (CSharpCompilation Output, string Source) Generate(CSharpCompilation compilation, string[] expected)
+        {
+            Assert.Equal(new[] { "CS0534" }, compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order());
+            var driver = CSharpGeneratorDriver.Create(new XmlSerializerGenerator().AsSourceGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+            var run = driver.GetRunResult(); var result = Assert.Single(run.Results);
+            Assert.Null(result.Exception); Assert.Equal(expected.Order(), run.Diagnostics.Select(d => d.Id).Order()); Assert.Equal(expected.Order(), diagnostics.Select(d => d.Id).Order());
+            Assert.Equal(expected.Length == 0 ? 1 : 0, result.GeneratedSources.Length);
+            using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+            Assert.Equal((expected.Length == 0 ? Array.Empty<string>() : ["CS0534"]).Order(), emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order());
+            Assert.Empty(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)); Assert.Equal(expected.Length == 0, emitted.Success);
+            return ((CSharpCompilation)output, string.Join("\n", result.GeneratedSources.Select(s => s.SourceText.ToString())));
+        }
+    }
+
     // Shared with the finite archived-generator probe. Only our compiler-emitted, interface-only fixture
     // models are loaded for runtime shape inspection; no foreign implementation methods are invoked.
     internal static string Check(IIncrementalGenerator generator, bool legacy)
@@ -114,9 +193,12 @@ public class GeneratorCollectionIdentityTests
             "global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.IReadOnlyList<global::Payload>>", "global::System.Collections.Generic.List<global::Payload>"]);
         Assert.Contains("typeof(global::Payload)", nested);
         rows.Add("genuine-source-sha256 genuine-nested-fqn=" + Hash(nested));
-        foreach (string type in new[] { "HashSet<Payload>", "Queue<Payload>", "Dictionary<int,Payload>", "IReadOnlyDictionary<string,Payload>" })
+        foreach (string type in new[] { "HashSet<Payload>", "Queue<Payload>", "Dictionary<int,Payload>" })
             Run("unsupported-" + type, Input("using System.Collections.Generic; " + Payload + "public class Model { public " + type + " Value {get;set;} = null!; }")
-                .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), type == "IReadOnlyDictionary<string,Payload>" ? ["STXG002"] : ["STXG002", "STXG002"], 0);
+                .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), ["STXG002", "STXG002"], 0);
+        if (legacy)
+            Run("unsupported-IReadOnlyDictionary<string,Payload>", Input("using System.Collections.Generic; " + Payload + "public class Model { public IReadOnlyDictionary<string,Payload> Value {get;set;} = null!; }")
+                .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), ["STXG002"], 0);
         var ordinary = Foreign("namespace System.Collections.Generic { public interface IDictionary<TKey,TValue> {} }");
         Run("misleading-ordinary-model", Input("extern alias foreign; public class Model : foreign::System.Collections.Generic.IDictionary<int,object> { public int Value {get;set;} }", References.Append(ordinary.Reference))
             .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), [], 1);

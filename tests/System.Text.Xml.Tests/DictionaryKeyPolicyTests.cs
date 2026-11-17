@@ -263,7 +263,7 @@ public sealed class DictionaryKeyPolicyTests
         var options = Options(policy); var child = new CountingIntConverter(); options.Converters.Add(child);
         const string duplicate = "<Dictionary><Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>2</Value></Entry></Dictionary>";
         Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(duplicate, options));
-        Assert.Equal(2, child.Reads);
+        Assert.Equal(1, child.Reads); // Duplicate Entry is rejected before its Value converter runs.
         foreach (string xml in new[] { "<Dictionary><Entry><Value>1</Value></Entry></Dictionary>", "<Dictionary><Entry key='a'><Wrong>1</Wrong></Entry></Dictionary>", "<Dictionary><Entry key='a'><Value>1</Value><Value>2</Value></Entry></Dictionary>" })
             Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, options));
         const string entity = "<!DOCTYPE Dictionary [<!ENTITY k 'xy'>]><Dictionary><Entry key='&k;'><Value>1</Value></Entry></Dictionary>";

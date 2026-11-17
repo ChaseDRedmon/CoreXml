@@ -32,6 +32,35 @@ independent committed-SHA acceptance remain separate from implementation and aut
 No parser, zero-copy, allocation bound, rollback, public resumable-reader, AOT or performance claim.
 The evidence registry is [generic-context-char-span-summary.json](evidence/generic-context-char-span-summary.json).
 
+## Declared read-only dictionary interface (#6, A33)
+
+The [loop-10 criterion](https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6932070786)
+and [duplicate-order refinement](https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6932171997)
+admit exactly the genuine declared `IReadOnlyDictionary<string,T>` interface. Reads create an
+assignable `Dictionary<string,T>` through the existing shape factory. The legacy `Entry`/`key`/`Value`
+wire, namespaces, key policy, nil/empty values and native reader limits remain shared.
+Writes require a non-generic `IDictionary` backing value; a generic-only implementation now receives
+an explicit `NotSupportedException` before enumeration/key policy, not a generic enumeration adapter.
+The host start element may already have been written; this is not output atomicity.
+
+**Behavioral compatibility:** all dictionary reads now check the actual constructed dictionary's
+membership after Entry attribute validation and before advancing into Value. Duplicate keys reject
+before repeated-value converter/model effects; previously these could run before rejection.
+First-value effects remain, and an ordinary member is assigned only after its complete dictionary
+has been read. Native failures encountered before the duplicate header is exposed can still win.
+There is no rollback or atomic Contains/Add guarantee for custom/concurrently mutated containers.
+
+Generated object members recursively discover value contracts and retain the genuine concrete
+Dictionary constructor through existing symbol/global-binding checks. Explicit generic-interface
+root registration remains unsupported. Non-string keys, arbitrary derived read-only interfaces and
+declared concrete read-only/immutable types gain no support; existing IDictionary concrete rules
+are unchanged. Both IReadOnlyDictionary generic parameters are invariant.
+
+This is a bounded continuation, not adoption of all A33 async/adapter rules, a metadata-service API,
+new public setting, global reflection-disable/AOT, performance or parser/conformance claim.
+[Evidence](evidence/readonly-dictionary-interface-summary.json) distinguishes author checks from
+independent committed-SHA acceptance and operator integration.
+
 ## Standalone separator string policies (#6, A8-P014/P015/P017/P018)
 
 CP84 separately admits four get-only `XmlNamingPolicy` singletons: `KebabCaseLower`,
