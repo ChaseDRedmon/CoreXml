@@ -143,8 +143,20 @@ public sealed class SetCollectionTests
     [InlineData(typeof(SortedSet<int>))]
     [InlineData(typeof(IReadOnlySet<int>))]
     [InlineData(typeof(Queue<int>))]
-    public void Other_declared_collection_shapes_are_not_silently_admitted(Type type) =>
-        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    public void Other_declared_collection_shapes_are_not_silently_admitted(Type type)
+    {
+        if (type == typeof(Queue<int>))
+        {
+            const string input = "<Queue><Item>1</Item><Item>2</Item><Item>3</Item></Queue>";
+            var value = Assert.IsType<Queue<int>>(Serializer.Deserialize(input, type));
+            Assert.Equal(new[] { 1, 2, 3 }, value.ToArray());
+            string wire = Serializer.Serialize(value, type);
+            Assert.Equal(new[] { 1, 2, 3 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+            Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<Queue<int>>("[1,2,3]")!.ToArray(), value.ToArray());
+        }
+        else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    }
 
     public sealed class DerivedSet : HashSet<int> { }
     public sealed class HashFailure

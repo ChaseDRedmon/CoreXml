@@ -126,7 +126,20 @@ public sealed class QueueCollectionTests
     [InlineData(typeof(DerivedQueue))]
     [InlineData(typeof(System.Collections.Queue))]
     [InlineData(typeof(System.Collections.Concurrent.ConcurrentQueue<int>))]
-    public void Other_declared_queue_shapes_are_not_silently_admitted(Type type) => Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    public void Other_declared_queue_shapes_are_not_silently_admitted(Type type)
+    {
+        if (type == typeof(System.Collections.Concurrent.ConcurrentQueue<int>))
+        {
+            const string input = "<ConcurrentQueue><Item>1</Item><Item>2</Item><Item>3</Item></ConcurrentQueue>";
+            var value = Assert.IsType<System.Collections.Concurrent.ConcurrentQueue<int>>(Serializer.Deserialize(input, type));
+            Assert.Equal(new[] { 1, 2, 3 }, value.ToArray());
+            string wire = Serializer.Serialize(value, type);
+            Assert.Equal(new[] { 1, 2, 3 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+            Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<System.Collections.Concurrent.ConcurrentQueue<int>>("[1,2,3]")!.ToArray(), value.ToArray());
+        }
+        else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    }
 
     public sealed class DerivedQueue : Queue<int> { }
     public sealed class GetterOnly { public Queue<int> Values { get; } = new([42]); }

@@ -581,6 +581,8 @@ public static class XmlSerializer
                 {
                     if (shape.IsConcurrentQueue && value.GetType() != type)
                         throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+                    if (shape.IsConcurrentStack && value.GetType() != type)
+                        throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
                     if (shape.IsDictionary)
                     {
                         if (value is not IDictionary dictionary)
