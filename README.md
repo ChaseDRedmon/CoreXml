@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/concurrent-queues/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -97,8 +97,8 @@ can omit private framework dependencies, so this lookup is independent of Core's
 Forwarders to the same public non-error definition are deduplicated; missing or multiple distinct
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
-genuine definition is not detected. The existing closed collection whitelist,
-string-key dictionary and genuine enumerable guards remain; no new collection capabilities are added.
+genuine definition is not detected. The closed collection whitelist includes direct declared
+ConcurrentQueue<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -142,6 +142,21 @@ System.Xml.Serialization attributes and do not imply compatibility with that ser
 Element namespaces default to empty, not to the root namespace.
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
+
+Direct declared `ConcurrentQueue<T>` uses root `ConcurrentQueue` and unqualified `Item` children.
+Reads create an exact new queue, converting then enqueuing each child once with FIFO duplicates
+and nullable/reference nil positions. Missing/nil/empty remain distinct; getter-only population
+is unsupported. Normal writes require an exact native runtime instance too; derived runtime
+backing rejects before enumeration (whole-queue converters retain their own authority).
+The existing foreach uses the native structural snapshot captured at each queue's GetEnumerator,
+not serializer entry: subsequent queue enqueue/dequeue/Clear operations do not change the captured
+membership. There is no owned copy or deep freeze; later referenced-item mutations remain visible.
+Callers must separately coordinate mutable item graphs/callbacks. Capture may lock/traverse/preserve
+segments, freeze the tail and spin for unpublished reserved slots, changing retention/allocation;
+it is not wait-free, promptly cancellable, or a hard item/work/capacity/memory bound. Generated
+ordinary containers root genuine closed constructor/Enqueue metadata and code, not general AOT
+acceptance. Derived/other concurrent/nongeneric/immutable declarations, generic generated roots,
+populate/custom creators and general trim/AOT remain excluded. See [scope/evidence](docs/evidence/concurrent-queue-collections-summary.json).
 
 ## Reader and native DOM interoperability
 
