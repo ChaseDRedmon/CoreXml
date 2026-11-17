@@ -41,6 +41,24 @@ internal sealed class CollectionShape
                 Complete = target => invoker.Invoke(null, target)!
             };
         }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>))
+        {
+            var args = type.GetGenericArguments();
+            if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
+            var factory = typeof(ImmutableDictionary).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == typeof(ImmutableDictionary) && m.Name == nameof(ImmutableDictionary.CreateRange) &&
+                    m.IsGenericMethodDefinition && m.GetGenericArguments() is [var key, var value] &&
+                    m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(typeof(KeyValuePair<,>).MakeGenericType(key, value)) &&
+                    m.ReturnType == typeof(ImmutableDictionary<,>).MakeGenericType(key, value));
+            var invoker = MethodInvoker.Create(factory.MakeGenericMethod(args));
+            return new()
+            {
+                ItemType = args[1],
+                IsDictionary = true,
+                Create = Factory(typeof(Dictionary<,>).MakeGenericType(args)),
+                Complete = target => invoker.Invoke(null, target)!
+            };
+        }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
         var dictionary = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
         if (dictionary is null && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))

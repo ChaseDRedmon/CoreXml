@@ -18,6 +18,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
     private const string PropertyOrder = "System.Text.Xml.Serialization.XmlPropertyOrderAttribute";
     private const string ImmutableListPrefix = "global::System.Collections.Immutable.ImmutableList<";
+    private const string ImmutableDictionaryPrefix = "global::System.Collections.Immutable.ImmutableDictionary<";
     private static readonly DiagnosticDescriptor InvalidContext = new("STXG001", "Invalid XML serializer context", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("STXG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("STXG003", "Invalid generated XML metadata member", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
@@ -387,6 +388,34 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
             if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(item))) return false;
         }
+        if (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2"))
+        {
+            var factoryType = compilation.GetTypeByMetadataName("System.Collections.Immutable.ImmutableDictionary");
+            if (factoryType is not { IsStatic: true } || !IsFrameworkType(compilation.SourceModule, factoryType, "System.Collections.Immutable.ImmutableDictionary") ||
+                !SymbolEqualityComparer.Default.Equals(factoryType.ContainingAssembly, type.ContainingAssembly) ||
+                !CanEmitType(binding, factoryType)) return false;
+            var factories = factoryType.GetMembers("CreateRange").OfType<IMethodSymbol>()
+                .Where(m => m.IsStatic && m.MethodKind == MethodKind.Ordinary && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 2 &&
+                    !m.ReturnsByRef && !m.ReturnsByRefReadonly && SymbolEqualityComparer.Default.Equals(m.ContainingType, factoryType) &&
+                    m.Parameters is [{ RefKind: RefKind.None, Type: INamedTypeSymbol argument }] &&
+                    argument.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                    argument.TypeArguments[0] is INamedTypeSymbol pair &&
+                    IsFrameworkType(compilation.SourceModule, pair.OriginalDefinition, "System.Collections.Generic.KeyValuePair`2") &&
+                    pair.TypeArguments.Length == 2 &&
+                    SymbolEqualityComparer.Default.Equals(pair.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(pair.TypeArguments[1], m.TypeParameters[1]) &&
+                    SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0], m.TypeParameters[1])))
+                .Take(2).ToArray();
+            if (factories.Length != 1) return false;
+            var builder = SyntaxFactory.ParseExpression("new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "()");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, builder, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
+                { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } constructor ||
+                !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, concrete)) return false;
+            var call = SyntaxFactory.ParseExpression("global::System.Collections.Immutable.ImmutableDictionary.CreateRange<" +
+                string.Join(", ", type.TypeArguments.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))) + ">(" + builder + ")");
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
+            if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(type.TypeArguments.ToArray()))) return false;
+        }
         return true;
     }
 
@@ -401,6 +430,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         item = null; unsupported = false;
         if (type is not INamedTypeSymbol named) return false;
+        if (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2"))
+        {
+            if (named.TypeArguments.Length != 2 || named.TypeArguments[0].SpecialType != SpecialType.System_String)
+            { unsupported = true; return false; }
+            item = named.TypeArguments[1]; return true;
+        }
         var definitions = named.AllInterfaces.Append(named).Where(i => i.IsGenericType).ToArray();
         var dictionary = definitions.FirstOrDefault(i => IsFrameworkType(module, i.OriginalDefinition, "System.Collections.Generic.IDictionary`2"))
             ?? (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IReadOnlyDictionary`2") ? named : null);
@@ -448,6 +483,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             collections.Add(concrete + item!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
                 collections.Add(ImmutableListPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2"))
+                collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
             foreach (var nested in ObjectTypes(coreAssembly, module, item, collections)) yield return nested;
             yield break;
         }
@@ -532,7 +569,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal("__xmlInfo" + i + "Collections")).AppendLine(")]");
             foreach (var collection in collections[models[i]])
             {
-                if (collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal)) continue;
+                if (collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ||
+                    collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal)) continue;
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(collection).AppendLine("))]");
                 if (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal))
                     b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(collection).AppendLine("))]");
@@ -560,6 +598,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         var arguments = collection.Substring(ImmutableListPrefix.Length);
                         b.Append("global::System.Collections.Immutable.ImmutableList.CreateRange<").Append(arguments)
                             .Append("(new global::System.Collections.Generic.List<").Append(arguments).AppendLine("());");
+                        continue;
+                    }
+                    if (collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal))
+                    {
+                        var arguments = collection.Substring(ImmutableDictionaryPrefix.Length);
+                        b.Append("global::System.Collections.Immutable.ImmutableDictionary.CreateRange<").Append(arguments)
+                            .Append("(new global::System.Collections.Generic.Dictionary<").Append(arguments).AppendLine("());");
                         continue;
                     }
                     b.Append("new ").Append(collection).AppendLine(collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ? "().Add(default!);" : collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ? "().Push(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal) ? "().Push(default!);" : "();");
