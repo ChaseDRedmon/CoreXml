@@ -558,6 +558,176 @@ public class GeneratorCollectionIdentityTests
         }
     }
 
+    [Fact]
+    public void Current_ConcurrentDictionary_identity_preserves_five_exact_closed_constructors_without_mutator_edges()
+    {
+        const string family = "System.Collections.Concurrent.ConcurrentDictionary`2";
+        const string dictionary = "global::System.Collections.Concurrent.ConcurrentDictionary";
+        const string leaf = "public class Leaf { public int N {get;set;} }";
+        const string fake = "namespace System.Collections.Concurrent { public interface ConcurrentDictionary<TKey,TValue> : global::System.Collections.Generic.IDictionary<TKey,TValue> {} }";
+        // Only the defining assembly needs an extern alias; leave all other CLR references global.
+        var probeReferences = References.Select(r => r is PortableExecutableReference p && r != Core
+            ? p.WithProperties(p.Properties.WithAliases(p.FilePath == typeof(ConcurrentDictionary<,>).Assembly.Location
+                ? new[] { "global", "framework" } : new[] { "global" })) : r).ToArray();
+        var generated = new List<string>();
+        foreach (bool alias in new[] { false, true })
+        {
+            var (output, tree) = Generate((alias ? "using Values = " + dictionary + "<string,int>;" : "") + leaf +
+                "public class Model { public " + (alias ? "Values" : dictionary + "<string,int>") + " Value {get;set;} = null!;" +
+                "public " + dictionary + "<string,string?> Text {get;set;} = null!;" +
+                "public " + dictionary + "<string,int?> Nullable {get;set;} = null!;" +
+                "public " + dictionary + "<string,Leaf> Leaves {get;set;} = null!;" +
+                "public " + dictionary + "<string," + dictionary + "<string,int>> Nested {get;set;} = null!; }", true);
+            var syntax = tree!.GetRoot(); var semantic = output.GetSemanticModel(tree);
+            var definition = Framework(output).GetTypeByMetadataName(family)!;
+            var properties = output.GetTypeByMetadataName("Model")!.GetMembers().OfType<IPropertySymbol>().ToArray();
+            var expected = properties.Select(p => Assert.IsAssignableFrom<INamedTypeSymbol>(p.Type)).ToArray();
+            Assert.Equal(5, expected.Length);
+            Assert.All(expected, t => Assert.True(SymbolEqualityComparer.Default.Equals(definition, t.OriginalDefinition)));
+            var helper = Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>(),
+                m => m.Identifier.ValueText == "__xmlInfo0Collections");
+            Assert.Empty(helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>());
+            var creations = helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().ToArray();
+            Assert.Equal(5, creations.Length);
+            foreach (var creation in creations)
+            {
+                var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
+                Assert.Equal(MethodKind.Constructor, ctor.MethodKind); Assert.Empty(ctor.Parameters);
+                Assert.Contains(expected, t => SymbolEqualityComparer.Default.Equals(t, ctor.ContainingType));
+                Assert.True(SymbolEqualityComparer.Default.Equals(definition, ctor.ContainingType.OriginalDefinition));
+            }
+            var dependencies = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                .Where(a => a.Name.ToString().EndsWith("DynamicDependency", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(6, dependencies.Length);
+            Assert.Single(dependencies, a => a.ArgumentList!.Arguments.Count == 1 &&
+                semantic.GetConstantValue(a.ArgumentList.Arguments[0].Expression).Value as string == "__xmlInfo0Collections");
+            Assert.Equal(expected.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Order(),
+                dependencies.Where(a => a.ArgumentList!.Arguments.Count == 2)
+                    .Select(a => semantic.GetTypeInfo(Assert.Single(a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Order());
+            foreach (var attribute in dependencies.Where(a => a.ArgumentList!.Arguments.Count == 2))
+            {
+                Assert.Equal("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute",
+                    Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(attribute).Symbol).ContainingType.ToDisplayString());
+                Assert.Equal((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor,
+                    semantic.GetConstantValue(attribute.ArgumentList!.Arguments[0].Expression).Value);
+                var typeOf = Assert.Single(attribute.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>());
+                Assert.Contains(expected, t => SymbolEqualityComparer.Default.Equals(t, semantic.GetTypeInfo(typeOf.Type).Type));
+            }
+            Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(),
+                n => semantic.GetSymbolInfo(n).Symbol is IMethodSymbol m && m.Name == "__xmlInfo0Collections");
+            string source = tree.ToString();
+            Assert.Equal(expected.Select(t => "new " + t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "();").Order(),
+                source.Split('\n').Where(l => l.StartsWith("new global::System.Collections.Concurrent.ConcurrentDictionary<", StringComparison.Ordinal)).Order());
+            Assert.DoesNotContain("MethodInvoker", source); Assert.DoesNotContain("global::System.Collections.Generic.Dictionary<", source);
+            Assert.Contains("typeof(global::Leaf)", source);
+            generated.Add(source);
+            using var pe = new MemoryStream(); EmitClean(output, pe);
+            var load = new AssemblyLoadContext("concurrent-dictionary-constructor-edges", isCollectible: true);
+            try
+            {
+                var assembly = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false));
+                var context = assembly.GetType("Context")!;
+                var method = context.GetMethod("__xmlInfo0Collections", BindingFlags.NonPublic | BindingFlags.Static)!;
+                // Inspect the dead helper; never invoke it or construct fixture models.
+                byte[] il = method.GetMethodBody()!.GetILAsByteArray()!;
+                var targets = new List<Type>();
+                for (int i = 0; i < il.Length;)
+                {
+                    byte opcode = il[i++];
+                    if (opcode == 0x73) // newobj + metadata token
+                    {
+                        var constructor = Assert.IsAssignableFrom<ConstructorInfo>(method.Module.ResolveMethod(BitConverter.ToInt32(il, i)));
+                        i += 4; Assert.Empty(constructor.GetParameters());
+                        Assert.Equal(typeof(ConcurrentDictionary<,>), constructor.DeclaringType!.GetGenericTypeDefinition());
+                        targets.Add(constructor.DeclaringType);
+                    }
+                    else Assert.True(opcode is 0x00 or 0x26 or 0x2a, "Only nop/pop/ret may accompany the five newobj edges; no call/Add.");
+                }
+                Assert.Equal(5, targets.Count);
+                Assert.Equal(assembly.GetType("Model")!.GetProperties().Select(p => p.PropertyType).OrderBy(t => t.ToString()),
+                    targets.OrderBy(t => t.ToString()));
+                // Decode operand boundaries, rather than treating arbitrary token bytes as call opcodes.
+                var opcodes = typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+                    .Where(f => f.FieldType == typeof(System.Reflection.Emit.OpCode))
+                    .Select(f => (System.Reflection.Emit.OpCode)f.GetValue(null)!).ToDictionary(op => unchecked((ushort)op.Value));
+                foreach (var getter in context.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                {
+                    var body = getter.GetMethodBody()!.GetILAsByteArray()!;
+                    for (int i = 0; i < body.Length;)
+                    {
+                        ushort code = body[i++];
+                        if (code == 0xfe) code = (ushort)(0xfe00 | body[i++]);
+                        var op = opcodes[code];
+                        if (op.OperandType == System.Reflection.Emit.OperandType.InlineMethod)
+                            Assert.NotEqual(method, getter.Module.ResolveMethod(BitConverter.ToInt32(body, i)));
+                        i += op.OperandType switch
+                        {
+                            System.Reflection.Emit.OperandType.InlineNone => 0,
+                            System.Reflection.Emit.OperandType.ShortInlineBrTarget or System.Reflection.Emit.OperandType.ShortInlineI or System.Reflection.Emit.OperandType.ShortInlineVar => 1,
+                            System.Reflection.Emit.OperandType.InlineVar => 2,
+                            System.Reflection.Emit.OperandType.InlineI8 or System.Reflection.Emit.OperandType.InlineR => 8,
+                            System.Reflection.Emit.OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(body, i),
+                            _ => 4
+                        };
+                    }
+                }
+            }
+            finally { load.Unload(); }
+        }
+        Assert.Equal(generated[0], generated[1]);
+        const string model = "public class Model { public global::System.Collections.Concurrent.ConcurrentDictionary<string,int> Value {get;set;} = null!; }";
+        foreach (bool metadata in new[] { false, true })
+        {
+            var foreign = Foreign(fake, "ForeignConcurrentDictionary", probeReferences);
+            string source = "extern alias framework; " + (metadata ? "extern alias foreign; " : "") +
+                (metadata ? model.Replace("global::", "foreign::", StringComparison.Ordinal) : model + fake);
+            var refs = metadata ? probeReferences.Append(foreign.Reference) : probeReferences;
+            var (output, _) = Generate(source, false, refs);
+            var bound = Property(output).OriginalDefinition;
+            var owner = metadata ? (IAssemblySymbol)output.GetAssemblyOrModuleSymbol(foreign.Reference)! : output.Assembly;
+            Assert.True(SymbolEqualityComparer.Default.Equals(bound, owner.GetTypeByMetadataName(family)));
+            Assert.False(SymbolEqualityComparer.Default.Equals(bound, Framework(output).GetTypeByMetadataName(family)));
+            Assert.Contains(bound.AllInterfaces, i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+        }
+        var duplicate = Foreign("namespace System.Collections.Concurrent { public interface ConcurrentDictionary<TKey,TValue> {} }", "UnusedConcurrentDictionary", probeReferences);
+        Generate(model, false, probeReferences.Append(duplicate.Reference));
+        Generate("extern alias framework; " + model.Replace("global::", "framework::", StringComparison.Ordinal) + fake, false);
+        foreach (string constructor in new[] { "public Dictionary() {}", "private Dictionary() {}" })
+        {
+            var (_, tree) = Generate(model + "namespace System.Collections.Generic { public class Dictionary<TKey,TValue> { " + constructor + " } }", true);
+            Assert.Contains("new " + dictionary + "<string, int>();", tree!.ToString());
+            Assert.DoesNotContain("new global::System.Collections.Generic.Dictionary<", tree.ToString());
+        }
+        // An alias-only genuine framework symbol cannot be emitted through global::.
+        var aliasOnly = probeReferences.Select(r => r is PortableExecutableReference p && p.FilePath == typeof(ConcurrentDictionary<,>).Assembly.Location
+            ? p.WithProperties(p.Properties.WithAliases(["framework"])) : r).ToArray();
+        Generate("extern alias framework; " + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
+        Generate("public class Derived : " + dictionary + "<string,int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
+        Generate("public class Model { public " + dictionary + "<int,int> Value {get;set;} = null!; }", false);
+        Generate("", false, root: dictionary + "<string,int>");
+
+        static INamedTypeSymbol Property(CSharpCompilation compilation) => (INamedTypeSymbol)Assert.Single(compilation.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type;
+        static IAssemblySymbol Framework(CSharpCompilation compilation) => (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(
+            compilation.References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(ConcurrentDictionary<,>).Assembly.Location))!;
+        (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
+        {
+            var input = Input(source, references ?? probeReferences).AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration.Replace("typeof(Model)", "typeof(" + root + ")", StringComparison.Ordinal)));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var updated, out var diagnostics);
+            var run = driver.GetRunResult(); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            Assert.Equal(diagnostics.Select(d => d.Id).Order(), run.Diagnostics.Select(d => d.Id).Order());
+            Assert.Equal(accepted ? 1 : 0, result.GeneratedSources.Length);
+            if (accepted) { Assert.Empty(diagnostics); using var pe = new MemoryStream(); EmitClean((CSharpCompilation)updated, pe); }
+            else
+            {
+                Assert.NotEmpty(diagnostics); Assert.All(diagnostics, d => { Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); });
+                Assert.Equal(new[] { "CS0534" }, updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            }
+            return ((CSharpCompilation)updated, accepted ? result.GeneratedSources.Single().SyntaxTree : null);
+        }
+    }
+
     // Shared with the finite archived-generator probe. Only our compiler-emitted, interface-only fixture
     // models are loaded for runtime shape inspection; no foreign implementation methods are invoked.
     internal static string Check(IIncrementalGenerator generator, bool legacy)

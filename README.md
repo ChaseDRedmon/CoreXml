@@ -180,6 +180,15 @@ Dictionary reads reject a repeated key after Entry attribute validation and befo
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
 
+Generated ordinary containers also support genuine direct `ConcurrentDictionary<string,T>` members,
+keeping the closed concurrent constructor and nested value metadata instead of Dictionary backing.
+The existing runtime uses default ordinal/case-sensitive string equality and native **weakly consistent,
+unordered enumeration—not a moment-in-time snapshot**. It does not call ToArray or add the queue/stack
+exact-runtime guard. Mutable values, policies and converters need caller coordination for coherent
+logical documents. Contains-before-Value and Add-after-conversion are not a global atomic transaction.
+No comparer transport, generic/derived generated roots, populate or general trim/AOT promise.
+See [bounded evidence](docs/evidence/concurrent-dictionary-generator-summary.json).
+
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
 Each wire item converts before one Add attempt; comparer-equal duplicates coalesce, including
