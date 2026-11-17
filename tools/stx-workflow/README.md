@@ -20,6 +20,17 @@ compiled from this crate's location. Use `--root PATH` before the subcommand for
 Package verification deliberately retains its external temporary consumer/cache directories.
 It does not rebuild missing package DLLs or fall back to the opposite configuration.
 
+## ZIP security pin
+
+The tool pins `zip =9.0.5` with default features disabled and only `deflate` enabled,
+covering the five dependency alert ranges tracked in [#21](https://github.com/ChaseDRedmon/System.Text.Xml/issues/21).
+Its shared ZIP guard explicitly validates local/central header consistency as well as native directory
+counts before corpus extraction, source-archive validation or package inspection. This is opt-in in the
+dependency; the version bump alone is not that enforcement. Fallible entry names propagate errors.
+Existing path, symlink, size, CRC/hash and no-overwrite checks remain. `libc =0.2.186` is the minimum
+compatible pin required by zip's target-specific nix dependency; Rust 1.93 remains the tool minimum.
+This is a tooling dependency fix, not a reproduced library RCE or full filesystem sandbox claim.
+
 ## Commands
 
 | Command | Purpose |

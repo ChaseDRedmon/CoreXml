@@ -42,12 +42,12 @@ pub(crate) fn extract(bytes: Vec<u8>, destination: &Path, expected: &str) -> Res
         return Err("Archive digest mismatch; nothing extracted.".into());
     }
     let mut archive = ZipArchive::new(Cursor::new(&bytes))?;
-    crate::zip_guard::unique(&bytes, &archive)?;
+    crate::zip_guard::unique(&bytes, &mut archive)?;
     let mut total = 0u64;
     let mut names = HashSet::new();
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
-        let name = safe_name(entry.name())?;
+        let name = safe_name(&entry.name()?)?;
         if !names.insert(name) {
             return Err("Archive contains duplicate normalized paths".into());
         }
@@ -69,7 +69,7 @@ pub(crate) fn extract(bytes: Vec<u8>, destination: &Path, expected: &str) -> Res
     let mut actual = 0u64;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        let path = destination.join(safe_name(entry.name())?);
+        let path = destination.join(safe_name(&entry.name()?)?);
         if entry.is_dir() {
             fs::create_dir_all(path)?;
             continue;

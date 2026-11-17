@@ -1,4 +1,4 @@
-//! zip 8 indexes names in a map. Compare its unique count with the native directory count.
+//! Check directory uniqueness and agreement between local and central ZIP headers.
 use crate::Result;
 use std::io::{Read, Seek};
 use zip::ZipArchive;
@@ -13,7 +13,7 @@ fn integer(bytes: &[u8], offset: usize, width: usize) -> Result<u64> {
         .fold(0, |n, (i, b)| n | ((*b as u64) << (8 * i))))
 }
 
-pub fn unique<R: Read + Seek>(bytes: &[u8], zip: &ZipArchive<R>) -> Result<()> {
+pub fn unique<R: Read + Seek>(bytes: &[u8], zip: &mut ZipArchive<R>) -> Result<()> {
     let end = (bytes.len().saturating_sub(65_557)..bytes.len().saturating_sub(21))
         .rev()
         .find(|&i| {
@@ -61,5 +61,6 @@ pub fn unique<R: Read + Seek>(bytes: &[u8], zip: &ZipArchive<R>) -> Result<()> {
     {
         return Err("Duplicate ZIP names or inconsistent central directory".into());
     }
+    zip.validate_header_consistency()?;
     Ok(())
 }

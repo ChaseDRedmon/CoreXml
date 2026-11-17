@@ -74,24 +74,66 @@ fn size_only_zip64(mut bytes: Vec<u8>, duplicate: bool) -> Vec<u8> {
 #[test]
 fn zip_duplicate_and_size_only_zip64_regression() {
     let original = zip_files(&["a", "b"]);
-    let good = ZipArchive::new(Cursor::new(&original)).unwrap();
-    crate::zip_guard::unique(&original, &good).unwrap();
+    let mut good = ZipArchive::new(Cursor::new(&original)).unwrap();
+    crate::zip_guard::unique(&original, &mut good).unwrap();
     let mut duplicate = original.clone();
     duplicate_second(&mut duplicate);
-    let hidden = ZipArchive::new(Cursor::new(&duplicate)).unwrap();
+    let mut hidden = ZipArchive::new(Cursor::new(&duplicate)).unwrap();
     assert_eq!(hidden.len(), 1);
-    assert!(crate::zip_guard::unique(&duplicate, &hidden).is_err());
+    assert!(crate::zip_guard::unique(&duplicate, &mut hidden).is_err());
     for duplicate in [false, true] {
         let bytes = size_only_zip64(original.clone(), duplicate);
-        let zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let mut zip = ZipArchive::new(Cursor::new(&bytes)).unwrap();
         assert_eq!(zip.len(), if duplicate { 1 } else { 2 });
-        assert_eq!(crate::zip_guard::unique(&bytes, &zip).is_ok(), !duplicate);
+        assert_eq!(
+            crate::zip_guard::unique(&bytes, &mut zip).is_ok(),
+            !duplicate
+        );
     }
     for length in 0..22 {
         let bad = vec![0; length];
         assert!(ZipArchive::new(Cursor::new(&bad)).is_err());
     }
 }
+#[test]
+fn corpus_rejects_local_central_name_mismatch_before_creating_destination() {
+    let root = dir("zip-header-mismatch");
+    let mut bytes = zip_files(&["xmlconf/safe.txt"]);
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    corpus::extract(bytes.clone(), &root.join("valid"), &digest).unwrap();
+    assert_eq!(
+        fs::read(root.join("valid/xmlconf/safe.txt")).unwrap(),
+        b"fixture"
+    );
+    assert_eq!(&bytes[..4], b"PK\x03\x04");
+    let length = u16le(&bytes, 26);
+    assert_eq!(length, b"xmlconf/evil.txt".len());
+    // Change only the local name. The central directory still advertises safe.txt.
+    bytes[30..30 + length].copy_from_slice(b"xmlconf/evil.txt");
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let destination = root.join("rejected");
+    let error = corpus::extract(bytes, &destination, &digest).unwrap_err();
+    assert!(
+        error.to_string().contains("header inconsistency"),
+        "{error}"
+    );
+    assert!(!destination.exists());
+}
+
+#[test]
+fn corpus_rejects_nul_names_before_creating_destination() {
+    let mut bytes = zip_files(&["xmlconf/safe.txt"]);
+    let central = u32le(&bytes, bytes.len() - 22 + 16);
+    // Both headers agree, but the decoded name must not be truncated at a NUL.
+    bytes[30 + 8] = 0;
+    bytes[central + 46 + 8] = 0;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let destination = dir("zip-nul-name").join("rejected");
+    let error = corpus::extract(bytes, &destination, &digest).unwrap_err();
+    assert!(error.to_string().contains("Unsafe archive path"), "{error}");
+    assert!(!destination.exists());
+}
+
 #[test]
 fn corpus_valid_digest_safe_paths_and_no_overwrite() {
     for name in [
