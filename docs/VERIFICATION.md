@@ -3,6 +3,50 @@
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## 2026-11-17: aggregate integration of 19 PRs
+
+The user authorized integrating PRs #18–#20 and #22–#37 into main. All 19 original heads
+are ancestors of verified source epoch `8fee6b87fc9f5d4a9a515ba275b5bcd8ad17514b`.
+The [aggregate registry](evidence/open-pr-integration-summary.json) supersedes independent-branch
+counts for this integrated source only; all 19 historical registries remain unchanged.
+
+- Corpus-enabled Release **3,634 passed /0 failed /0 skipped**; Debug **3,634/0/0**.
+  Both strict TRX reports validate their exact test DLL paths, counters and linked identities.
+  Exact union: **3,357 original identities +276 PR additions +one integration Fact**.
+  Only the explicitly admitted PR33 obsolete HashSet-negative theory is retired; the original
+  3,358-identity baseline is untouched. Five retained cross-family theory identities now assert
+  newly supported positive behavior. Retained identity does not imply an unchanged assertion.
+- Separate Release and Debug solution builds each report **0 warnings/errors**.
+  Locked offline Rust tests **26 passed /0 failed /0 ignored**, separate Release tool build,
+  and corpus-path self-test passed. ZIP remains9.0.5 with header-consistency validation.
+- All four Release/Debug package-input × Release/Debug consumer profiles passed: **28 successful
+  commands and eight intended diagnostic-negative builds**. These are local packages, not publication.
+- Actual ILLink compiler checks cover **42 serializer overloads +six reflection sites**:
+  **48 IL2026 +48 IL3050 errors**, exit1/no DLL; positive and analyzer-disabled controls are clean.
+  Maintained SARIF checks and malformed/location-tamper rejections passed. Compile-only is not execution.
+- A fresh external packaged generated consumer passed **six read routes /18 read-write combinations**
+  combining the scalar, set, queue, stack, concurrent, readonly-dictionary and char-span/context profiles.
+  Core/analyzer/package/runtime bytes agree; runtime10.0.8, loaded path/hash and frozen context checked.
+- Fresh finite reflection contrast: **six images /42 executions, 36 successes and six failures**.
+  All JIT/full-trim images and preserved AOT routes pass; the six unpreserved AOT reflection routes
+  still fail with empty member metadata. Warnings and failed receipts remain. This is not general AOT support.
+- Independent source review preceded gates; independent final evidence review accepted the source epoch,
+  303 tracked-file hashes, exact identity union, ancestry, packages and bounded consumer outcomes.
+
+Conflicts were reconciled across scalar recognition, collection construction/mutation, genuine-symbol
+preservation, readonly-dictionary duplicate timing, concurrent runtime guards and current test oracles.
+The generic context span API extends the old warning-fixture epoch rather than excluding the new method.
+Historical #16 replay remains **restricted and UNRUN**; legacy-branch semantics remain, but the integrated
+helper has conditional current-shape changes and is not byte-identical to its base. PR32's older exact-SHA
+25-compiler/9-runtime evidence is retained, not falsely relabeled as fresh aggregate execution.
+
+Receipts, raw streams, argv/environment and hashes remain machine-local under
+`/tmp/stx-integrate-open-prs-20261117/artifacts/integrate-open-prs-20261117`, with separate finite reflection
+and independent-review directories named in the registry. Two harness-only assumption corrections are
+retained; no product gate failed. This is filesystem consistency, not authenticated build provenance.
+Unrelated dirty main and unfinished LinkedList work were preserved. No release, external package publication
+or hosted/paid workflow dispatch was performed. Broad parity, conformance, host/AOT and reader issues stay open.
+
 ## Loop 17: A47 MaxDepth assessment (research only)
 
 - [One versioned property assessment](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6693592216)
