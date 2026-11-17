@@ -91,13 +91,13 @@ pub fn validate(root: &Path, inventory: &Path, archive: &Path) -> Result<Vec<Val
     let rows = rows(root, inventory)?;
     let archive_bytes = fs::read(archive)?;
     let mut zip = ZipArchive::new(std::io::Cursor::new(&archive_bytes))?;
-    crate::zip_guard::unique(&archive_bytes, &zip)?;
+    crate::zip_guard::unique(&archive_bytes, &mut zip)?;
     if zip.len() != rows.len() {
         return Err("Archive entry count mismatch".into());
     }
     let mut seen = HashSet::new();
     for i in 0..zip.len() {
-        let name = zip.by_index(i)?.name().to_owned();
+        let name = zip.by_index(i)?.name()?.into_owned();
         if !seen.insert(name) {
             return Err("Duplicate archive entry".into());
         }
