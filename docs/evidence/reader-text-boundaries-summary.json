@@ -1,0 +1,79 @@
+{
+  "issue": 9,
+  "baseCommit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "branch": "sol/reader-text-boundaries",
+  "scope": "New verification of existing experimental CandidateXmlReader(Stream) text behavior; no production implementation or public token API added",
+  "testFile": "tests/System.Text.Xml.Tests/CandidateTextByteBoundaryTests.cs",
+  "testedFileSha256": "f42e850b4963bf00986e8f3750822a1924141bffff499edc4be8b3effa97a312",
+  "criterion": [
+    "Contiguous control, every internal two-part byte cut, and one-byte Stream reads with character buffers 1/2/7/64 preserve explicit expected text and subsequent events",
+    "Valid two/three/four-byte UTF-8, CRLF/bare-CR normalization, referenced CR, predefined/numeric references and reference-produced ]]> remain distinct",
+    "Malformed/final truncated UTF-8, truncated references, literal ]]> and invalid scalar references fail with the expected category",
+    "Exact physical decoded UTF-16 document quota succeeds; one-less quota fails across refills without resetting accounting",
+    "Repeated Read/Close after failure performs no subsequent source reads and leaves the caller Stream open"
+  ],
+  "comparison": {
+    "inventory": "docs/evidence/json-api-inventory-net10.json",
+    "inventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "runtimeCommit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "selectedUpstreamMember": "M:System.Text.Json.Utf8JsonReader.Read",
+    "selectedSource": "src/libraries/System.Text.Json/src/System/Text/Json/Reader/Utf8JsonReader.cs",
+    "sourceSha256": "a7dab10c4c40fcdce85b85602a0b9e94ee1c9b89880eba3dffb06033e64622e0",
+    "disposition": "XML adaptation; this experimental Stream proof does not implement the mapped public resumable API",
+    "standards": "XML 1.0 Fifth Edition sections 2.4, 2.11, 4.1 and Appendix F"
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "target": "net10.0",
+    "availableNet10Runtime": "10.0.8",
+    "os": "Linux x64 (CachyOS)",
+    "testRollForward": "LatestPatch"
+  },
+  "localEvidenceRoot": "/tmp/stx-reader-text-boundaries-20261116/artifacts/goal-loop1-reader-text-20261116",
+  "checks": [
+    {
+      "command": "STX_XML5_CORPUS_ROOT=<local-pinned-corpus>/xmlconf DOTNET_ROLL_FORWARD=LatestPatch dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --logger trx;LogFileName=full-release.trx --results-directory <localEvidenceRoot>/trx-03",
+      "capture": "full-release-03",
+      "exit": 0,
+      "passed": 3374,
+      "failed": 0,
+      "skipped": 0,
+      "newBoundaryTests": 16,
+      "trxSha256": "95287d0f02731864cf5b3424ab776efe5402f1f6e7d6d72d72b3ca25c215e570"
+    },
+    {
+      "command": "dotnet build System.Text.Xml.slnx -c Release",
+      "capture": "release-build-02",
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "command": "stx-workflow check-trx <localEvidenceRoot>/trx-03/full-release.trx 3374 <worktree>/tests/System.Text.Xml.Tests/bin/Release/net10.0/System.Text.Xml.Tests.dll <localEvidenceRoot>/full-release-identities-captured.json",
+      "capture": "check-trx-01",
+      "exit": 0,
+      "result": "Strict all-passed identity validation; all 16 new test identities present"
+    }
+  ],
+  "corpusDiscovery": {
+    "localReport": "/tmp/stx-reader-text-boundaries-20261116/artifacts/candidate-stream-corpus-20261116T184857941Z-c7d3cfb327fc4420998e65dbbc616676.json",
+    "sha256": "eae7fc3111ac90637519f7bf788ef8c1ae89e70278cc577dba022f11fc2703f2",
+    "uniqueIds": 2585,
+    "buffers": [1, 7, 64],
+    "rows": 7755,
+    "perBuffer": { "expectationMatches": 1707, "catalogSkips": 867, "policyOutcomes": 11, "mismatches": 0, "harnessErrors": 0 },
+    "limitation": "Existing bounded discovery test was executed; not canonical output, rejection-reason adjudication or full conformance"
+  },
+  "review": {
+    "independentSourceReview": "No blocker; added valid three-byte UTF-8 and following-text depth checks in response to two low-severity findings",
+    "editorDiagnostics": "No errors/warnings reported; one IDE0005 hint on using System.Text (retained for referenced encoding types)",
+    "verificationReview": "Independent read-only reviewer corroborated all 3374 TRX results, 16 new identities, hashes and build totals; ready for review for this slice, not whole-issue acceptance",
+    "reviewLimitations": "Receipts do not attest source-to-binary provenance. Reviewer did not find the upstream source in the worktree; subsequently retained it under localEvidenceRoot. A second check-trx invocation now has a captured receipt."
+  },
+  "retainedFailedAttempts": [
+    { "capture": "full-release-01", "exit": 1, "reason": "CS9107 warnings-as-errors in new test Stream; removed duplicate capture of constructor bytes parameter" },
+    { "capture": "full-release-02", "exit": 1, "reason": "Testhost aborted: DOTNET_ROLL_FORWARD=Disable demanded absent 10.0.0; used LatestPatch for installed 10.0.8; no tests executed" },
+    { "capture": "release-build-01", "exit": 1, "reason": "NETSDK1004: fresh worktree benchmark assets absent with --no-restore; reran build with restore enabled" }
+  ],
+  "remaining": "Public Utf8XmlReader/Writer, nonfinal checkpoints, ReadOnlySequence input, work-budget decision, parser adoption, complete conformance, package/AOT/performance verification remain open; unrelated dirty main work preserved"
+}
