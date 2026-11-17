@@ -119,7 +119,20 @@ public sealed class StackCollectionTests
     [InlineData(typeof(DerivedStack))]
     [InlineData(typeof(System.Collections.Stack))]
     [InlineData(typeof(System.Collections.Concurrent.ConcurrentStack<int>))]
-    public void Other_declared_stack_shapes_are_not_silently_admitted(Type type) => Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    public void Other_declared_stack_shapes_are_not_silently_admitted(Type type)
+    {
+        if (type == typeof(System.Collections.Concurrent.ConcurrentStack<int>))
+        {
+            const string input = "<ConcurrentStack><Item>1</Item><Item>2</Item><Item>3</Item></ConcurrentStack>";
+            var value = Assert.IsType<System.Collections.Concurrent.ConcurrentStack<int>>(Serializer.Deserialize(input, type));
+            Assert.Equal(new[] { 3, 2, 1 }, value.ToArray());
+            string wire = Serializer.Serialize(value, type);
+            Assert.Equal(new[] { 3, 2, 1 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+            Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<System.Collections.Concurrent.ConcurrentStack<int>>("[1,2,3]")!.ToArray(), value.ToArray());
+        }
+        else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    }
 
     public sealed class DerivedStack : Stack<int> { }
     public sealed class GetterOnly { public Stack<int> Values { get; } = new([42]); }
