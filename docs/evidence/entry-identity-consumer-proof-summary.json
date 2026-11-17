@@ -1,0 +1,683 @@
+{
+  "scope": "Current packaged analyzer out-of-process entry-contract identity proof for implemented main fix; no production edits, broad #15 admission/closure pending",
+  "baseCommit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "branch": "sol/entry-identity-consumer-proof",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/15#issuecomment-6933327157",
+  "existingMapping": "#3 A5-G and #15; XML-specific generator/reference implementation evidence, not new unmapped member",
+  "immutableInventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+  "runtimeComparisonPin": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+  "relatedTypeIds": [
+    "T:System.Text.Json.Serialization.JsonSerializableAttribute",
+    "T:System.Text.Json.Serialization.JsonSourceGenerationOptionsAttribute",
+    "T:System.Text.Json.Serialization.JsonSerializerContext"
+  ],
+  "productionState": "Unique referenced public XmlSerializer anchor plus semantic registration/settings/direct-base checks already implemented at base. git diff --exit-code -- src experiments succeeds.",
+  "sourceInputs": {
+    "tests/System.Text.Xml.EntryIdentityConsumers/Consumer.cs": "be9f38448c94e433e29ebd35059560d0309c463d59761068073351fa03f72c2e",
+    "tests/System.Text.Xml.EntryIdentityConsumers/Lookalikes.cs": "6fc69ac3f23a1ede25f60d55961e51ff342d84c6b9a32efa249565dc39c9f323",
+    "tests/System.Text.Xml.EntryIdentityConsumers/RuntimeWitness.cs": "b7eba07a8df1e52df8d1ee3645dbfd0ff6afe6851bf2b58ad64e6c08a79919c8",
+    "tests/System.Text.Xml.EntryIdentityConsumers/expected.json": "f32d52f73d63a360f5b15f9b33fe96894f673033697e05eba62b2edc87a3ef30",
+    "tests/System.Text.Xml.EntryIdentityConsumers/README.md": "ef9a8b494f17cac18e9a5ed26d22fcde9683e231fc1067eb1e8a7773dbbfa06c",
+    "tests/System.Text.Xml.Tests/EntryConsumerFixtureBindingTests.cs": "e4dd8ea7a3dce3aaef48aeca061c333a56001824e11cee580e87f1ac3644e41d",
+    "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj": "01a28989112d0fc6df7affd068446fcf30f33f76a969b5430a72ccdbd669f4c9",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "1a6e9219dfc48d6a39cef740d9688ba357edeaa0b296d756bb54c40c817560ee",
+    "src/System.Text.Xml/Serialization/Attributes.cs": "ce3758ed3707599d05de3fd0d7aefc1664d1f2a738c43d55678a6e17788ce94a"
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "target": "net10.0",
+    "installedRuntime": "10.0.8",
+    "testhostRollForward": "LatestPatch",
+    "compilerAndWitnessHost": "explicit 10.0.8/Disable, -noconfig,167 reference DLLs",
+    "restore": "cleared project feeds/cached NuGet; freshly built local packages only; no installation/download/hosted dispatch"
+  },
+  "verification": {
+    "fullRelease": {
+      "capture": "full-release-01",
+      "passed": 3359,
+      "failed": 0,
+      "skipped": 0,
+      "retainedIdentities": 3358,
+      "addedIdentities": 1,
+      "retiredIdentities": 0,
+      "trxSha256": "d19a4bec3f2da7d3f6615093d10fe53687c0c60a3ea3e469ee7ec0a03f81d87a",
+      "strictIdentities": "identities.json",
+      "comparison": "baseline-comparison.json"
+    },
+    "bindingFact": "One executed Fact checks10 maintained consumer preprocessor profiles: actual AttributeData.AttributeClass/BaseType uses, expected source/foreign/Core owners, same full name but different symbol, mixed genuine registration/base and foreign settings, genuine aliases/FQN. Not the external compiler matrix itself.",
+    "separateReleaseBuild": {
+      "capture": "release-build-01",
+      "exitCode": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "localPackages": {
+      "capture": "package-check-01",
+      "result": "packages-01/result.json",
+      "successfulCommands": 7,
+      "expectedNegativeBuilds": [
+        {
+          "diagnostic": "CS0534",
+          "exitCode": 1
+        },
+        {
+          "diagnostic": "STXG005",
+          "exitCode": 1
+        }
+      ]
+    },
+    "alternateCore": {
+      "capture": "alternate-core-build-01",
+      "assemblyName": "UniqueCompleteXmlRuntime",
+      "sdkOutput": "/tmp/stx-loop12-alternate-core-sdk",
+      "exitCode": 0,
+      "warnings": 0,
+      "errors": 0,
+      "meaning": "Unchanged Core source with different assembly name and fresh external bin/obj, not official alternate package or publisher-authentication test."
+    },
+    "actualCompilerMatrix": {
+      "directory": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02",
+      "summarySha256": "86e908ff41d2f3acf8f55fa658b0bdcfa1a3f7472e0d675a2550878b1e6d63cd",
+      "driverSha256": "99be8cdf5b69eeb8eeea4b5d908a6120153adc66468934eb9f07c706d6594654",
+      "compilerProcesses": 25,
+      "preparationDlls": 4,
+      "consumerProfiles": 21,
+      "successfulCompilations": 19,
+      "intentionalRejectedCompilations": 6,
+      "runtimeProcesses": 9,
+      "inputsHashed": 178,
+      "profiles": [
+        {
+          "name": "genuine-alias",
+          "defines": [
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": "ddd6e3efb96853399f7b283c3a4c6888189d2b401c24612d470871898f89b1d2"
+        },
+        {
+          "name": "genuine-fqn",
+          "defines": [
+            "FQN",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": "c7104478667cc20261c5be80c7cba7068f1c2868484169c92efc9445bb180423"
+        },
+        {
+          "name": "source-registration",
+          "defines": [
+            "SOURCE_REGISTRATION",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {
+            "CS0436": 1
+          },
+          "generated": [],
+          "dllSha256": "0190dc36a65b4932bc8367204a970531377bf1c97894e67d0feb19f725975c9d"
+        },
+        {
+          "name": "foreign-registration",
+          "defines": [
+            "FOREIGN_REGISTRATION",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [],
+          "dllSha256": "c2a82798f17f2aeca224869b84dead9341f8430512e7938e537b93517b62c9d2"
+        },
+        {
+          "name": "source-settings",
+          "defines": [
+            "SOURCE_SETTINGS",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {
+            "CS0436": 1
+          },
+          "generated": [],
+          "dllSha256": "62200e8c686a14ef76586ca018364c4b681d1537843065985cc2aca22d056449"
+        },
+        {
+          "name": "foreign-settings",
+          "defines": [
+            "FOREIGN_SETTINGS",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [],
+          "dllSha256": "628acabd1a385a64feaebaa10c8e8b9af455cd6e2cb2cd913c50330cea0dd03f"
+        },
+        {
+          "name": "source-base",
+          "defines": [
+            "SOURCE_BASE",
+            "HAS_CORE"
+          ],
+          "exit": 1,
+          "errors": {
+            "STXG001": 1
+          },
+          "warnings": {
+            "CS0436": 1
+          },
+          "generated": [],
+          "dllSha256": null
+        },
+        {
+          "name": "foreign-base",
+          "defines": [
+            "FOREIGN_BASE",
+            "HAS_CORE"
+          ],
+          "exit": 1,
+          "errors": {
+            "STXG001": 1
+          },
+          "warnings": {},
+          "generated": [],
+          "dllSha256": null
+        },
+        {
+          "name": "source-mixed-settings",
+          "defines": [
+            "SOURCE_MIXED_SETTINGS",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {
+            "CS0436": 1
+          },
+          "generated": [
+            "4670561b7394b2cd14e27710964f54131366c0fcef99ba277b9471fc4b895358"
+          ],
+          "dllSha256": "2bb87517272f6b92cf093a5dfd6dff7125772a0453c86ed241341919de62d022"
+        },
+        {
+          "name": "foreign-mixed-settings",
+          "defines": [
+            "FOREIGN_MIXED_SETTINGS",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "4670561b7394b2cd14e27710964f54131366c0fcef99ba277b9471fc4b895358"
+          ],
+          "dllSha256": "b515bbae4414a2a4d5855eef8e2dba001d7cd5eb214dcf5ce14dca607a0b8ba0"
+        },
+        {
+          "name": "genuine-invalid-settings",
+          "defines": [
+            "BAD_SETTINGS",
+            "HAS_CORE"
+          ],
+          "exit": 1,
+          "errors": {
+            "STXG005": 1
+          },
+          "warnings": {},
+          "generated": [],
+          "dllSha256": null
+        },
+        {
+          "name": "genuine-invalid-base",
+          "defines": [
+            "BAD_BASE",
+            "HAS_CORE"
+          ],
+          "exit": 1,
+          "errors": {
+            "STXG001": 1
+          },
+          "warnings": {},
+          "generated": [],
+          "dllSha256": null
+        },
+        {
+          "name": "missing-anchor",
+          "defines": [
+            "SOURCE_REGISTRATION"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [],
+          "dllSha256": "dd2bd4ae9f973be1c4262b3ffaf50ee1528e275063b5d394a9ff0ee9d4582f93"
+        },
+        {
+          "name": "incomplete-anchor",
+          "defines": [
+            "SOURCE_REGISTRATION"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [],
+          "dllSha256": "4121723a1177b6ac95fa2e31aa62ce330095b2ce546d8e707ad343f5db391931"
+        },
+        {
+          "name": "ambiguous-anchor",
+          "defines": [
+            "HAS_CORE"
+          ],
+          "exit": 1,
+          "errors": {
+            "CS0534": 1
+          },
+          "warnings": {},
+          "generated": [],
+          "dllSha256": null
+        },
+        {
+          "name": "duplicate-core-alias",
+          "defines": [
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": "51e46e523214808b7378cbd0fde2dd16bf75227d978b8c5d9d13fd31830d8c45"
+        },
+        {
+          "name": "metadata-model",
+          "defines": [
+            "METADATA_MODEL",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "edf62d5c118d08938bfed4cff56761a507a7b8f3f010ad987390328375179e63"
+          ],
+          "dllSha256": "29b6c136e9d4369a7eba1b5d3479d35c0467ca10f816427a318818dafd7597d5"
+        },
+        {
+          "name": "forwarder-not-anchor",
+          "defines": [
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": "bd62ef7560ff29b1bd70a432ed30b3bddff02708c41871f3eadc09165682e167"
+        },
+        {
+          "name": "source-anchor-not-replacement",
+          "defines": [
+            "SOURCE_ANCHOR",
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": "25d38d7443a93cdcbf77bba4f555c66ecec9d34915b23432f0093211c9646704"
+        },
+        {
+          "name": "extern-alias-only",
+          "defines": [
+            "HAS_CORE"
+          ],
+          "exit": 1,
+          "errors": {
+            "CS0234": 5
+          },
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": null
+        },
+        {
+          "name": "unique-complete-substitute",
+          "defines": [
+            "HAS_CORE"
+          ],
+          "exit": 0,
+          "errors": {},
+          "warnings": {},
+          "generated": [
+            "ca7675142c90659ee0288004351802ec987efbe663abaebcce8dcf3e4ce56a3c"
+          ],
+          "dllSha256": "cace326794b59b38b233cfe3e76d9122027ed7a53ba1e463b9025b4124a2e481"
+        }
+      ],
+      "runtimeProfiles": [
+        {
+          "name": "genuine-alias",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/genuine-alias/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        },
+        {
+          "name": "genuine-fqn",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/genuine-fqn/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        },
+        {
+          "name": "source-mixed-settings",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/source-mixed-settings/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 64,
+          "indented": false,
+          "insensitive": false,
+          "frozen": true
+        },
+        {
+          "name": "foreign-mixed-settings",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/foreign-mixed-settings/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 64,
+          "indented": false,
+          "insensitive": false,
+          "frozen": true
+        },
+        {
+          "name": "duplicate-core-alias",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/duplicate-core-alias/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        },
+        {
+          "name": "metadata-model",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/metadata-model/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "MetadataModels",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        },
+        {
+          "name": "forwarder-not-anchor",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/forwarder-not-anchor/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        },
+        {
+          "name": "source-anchor-not-replacement",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/source-anchor-not-replacement/System.Text.Xml.dll",
+          "loadedSha256": "211838ee6a5ceafd47d2b138c13d486a384ea26f303f820a39153e2ff3cb0950",
+          "runtime": "10.0.8",
+          "assembly": "System.Text.Xml",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        },
+        {
+          "name": "unique-complete-substitute",
+          "loadedPath": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/compiler-proof-02/unique-complete-substitute/UniqueCompleteXmlRuntime.dll",
+          "loadedSha256": "1619a2085f06b17a25ec7200d864f68cc976b65318cbb89fc6e86ace0e5fd32b",
+          "runtime": "10.0.8",
+          "assembly": "UniqueCompleteXmlRuntime",
+          "modelAssembly": "Consumer",
+          "read": 17,
+          "write": 23,
+          "maxDepth": 23,
+          "indented": true,
+          "insensitive": true,
+          "frozen": true
+        }
+      ],
+      "invariants": [
+        "Actual /analyzer path extracted from local package and byte-equal to current built analyzer; selected packaged Core byte-equal to built Core.",
+        "Compiler/generator diagnostics, generated source count, DLL presence and process exit are separate checks. Fatal actual-csc STXG errors do not inherit in-process Emit.Success semantics.",
+        "Four source-fake profiles each emit one CS0436 warning; metadata controls emit none.",
+        "Alias-only unsupported profile observed exactly five CS0234 errors, no STXG error, one generated source and no DLL; accepted predicate required CS0234 rather than guessed full multiset.",
+        "All nine positive executions assert loaded path/SHA/assembly/runtime, generated Entry association, resolver/context identity, actual frozen options, literal read17 and output23.",
+        "Mixed invalid foreign settings retain64/false/false; genuine settings23/true/true. Genuine/FQN/duplicate-alias/forwarder/source-anchor/substitute generated-source hashes agree.",
+        "All178 recorded compiler/reference/package/Core/analyzer/fixture hashes unchanged across successful proof."
+      ]
+    },
+    "corpus": "All existing opt-in Facts ran in-tree. Stream discovery each1/7/64 remains1707 matches+867 catalog exclusions+11 policy outcomes=2585 IDs; not full conformance.",
+    "diagnostics": "Passenger reported one unnecessary-using hint; no compilation or behavior inferred from IDE diagnostics."
+  },
+  "captureReceipts": {
+    "full-release-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+          "DOTNET_ROLL_FORWARD=LatestPatch",
+          "NUGET_PACKAGES=/home/chase/.nuget/packages",
+          "dotnet",
+          "test",
+          "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+          "-c",
+          "Release",
+          "-p:RestoreConfigFile=/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/NuGet.Config",
+          "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+          "-p:NuGetAudit=false",
+          "--logger",
+          "trx;LogFileName=full.trx",
+          "--results-directory",
+          "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/trx-01"
+        ],
+        "cwd": "/tmp/stx-entry-identity-consumer-proof-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 31.113840022,
+        "exit_code": 0,
+        "owned_pgid": 387022,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "release-build-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "NUGET_PACKAGES=/home/chase/.nuget/packages",
+          "dotnet",
+          "build",
+          "System.Text.Xml.slnx",
+          "-c",
+          "Release",
+          "-p:RestoreConfigFile=/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/NuGet.Config",
+          "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+          "-p:NuGetAudit=false"
+        ],
+        "cwd": "/tmp/stx-entry-identity-consumer-proof-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 2.575703597,
+        "exit_code": 0,
+        "owned_pgid": 387621,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "package-check-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+          "--root",
+          "/tmp/stx-entry-identity-consumer-proof-20261116",
+          "verify-packages",
+          "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/packages-01"
+        ],
+        "cwd": "/tmp/stx-entry-identity-consumer-proof-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 7.5395941440000005,
+        "exit_code": 0,
+        "owned_pgid": 387909,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "alternate-core-build-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "NUGET_PACKAGES=/home/chase/.nuget/packages",
+          "dotnet",
+          "build",
+          "src/System.Text.Xml/System.Text.Xml.csproj",
+          "-c",
+          "Release",
+          "-p:AssemblyName=UniqueCompleteXmlRuntime",
+          "-p:UseArtifactsOutput=true",
+          "-p:ArtifactsPath=/tmp/stx-loop12-alternate-core-sdk",
+          "-p:RestoreConfigFile=/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117/NuGet.Config",
+          "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+          "-p:NuGetAudit=false"
+        ],
+        "cwd": "/tmp/stx-entry-identity-consumer-proof-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 1.953400222,
+        "exit_code": 0,
+        "owned_pgid": 388303,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    }
+  },
+  "retainedFailures": [
+    {
+      "path": "compiler-proof-01/compile-prepare-foreign-*",
+      "exitCode": 1,
+      "diagnostic": "CS1679",
+      "classification": "Driver reference syntax, not generator failure: csc rejects global,core as one extern-alias identifier. Original driver/RSP/raw receipt retained; corrected repeated global and named references in fresh driver02/proof02. Full matrix then matched its stated outcome checks. No consumer fixture/embedded test changed."
+    },
+    "An initial targeted edit matched a constructor-options block twice and was rejected atomically before modification; corrected unique-context edit succeeded.",
+    "An initial discovery rg found no existing Entry/Consumer/EmbeddedResource entries and returned1, short-circuiting two inspections; existing files/restriction were subsequently read directly.",
+    "Large proof JSON exceeded the read-tool output window; structured filtering parsed the complete file rather than treating truncated text as corrupt evidence."
+  ],
+  "review": {
+    "preFixture": "Independent current-source/oracle review accepted bounded plan, actual-csc vs in-process diagnostic/emission distinction, anchor silence and explicit generated metadata runtime selection.",
+    "preGate": "Independent source/fixtures/binding-regression review accepted; coordinator corrected worker compile/helper/subject/nullability problems before the successful full gate.",
+    "driver": "Independent pre-execution driver review accepted logic but missed the csc combined-alias syntax; actual compiler rejected it and fresh corrected driver used repeated references.",
+    "postGate": "Independent read-only final reviewer accepted all nine source hashes, actual3359-pass TRX and3358+1 identity retention, separate builds/packages, all25 compiler receipts/SARIF/generated-source/DLL outcomes, nine runtime witnesses and178 current input hashes. FailedCS1679 epoch retained; not fresh independent committed-SHA execution.",
+    "acceptance": "Fresh independent committed-SHA acceptance pending; #15 remains open."
+  },
+  "integration": [
+    "Direct unchanged-main base; no earlier draft included.",
+    "No historical #15/#16 generator or archived producer replay; historical #16 CS0144 comparison remains restricted and UNRUN.",
+    "Reference-change unique→ambiguous→unique remains covered by existing in-process Fact in the full suite, not claimed as reused external csc state.",
+    "Broader compiler/IDE/TFM/trim/AOT and #3/#14 admission from historical6788700739 remain separate; no issue closure inferred."
+  ],
+  "evidenceDirectory": "/tmp/stx-entry-identity-consumer-proof-20261116/artifacts/goal-loop12-entry-identity-20261117",
+  "limits": [
+    "Raw /tmp captures/response files/generated sources/driver/DLLs/SARIF are machine-local, mutable consistency evidence, not published or authenticated provenance.",
+    "Trusted unique reference selection is not publisher authentication; alternate assembly proves own same-source policy only.",
+    "Compile-only negative/control profiles are not business executions. Only nine selected positive consumers execute; no lookalike-contract method is deliberately invoked. The metadata-model positive intentionally constructs and reads/writes its own compiled MetadataModels.External POCO.",
+    "No new public API/parser/performance/global reflection-disable/general ABI/host/AOT guarantee; no merge/release/hosted CI or external package publication."
+  ],
+  "overallGoal": "OPEN",
+  "nextAction": "Independent committed-SHA acceptance of packaged compiler proof, then remaining host/AOT #15 admission and another settled independent implementation slice."
+}

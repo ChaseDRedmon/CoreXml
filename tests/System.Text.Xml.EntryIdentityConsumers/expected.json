@@ -1,0 +1,305 @@
+{
+  "schema": 1,
+  "description": "Current packaged analyzer, actual csc diagnostics and emission, not historical replay. unsupportedGlobal requires CS0234 among compiler errors rather than exact preset counts.",
+  "cases": [
+    {
+      "name": "genuine-alias",
+      "defines": [],
+      "core": "real",
+      "refs": [],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "genuine-fqn",
+      "defines": [
+        "FQN"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "source-registration",
+      "defines": [
+        "SOURCE_REGISTRATION"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {},
+      "warnings": {
+        "CS0436": 1
+      },
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "foreign-registration",
+      "defines": [
+        "FOREIGN_REGISTRATION"
+      ],
+      "core": "real",
+      "refs": [
+        "foreign"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "source-settings",
+      "defines": [
+        "SOURCE_SETTINGS"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {},
+      "warnings": {
+        "CS0436": 1
+      },
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "foreign-settings",
+      "defines": [
+        "FOREIGN_SETTINGS"
+      ],
+      "core": "real",
+      "refs": [
+        "foreign"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "source-base",
+      "defines": [
+        "SOURCE_BASE"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {
+        "STXG001": 1
+      },
+      "warnings": {
+        "CS0436": 1
+      },
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "foreign-base",
+      "defines": [
+        "FOREIGN_BASE"
+      ],
+      "core": "real",
+      "refs": [
+        "foreign"
+      ],
+      "errors": {
+        "STXG001": 1
+      },
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "source-mixed-settings",
+      "defines": [
+        "SOURCE_MIXED_SETTINGS"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {},
+      "warnings": {
+        "CS0436": 1
+      },
+      "generated": 1,
+      "run": "general",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "foreign-mixed-settings",
+      "defines": [
+        "FOREIGN_MIXED_SETTINGS"
+      ],
+      "core": "real",
+      "refs": [
+        "foreign"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "general",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "genuine-invalid-settings",
+      "defines": [
+        "BAD_SETTINGS"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {
+        "STXG005": 1
+      },
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "genuine-invalid-base",
+      "defines": [
+        "BAD_BASE"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {
+        "STXG001": 1
+      },
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "missing-anchor",
+      "defines": [
+        "SOURCE_REGISTRATION"
+      ],
+      "core": "none",
+      "refs": [],
+      "errors": {},
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "incomplete-anchor",
+      "defines": [
+        "SOURCE_REGISTRATION"
+      ],
+      "core": "none",
+      "refs": [
+        "anchor"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "ambiguous-anchor",
+      "defines": [],
+      "core": "real",
+      "refs": [
+        "anchor"
+      ],
+      "errors": {
+        "CS0534": 1
+      },
+      "warnings": {},
+      "generated": 0,
+      "run": null,
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "duplicate-core-alias",
+      "defines": [],
+      "core": "real",
+      "refs": [
+        "duplicate"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "metadata-model",
+      "defines": [
+        "METADATA_MODEL"
+      ],
+      "core": "real",
+      "refs": [
+        "model"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "forwarder-not-anchor",
+      "defines": [],
+      "core": "real",
+      "refs": [
+        "forwarder"
+      ],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "source-anchor-not-replacement",
+      "defines": [
+        "SOURCE_ANCHOR"
+      ],
+      "core": "real",
+      "refs": [],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    },
+    {
+      "name": "extern-alias-only",
+      "defines": [],
+      "core": "alias-only",
+      "refs": [],
+      "errors": {
+        "CS0234": 1
+      },
+      "warnings": {},
+      "generated": 1,
+      "run": null,
+      "unsupportedGlobal": true
+    },
+    {
+      "name": "unique-complete-substitute",
+      "defines": [],
+      "core": "substitute",
+      "refs": [],
+      "errors": {},
+      "warnings": {},
+      "generated": 1,
+      "run": "configured",
+      "unsupportedGlobal": false
+    }
+  ]
+}
