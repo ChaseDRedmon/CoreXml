@@ -1,0 +1,375 @@
+{
+  "scope": "Declared genuine IReadOnlyDictionary<string,T> interface and shared pre-Value duplicate rejection; author verification, fresh independent committed-SHA acceptance pending",
+  "baseCommit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "branch": "sol/readonly-dictionary-interface",
+  "criteria": [
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6932070786",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6932171997"
+  ],
+  "existingMapping": [
+    "A32/A33",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6629384791",
+    "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6629386675"
+  ],
+  "immutableInventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+  "runtimeComparisonPin": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+  "upstreamMemberId": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateIReadOnlyDictionaryInfo``3(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0})",
+  "mappingDisposition": "XML adaptation via existing serializer/shape and generator member paths; no corresponding public XML metadata-services accessor is added; generic serializer declarations are not closed-type-specific.",
+  "selectedUpstreamSources": {
+    "IReadOnlyDictionaryOfTKeyTValueConverter.cs": "e576f53d680ff83432586daf3aebe682ccea40c84646bc5a5d9d36d4fdee4e7b",
+    "IReadOnlyDictionary.cs": "db59a581cba45ad4b5888a4aab13a9a57a89fa9c151d686d69d15f1fad9b68ec"
+  },
+  "behavior": {
+    "read": "Direct declared interface with string keys creates assignable Dictionary<string,T>; existing IDictionary recognition remains first. Nil/empty/native validation and Entry/key/Value wire remain shared.",
+    "write": "Non-generic IDictionary backing remains required, including ordinary Dictionary and ReadOnlyDictionary wrapper values. Generic-only backing now receives explicit NotSupportedException before enumeration/policy; host start output can already exist.",
+    "generation": "Genuine direct interface members discover nested value contracts and retain exact Dictionary constructor via existing reference/global-binding checks. Explicit interface-root registration remains unsupported.",
+    "duplicateCompatibility": "INTENTIONAL behavioral change across all dictionary read forms: actual dictionary Contains after Entry attribute validation and before entering Value. Repeated converter/model effects suppressed; first effects persist. Native failure before exposed duplicate header can still win. Error line/column can change; no atomic Contains/Add or rollback.",
+    "excluded": "Non-string keys, arbitrary derived read-only interfaces, new concrete read-only/immutable types, generic-only enumeration adapters, public APIs/settings, full A33 async/adapter adoption.",
+    "variance": "Both generic parameters invariant; preliminary researcher covariance statement corrected against pinned CoreLib."
+  },
+  "sourceInputs": {
+    "README.md": "0f6330f8e841186b6b6e38b3e6d82f6ef3665541df8749cb0329521f2ac0e8fb",
+    "docs/FEATURES.md": "75ae6f16de78938c0ea79e9f01c38c839921a35b4ebdc483698f5bbdcf4d9187",
+    "docs/NEXT-DESIGN-STAGE.md": "a40117aa2486a12ee36429f1eaeb8ccc3ffce8740c4f24cce246cdf4c68e6a69",
+    "src/System.Text.Xml/CollectionShape.cs": "894ecbadb76135d690e3507f1b8db791c51df18b7465fb39ef4b05beb5413b72",
+    "src/System.Text.Xml/XmlSerializer.cs": "f5c7c5ac4c0f656da13703d6854ac33f3d3456806a55ff4f1c3fa559c9484213",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "035baacf212bd9a3ee3c05d4d778ce675b6730006a66e4da6fee34d14c7f33d5",
+    "tests/System.Text.Xml.Tests/DictionaryKeyPolicyTests.cs": "bc40866dca6a81286508ab5858a5cb79b81347af09b37f6ebddca6a3ef6096c5",
+    "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "5df9a22b617f4c9e79bb11d55a41b0aafa95976468a9f5586ee9965929dc46ec",
+    "tests/System.Text.Xml.Tests/ReadOnlyDictionaryInterfaceTests.cs": "ad6a6386d39758be6fe37f5d6ffba2906c083629240db01d27a3131ae5796bce"
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "target": "net10.0",
+    "runtime": "10.0.8",
+    "testsRollForward": "LatestPatch",
+    "consumerAndCompilerRollForward": "Disable",
+    "compilerReferenceCount": 167,
+    "nuget": "cleared feeds for project gates; own local package feed for isolated packaged witness; no install/remote download/hosted dispatch"
+  },
+  "verification": {
+    "fullRelease": {
+      "capture": "full-release-02",
+      "passed": 3376,
+      "failed": 0,
+      "skipped": 0,
+      "retainedIdentities": 3358,
+      "addedIdentities": 18,
+      "retiredIdentities": 0,
+      "trxSha256": "16fd0762b0bed4e29f6deb1e23a5f8c22d238d74e6144d5f00adb41ad6f64765",
+      "newRuntimeIdentities": 17,
+      "newGeneratorFacts": 1,
+      "strictIdentities": "identities.json",
+      "comparison": "baseline-comparison.json",
+      "intentionalOldTestChange": "DictionaryKeyPolicyTests existing converter-count assertion 2 -> 1; old identity retained, not identical old behavior."
+    },
+    "separateReleaseBuild": {
+      "capture": "release-build-01",
+      "exitCode": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "packageCheck": {
+      "capture": "package-check-01",
+      "result": "packages-01/result.json",
+      "successfulCommands": 7,
+      "expectedNegativeBuilds": [
+        {
+          "diagnostic": "CS0534",
+          "exitCode": 1
+        },
+        {
+          "diagnostic": "STXG005",
+          "exitCode": 1
+        }
+      ]
+    },
+    "packagedWitness": {
+      "directory": "/tmp/stx-readonly-dictionary-package-witness-20261116",
+      "buildCapture": "witness-build-01",
+      "buildWarnings": 0,
+      "buildErrors": 0,
+      "runCapture": "witness-run-01",
+      "result": {
+        "loadedPath": "/tmp/stx-readonly-dictionary-package-witness-20261116/bin/Release/net10.0/System.Text.Xml.dll",
+        "loadedSha": "a592e8083b64d7ea594844156f8956c5eafd5548eb34c9831a4ebb0c4bc00f73",
+        "runtime": "10.0.8",
+        "interfaceRoot": "System.Collections.Generic.Dictionary`2[System.String,Leaf]",
+        "generatedRead": 17,
+        "readonlyWrite": 23,
+        "rootRead": 19,
+        "duplicateFactories": 1,
+        "duplicateSetters": 1,
+        "duplicateBefore": 1,
+        "duplicateAfter": 1,
+        "checks": 5
+      },
+      "scope": "Actual packaged analyzer generated Envelope/Leaf contracts; literal generated-member/interface-root reads, ReadOnlyDictionary backing write, duplicate suppresses repeated constructor/setter/lifecycle effects.",
+      "packageCoreEqualsBuiltCore": true
+    },
+    "parentCurrentContrast": {
+      "directory": "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/compatibility",
+      "summarySha256": "1ccdb685882854a9c67fe60f3f292267659ab9347f5944239b23312ec16f8d15",
+      "results": [
+        {
+          "consumerSha256": "42203c8ff4f44f362ffca08e7f303333b50b986f2dddb3dd27cfdacfdf702713",
+          "loadedPath": "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/compatibility/parent/System.Text.Xml.dll",
+          "loadedSha": "e5ab3be84df93c5606684e4a7b1d713b377123760532ca7a010209f6c14b640c",
+          "runtime": "10.0.8",
+          "converterReads": 2,
+          "interfaceAccepted": false,
+          "firstValue": 17,
+          "duplicate": "Duplicate dictionary key 'x'. Line 1, position 95."
+        },
+        {
+          "consumerSha256": "42203c8ff4f44f362ffca08e7f303333b50b986f2dddb3dd27cfdacfdf702713",
+          "loadedPath": "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/compatibility/current/System.Text.Xml.dll",
+          "loadedSha": "a592e8083b64d7ea594844156f8956c5eafd5548eb34c9831a4ebb0c4bc00f73",
+          "runtime": "10.0.8",
+          "converterReads": 1,
+          "interfaceAccepted": true,
+          "firstValue": 17,
+          "duplicate": "Duplicate dictionary key 'x'. Line 1, position 54."
+        }
+      ],
+      "source": "Freshly parent-compiled same PE, both executed with exact loaded path/hash and 10.0.8/Disable; old interface unsupported/duplicate converter count2 vs current supported/count1. First value17 retained. All167 references/compiler/libraries stable across comparison.",
+      "baselineSource": "/tmp/stx-loop10-independent-base-bf exact bf9709e, built independently for PR29 acceptance; not historical #16 replay."
+    },
+    "generatorIdentity": "Executed compound Fact: same-output-compilation symbols for typeof and constructor; source/foreign direct lookalikes rejected by generator and CLR shape; unused duplicate definition; genuine alias with source concrete Dictionary shadows (public/private ctor), global interface shadow; unsupported int-key/concrete/derived/interface-root controls. Current-only; legacy:true semantics preserved and unrun.",
+    "corpus": "All existing opt-in corpus Facts ran in-tree. Stream discovery per buffer1/7/64 remains1707 matches+867 catalog skips+11 policy outcomes=2585 IDs. This is not full/canonical conformance or production adoption.",
+    "diagnostics": "Available Passenger diagnostics returned hints/info only, not compilation proof; later actual compiler caught two test-syntax defects."
+  },
+  "captureReceipts": {
+    "full-release-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+          "DOTNET_ROLL_FORWARD=LatestPatch",
+          "NUGET_PACKAGES=/home/chase/.nuget/packages",
+          "dotnet",
+          "test",
+          "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+          "-c",
+          "Release",
+          "-p:RestoreConfigFile=/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/NuGet.Config",
+          "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+          "-p:NuGetAudit=false",
+          "--logger",
+          "trx;LogFileName=full.trx",
+          "--results-directory",
+          "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/trx-01"
+        ],
+        "cwd": "/tmp/stx-readonly-dictionary-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 6.843982045,
+        "exit_code": 1,
+        "owned_pgid": 366019,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "full-release-02": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+          "DOTNET_ROLL_FORWARD=LatestPatch",
+          "NUGET_PACKAGES=/home/chase/.nuget/packages",
+          "dotnet",
+          "test",
+          "tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+          "-c",
+          "Release",
+          "-p:RestoreConfigFile=/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/NuGet.Config",
+          "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+          "-p:NuGetAudit=false",
+          "--logger",
+          "trx;LogFileName=full.trx",
+          "--results-directory",
+          "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/trx-02"
+        ],
+        "cwd": "/tmp/stx-readonly-dictionary-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 30.270749106,
+        "exit_code": 0,
+        "owned_pgid": 366338,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "release-build-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "NUGET_PACKAGES=/home/chase/.nuget/packages",
+          "dotnet",
+          "build",
+          "System.Text.Xml.slnx",
+          "-c",
+          "Release",
+          "-p:RestoreConfigFile=/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/NuGet.Config",
+          "-p:RestorePackagesPath=/home/chase/.nuget/packages",
+          "-p:NuGetAudit=false"
+        ],
+        "cwd": "/tmp/stx-readonly-dictionary-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 2.576555253,
+        "exit_code": 0,
+        "owned_pgid": 367472,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "package-check-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+          "--root",
+          "/tmp/stx-readonly-dictionary-20261116",
+          "verify-packages",
+          "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116/packages-01"
+        ],
+        "cwd": "/tmp/stx-readonly-dictionary-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 7.584427592,
+        "exit_code": 0,
+        "owned_pgid": 367761,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "witness-build-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "env",
+          "NUGET_PACKAGES=/tmp/stx-readonly-dictionary-package-witness-20261116/packages",
+          "dotnet",
+          "build",
+          "/tmp/stx-readonly-dictionary-package-witness-20261116/Witness.csproj",
+          "-c",
+          "Release",
+          "-p:RestoreConfigFile=/tmp/stx-readonly-dictionary-package-witness-20261116/NuGet.Config",
+          "-p:RestorePackagesPath=/tmp/stx-readonly-dictionary-package-witness-20261116/packages",
+          "-p:NuGetAudit=false",
+          "-p:EmitCompilerGeneratedFiles=true",
+          "-p:CompilerGeneratedFilesOutputPath=/tmp/stx-readonly-dictionary-package-witness-20261116/generated"
+        ],
+        "cwd": "/tmp/stx-readonly-dictionary-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 2.075533526,
+        "exit_code": 0,
+        "owned_pgid": 368169,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    },
+    "witness-run-01": {
+      "attempt": {
+        "automatic_retry": false,
+        "command": [
+          "dotnet",
+          "exec",
+          "--fx-version",
+          "10.0.8",
+          "--roll-forward",
+          "Disable",
+          "/tmp/stx-readonly-dictionary-package-witness-20261116/bin/Release/net10.0/Witness.dll",
+          "a592e8083b64d7ea594844156f8956c5eafd5548eb34c9831a4ebb0c4bc00f73"
+        ],
+        "cwd": "/tmp/stx-readonly-dictionary-20261116",
+        "owned_process_group": true,
+        "post_termination_drain_seconds": 5,
+        "timeout_seconds": 600
+      },
+      "exit": {
+        "duration_seconds": 0.070567345,
+        "exit_code": 0,
+        "owned_pgid": 368303,
+        "raw_before_decode": true,
+        "signal": null,
+        "stderr_kind": "bytes",
+        "stdout_kind": "bytes",
+        "streams_complete": true,
+        "timed_out": false
+      }
+    }
+  },
+  "evidenceHashes": {
+    "compatibility/summary.json": "1ccdb685882854a9c67fe60f3f292267659ab9347f5944239b23312ec16f8d15",
+    "witness-run-01-stdout.bin": "3cfdd2b61f42f54a03da81cfea61495fc0661977e532a5a9d13eae06a315573f",
+    "packages-01/result.json": "da09ffaa8a808e85836016e20e2c6256f3c582c17cc4859824d174c246789f7e"
+  },
+  "retainedFailures": [
+    {
+      "capture": "full-release-01",
+      "exitCode": 1,
+      "classification": "Test compilation failed before tests: missing generic closing bracket caused CS1955/CS0021; targetless foreach collection expression caused CS9176. Corrected test syntax only; full-release-02 reran entire suite with fresh TRX. No assertion was weakened to pass."
+    },
+    "Discovery rg commands named absent Collection*/SerializerTests.cs/Depth* paths and returned2; subsequent whole-test-directory searches used existing paths. These are not product gate results."
+  ],
+  "review": {
+    "production": "Independent source-only acceptance before tests; shared duplicate refinement separately source-reviewed before oracle updates.",
+    "preGate": "Independent source/test review found weak key-order assertion and missing member/object-effect oracle; fixed before gates and re-reviewed. Test syntax defects escaped source/IDE inspection; actual compiler failed then corrected.",
+    "postGate": "Independent read-only final source/receipt reviewer accepted all nine source hashes, actual 3376-result TRX and 3358+18 identity retention, retained failed compiler epoch, separate build, individual package receipts, packaged analyzer/core byte identity and executed witness, and same-PE parent/current contrast. Not fresh committed-SHA acceptance."
+  },
+  "integration": [
+    "No earlier independent draft included; base remains unchanged main.",
+    "PR29 overload addition, PR27 warning proof and PR28 external-output harness change are separate branches requiring aggregate preservation/reruns.",
+    "Existing public serializer surface count remains41 on this branch; no new public declarations."
+  ],
+  "evidenceDirectory": "/tmp/stx-readonly-dictionary-20261116/artifacts/goal-loop10-readonly-dictionary-20261116",
+  "limits": [
+    "Raw /tmp receipts/TRX/generated sources/consumer programs are machine-local, not published/authenticated provenance.",
+    "No AOT/global reflection-disable, performance, broad collection/host/package compatibility, parser/sequence/async or full conformance claim.",
+    "Historical #16 restricted CS0144 comparison was not replayed or reclassified; current generator test runs current generator only.",
+    "No merge/release/publication/paid CI; broad #6/#3/#14 and overall goal remain open."
+  ],
+  "overallGoal": "OPEN",
+  "nextAction": "Independent acceptance of committed SHA; operator integration decision and aggregate reruns; advance another independent criterion."
+}

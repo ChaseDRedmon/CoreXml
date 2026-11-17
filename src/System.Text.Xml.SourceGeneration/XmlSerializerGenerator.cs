@@ -373,7 +373,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         item = null; unsupported = false;
         if (type is not INamedTypeSymbol named) return false;
         var definitions = named.AllInterfaces.Append(named).Where(i => i.IsGenericType).ToArray();
-        var dictionary = definitions.FirstOrDefault(i => IsFrameworkType(module, i.OriginalDefinition, "System.Collections.Generic.IDictionary`2"));
+        var dictionary = definitions.FirstOrDefault(i => IsFrameworkType(module, i.OriginalDefinition, "System.Collections.Generic.IDictionary`2"))
+            ?? (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IReadOnlyDictionary`2") ? named : null);
         if (dictionary is not null && dictionary.AllInterfaces.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T))
         {
             if (dictionary.TypeArguments[0].SpecialType != SpecialType.System_String ||

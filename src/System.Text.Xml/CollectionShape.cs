@@ -20,6 +20,8 @@ internal sealed class CollectionShape
         }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
         var dictionary = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+        if (dictionary is null && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))
+            dictionary = type;
         if (dictionary is not null)
         {
             var args = dictionary.GetGenericArguments();
