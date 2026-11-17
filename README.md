@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/queues/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/queues/stacks/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>/Queue<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/Queue<T>/Stack<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -203,6 +203,19 @@ code edges. Derived, nongeneric, concurrent and immutable queue construction, ge
 root registration, populate/custom creators and general trim/AOT support remain outside this
 slice. Existing character/depth limits are not hard item/capacity/work/memory bounds.
 See [bounded evidence](docs/evidence/queue-collections-summary.json).
+
+Direct declared `Stack<T>` uses root `Stack` and unqualified `Item` children. It intentionally
+matches System.Text.Json's native Push-fold: wire `1,2,3` reads with top-first/pop order `3,2,1`.
+Writes enumerate top-first without draining. **Serializing then deserializing reverses top-first
+order; this is not an order-preserving stack roundtrip.** There is no reverse staging or mode.
+Each complete item converts once then Pushes once; duplicates and nullable/reference nil
+occurrences remain, with positions reversed by the fold. Missing members retain defaults,
+nil collections are null, empty collections are new empty stacks, and getter-only population
+is unsupported. Callers own quiescent source topology/item graphs; failures do not roll back
+prior user effects. Generated ordinary containers root exact closed constructor/Push metadata
+and code; generic generated roots and derived/nongeneric/concurrent/immutable stack construction,
+populate/custom creators and general trim/AOT support are outside this slice. Character/depth
+limits are not hard item/capacity/work/memory limits. See [bounded evidence](docs/evidence/stack-collections-summary.json).
 
 ## Reader and native DOM interoperability
 
