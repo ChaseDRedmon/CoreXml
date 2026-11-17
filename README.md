@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T> and generated members declared as System.Collections.ObjectModel.Collection<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -179,6 +179,16 @@ create `Dictionary<string,T>`. Writing still requires a non-generic `IDictionary
 Dictionary reads reject a repeated key after Entry attribute validation and before its Value is
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
+
+Generated ordinary containers also support direct genuine `System.Collections.ObjectModel.Collection<T>`
+members. Their closed constructor and preserved type remain Collection, not its internal List backing.
+This extends generator recognition only: runtime factory/non-generic IList insertion, ordered Item
+children, duplicates, nil/missing/empty, converters and reader safeguards are unchanged. Runtime
+parameterless derived/custom IList-compatible collections may already work; generator admission
+remains exact/direct. Read-only backing is not transported: ordinary reads create a fresh default
+mutable Collection. Generic generated roots, populate/custom collection creators, subscriber/event
+transport and general trim/AOT guarantees remain outside this slice. Keep source enumeration
+quiescent; failures do not roll back earlier effects. See [scope/evidence](docs/evidence/objectmodel-collection-generator-summary.json).
 
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.

@@ -558,6 +558,123 @@ public class GeneratorCollectionIdentityTests
         }
     }
 
+    [Fact]
+    public void Current_ObjectModel_Collection_identity_and_closed_constructor_roots_are_exact()
+    {
+        const string family = "System.Collections.ObjectModel.Collection`1";
+        const string prefix = "global::System.Collections.ObjectModel.Collection<";
+        const string model = "public class Model { public global::System.Collections.ObjectModel.Collection<Payload> Value {get;set;} = null!; }";
+        var sources = new List<string>();
+        foreach (bool alias in new[] { false, true })
+        {
+            string source = (alias ? "using Values = global::System.Collections.ObjectModel.Collection<Payload>;" : "") + Payload +
+                "public class Model { public " + (alias ? "Values" : prefix + "Payload>") + " Value {get;set;} = null!; public " + prefix + "int> Numbers {get;set;} = null!; public " + prefix + "string?> Names {get;set;} = null!; public " + prefix + prefix + "int>> Nested {get;set;} = null!; }";
+            var (output, tree) = Generate(source, true);
+            var genuine = Framework(output);
+            var properties = output.GetTypeByMetadataName("Model")!.GetMembers().OfType<IPropertySymbol>().ToArray();
+            var targets = properties.Select(p => Assert.IsAssignableFrom<INamedTypeSymbol>(p.Type)).ToArray();
+            Assert.Equal(4, targets.Length);
+            Assert.All(targets, t => Assert.True(SymbolEqualityComparer.Default.Equals(genuine, t.OriginalDefinition)));
+            var nested = Assert.Single(properties, p => p.Name == "Nested").Type;
+            Assert.True(SymbolEqualityComparer.Default.Equals(Assert.IsAssignableFrom<INamedTypeSymbol>(nested).TypeArguments[0], Assert.Single(properties, p => p.Name == "Numbers").Type));
+            var semantic = output.GetSemanticModel(tree!); var syntax = tree!.GetRoot();
+            var helper = Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>(), m => m.Identifier.ValueText == "__xmlInfo0Collections");
+            var helperSymbol = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetDeclaredSymbol(helper));
+            Assert.Equal(Accessibility.Private, helperSymbol.DeclaredAccessibility); Assert.True(helperSymbol.IsStatic);
+            Assert.True(helperSymbol.ReturnsVoid); Assert.Empty(helperSymbol.Parameters);
+            var creations = helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().ToArray();
+            Assert.Equal(targets.Length, creations.Length);
+            Assert.Empty(helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>());
+            foreach (var target in targets)
+            {
+                var creation = Assert.Single(creations, c => SymbolEqualityComparer.Default.Equals(semantic.GetTypeInfo(c).Type, target));
+                var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
+                Assert.Equal(MethodKind.Constructor, ctor.MethodKind); Assert.Empty(ctor.Parameters);
+                Assert.Equal(Accessibility.Public, ctor.DeclaredAccessibility);
+                Assert.True(SymbolEqualityComparer.Default.Equals(target, ctor.ContainingType));
+                Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax>(creation.Parent);
+            }
+            var dependencies = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                .Where(a => a.ArgumentList?.Arguments.Count == 2).ToArray();
+            Assert.Equal(targets.Length, dependencies.Length);
+            foreach (var target in targets)
+            {
+                var attribute = Assert.Single(dependencies, a => SymbolEqualityComparer.Default.Equals(target,
+                    semantic.GetTypeInfo(Assert.Single(a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type));
+                var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(attribute).Symbol);
+                Assert.Equal("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute", ctor.ContainingType.ToDisplayString());
+                var flag = Assert.IsAssignableFrom<IFieldSymbol>(semantic.GetSymbolInfo(attribute.ArgumentList!.Arguments[0].Expression).Symbol);
+                Assert.Equal("PublicParameterlessConstructor", flag.Name);
+                Assert.Equal("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes", flag.ContainingType.ToDisplayString());
+                Assert.Equal((int)global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor,
+                    Assert.IsType<int>(semantic.GetConstantValue(attribute.ArgumentList.Arguments[0].Expression).Value));
+            }
+            var field = Assert.IsAssignableFrom<IFieldSymbol>(Assert.Single(output.GetTypeByMetadataName("Context")!.GetMembers("__xmlInfo0")));
+            Assert.Contains(field.GetAttributes(), a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute" &&
+                a.ConstructorArguments.Length == 1 && (string?)a.ConstructorArguments[0].Value == helperSymbol.Name);
+            var payload = output.GetTypeByMetadataName("Payload")!;
+            var payloadInfo = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(output.GetTypeByMetadataName("Context")!.GetMembers("Payload").OfType<IPropertySymbol>()).Type);
+            Assert.True(SymbolEqualityComparer.Default.Equals(payload, Assert.Single(payloadInfo.TypeArguments)));
+            Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(),
+                call => SymbolEqualityComparer.Default.Equals(semantic.GetSymbolInfo(call).Symbol, helperSymbol));
+            Assert.DoesNotContain("new global::System.Collections.Generic.List<", tree.ToString());
+            Assert.DoesNotContain(".Add(", tree.ToString()); Assert.DoesNotContain("MethodInvoker", tree.ToString());
+            sources.Add(tree.ToString());
+        }
+        Assert.Equal(sources[0], sources[1]);
+        const string fake = "namespace System.Collections.ObjectModel { public interface Collection<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
+        foreach (bool metadata in new[] { false, true })
+        {
+            var foreign = Foreign("extern alias framework; " + fake, "ForeignObjectModelCollection");
+            var references = metadata ? References.Append(foreign.Reference) : References;
+            string source = "extern alias framework; " + (metadata ? "extern alias foreign; " : "") + Payload +
+                (metadata ? model.Replace("global::", "foreign::", StringComparison.Ordinal) : model + fake);
+            var input = Input(source, references);
+            using var pe = new MemoryStream(); EmitClean(input, pe);
+            var bound = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(input.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition;
+            var owner = metadata ? Assert.IsAssignableFrom<IAssemblySymbol>(input.GetAssemblyOrModuleSymbol(foreign.Reference)) : input.Assembly;
+            Assert.True(SymbolEqualityComparer.Default.Equals(bound, owner.GetTypeByMetadataName(family)));
+            Assert.Equal(Framework(input).ToDisplayString(), bound.ToDisplayString());
+            Assert.False(SymbolEqualityComparer.Default.Equals(Framework(input), bound));
+            Assert.Contains(bound.AllInterfaces, i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+            Generate(source, false, references);
+        }
+        var duplicate = Foreign("namespace System.Collections.ObjectModel { public interface Collection<T> {} }", "UnusedObjectModelCollection");
+        var ambiguous = Input(Payload + model, References.Append(duplicate.Reference));
+        Assert.True(SymbolEqualityComparer.Default.Equals(Framework(ambiguous), Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(ambiguous.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition));
+        Generate(Payload + model, false, References.Append(duplicate.Reference));
+        string shadow = "extern alias framework; " + Payload + model.Replace("global::", "framework::", StringComparison.Ordinal) + fake;
+        var shadowInput = Input(shadow);
+        Assert.True(SymbolEqualityComparer.Default.Equals(Framework(shadowInput), Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(shadowInput.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition));
+        Generate(shadow, false);
+        Generate("public class Derived : global::System.Collections.ObjectModel.Collection<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.ObjectModel.ObservableCollection<int> Value {get;set;} = null!; }", false);
+        Generate("", false, root: "global::System.Collections.ObjectModel.Collection<int>");
+
+        static INamedTypeSymbol Framework(CSharpCompilation compilation)
+        {
+            var reference = References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(global::System.Collections.ObjectModel.Collection<>).Assembly.Location);
+            return Assert.IsAssignableFrom<IAssemblySymbol>(compilation.GetAssemblyOrModuleSymbol(reference)).GetTypeByMetadataName(family)!;
+        }
+        static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
+        {
+            var input = Input(source, references).AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration.Replace("typeof(Model)", "typeof(" + root + ")", StringComparison.Ordinal)));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var updated, out var diagnostics);
+            var run = driver.GetRunResult(); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            Assert.Equal(accepted ? 1 : 0, result.GeneratedSources.Length);
+            Assert.Equal(run.Diagnostics.Select(d => d.Id), diagnostics.Select(d => d.Id));
+            if (accepted) { Assert.Empty(diagnostics); using var pe = new MemoryStream(); EmitClean((CSharpCompilation)updated, pe); }
+            else
+            {
+                Assert.NotEmpty(diagnostics); Assert.All(diagnostics, d => { Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); });
+                Assert.Equal(new[] { "CS0534" }, updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            }
+            return ((CSharpCompilation)updated, accepted ? result.GeneratedSources.Single().SyntaxTree : null);
+        }
+    }
+
     // Shared with the finite archived-generator probe. Only our compiler-emitted, interface-only fixture
     // models are loaded for runtime shape inspection; no foreign implementation methods are invoked.
     internal static string Check(IIncrementalGenerator generator, bool legacy)
