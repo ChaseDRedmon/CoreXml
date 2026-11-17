@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/queues/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/Queue<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -192,6 +192,17 @@ physical-memory limits. Generated ordinary containers support these members with
 HashSet constructor/Add preservation; explicit generic/interface root registration, derived,
 read-only/frozen/immutable/struct set construction and general trim/AOT support remain outside
 this slice. See [bounded evidence](docs/evidence/set-collections-summary.json).
+Direct declared `Queue<T>` uses the same unqualified `Item` sequence grammar and root `Queue`.
+Reads create a new exact queue and enqueue each completely converted item once in wire order;
+FIFO order, duplicate values and nullable/reference nil positions remain. Writes enumerate without
+draining, reversing or sorting. Missing members retain defaults; nil collections are null and
+present-empty collections are empty. Getter-only members still reject population. Callers must
+keep source topology and item graphs quiescent; failures do not roll back earlier user effects.
+Generated ordinary containers preserve the exact closed Queue constructor and Enqueue metadata/
+code edges. Derived, nongeneric, concurrent and immutable queue construction, generic generated
+root registration, populate/custom creators and general trim/AOT support remain outside this
+slice. Existing character/depth limits are not hard item/capacity/work/memory bounds.
+See [bounded evidence](docs/evidence/queue-collections-summary.json).
 
 ## Reader and native DOM interoperability
 
