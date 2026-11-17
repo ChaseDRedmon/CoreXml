@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -97,8 +97,8 @@ can omit private framework dependencies, so this lookup is independent of Core's
 Forwarders to the same public non-error definition are deduplicated; missing or multiple distinct
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
-genuine definition is not detected. The existing closed collection whitelist,
-string-key dictionary and genuine enumerable guards remain; no new collection capabilities are added.
+genuine definition is not detected. The closed collection whitelist includes direct declared
+HashSet<T>/ISet<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -179,6 +179,19 @@ create `Dictionary<string,T>`. Writing still requires a non-generic `IDictionary
 Dictionary reads reject a repeated key after Entry attribute validation and before its Value is
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
+
+Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
+root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
+Each wire item converts before one Add attempt; comparer-equal duplicates coalesce, including
+nil reference/nullable items. Absent members retain defaults; nil collections are null and
+present-empty collections are empty. Writes emit the supplied enumeration without sorting or
+deduplication. Ordering, duplicate multiplicity and custom comparers are not roundtrip promises.
+Hash/equality faults propagate without rollback; callers must keep collection topology and
+hash-relevant item state quiescent. Existing depth/character limits are not hard item/hash/work/
+physical-memory limits. Generated ordinary containers support these members with closed
+HashSet constructor/Add preservation; explicit generic/interface root registration, derived,
+read-only/frozen/immutable/struct set construction and general trim/AOT support remain outside
+this slice. See [bounded evidence](docs/evidence/set-collections-summary.json).
 
 ## Reader and native DOM interoperability
 

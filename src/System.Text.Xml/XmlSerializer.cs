@@ -811,7 +811,12 @@ public static class XmlSerializer
                     reader.ReadEndElement();
                     dictionary.Add(key, item);
                 }
-                else ((IList)target).Add(ReadElement(reader, shape.ItemType!, options, rootInfo));
+                else
+                {
+                    var item = ReadElement(reader, shape.ItemType!, options, rootInfo);
+                    if (shape.Add is { } add) add(target, item);
+                    else ((IList)target).Add(item);
+                }
             }
             reader.ReadEndElement();
         }
