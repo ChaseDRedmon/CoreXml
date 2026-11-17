@@ -360,7 +360,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         bool stack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.Stack`1");
         bool concurrentQueue = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1");
         bool concurrentStack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1");
-        string metadataName = dictionary ? "System.Collections.Generic.Dictionary`2" : set ? "System.Collections.Generic.HashSet`1" : queue ? "System.Collections.Generic.Queue`1" : stack ? "System.Collections.Generic.Stack`1" : concurrentQueue ? "System.Collections.Concurrent.ConcurrentQueue`1" : concurrentStack ? "System.Collections.Concurrent.ConcurrentStack`1" : "System.Collections.Generic.List`1";
+        string metadataName = dictionary ? IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")
+            ? "System.Collections.Generic.SortedDictionary`2" : "System.Collections.Generic.Dictionary`2" : set ? "System.Collections.Generic.HashSet`1" : queue ? "System.Collections.Generic.Queue`1" : stack ? "System.Collections.Generic.Stack`1" : concurrentQueue ? "System.Collections.Concurrent.ConcurrentQueue`1" : concurrentStack ? "System.Collections.Concurrent.ConcurrentStack`1" : "System.Collections.Generic.List`1";
         var definition = compilation.GetTypeByMetadataName(metadataName);
         if (definition is null || !IsFrameworkType(compilation.SourceModule, definition, metadataName)) return false;
         var concrete = dictionary ? definition.Construct(compilation.GetSpecialType(SpecialType.System_String), item) : definition.Construct(item);
@@ -385,7 +386,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             if (dictionary.TypeArguments[0].SpecialType != SpecialType.System_String ||
                 !SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, dictionary.OriginalDefinition) &&
-                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.Dictionary`2")) { unsupported = true; return false; }
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.Dictionary`2") &&
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")) { unsupported = true; return false; }
             item = dictionary.TypeArguments[1]; return true;
         }
         if (named.TypeArguments.Length == 1 &&
@@ -419,7 +421,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             var collectionType = (INamedTypeSymbol)type;
             var concrete = collectionType.TypeArguments.Length == 2
-                ? "global::System.Collections.Generic.Dictionary<string, "
+                ? IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")
+                    ? "global::System.Collections.Generic.SortedDictionary<string, " : "global::System.Collections.Generic.Dictionary<string, "
                 : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.HashSet`1") || IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.ISet`1")
                     ? "global::System.Collections.Generic.HashSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Queue`1") ? "global::System.Collections.Generic.Queue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Stack`1") ? "global::System.Collections.Generic.Stack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1") ? "global::System.Collections.Concurrent.ConcurrentQueue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1") ? "global::System.Collections.Concurrent.ConcurrentStack<" : "global::System.Collections.Generic.List<";
             collections.Add(concrete + item!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
