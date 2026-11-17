@@ -193,6 +193,18 @@ document transactional: prior callbacks or completed-child assignments can survi
 Existing reader security, quotas and borrowed-stream ownership remain. See the
 [bounded evidence](docs/evidence/immutable-list-collections-summary.json).
 
+Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
+`Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
+keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only
+after the complete container. Equal-valued duplicates are still XML errors even though native range
+construction can coalesce them. Results are exact immutable dictionaries with default ordinal,
+case-sensitive key equality; source comparers and enumeration order are not transported. Missing,
+nil and both empty spellings retain existing rules; shared native `Empty` is allowed. Generated
+ordinary containers preserve closed builder constructors, static factory calls and recursive value
+metadata. No immutable interfaces, nonstring keys, generic generated roots, populate/custom creators,
+whole-document rollback, deep value freeze or general trim/AOT promise is added. See the
+[bounded evidence](docs/evidence/immutable-dictionary-collections-summary.json).
+
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
 Each wire item converts before one Add attempt; comparer-equal duplicates coalesce, including
