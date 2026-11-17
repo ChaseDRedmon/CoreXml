@@ -37,6 +37,28 @@ redistribution permission is asserted. The corpus is deliberately gitignored, no
 [Suite source](https://www.w3.org/XML/Test/) · [IBM readme source in archive](../corpus/w3c-20130923/xmlconf/ibm/ibm_oasis_readme.txt)
 (the latter exists only after downloading).
 
+## Corpus tests with isolated outputs
+
+Opt-in corpus facts use `STX_XML5_CORPUS_ROOT` for the unchanged pinned corpus directory.
+Their source evidence/overlay/report root is separate. In-tree binaries discover that source root
+through binary ancestors. For external bin/obj output, set `STX_XML_TEST_SOURCE_ROOT` to the
+absolute checkout matching the tested source; both tracked evidence and overlay markers must exist.
+An invalid configured root fails without fallback. No current-directory, corpus-directory or baked
+source-path fallback is used. Configure the environment before launching; do not mutate it mid-run.
+Reports remain exclusively created under that selected checkout's ignored `artifacts/` directory.
+Trusted stable local paths are assumed; marker checks do not authenticate a checkout or sandbox I/O.
+
+For example, from the checkout with an existing corpus and a fresh external artifacts directory:
+
+```sh
+STX_XML5_CORPUS_ROOT=/absolute/xmlconf STX_XML_TEST_SOURCE_ROOT=/absolute/checkout \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release \
+  -p:UseArtifactsOutput=true -p:ArtifactsPath=/absolute/fresh/test-artifacts
+```
+
+The SDK partitions external intermediates/binaries by project. Root selection does not change corpus
+expectations, enable missing corpus input, turn lookup errors into skips, or establish conformance.
+
 ## Classification
 
 The manifest, its DTD defaults, nested xml:base attributes, XML version/edition, NAMESPACE and

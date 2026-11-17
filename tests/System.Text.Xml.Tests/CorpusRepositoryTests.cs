@@ -1,0 +1,61 @@
+using System.Runtime.CompilerServices;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed class CorpusRepositoryTests
+{
+    [Fact]
+    public void Unconfigured_discovery_uses_only_binary_ancestors()
+    {
+        string root = SourceRoot();
+        Assert.Equal(root, CorpusRepository.Find(null, Path.Combine(root, "tests/System.Text.Xml.Tests")));
+    }
+
+    [Fact]
+    public void Explicit_source_root_works_from_external_outputs_and_is_canonicalized()
+    {
+        string root = SourceRoot();
+        string external = Path.GetPathRoot(root)!;
+        Assert.Equal(root, CorpusRepository.Find(root, external));
+        Assert.Equal(root, CorpusRepository.Find(Path.Combine(root, ".") + Path.DirectorySeparatorChar, external));
+    }
+
+    [Theory]
+    [InlineData("relative")]
+    [InlineData("blank")]
+    [InlineData("missing")]
+    [InlineData("wrong-directory")]
+    public void Invalid_explicit_root_never_falls_back_to_a_valid_binary_location(string scenario)
+    {
+        string root = SourceRoot();
+        string configured = scenario switch
+        {
+            "relative" => "relative/source",
+            "blank" => " ",
+            "missing" => Path.Combine(root, "does-not-exist-" + Guid.NewGuid().ToString("N")),
+            _ => Path.Combine(root, "docs")
+        };
+        if (scenario is "relative" or "blank")
+        {
+            var error = Assert.Throws<ArgumentException>(() => CorpusRepository.Find(configured, root));
+            Assert.Equal("configuredRoot", error.ParamName);
+            Assert.Contains(CorpusRepository.SourceRootVariable, error.Message);
+        }
+        else
+            Assert.Contains(CorpusRepository.SourceRootVariable,
+                Assert.Throws<DirectoryNotFoundException>(() => CorpusRepository.Find(configured, root)).Message);
+    }
+
+    [Fact]
+    public void Unconfigured_external_outputs_fail_with_an_actionable_root_requirement()
+    {
+        string external = Path.GetPathRoot(SourceRoot())!;
+        Assert.Contains(CorpusRepository.SourceRootVariable,
+            Assert.Throws<DirectoryNotFoundException>(() => CorpusRepository.Find(null, external)).Message);
+    }
+
+    // Test setup only: discovery itself must not fall back to a baked compiler/source path.
+    private static string SourceRoot([CallerFilePath] string file = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "../.."));
+}
