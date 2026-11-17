@@ -13,6 +13,25 @@ adapter and token APIs are not implemented or approved.
 | ASP.NET Core and CoreWCF integration | [#8](https://github.com/ChaseDRedmon/System.Text.Xml/issues/8) | Supported host/contract matrix, verified extension points and opt-in adapter design. |
 | Utf8XmlWriter and Utf8XmlReader | [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), performance parent [#5](https://github.com/ChaseDRedmon/System.Text.Xml/issues/5) | XML-native token/state API, parser interoperability/security contract and measurable performance targets. |
 
+## Generic context decoded character-span input (#6, XML-only convenience)
+
+The [loop-9 criterion](https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6931683559)
+adds `T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerContext context)`
+by delegating to the existing runtime-Type/context route with `typeof(T)`. It is an XML-only façade,
+not a new upstream declaration or inventory assessment. Earlier checkpoint statements below remain
+historical scopes. The context is required; its actual frozen options initialize before the owned
+UTF-16 copy. Resolver/model work follows that copy; native grammar, quotas, DTD/external-denial,
+metadata selection and final-document checks are unchanged. RUC/RDC warnings remain required.
+
+**Source compatibility:** generic span calls with untyped `null`, `default` or `new()` as the second
+argument become ambiguous between options and context. Omit the optional options argument, or use
+an explicit `XmlSerializerOptions?`/`XmlSerializerContext` variable or cast. Saved parent binaries
+are a separate finite gate, not proof of universal source/ABI compatibility. Operator integration and
+independent committed-SHA acceptance remain separate from implementation and author checks.
+
+No parser, zero-copy, allocation bound, rollback, public resumable-reader, AOT or performance claim.
+The evidence registry is [generic-context-char-span-summary.json](evidence/generic-context-char-span-summary.json).
+
 ## Standalone separator string policies (#6, A8-P014/P015/P017/P018)
 
 CP84 separately admits four get-only `XmlNamingPolicy` singletons: `KebabCaseLower`,

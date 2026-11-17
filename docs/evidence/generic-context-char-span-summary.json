@@ -1,0 +1,166 @@
+{
+  "scope": "Generic context decoded UTF-16 character-span XML-only convenience; author verification, independent committed-SHA acceptance pending",
+  "baseCommit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "branch": "sol/generic-context-char-span",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6931683559",
+  "immutableInventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+  "runtimeComparisonPin": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+  "upstreamGenericContextCharSpanId": null,
+  "relatedPinnedIds": [
+    "M:System.Text.Json.JsonSerializer.Deserialize(System.ReadOnlySpan{System.Char},System.Type,System.Text.Json.Serialization.JsonSerializerContext)",
+    "M:System.Text.Json.JsonSerializer.Deserialize``1(System.ReadOnlySpan{System.Char},System.Text.Json.JsonSerializerOptions)"
+  ],
+  "behavior": "One expression delegates with typeof(T) to the existing runtime-Type/context span route. Context actual options initialize before owned UTF-16 copy; native reader and selected contracts remain authoritative.",
+  "sourceCompatibility": "KNOWN BREAK: previously valid untyped null/default/new() second arguments become CS0121; omit optional options or use explicitly typed options/context. This is an XML-only facade and not upstream parity.",
+  "environment": {
+    "sdk": "10.0.300",
+    "target": "net10.0",
+    "runtime": "10.0.8",
+    "testhostRollForward": "LatestPatch",
+    "consumerAndCompilerRollForward": "Disable",
+    "referenceDlls": 167,
+    "network": "cleared NuGet feeds, cached packages; no hosted CI/install/download command"
+  },
+  "sourceInputs": {
+    "README.md": "731791b68b7f959be029c334506b229f29b3f2d11f8bce73a9a1a4871e5e0caf",
+    "docs/FEATURES.md": "3e1a2d3c399909870616ce452b5d1ab089bd2893e5a1bf10299724d09b975e9a",
+    "docs/NEXT-DESIGN-STAGE.md": "05170d7f739e2c5d8eea4f5d2c5b2afcee16c83433dbcda7bd7cfa99b18f9628",
+    "src/System.Text.Xml/XmlSerializer.cs": "83ad707bfe2ed4642110db4adc20d06d58899b1a36f5efbf23b19a00c09e9577",
+    "tests/System.Text.Xml.Tests/ContextSerializerOverloadsTests.cs": "2296ec8294bf9ba1a378094ca0576d6491508bc02e5494cb440c9493c8469c82",
+    "tests/System.Text.Xml.Tests/GenericCharSpanTests.cs": "5a75c168a1b4dd00d61fc46b1ef71932a1463487a52e42f7a1de0fc8cc70fb0d",
+    "tests/System.Text.Xml.Tests/GenericContextCharSpanTests.cs": "c8398dc285f51917cd9f79f0ebd9b7ab59cb9eedea8c62dde4e55ccd2f7effef",
+    "tests/System.Text.Xml.Tests/TrimWarningTests.cs": "c3ad64c5b426ae89d49396d49e2b70b0e5ddc022af31810346d75a4c5c9f09c0"
+  },
+  "verification": {
+    "fullRelease": {
+      "passed": 3366,
+      "failed": 0,
+      "skipped": 0,
+      "newFacts": 8,
+      "retainedIdentities": 3358,
+      "retiredIdentities": 0,
+      "trxSha256": "49849ced826340e1ecf59d3b66199994790c0ab5125fa869d2834165fd827978",
+      "capture": "full-release-01",
+      "strictTrx": "identities.json",
+      "baselineComparison": "baseline-comparison.json"
+    },
+    "separateReleaseBuild": {
+      "capture": "release-build-01",
+      "exitCode": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "freshParentCoreBuild": {
+      "root": "/tmp/stx-loop9-char-span-parent",
+      "capture": "parent-core-build-01",
+      "commit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017"
+    },
+    "localPackage": {
+      "capture": "package-check-01",
+      "result": "packages-01/result.json",
+      "successfulCommands": 7,
+      "negativeBuilds": [
+        {
+          "diagnostic": "CS0534",
+          "exitCode": 1
+        },
+        {
+          "diagnostic": "STXG005",
+          "exitCode": 1
+        }
+      ],
+      "newApiPackagedExecution": "new-pe-with-package-01"
+    },
+    "finiteCompilerProof": {
+      "directory": "/tmp/stx-loop9-span-compiler-proof-20261116",
+      "summarySha256": "e33bc0e8e90f1c6b0e3820c432751d63d7fe3a454f44236d08712e2b5ceb72f1",
+      "orchestratorSha256": "40f4e9dd0d29568b4041fc465cac5791ec168ac07cf2fb2d6b8cdf2e25868f42",
+      "compilerCaptures": 6,
+      "runtimeCaptures": 4,
+      "parentOldSource": "exit0, zero diagnostics",
+      "currentOldSource": "exit1, exactly 3 CS0121 errors, no DLL",
+      "parentNewSource": "exit1, 2 CS1503 errors, no DLL",
+      "currentNewSource": "exit0, zero diagnostics",
+      "newApiAnalyzerErrors": [
+        {
+          "id": "IL2026",
+          "line": 11
+        },
+        {
+          "id": "IL3050",
+          "line": 11
+        }
+      ],
+      "analyzerDisabled": "same warning fixture compiles clean; methods not executed",
+      "executions": [
+        {
+          "label": "saved-parent-pe-with-parent-01",
+          "consumerSha256": "284224a3ab9dc234148892da9257d72ea813c68169a0470354a7977d6f747da3",
+          "loadedPath": "/tmp/stx-loop9-span-compiler-proof-20261116/saved-parent-pe-with-parent-01/System.Text.Xml.dll",
+          "loadedSha256": "5a342ae29b12e3df5984ee4f470abaf8eb4d6450b486ba3db92fa4260a221512",
+          "checks": 8,
+          "value": 17
+        },
+        {
+          "label": "saved-parent-pe-with-current-01",
+          "consumerSha256": "284224a3ab9dc234148892da9257d72ea813c68169a0470354a7977d6f747da3",
+          "loadedPath": "/tmp/stx-loop9-span-compiler-proof-20261116/saved-parent-pe-with-current-01/System.Text.Xml.dll",
+          "loadedSha256": "842e5852cd7a0c9b42a8a2f94c82611f33d9ef8267e729894a10698c45567b46",
+          "checks": 8,
+          "value": 17
+        },
+        {
+          "label": "new-pe-with-current-01",
+          "consumerSha256": "f1c6c91d4582f56a8aa498b3d5e32cc0bf277af581e1892e1ab49b21c8ee2ddc",
+          "loadedPath": "/tmp/stx-loop9-span-compiler-proof-20261116/new-pe-with-current-01/System.Text.Xml.dll",
+          "loadedSha256": "842e5852cd7a0c9b42a8a2f94c82611f33d9ef8267e729894a10698c45567b46",
+          "checks": 1,
+          "value": 17
+        },
+        {
+          "label": "new-pe-with-package-01",
+          "consumerSha256": "f1c6c91d4582f56a8aa498b3d5e32cc0bf277af581e1892e1ab49b21c8ee2ddc",
+          "loadedPath": "/tmp/stx-loop9-span-compiler-proof-20261116/new-pe-with-package-01/System.Text.Xml.dll",
+          "loadedSha256": "842e5852cd7a0c9b42a8a2f94c82611f33d9ef8267e729894a10698c45567b46",
+          "checks": 1,
+          "value": 17
+        }
+      ],
+      "allReferenceCompilerAnalyzerAndLibraryHashesStable": true
+    },
+    "corpus": {
+      "layout": "in-tree only; PR28 independent and not integrated",
+      "streamIdsPerBuffer": 2585,
+      "buffers": [
+        1,
+        7,
+        64
+      ],
+      "matchesPerBuffer": 1707,
+      "catalogSkipsPerBuffer": 867,
+      "policyOutcomesPerBuffer": 11,
+      "fullConformance": false
+    }
+  },
+  "review": {
+    "preTestProduction": "independent reviewer accepted source-only before tests",
+    "preGate": "independent reviewer found historical 13-context assertion; corrected by excluding exact new doc ID before historical checks",
+    "postGate": "Independent read-only source/receipt reviewer accepted: eight source hashes, strict TRX identity retention, all package receipts, compiler SARIF/response files, four runtime processes, package DLL equality and 171 current toolchain/library/reference hashes. Not fresh independent committed-SHA execution."
+  },
+  "retainedFailures": [
+    "Separate delegate compiler-verification probe invoked csc without sources/output: exit1; toolchain-only and not compatibility evidence. Retained unchanged; coordinator executed fresh complete proof labels afterward."
+  ],
+  "integration": [
+    "All feature branches independently based on unchanged main; no earlier draft integrated.",
+    "PR27's maintained 47-site warning fixture covers its own 41-overload epoch; combined integration must add this new overload/site and rerun its exact diagnostics and binding control.",
+    "PR28 test output-root fix is separate; no external-layout gate claimed here."
+  ],
+  "limits": [
+    "Raw receipts/TRX/corpus/compiler sources/scripts are machine-local /tmp evidence, not published artifacts or authenticated source-to-binary provenance.",
+    "No new parser, resumable reader/sequence, zero-copy, performance, universal source/ABI, global reflection-disable, trim/AOT, broad package/host acceptance or issue completion.",
+    "Historical #16 comparison unrun; no merge/release/publication/hosted dispatch."
+  ],
+  "evidenceDirectory": "/tmp/stx-generic-context-char-span-20261116/artifacts/goal-loop9-char-span-20261116",
+  "overallGoal": "OPEN",
+  "nextAction": "Independent review of committed SHA, then operator integration/aggregate gates; continue another independent settled criterion."
+}
