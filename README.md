@@ -143,6 +143,11 @@ Element namespaces default to empty, not to the root namespace.
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
 
+`Int128` and `UInt128` are built-in scalars in roots, members and collection values. They use
+invariant decimal text, accepting an optional sign and surrounding XML whitespace within CLR bounds.
+Malformed integers throw `FormatException`; out-of-range integers throw `OverflowException`.
+Generated object members use the same codecs; generated scalar-root registrations remain unsupported.
+
 ## Reader and native DOM interoperability
 
 ```csharp
