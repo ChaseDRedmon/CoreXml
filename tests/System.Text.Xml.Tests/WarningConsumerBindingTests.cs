@@ -31,9 +31,9 @@ public sealed class WarningConsumerBindingTests
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer))
             .Select(m => m.OriginalDefinition.GetDocumentationCommentId()!).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-        Assert.Equal(41, declared.Length);
+        Assert.Equal(42, declared.Length);
         Assert.Equal(declared, bound); // Exact equality also rejects duplicate/omitted overloads.
-        Assert.Equal(41, bound.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(42, bound.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(3, root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)));
