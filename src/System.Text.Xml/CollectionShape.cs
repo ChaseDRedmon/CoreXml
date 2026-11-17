@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 
 namespace System.Text.Xml;
 
@@ -9,6 +10,7 @@ internal sealed class CollectionShape
     internal bool IsDictionary { get; private init; }
     internal bool IsArray { get; private init; }
     internal Func<object>? Create { get; private init; }
+    internal Action<object, object?>? Add { get; private init; }
 
     internal static CollectionShape Inspect(Type type)
     {
@@ -29,6 +31,10 @@ internal sealed class CollectionShape
                 throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
             return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete) };
         }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(HashSet<>))
+            return SetShape(type, type.GetGenericArguments()[0]);
+        if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ISet<>))
+            return SetShape(typeof(HashSet<>).MakeGenericType(type.GetGenericArguments()), type.GetGenericArguments()[0]);
         var enumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
         if (enumerable is not null)
         {
@@ -41,6 +47,13 @@ internal sealed class CollectionShape
         if (typeof(IEnumerable).IsAssignableFrom(type))
             throw new NotSupportedException("Non-generic enumerables are not supported.");
         return None;
+    }
+
+    private static CollectionShape SetShape(Type concrete, Type itemType)
+    {
+        var add = concrete.GetMethod(nameof(HashSet<int>.Add), new[] { itemType })!;
+        var invoker = MethodInvoker.Create(add);
+        return new() { ItemType = itemType, Create = Factory(concrete), Add = (target, item) => invoker.Invoke(target, item) };
     }
 
     private static Func<object> Factory(Type type)

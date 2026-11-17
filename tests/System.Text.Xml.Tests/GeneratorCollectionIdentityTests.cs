@@ -40,6 +40,94 @@ public class GeneratorCollectionIdentityTests
         }
     }
 
+    [Fact]
+    public void Current_set_definitions_and_closed_constructor_Add_roots_bind_to_genuine_symbols()
+    {
+        foreach (string family in new[] { "HashSet", "ISet" })
+        {
+            var sources = new List<string>();
+            foreach (bool alias in new[] { false, true })
+            {
+                string declared = "global::System.Collections.Generic." + family + "<Payload>";
+                var (output, tree) = Generate((alias ? "using Values = " + declared + ";" : "") + Payload +
+                    "public class Model { public " + (alias ? "Values" : declared) + " Value {get;set;} = null!; public global::System.Collections.Generic.HashSet<int> Numbers {get;set;} = null!; }", true);
+                var syntax = tree!.GetRoot(); var semantic = output.GetSemanticModel(tree);
+                var hashSet = output.GetTypeByMetadataName("System.Collections.Generic.HashSet`1")!;
+                var creations = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>()
+                    .Where(c => c.Type.ToString().StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal)).ToArray();
+                Assert.Equal(2, creations.Length);
+                foreach (var creation in creations)
+                {
+                    var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
+                    Assert.True(SymbolEqualityComparer.Default.Equals(hashSet, ctor.ContainingType.OriginalDefinition));
+                    Assert.Equal(MethodKind.Constructor, ctor.MethodKind); Assert.Empty(ctor.Parameters);
+                    var invocation = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(creation.Parent!.Parent);
+                    var add = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(invocation).Symbol);
+                    Assert.Equal("Add", add.Name); Assert.Equal(SpecialType.System_Boolean, add.ReturnType.SpecialType);
+                    Assert.True(SymbolEqualityComparer.Default.Equals(ctor.ContainingType, add.ContainingType));
+                    Assert.True(SymbolEqualityComparer.Default.Equals(ctor.ContainingType.TypeArguments[0], Assert.Single(add.Parameters).Type));
+                }
+                var dependencies = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                    .Where(a => a.ArgumentList?.Arguments.Count == 2 && semantic.GetConstantValue(a.ArgumentList.Arguments[0].Expression).Value is string s && s == "Add").ToArray();
+                Assert.Equal(2, dependencies.Length);
+                foreach (var attribute in dependencies)
+                {
+                    var contract = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(attribute).Symbol);
+                    Assert.Equal("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute", contract.ContainingType.ToDisplayString());
+                    var typeOf = Assert.Single(attribute.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>());
+                    var target = Assert.IsAssignableFrom<INamedTypeSymbol>(semantic.GetTypeInfo(typeOf.Type).Type);
+                    Assert.True(SymbolEqualityComparer.Default.Equals(hashSet, target.OriginalDefinition));
+                }
+                sources.Add(tree.ToString());
+            }
+            Assert.Equal(sources[0], sources[1]);
+            string definitions = "namespace System.Collections.Generic { public interface " + family + "<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
+            foreach (bool metadata in new[] { false, true })
+            {
+                var foreign = Foreign("extern alias framework; " + definitions);
+                string source = "extern alias framework; " + (metadata ? "extern alias foreign; " : "") + Payload +
+                    "public class Model { public " + (metadata ? "foreign::" : "global::") + Namespace + family + "<Payload> Value {get;set;} = null!; }" + (metadata ? "" : definitions);
+                var (output, _) = Generate(source, false, metadata ? References.Append(foreign.Reference) : References);
+                var bound = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(output.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition;
+                var owner = metadata ? Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(foreign.Reference)) : output.Assembly;
+                Assert.True(SymbolEqualityComparer.Default.Equals(bound, owner.GetTypeByMetadataName(Namespace + family + "`1")));
+                var frameworkReference = References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(HashSet<>).Assembly.Location);
+                var genuine = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(frameworkReference)).GetTypeByMetadataName(Namespace + family + "`1")!;
+                Assert.Equal(genuine.ToDisplayString(), bound.ToDisplayString());
+                Assert.False(SymbolEqualityComparer.Default.Equals(genuine, bound));
+                Assert.Contains(bound.AllInterfaces, i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+            }
+            var duplicate = Foreign("namespace System.Collections.Generic { public interface " + family + "<T> {} }", "UnusedSet");
+            Generate(Payload + "public class Model { public global::System.Collections.Generic." + family + "<Payload> Value {get;set;} = null!; }", false, References.Append(duplicate.Reference));
+            Generate("", false, root: "global::System.Collections.Generic." + family + "<int>");
+        }
+        Generate("extern alias framework; namespace System.Collections.Generic { public class HashSet<T> {} } public class Model { public framework::System.Collections.Generic.ISet<int> Value {get;set;} = null!; }", false);
+        Generate("public class Derived : global::System.Collections.Generic.HashSet<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", false);
+
+        static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
+        {
+            var input = Input(source, references).AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration.Replace("typeof(Model)", "typeof(" + root + ")", StringComparison.Ordinal)));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var updated, out var diagnostics);
+            var result = Assert.Single(driver.GetRunResult().Results); Assert.Null(result.Exception);
+            Assert.Equal(accepted ? 1 : 0, result.GeneratedSources.Length);
+            if (accepted)
+            {
+                Assert.Empty(diagnostics);
+                using var pe = new MemoryStream(); EmitClean((CSharpCompilation)updated, pe);
+            }
+            else
+            {
+                Assert.NotEmpty(diagnostics);
+                Assert.All(diagnostics, d => { Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); });
+                Assert.Equal(new[] { "CS0534" }, updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            }
+            return ((CSharpCompilation)updated, accepted ? result.GeneratedSources.Single().SyntaxTree : null);
+        }
+    }
+
     // Shared with the finite archived-generator probe. Only our compiler-emitted, interface-only fixture
     // models are loaded for runtime shape inspection; no foreign implementation methods are invoked.
     internal static string Check(IIncrementalGenerator generator, bool legacy)
@@ -114,7 +202,8 @@ public class GeneratorCollectionIdentityTests
             "global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.IReadOnlyList<global::Payload>>", "global::System.Collections.Generic.List<global::Payload>"]);
         Assert.Contains("typeof(global::Payload)", nested);
         rows.Add("genuine-source-sha256 genuine-nested-fqn=" + Hash(nested));
-        foreach (string type in new[] { "HashSet<Payload>", "Queue<Payload>", "Dictionary<int,Payload>", "IReadOnlyDictionary<string,Payload>" })
+        // Keep the archived-generator branch's original cases/expectations; current set admission has its own Fact.
+        foreach (string type in new[] { "HashSet<Payload>", "Queue<Payload>", "Dictionary<int,Payload>", "IReadOnlyDictionary<string,Payload>" }.Where(t => legacy || t != "HashSet<Payload>"))
             Run("unsupported-" + type, Input("using System.Collections.Generic; " + Payload + "public class Model { public " + type + " Value {get;set;} = null!; }")
                 .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), type == "IReadOnlyDictionary<string,Payload>" ? ["STXG002"] : ["STXG002", "STXG002"], 0);
         var ordinary = Foreign("namespace System.Collections.Generic { public interface IDictionary<TKey,TValue> {} }");
