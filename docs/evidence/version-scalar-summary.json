@@ -1,0 +1,59 @@
+{
+  "issue": 6,
+  "baseCommit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "branch": "sol/version-scalar",
+  "independentOf": "PR #18 and #19; branch starts directly from main. Scalar whitelist and README hunks overlap #19 and must preserve both independent additions during operator integration.",
+  "upstream": {
+    "declaration": "P:System.Text.Json.Serialization.Metadata.JsonMetadataServices.VersionConverter",
+    "signature": "public static JsonConverter<Version?> VersionConverter { get; }",
+    "runtimeCommit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "inventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "existingMap": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6731284320",
+    "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6926326168",
+    "designDisposition": "XML adaptation; built-in scalar behavior, not the public metadata-service accessor",
+    "implementationStatus": "Implemented in shared runtime scalar routes and generator framework-symbol recognition",
+    "verificationStatus": "Scoped local Release verification; research-owner acceptance pending",
+    "selectedSources": {
+      "System.Text.Json/src/System/Text/Json/Serialization/Converters/Value/VersionConverter.cs": "44e956f88da0ce5eeaad3cdfa675fbd7c93ea7c60e3c72479098c4d8a49fd1a0",
+      "System.Private.CoreLib/src/System/Version.cs": "1ce5d5d7d6b3e512ea4519ee6e1b405678eb7981ab7f112b39aed80f49b14807"
+    }
+  },
+  "behavior": "Genuine System.Version is a scalar using Version.Parse and ToString. Two to four invariant nonnegative Int32 components, platform plus/leading-zero/signed-zero/component-whitespace grammar; output preserves component count, not lexical spelling. Nil is null; empty text is invalid; exact element converters retain precedence; attributes/text remain built-in routes.",
+  "compatibility": "Replaces former ordinary-object Version XML. Generated contexts stop implicitly emitting nested Version object metadata; explicit Version root registration remains supported and tested. Object-only callback/unmapped Version definitions now reject. No legacy object-wire fallback, XSD type/export or canonicalization claim.",
+  "testedFiles": {
+    "src/System.Text.Xml/Scalar.cs": "39e9fba8862b87057a75a89a5a0b2caa362b2d7e8a2db4d4c8c924d3fb197696",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "25c2cf574f92914f3c9cb991110bf41baa1b1da1dc5d7ac67ce13c0d0a5ac941",
+    "tests/System.Text.Xml.Tests/VersionScalarTests.cs": "7580f11cfbd207873f069fd7a9e0eb027a9e76a2fbb50cc28c706df9b36c0fbe",
+    "tests/System.Text.Xml.Tests/GeneratorTests.cs": "10150e353af44254a8139016207134c3a4cd5c4220c11b51f8ddde5ee9b683ca",
+    "README.md": "783df2806c4da8e893fbd1723c86a1b33b1419ddb00f4fc26395b6aac9414abf"
+  },
+  "environment": { "sdk": "10.0.300", "target": "net10.0", "runtime": "10.0.8", "os": "Linux x64 (CachyOS)" },
+  "localEvidenceRoot": "/tmp/stx-version-scalar-20261116/artifacts/goal-loop2-version-20261116",
+  "checks": [
+    {
+      "command": "STX_XML5_CORPUS_ROOT=<pinned-corpus>/xmlconf DOTNET_ROLL_FORWARD=LatestPatch dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --logger trx;LogFileName=full-release.trx --results-directory <localEvidenceRoot>/trx-02",
+      "capture": "full-release-02", "exit": 0, "passed": 3384, "failed": 0, "skipped": 0,
+      "newScalarTests": 24, "newIdentityTests": 2,
+      "trxSha256": "9114ff710c684ef29df7361e40fd39b76b4b197222f4eed7505073b029842b83",
+      "scope": "Literal lexical/count/range/culture vectors, reflection/generated/manual member and root routes, nil/empty/collections, converter precedence, lookalike rejection and metadata compatibility. Existing opt-in corpus discovery included, not full conformance."
+    },
+    { "command": "dotnet build System.Text.Xml.slnx -c Release", "capture": "release-build-01", "exit": 0, "warnings": 0, "errors": 0 },
+    { "command": "stx-workflow check-trx <trx> 3384 <absolute-test-dll> <fresh-identities.json>", "capture": "check-trx-01", "exit": 0, "result": "Strict all-passed identity validation; 24 scalar and two lookalike identities present" },
+    { "command": "stx-workflow --root <worktree> verify-packages <localEvidenceRoot>/package-check", "result": "Passed Release packages/Release consumer; seven successful commands plus two expected diagnostic failures CS0534/STXG005", "report": "package-check/result.json" },
+    {
+      "command": "dotnet build /tmp/stx-version-package-witness-20261116/Witness.csproj -c Release --configfile /tmp/stx-version-package-witness-20261116/NuGet.Config -p:NuGetAudit=false -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:DisableImplicitLibraryPacksFolder=true -p:DisableImplicitNuGetFallbackFolder=true",
+      "capture": "witness-build-01", "exit": 0,
+      "scope": "Separate local-feed-only runtime/analyzer consumer with fresh package cache and explicit 10.0.8 runtime pin"
+    },
+    {
+      "command": "dotnet /tmp/stx-version-package-witness-20261116/bin/Release/net10.0/Witness.dll",
+      "capture": "witness-run-01", "exit": 0,
+      "result": "PASS: packaged Version scalar members/reflection/generated root; runtime 10.0.8",
+      "fixtureSourceSha256": "f68e1df29c0c36b8277bf42171b6f4eaf7d56810e592d931f2e1e42161b3caef"
+    }
+  ],
+  "review": "Independent read-only production and pre-gate test reviews found no blockers. Final evidence review is recorded in the GitHub handoff. Editor diagnostics reported no errors/warnings; nonblocking style hints retained.",
+  "retainedFailure": { "capture": "full-release-01", "exit": 1, "testsExecuted": 0, "reason": "CS0117: repository Record model shadowed xUnit Record; corrected new test to Xunit.Record.Exception and reran full suite with fresh evidence" },
+  "evidenceLimits": "Raw receipts and witness files are machine-local. Pack used matching built dirty-batch outputs whose repository metadata names the base commit; no authenticated source-to-binary attestation. No Debug/host matrix, AOT/trim, performance, public token API, parser adoption or full parity/conformance acceptance.",
+  "nextAction": "Independent research-owner review against pushed SHA, then next settled live-queue criterion on a separate branch. Parent issues stay open; no merge/release/publication/paid CI. Unrelated main-worktree changes preserved."
+}

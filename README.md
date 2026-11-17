@@ -148,6 +148,13 @@ invariant decimal text, accepting an optional sign and surrounding XML whitespac
 Malformed integers throw `FormatException`; out-of-range integers throw `OverflowException`.
 Generated object members use the same codecs; generated scalar-root registrations remain unsupported.
 
+`Version` is a built-in dotted-text scalar using `Version.Parse` and `Version.ToString`.
+Input accepts two to four invariant nonnegative Int32 components, allowing plus signs, signed zero,
+leading zeros and component-surrounding XML whitespace; output preserves component count, not lexical spelling.
+Invalid values retain the platform parsing exception categories. Nil represents null; empty text does not.
+This replaces the former Version object-property wire format. Generated contexts no longer implicitly
+register nested Version object metadata; explicitly register Version when its root metadata is needed.
+
 ## Reader and native DOM interoperability
 
 ```csharp
