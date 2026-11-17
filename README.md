@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/SortedSet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -192,6 +192,16 @@ physical-memory limits. Generated ordinary containers support these members with
 HashSet constructor/Add preservation; explicit generic/interface root registration, derived,
 read-only/frozen/immutable/struct set construction and general trim/AOT support remain outside
 this slice. See [bounded evidence](docs/evidence/set-collections-summary.json).
+
+Direct declared `SortedSet<T>` uses root `SortedSet` and unqualified `Item` children. Reads create
+an exact fresh set with `Comparer<T>.Default`: each child converts before Add, compare-zero values
+coalesce and the first representative remains. Writes use the supplied enumeration/comparer order;
+reading does not transport that comparer or promise culture-independent ordering. Comparisons may
+run user code and fail after earlier effects; even a duplicate Add can invalidate native enumeration.
+Keep topology and comparison-relevant state quiescent. Generated ordinary members preserve genuine
+closed constructors/Add edges; generic/derived generated roots, populate and general trim/AOT remain
+excluded. See [bounded evidence](docs/evidence/sorted-set-collections-summary.json).
+
 Direct declared `Queue<T>` uses the same unqualified `Item` sequence grammar and root `Queue`.
 Reads create a new exact queue and enqueue each completely converted item once in wire order;
 FIFO order, duplicate values and nullable/reference nil positions remain. Writes enumerate without

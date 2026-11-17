@@ -36,7 +36,7 @@ internal sealed class CollectionShape
                 throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
             return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete) };
         }
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(HashSet<>))
+        if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(HashSet<>) || type.GetGenericTypeDefinition() == typeof(SortedSet<>)))
             return SetShape(type, type.GetGenericArguments()[0]);
         if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ISet<>))
             return SetShape(typeof(HashSet<>).MakeGenericType(type.GetGenericArguments()), type.GetGenericArguments()[0]);
