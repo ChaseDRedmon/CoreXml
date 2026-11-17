@@ -416,6 +416,15 @@
         "IL3050"
       ],
       "case": "composed-singleton"
+    },
+    {
+      "line": 58,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-41",
+      "signature": "public static T? Deserialize<T>([StringSyntax(\"Xml\")] ReadOnlySpan<char> xml, XmlSerializerContext context)"
     }
   ],
   "positive": [],
