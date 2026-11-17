@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/queues/stacks/concurrent-queues/concurrent-stacks/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/linked-lists/sets/queues/stacks/concurrent-queues/concurrent-stacks/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>/LinkedList<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -179,6 +179,18 @@ create `Dictionary<string,T>`. Writing still requires a non-generic `IDictionary
 Dictionary reads reject a repeated key after Entry attribute validation and before its Value is
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
+
+Direct declared `LinkedList<T>` uses root `LinkedList` and unqualified `Item` children. Reads
+create an exact new list and append each completely converted value once with `AddLast(T value)`;
+forward order, duplicate values and nullable/reference nil positions remain. This is value insertion,
+not transfer of supplied LinkedListNode instances. Writes use the supplied ordinary enumeration
+without draining, reversing or copying. Keep topology and mutable item graphs quiescent; native
+version checks are not snapshot isolation or universal mutation detection. Missing/nil/empty and
+converter/getter-only/security/error rules remain shared, with no rollback of earlier effects.
+Generated ordinary containers root the exact closed constructor and AddLast metadata, plus a
+never-invoked named-value call selecting the value overload. Node identity/links, arbitrary derived
+construction, generic generated roots, populate/custom creators and general trim/AOT guarantees
+are not promised. See [bounded evidence](docs/evidence/linked-list-collections-summary.json).
 
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
