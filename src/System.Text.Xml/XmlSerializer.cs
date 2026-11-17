@@ -572,6 +572,8 @@ public static class XmlSerializer
                 var shape = options.GetCollection(type);
                 if (shape.ItemType is not null)
                 {
+                    if (shape.IsConcurrentStack && value.GetType() != type)
+                        throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
                     if (shape.IsDictionary)
                     {
                         var keyPolicy = options.DictionaryKeyPolicy;
@@ -796,7 +798,12 @@ public static class XmlSerializer
                     if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
                     dictionary.Add(key, item);
                 }
-                else ((IList)target).Add(ReadElement(reader, shape.ItemType!, options, rootInfo));
+                else
+                {
+                    var item = ReadElement(reader, shape.ItemType!, options, rootInfo);
+                    if (shape.Add is { } add) add(target, item);
+                    else ((IList)target).Add(item);
+                }
             }
             reader.ReadEndElement();
         }
