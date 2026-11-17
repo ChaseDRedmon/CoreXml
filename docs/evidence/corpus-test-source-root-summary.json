@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "refs": [
+    4,
+    7,
+    9
+  ],
+  "scope": "XML-only corpus verification-harness source-root selection. No shipped library/parser behavior, corpus expectation, quota or backend changes.",
+  "base_commit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "implementation_commit": "Commit containing this helper/tests/summary; exact SHA recorded in PR/#4 handoff.",
+  "branch": "sol/corpus-test-source-root",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/4#issuecomment-6931091003",
+  "original_finding": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/4#issuecomment-6930814411",
+  "design_disposition": "Explicit caller-owned source checkout for external test outputs, preserving unset in-tree discovery. XML-only harness work, not a new System.Text.Json declaration mapping.",
+  "implementation_status": "Replaced two private root finders/four callsites with one test-only helper; each of two facts resolves once and reuses root for evidence/overlay/exclusive report writes. Added seven non-mutating-environment tests.",
+  "verification_status": "Full Release suites passed in both in-tree and externally partitioned layouts; strict identical identities and byte-identical corpus reports. Bad/unset external-root negative executions fail precisely and remain failed. Independent exact-SHA acceptance remains separate.",
+  "behavior": [
+    "STX_XML_TEST_SOURCE_ROOT, when nonnull, is authoritative: reject blank/relative path, canonicalize absolute root, require both existing evidence and overlay markers at that root. Invalid override never falls back.",
+    "When unset, search only AppContext.BaseDirectory ancestors for both markers. No root => actionable DirectoryNotFoundException naming the variable; never infer from current directory, corpus root or a baked source path.",
+    "STX_XML5_CORPUS_ROOT remains the independent existing opt-in input. No corpus-root skip/classification change. Source root is resolved once per fact before corpus work.",
+    "Reports use existing GUID filenames and FileMode.CreateNew/FileShare.None under selectedRoot/artifacts. Configure environment before launch and keep stable; paths are trusted local caller input, not checkout authentication or symlink/race-proof sandbox."
+  ],
+  "source_sha256": {
+    "tests/System.Text.Xml.Tests/CorpusRepository.cs": "adad91fc5627b8a14a5f87b713db3e6d573d8ee77e65b7664680ef281b79192a",
+    "tests/System.Text.Xml.Tests/CorpusRepositoryTests.cs": "b9fe82525ddfb4098a6a60ae812a01d52d15da0a7bcb8d162a7d71c52752d734",
+    "tests/System.Text.Xml.Tests/CandidateNameCorpusTests.cs": "05718ad42b07e51ee9171efd25f37af8fa4296d07bbb3cb99a9f4257597f64ef",
+    "tests/System.Text.Xml.Tests/CandidateStreamCorpusTests.cs": "cce339ed967b0c560f114f5eeac77bbdc6b51c612c6468bb549b96b9b62518eb",
+    "docs/CONFORMANCE.md": "5e52ccc35ed2358e1e5af2d7287ac43457f0a0cc89314c19575a577d653816a3"
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "test_runtime_policy": "DOTNET_ROLL_FORWARD=LatestPatch selecting installed10.0.8 for net10.0 testhost",
+    "platform": "Linux x64 CachyOS",
+    "external_layout": "standard SDK UseArtifactsOutput=true; ArtifactsPath=/tmp/stx-loop8-external-output-20261116"
+  },
+  "gates": {
+    "full_in_tree": {
+      "passed": 3365,
+      "failed": 0,
+      "skipped": 0,
+      "total": 3365,
+      "source_root_environment": "unset",
+      "codebase": "/tmp/stx-corpus-test-source-root-20261116/tests/System.Text.Xml.Tests/bin/Release/net10.0/System.Text.Xml.Tests.dll"
+    },
+    "full_external": {
+      "passed": 3365,
+      "failed": 0,
+      "skipped": 0,
+      "total": 3365,
+      "source_root_environment": "/tmp/stx-corpus-test-source-root-20261116",
+      "codebase": "/tmp/stx-loop8-external-output-20261116/bin/System.Text.Xml.Tests/release/System.Text.Xml.Tests.dll"
+    },
+    "identity_baseline": {
+      "accepted": true,
+      "retained": 3358,
+      "added": 7,
+      "retired": 0,
+      "file": "baseline-comparison.json"
+    },
+    "identity_layouts": {
+      "accepted": true,
+      "retained": 3365,
+      "added": 0,
+      "retired": 0,
+      "file": "layouts-comparison.json"
+    },
+    "separate_release_build": {
+      "exit_code": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "negative_external": [
+      {
+        "label": "invalid-root-external-01",
+        "configured_root": "/tmp/stx-loop8-external-output-20261116",
+        "exit_code": 1,
+        "passed": 0,
+        "failed": 2,
+        "skipped": 0,
+        "error": "DirectoryNotFoundException: configured STX_XML_TEST_SOURCE_ROOT missing both repository markers."
+      },
+      {
+        "label": "unset-root-external-01",
+        "configured_root": null,
+        "exit_code": 1,
+        "passed": 0,
+        "failed": 2,
+        "skipped": 0,
+        "error": "DirectoryNotFoundException: repository markers not found; set STX_XML_TEST_SOURCE_ROOT."
+      }
+    ],
+    "failure_classification": "These actual negative test executions remain failed. They verify invalid/unconfigured lookup does not fall back or become a skip; they are not parser/conformance passes. No unexpected gate failure occurred."
+  },
+  "corpus_consistency": {
+    "compared_reports": "Both complete name-report JSON files are byte-identical across layouts; both complete stream-report JSON files are byte-identical.",
+    "name_report": {
+      "cases": 313,
+      "rows": 939,
+      "sha256": "1725b0413618ab5d364704e5703b5d5b44e98793c33f3d96191b2b17d824542d",
+      "in_tree": "artifacts/candidate-name-corpus-20261116T222221266Z-0985165b50b6490b913c41807dc08fae.json",
+      "external": "artifacts/candidate-name-corpus-20261116T222310499Z-33905cda50b04279add3789564dd5a16.json"
+    },
+    "stream_report": {
+      "unique_ids": 2585,
+      "rows": 7755,
+      "buffers": [
+        1,
+        7,
+        64
+      ],
+      "sha256": "eae7fc3111ac90637519f7bf788ef8c1ae89e70278cc577dba022f11fc2703f2",
+      "in_tree": "artifacts/candidate-stream-corpus-20261116T222221747Z-3a3ecfbf4bb7440c842d02b5418f7ef4.json",
+      "external": "artifacts/candidate-stream-corpus-20261116T222312174Z-6b8c505d7371438d946ba1c627f10e03.json"
+    },
+    "meaning": "Exact report bytes preserve recorded per-case inputs, outcomes, skips/policies and denominators. This is not full/canonical XML conformance; skipped/unread corpus files are not rehashed by these facts."
+  },
+  "pinned_inputs": {
+    "checked_before_after": true,
+    "file": "inputs-before.sha256",
+    "hashes": {
+      "docs/evidence/conformance-step2-summary.json": "fcdcbbc364cbbe1e945115a5b9e87009793d9320f46200d3b73257491d86f15e",
+      "tools/XmlConformance/overlays/w3c-20130923-paths.json": "c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f",
+      "docs/evidence/json-api-inventory-net10.json": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+      "existing corpus/xmlconf.xml": "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52"
+    },
+    "upstream_pin": "Unchanged net10.0/.NET10.0.8/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/1086declarations; no inventory rewrite or new API parity claim."
+  },
+  "local_evidence": {
+    "directory": "/tmp/stx-corpus-test-source-root-20261116/artifacts/goal-loop8-corpus-root-20261116",
+    "external_sdk_output": "/tmp/stx-loop8-external-output-20261116",
+    "portability": "Raw receipts, reports, TRX and compiled outputs are machine-local, not published provenance.",
+    "labels": [
+      "full-in-tree-01",
+      "release-build-01",
+      "full-external-01",
+      "invalid-root-external-01",
+      "unset-root-external-01",
+      "check-trx-in-tree-01",
+      "check-trx-external-01",
+      "compare-baseline-01",
+      "compare-layouts-01"
+    ],
+    "full_in_tree_command": "env -u STX_XML_TEST_SOURCE_ROOT STX_XML5_CORPUS_ROOT=<existing-pinned-corpus> DOTNET_ROLL_FORWARD=LatestPatch dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -p:RestoreConfigFile=<cleared-feed-config> -p:NuGetAudit=false --logger trx --results-directory <fresh-dir>",
+    "full_external_command": "env STX_XML_TEST_SOURCE_ROOT=<matching-absolute-source-root> STX_XML5_CORPUS_ROOT=<existing-pinned-corpus> DOTNET_ROLL_FORWARD=LatestPatch dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -p:UseArtifactsOutput=true -p:ArtifactsPath=<fresh-absolute-external-output> -p:RestoreConfigFile=<cleared-feed-config> -p:NuGetAudit=false --logger trx --results-directory <fresh-dir>",
+    "negative_filter": "FullyQualifiedName~CandidateNameCorpusTests.Fifth_edition_name_cases_match_without_policy_or_unsupported_passes|FullyQualifiedName~CandidateStreamCorpusTests.Fifth_edition_stream_corpus_discovery_accounts_for_every_case_and_buffer",
+    "negative_command": "dotnet test <test.csproj> -c Release --no-build --no-restore -p:UseArtifactsOutput=true -p:ArtifactsPath=<matching-external-output> --filter <two-corpus-facts> ; actualargv/environment retained in capture receipts.",
+    "trx_sha256": {
+      "trx-in-tree-01/full.trx": "f9b9c1be9b5b1d69919eadf0166809f3003f39bc08a8044aad19b3af2e667329",
+      "trx-external-01/full.trx": "c348c0852f4456b37c3f7bb56fc6be7afa9cc46b33e95343833a4e8461eaf0b9"
+    },
+    "capture_tool": "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+    "capture_tool_sha256": "0f972449a48dbb3289532910608ec94da9dbc8e1ed7d1b03e40a9d5fcf7fe3d3",
+    "provenance_limit": "Trusted stable local filesystem and recorded commands/hashes show local consistency, not authenticated source-to-binary attestation."
+  },
+  "review": "Independent read-only pre-gate review found no blockers. Minor criterion wording corrected tofourcallsites/twofacts, notfive. Final independent read-only review parsed both full and negative TRXs, checked exact codeBases/identities, source/input/report hashes and source semantics; no blockers found. Fresh isolated committed-SHA acceptance remains separate.",
+  "limitations": [
+    "Test-only harness fix; no shipping library/API/parser behavior change",
+    "No full/canonical conformance or parser adoption claim",
+    "No checkout authentication or hostile-filesystem sandbox",
+    "Caller must select matching source checkout; mutable environment duringrununsupported",
+    "No trim/AOT/performance/package/host matrix claim",
+    "Historical#16CS0144 comparison remainsrestricted/unrun",
+    "Parent#4 remainsopen; no merges/releases/externalpublication/hostedCI"
+  ]
+}
