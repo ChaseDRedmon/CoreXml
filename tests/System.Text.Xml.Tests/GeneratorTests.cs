@@ -50,6 +50,19 @@ public sealed class GeneratorTests
     }
 
     [Theory]
+    [InlineData("Memory", "[XmlAttribute(\"b\")]")]
+    [InlineData("Memory", "[XmlText]")]
+    [InlineData("ReadOnlyMemory", "[XmlAttribute(\"b\")]")]
+    [InlineData("ReadOnlyMemory", "[XmlText]")]
+    public void Source_owned_byte_memory_lookalikes_do_not_gain_scalar_mapping(string name, string mapping)
+    {
+        var (_, run) = Generate("namespace System { public struct " + name + "<T> {} } " +
+            "public class Model { " + mapping + " public global::System." + name + "<byte> Value { get; set; } }");
+        Assert.Equal("STXG002", Assert.Single(run.Diagnostics).Id);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+    }
+
+    [Theory]
     [InlineData("[XmlAttribute(\"h\")]")]
     [InlineData("[XmlText]")]
     public void Source_owned_Half_lookalikes_do_not_gain_scalar_mapping(string mapping)
@@ -58,6 +71,53 @@ public sealed class GeneratorTests
             "public class Model { " + mapping + " public global::System.Half Value { get; set; } = new(); }");
         Assert.Equal("STXG002", Assert.Single(run.Diagnostics).Id);
         Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+    }
+
+    [Theory]
+    [InlineData("Memory")]
+    [InlineData("ReadOnlyMemory")]
+    [InlineData("DateOnly")]
+    public void Genuine_scalar_types_with_rebound_global_names_reject_before_emission(string name)
+    {
+        string corePath = typeof(Memory<byte>).Assembly.Location;
+        var references = References.DistinctBy(r => r.Display).Select(r => r.Display == corePath
+            ? MetadataReference.CreateFromFile(corePath, MetadataReferenceProperties.Assembly.WithAliases(["global", "bcl"])) : r).ToArray();
+        Assert.Single(references, r => r.Properties.Aliases.Contains("bcl"));
+        string generic = name == "DateOnly" ? "" : "<T>";
+        string argument = name == "DateOnly" ? "" : "<byte>";
+        string source = "extern alias bcl; using System.Text.Xml.Serialization; " +
+            "namespace System { public class " + name + generic + " {} } " +
+            "public class Model { [XmlAttribute(\"b\")] public bcl::System." + name + argument + " Value { get; } } " +
+            "[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
+        var input = CSharpCompilation.Create("ScalarEmissionProbe", [CSharpSyntaxTree.ParseText(source)], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        // Only the expected not-yet-generated context override may be missing.
+        Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+        var property = Assert.Single(input.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>());
+        Assert.Equal(typeof(Memory<byte>).Assembly.GetName().Name, property.Type.ContainingAssembly.Name);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+        driver = driver.RunGeneratorsAndUpdateCompilation(input, out _, out _);
+        var run = driver.GetRunResult();
+        Assert.Equal("STXG002", Assert.Single(run.Diagnostics).Id);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+    }
+
+    [Fact]
+    public void Ordinary_nongeneric_Memory_named_classes_keep_object_contract_fallback()
+    {
+        var (output, run) = Generate("namespace System { public class Memory { public int Value { get; set; } } } " +
+            "public class Model { public global::System.Memory Value { get; set; } = new(); }");
+        Assert.Empty(run.Diagnostics);
+        using var pe = new MemoryStream();
+        var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+    }
+
+    [Fact]
+    public void Byte_memory_struct_root_generation_remains_unsupported()
+    {
+        var (_, run) = Generate("", "global::System.Memory<byte>");
+        Assert.Equal("STXG002", Assert.Single(run.Diagnostics).Id);
     }
 
     [Fact]

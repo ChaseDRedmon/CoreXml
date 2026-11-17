@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "scope": "Bounded byte-memory Base64 scalar adaptation, not public JsonMetadataServices/XML service accessor parity or generic Memory<T> support.",
+  "refs": [
+    6,
+    1,
+    3,
+    16
+  ],
+  "base_commit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "implementation_commit": "The commit containing this summary; exact SHA is recorded in the PR and issue handoff.",
+  "branch": "sol/byte-memory",
+  "design_disposition": "Existing byte[] Convert compatibility profile adopted for exactly Memory<byte>/ReadOnlyMemory<byte> and nullable wrappers; strict XSD/Base64 and generic/async memory profiles remain deferred.",
+  "implementation_status": "Implemented through shared scalar/root/member/collection routes and generated class-member admission; no public metadata service surface added.",
+  "verification_status": "Final matching source batch passed local Release/test/build/package/witness gates. Independent research-owner exact-SHA acceptance remains a separate step; parent issues stay open.",
+  "upstream": {
+    "framework": "net10.0",
+    "runtime_version": "10.0.8",
+    "runtime_commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "inventory": "docs/evidence/json-api-inventory-net10.json",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "inventory_ids": [
+      "P:System.Text.Json.Serialization.Metadata.JsonMetadataServices.MemoryByteConverter",
+      "P:System.Text.Json.Serialization.Metadata.JsonMetadataServices.ReadOnlyMemoryByteConverter"
+    ],
+    "existing_mapping": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6731284320",
+    "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6928102624",
+    "source_files": [
+      {
+        "path": "src/libraries/System.Text.Json/src/System/Text/Json/Serialization/Converters/Value/MemoryByteConverter.cs",
+        "sha256": "d911a44a59fbbaaaad232868a6dbd0afb6bb72843c91e12920d5a444e7678edc"
+      },
+      {
+        "path": "src/libraries/System.Text.Json/src/System/Text/Json/Serialization/Converters/Value/ReadOnlyMemoryByteConverter.cs",
+        "sha256": "51b03074c23aa601832590a319489d9e2107f936acc5d384654c200968f0e8fa"
+      },
+      {
+        "path": "src/libraries/System.Private.CoreLib/src/System/Convert.cs",
+        "sha256": "25471aec3ccfbd13501ea8aa1ce226345f6755a29929e16ad6fca1e1d8a71766"
+      },
+      {
+        "path": "src/libraries/System.Private.CoreLib/src/System/Convert.Base64.cs",
+        "sha256": "4d090e3dbcfb38beb945efcacc4fe6ef7eaca0764095aaa3b18760715848e947"
+      }
+    ]
+  },
+  "wire_contract": [
+    "Convert.ToBase64String(selected Span) / Convert.FromBase64String(logical text), preserving existing byte[] whitespace/padding/unused-pad-bit admission rather than implementing strict XSD validation.",
+    "Nonnullable memory nil rejects; nullable nil is null. Present default/empty represents empty bytes; missing members retain CLR defaults. Backing/descriptor identity is not transported.",
+    "Nonempty decoding owns a newly allocated array; the memory wrapper adds no payload copy. Empty storage may be shared. Encoding does not use payload ToArray.",
+    "Caller backing and aliases must stay valid/stable through synchronous serialization. ReadOnlyMemory is not a lease/freeze; custom GetSpan is trusted caller code. No MemoryManager.Pin/Dispose/clear or retries; stdlib may use fixed. GC.KeepAlive retains the boxed memory/manager through successful encoding, not through arbitrary later work.",
+    "The shared writer rejects present nonnull nullable text formatting empty because existing empty nullable text reads as null. Use elements for empty versus nil. Legacy whitespace-only Base64 input may decode as present-empty; writing that nullable-text value rejects rather than silently losing presence.",
+    "Generator recognizes genuine byte-memory definitions and validates recognized scalar global spellings before metadata emission. Rebound/unavailable scalar names reject STXG002, including an existing DateOnly control. Ordinary nongeneric Memory-named classes retain object fallback."
+  ],
+  "resource_limits": [
+    "Existing native reader document/entity/depth/DTD controls precede scalar conversion. Convert computes decoded length before one result-array allocation: at most 3*floor(n/4)+2 for n logical UTF16 units, and at most floor(3*n/4) for valid input.",
+    "Encoding checks expansion before its Base64 string allocation. These are codec-local overlap observations, not aggregate/process memory, output-quota, sandbox, preemption, or manager-lifetime guarantees."
+  ],
+  "source_sha256": {
+    "README.md": "d903e3025742bdf8823344d62395e914643a7ace4fac419f64de35243eb6703d",
+    "src/System.Text.Xml/Scalar.cs": "49012816927d1dc134e36dc8d50051dc163753b16661b57f0c897463131e458d",
+    "src/System.Text.Xml/XmlSerializer.cs": "290f8bb414801bcc75b49b10ef3c7040c165d846e55b68932f6540e065efdb94",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "6c7e6b95b5066ccc4dd2e1f12870915bb7f590f4a2990026a2b434702ad42f53",
+    "tests/System.Text.Xml.Tests/ByteMemoryScalarTests.cs": "63e4625ef798ab366286c88abf7b02f27e922a2fc4804f8733f9f2d7ea705e52",
+    "tests/System.Text.Xml.Tests/GeneratorTests.cs": "356874d0ae374c9981d71d90367bda0f67ed9d0c1d9a99750a57f8dba1f9f3cf"
+  },
+  "environment": {
+    "sdk": "10.0.300",
+    "application_runtime": "10.0.8",
+    "dotnet_host": "11.0.0",
+    "os": "Linux x64 CachyOS",
+    "test_roll_forward": "LatestPatch",
+    "witness_runtime_version": "10.0.8",
+    "witness_roll_forward": "Disable"
+  },
+  "local_evidence": {
+    "directory": "/tmp/stx-byte-memory-20261116/artifacts/goal-loop4-byte-memory-20261116",
+    "portability": "Raw artifacts, external caches and witness project are machine-local and not published provenance.",
+    "capture_tool": "/tmp/stx-zip-security-20261116/tools/stx-workflow/target/release/stx-workflow",
+    "capture_tool_sha256": "0f972449a48dbb3289532910608ec94da9dbc8e1ed7d1b03e40a9d5fcf7fe3d3",
+    "final_labels": [
+      "full-release-03",
+      "release-build-02",
+      "trx-check-02",
+      "compare-trx-02",
+      "package-check-02",
+      "witness-restore-02",
+      "witness-build-02",
+      "witness-run-02",
+      "sdk-info-01"
+    ],
+    "test_command": "env STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf DOTNET_ROLL_FORWARD=LatestPatch dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --logger 'trx;LogFileName=full-release.trx' --results-directory <fresh-dir>",
+    "test_result": {
+      "passed": 3400,
+      "failed": 0,
+      "skipped": 0,
+      "total": 3400,
+      "byte_memory_cases": 33,
+      "generator_controls": 9
+    },
+    "trx": "trx-03/full-release.trx",
+    "trx_sha256": "7cea5b0669a971703e5a13e1a3c2b5e50386bcbde9c63f9042a111d274e43b59",
+    "identity_check": "identities-02.json",
+    "identity_comparison": {
+      "file": "identity-comparison-02.json",
+      "accepted": true,
+      "retained": 3358,
+      "added": 42,
+      "retired": 0,
+      "baseline": "/tmp/stx-zip-security-20261116/artifacts/goal-loop2-zip-security-20261116/full-release-identities.json"
+    },
+    "build": {
+      "command": "dotnet build System.Text.Xml.slnx -c Release",
+      "exit_code": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "package_check": {
+      "file": "package-check-02/result.json",
+      "sha256": "6e7e368e662f61ca0ddfd80b648d21a691f3c914864b88d663ffca83910c5342",
+      "successful_commands": 7,
+      "expected_negative_builds": [
+        "CS0534",
+        "STXG005"
+      ],
+      "packages": [
+        {
+          "id": "System.Text.Xml",
+          "sha256": "deba20d4cf8189ed94fccb9c085c5a3fdeccecb214aaffa4f704c4597c1d72c6"
+        },
+        {
+          "id": "System.Text.Xml.SourceGeneration",
+          "sha256": "527966c004e02bc01710f75c785ff7ac389f17a3185c23a8b182c0421bb737cd"
+        }
+      ],
+      "consumer_directory": "/tmp/stx-package-consumer-318066-318066-0"
+    },
+    "witness": {
+      "directory": "/tmp/stx-byte-memory-package-witness-20261116",
+      "program_sha256": "c6baf6b2016731b9f0e2317b1798c1fed3511077d77ea05b09c9f19f60555101",
+      "dll_sha256": "ab5e3ff1c5093342df14dc301d2756223675e714586ea64fa388d76f1111b284",
+      "fresh_local_only_cache": "packages-02",
+      "executed": true,
+      "exit_code": 0,
+      "checks": "Packaged generator inherited getters/setters, genuine nullable metadata identities, slices/binary, empty/missing/nil, nullable-text guard, legacy pad bits and manager effects."
+    },
+    "binary_sha256": {
+      "System.Text.Xml.dll": "8e7042bc685f2e3c1c5d69b2c48a0d0e8c930e381e2c8153ced1ca42962529af",
+      "System.Text.Xml.SourceGeneration.dll": "796ba80cf0136538c277103ac164d719608683f57ebaf26c2870e3064d933762"
+    },
+    "provenance_limit": "Local package/PE byte consistency is not authenticated source-to-binary attestation. Packages were built from this matching precommit batch and retain base-commit repository metadata.",
+    "retained_attempts": [
+      {
+        "label": "full-release-01",
+        "result": "3397 passed, 3 failed, 0 skipped /3400. New rebound-name fixtures encountered duplicate TPA core-library paths before reaching the generator assertion. Deduplicated only those probe references with DistinctBy(Display). No production fix was needed for this failure."
+      },
+      {
+        "labels": [
+          "full-release-02",
+          "release-build-01",
+          "package-check-01",
+          "witness-restore-01",
+          "witness-build-01",
+          "witness-run-01"
+        ],
+        "result": "Passed before nonblocking GC.KeepAlive hardening. Not substituted for final source-batch evidence."
+      }
+    ]
+  },
+  "review": "Independent read-only production/security/lifetime review and pre-gate test review found no blockers. Applied the suggested negative-fixture input-error control (only expected missing generated override CS0534). Separate lifetime follow-up classified KeepAlive as defensive, not an observed failing behavior; final complete gates were repeated afterward.",
+  "limitations": [
+    "No public metadata converter accessor parity",
+    "No generic Memory<T>/async/strict-XSD or strict pad-bit profile",
+    "No generated struct-root registration claim",
+    "No total-memory/output-quota/zero-copy guarantee",
+    "No conformance/parser adoption, AOT/trim, performance, broad package or cross-OS claim",
+    "No restricted historical #16 CS0144 replay",
+    "No merges, publication, issue closures or hosted CI"
+  ]
+}
