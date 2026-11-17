@@ -12,7 +12,7 @@ internal static class Scalar
             || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort)
             || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong)
             || type == typeof(Int128) || type == typeof(UInt128)
-            || type == typeof(float) || type == typeof(double) || type == typeof(decimal)
+            || type == typeof(float) || type == typeof(double) || type == typeof(decimal) || type == typeof(Half)
             || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
             || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri)
             || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version);
@@ -31,6 +31,7 @@ internal static class Scalar
             long v => XmlConvert.ToString(v), ulong v => XmlConvert.ToString(v),
             Int128 v => v.ToString(CultureInfo.InvariantCulture), UInt128 v => v.ToString(CultureInfo.InvariantCulture),
             float v => XmlConvert.ToString(v), double v => XmlConvert.ToString(v), decimal v => XmlConvert.ToString(v),
+            Half v => XmlConvert.ToString((float)v),
             DateTime v => XmlConvert.ToString(v, XmlDateTimeSerializationMode.RoundtripKind),
             DateTimeOffset v => XmlConvert.ToString(v), TimeSpan v => XmlConvert.ToString(v),
             Guid v => XmlConvert.ToString(v), byte[] v => Convert.ToBase64String(v),
@@ -56,6 +57,12 @@ internal static class Scalar
         if (type == typeof(ulong)) return XmlConvert.ToUInt64(text);
         if (type == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
         if (type == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+        if (type == typeof(Half))
+        {
+            float value = XmlConvert.ToSingle(text);
+            // Parse the original decimal to avoid binary32-to-binary16 double rounding.
+            return float.IsFinite(value) ? Half.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) : (Half)value;
+        }
         if (type == typeof(float)) return XmlConvert.ToSingle(text);
         if (type == typeof(double)) return XmlConvert.ToDouble(text);
         if (type == typeof(decimal)) return XmlConvert.ToDecimal(text);

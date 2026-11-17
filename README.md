@@ -155,6 +155,12 @@ Invalid values retain the platform parsing exception categories. Nil represents 
 This replaces the former Version object-property wire format. Generated contexts no longer implicitly
 register nested Version object metadata; explicitly register Version when its root metadata is needed.
 
+`Half` is a built-in scalar with the existing `XmlConvert.ToSingle` lexical admission policy and
+invariant direct-to-binary16 numeric rounding. Overflow rounds to signed infinity; underflow retains
+signed zero/subnormals. Output uses XML float formatting after exact widening, including `INF`, `-INF`,
+`NaN` and `-0`; finite spelling need not be Half-shortest. NaN payload/sign bits are not preserved.
+Generated object members use the same codec; generated struct-root metadata remains unsupported.
+
 ## Reader and native DOM interoperability
 
 ```csharp
