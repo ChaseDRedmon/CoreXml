@@ -180,6 +180,14 @@ Dictionary reads reject a repeated key after Entry attribute validation and befo
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
 
+Generated ordinary containers also support direct genuine `SortedList<string,T>` members, keeping
+the closed sorted-list constructor and nested value metadata rather than Dictionary substitution.
+The existing runtime creates a default-comparer target; comparer-equal keys reject before repeated
+Value conversion. Writes preserve source order, not comparer/culture identity. Native binary-search
+comparison failures need not expose a user comparer exception directly. Generic/derived generated
+roots, populate/custom creators and general trim/AOT remain excluded.
+See [bounded evidence](docs/evidence/sorted-list-generator-summary.json).
+
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
 Each wire item converts before one Add attempt; comparer-equal duplicates coalesce, including
