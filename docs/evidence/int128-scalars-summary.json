@@ -1,0 +1,61 @@
+{
+  "issue": 6,
+  "baseCommit": "bf9709e970a9c6d86dc279ccf8a48de31fa79017",
+  "branch": "sol/int128-scalars",
+  "independentOf": "PR #18; this branch starts from main, not the reader-test branch",
+  "upstream": {
+    "runtimeCommit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "inventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "declarations": [
+      "P:System.Text.Json.Serialization.Metadata.JsonMetadataServices.Int128Converter",
+      "P:System.Text.Json.Serialization.Metadata.JsonMetadataServices.UInt128Converter"
+    ],
+    "existingMap": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/1#issuecomment-6731284320",
+    "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6925939110",
+    "disposition": "XML scalar behavior adaptation; no public metadata-service accessor added; inventory unchanged",
+    "selectedSourceFiles": {
+      "Int128Converter.cs": "ee0f8f2a064662572be4867f5ee5f86b3d9c044f035840eb8b4b36fda545d73a",
+      "UInt128Converter.cs": "dbae578cfa73f31ca502169ad50bb94b5c933a63b7054dce53102e53d1e7bea0"
+    }
+  },
+  "behavior": "Shared built-in Int128/UInt128 scalars use invariant decimal integer output and NumberStyles.Integer input within exact CLR ranges. Existing nil, exact-type element-converter precedence and attribute/text scalar routing remain unchanged. Generator object members admit genuine framework symbols using the existing identity check.",
+  "compatibility": "Previously unsupported 128-bit values now have a scalar wire contract. Malformed lexical input throws FormatException, out-of-range integer input throws OverflowException. Generated scalar-root registrations remain unsupported; no XSD export or canonicalization claim.",
+  "testedFiles": {
+    "src/System.Text.Xml/Scalar.cs": "b094538799a36bfa87d5a4640d12d5de83dbedf4941d7460fa1d859cfc3ee5f5",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "2d4ce2c6637e89ec7d74119049b7f65b81063de10e133a079ff1901c93a4e692",
+    "tests/System.Text.Xml.Tests/Int128ScalarTests.cs": "e14aee91d72c26806b0edd9a3f8a6aba79ade12b66fb1da91ceec5fd6ad5ac35"
+  },
+  "environment": { "sdk": "10.0.300", "target": "net10.0", "runtime": "10.0.8", "os": "Linux x64 (CachyOS)" },
+  "localEvidenceRoot": "/tmp/stx-int128-scalars-20261116/artifacts/goal-loop1-int128-20261116",
+  "checks": [
+    {
+      "command": "STX_XML5_CORPUS_ROOT=<pinned-corpus>/xmlconf DOTNET_ROLL_FORWARD=LatestPatch dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --logger trx;LogFileName=full-release.trx --results-directory <localEvidenceRoot>/trx-01",
+      "capture": "full-release-01", "exit": 0,
+      "passed": 3381, "failed": 0, "skipped": 0, "newScalarTests": 23,
+      "trxSha256": "0300319c73e02cc4bfa7a1fb4708b783e7254bc8c2d3a49c72087c82f9686c17",
+      "scope": "Independent literal extrema and malformed/range vectors; root/runtime-Type/array/list/dictionary, reflection/generated/manual object member, text/attribute, nullable/nil, hostile culture and converter controls; includes existing opt-in corpus discovery, not full conformance"
+    },
+    { "command": "dotnet build System.Text.Xml.slnx -c Release", "capture": "release-build-01", "exit": 0, "warnings": 0, "errors": 0 },
+    { "command": "stx-workflow check-trx <trx> 3381 <absolute-test-dll> <fresh-identities.json>", "capture": "check-trx-01", "exit": 0, "result": "Strict all-passed identity check; all 23 new scalar identities present" },
+    {
+      "command": "stx-workflow --root <worktree> verify-packages <localEvidenceRoot>/package-check",
+      "result": "Passed Release packages/Release consumer; seven successful commands and two expected negative-control failures CS0534/STXG005",
+      "report": "package-check/result.json",
+      "scope": "Local packages built from the matching dirty source batch; pack uses existing outputs, no publication or source-to-binary attestation"
+    },
+    {
+      "command": "dotnet build /tmp/stx-int128-package-witness-20261116/Witness.csproj -c Release --configfile /tmp/stx-int128-package-witness-20261116/NuGet.Config -p:NuGetAudit=false -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:DisableImplicitLibraryPacksFolder=true -p:DisableImplicitNuGetFallbackFolder=true",
+      "capture": "witness-build-01", "exit": 0,
+      "scope": "Separate local-feed-only package/analyzer consumer with fresh package cache; generated UInt128 attribute plus Int128 text at extrema"
+    },
+    {
+      "command": "dotnet /tmp/stx-int128-package-witness-20261116/bin/Release/net10.0/Witness.dll",
+      "capture": "witness-run-01", "exit": 0,
+      "result": "PASS: packaged generated attribute/text Int128/UInt128 extrema; runtime 10.0.8",
+      "fixtureSourceSha256": "5cdc5a4f5c51c2d7d86f458fe3b9bd03a19fa34543a4b44fca9acfe5bd224315"
+    }
+  ],
+  "review": "Independent read-only production correctness/security review found no actionable defect; final evidence review is recorded in the GitHub handoff. Editor checks reported no errors/warnings, only IDE0005 hints on namespace imports.",
+  "remaining": "Research-owner acceptance, other scalar codecs/public metadata services, generated scalar-root metadata, full API parity, trim/AOT, broader package matrix, performance and parser adoption remain open. Unrelated main-worktree edits preserved; no merge/release/publication/paid CI.",
+  "failures": "No failed .NET verification attempts for this batch. One source read used an out-of-range offset and one external-consumer path was guessed incorrectly; both were corrected without modifying existing files. Earlier PR #18 failures belong to its separate evidence."
+}
