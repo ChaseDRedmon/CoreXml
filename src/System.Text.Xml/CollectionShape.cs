@@ -22,6 +22,8 @@ internal sealed class CollectionShape
         if (Scalar.IsSupported(type)) return None;
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IImmutableList<>))
             type = typeof(ImmutableList<>).MakeGenericType(type.GetGenericArguments());
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IImmutableQueue<>))
+            type = typeof(ImmutableQueue<>).MakeGenericType(type.GetGenericArguments());
         if (Nullable.GetUnderlyingType(type) is { IsGenericType: true } underlying &&
             underlying.GetGenericTypeDefinition() == typeof(ImmutableArray<>)) type = underlying;
         if (type.IsArray)
