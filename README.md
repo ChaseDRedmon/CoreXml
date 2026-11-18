@@ -375,6 +375,11 @@ comparer/order transport, deep freeze, snapshot or rollback. Existing enumeratio
 masking remains. Nonstring keys/generic generated roots/populate/custom construction/general trim-AOT
 remain out of scope. See [bounded evidence](docs/evidence/immutable-dictionary-interface-summary.json).
 
+The [packaged immutable-interface deployment witness](tests/System.Text.Xml.ImmutableDeployment/README.md)
+checks generated List/Queue/Stack/Set/Dictionary reads and native completion without caller immutable
+initializers or direct factory calls. Its [finite evidence and rooting boundary](docs/evidence/immutable-interface-deployment-summary.json)
+are not a general trim/AOT, reflection-disable or preservation-necessity guarantee.
+
 Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
 `Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
 keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only
