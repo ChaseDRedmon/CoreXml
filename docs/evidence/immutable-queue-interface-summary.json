@@ -1,0 +1,45 @@
+{
+  "scope": "Exact genuine IImmutableQueue<T> runtime closed roots and ordinary generated element members; #6/#3 A40/A47 bounded assessment, not whole-epic completion",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6978202368",
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "nativeInterface": "IImmutableQueue<T>:IEnumerable<T>, invariant; CollectionBuilder points at Create, not serializer factory",
+    "routing": "ReflectionExtensions maps interface to ImmutableQueue; general ImmutableEnumerable converter stages List then calls supplied factory",
+    "factory": "ImmutableQueue.CreateRange<T>(IEnumerable<T>)->ImmutableQueue<T>; actual owned List path stores first forwards/rest backwards, native lazy reversed cache on enumeration",
+    "mapping": "Existing JSON CreateImmutableEnumerableInfo``2 third Func/real IEnumerable constraint; XML private CollectionShape.Complete/XmlPropertyInfo, not new public metadata service"
+  },
+  "contract": {
+    "root": "Declared IImmutableQueue; not concrete ImmutableQueue",
+    "read": "Operation-owned typed List, all complete children then native concrete factory after complete container, result assignable to interface",
+    "presence": "Order/duplicates/nil positions retained; missing initializer, nil null, both empty spellings native Empty/shared allowed",
+    "converters": "Exact declared interface wins; concrete converter not substituted; nil bypass unchanged",
+    "write": "Any assignable supplied IImmutableQueue via ordinary non-generic IEnumerable, no native-only guard/copy/IsEmpty/Peek/mutator/Reset probes; custom code trusted",
+    "effects": "Complete child assignment may survive later EOF/document failure; options frozen and partial output not rolled back; foreach disposal may mask enumeration/child-converter primary; facade-created writer cleanup safeguard separate",
+    "topology": "Persistent FIFO native queue; mutable leaves not deep-frozen, lazy reversal cache may allocate/duplicatework; operation-owned nonempty targets/metadata-only caches"
+  },
+  "generator": {
+    "identity": "Recognized consumer-reference interface and same-actual-assembly unique public class concrete definition implementing exact interface; declared global binding before narrow normalization, then native concrete/builder/factory global binding/precise signature and closed call",
+    "preservation": "Five List builders/six dependencies/ten newobj/five concrete CreateRange calls for five item shapes; helper never invoked, actual Release IL checked by identity Fact",
+    "controls": "Source/metadata lookalikes, duplicate interface/concrete, rebinding, missing/unassignable concrete, static factory/attractive overload, List shadow, extern-only, derived-interface and generic-root negatives"
+  },
+  "checks": {
+    "fixtures": [
+      "ImmutableQueueInterfaceTests.cs",
+      "GeneratorCollectionIdentityTests.Current_IImmutableQueue_declared_interface_and_concrete_identity_builder_and_CreateRange_edges_bind_to_native_symbols"
+    ],
+    "plan": "Full corpus Release baseline3756+three additive cases, strict zero retirements/15 allStdOut markers, separate build; committed packages7+2 and actual package Default/Metadata five interface item shapes plus all current immutable peers. Exact evidence/epochs recorded externally, no current run claimed by this source file."
+  },
+  "preserved": "Whole prior generatorfixture/12588 Check-tail and allidentities/inventory preserved. Sole published criterion6978202368 one-line oldListInterface Queue empty/nil unsupported control retargeted Stack; reversing exact line recovers old runtimefixture, every other assertion retained.",
+  "excluded": [
+    "Other immutable interfaces",
+    "Custom implementation construction/inferred custom concrete contract",
+    "Generic generated root registration",
+    "Attribute/Text collection mapping",
+    "Populate/custom creators/public API/dependency additions",
+    "Deep freeze/snapshot/thread safety/sandbox/document rollback",
+    "Universal cleanup-exception precedence/hard resource-work bound",
+    "General trim/AOT/reflection-disable",
+    "Primitive replacement/full conformance/release/publication"
+  ]
+}

@@ -98,7 +98,7 @@ public sealed class ImmutableListInterfaceTests
         var converterProbe = new ProbeList(); var writeChild = new IntConverter { FailWrite = true }; var writeOptions = new XmlSerializerOptions(); writeOptions.Converters.Add(writeChild);
         Assert.Same(writeChild.Failure, Assert.Throws<InvalidOperationException>(() => S.Serialize<IImmutableList<int>>(converterProbe, writeOptions))); Assert.Equal(1, converterProbe.Disposes);
         Assert.Throws<NotSupportedException>(() => S.Serialize(new ProbeList()));
-        foreach (string other in new[] { "<IImmutableQueue/>", $"<IImmutableQueue xmlns:i='{Xsi}' i:nil='true'/>" }) Assert.Throws<NotSupportedException>(() => S.Deserialize<IImmutableQueue<int>>(other));
+        foreach (string other in new[] { "<IImmutableStack/>", $"<IImmutableStack xmlns:i='{Xsi}' i:nil='true'/>" }) Assert.Throws<NotSupportedException>(() => S.Deserialize<IImmutableStack<int>>(other));
         foreach (bool primary in new[] { false, true })
         {
             var failed = new ProbeList { FailCurrent = primary, FailDispose = true };
