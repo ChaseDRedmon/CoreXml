@@ -670,20 +670,27 @@ public static class XmlSerializer
 
     private static IEnumerable<DictionaryEntry> DictionaryEntries(object value, Type itemType)
     {
-        // ponytail: bind per generic-only write; cache only if profiling shows this matters.
-        var entries = typeof(XmlSerializer).GetMethod(nameof(GenericDictionaryEntries), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(itemType).CreateDelegate<Func<object, IEnumerable<DictionaryEntry>>>();
-        return entries(value);
-    }
-
-    private static IEnumerable<DictionaryEntry> GenericDictionaryEntries<T>(object value)
-    {
-        foreach (var pair in (IEnumerable<KeyValuePair<string, T>>)value)
+        // ponytail: bind existing interface accessors per write; cache only if profiling warrants it.
+        var enumerable = value.GetType().GetInterfaces().Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>) &&
+            i.GetGenericArguments()[0] is { IsGenericType: true } pair && pair.GetGenericTypeDefinition() == typeof(KeyValuePair<,>) &&
+            pair.GetGenericArguments()[0] == typeof(string) && pair.GetGenericArguments()[1] == itemType);
+        var getEnumerator = enumerable.GetMethod(nameof(IEnumerable.GetEnumerator))!;
+        var pairType = enumerable.GetGenericArguments()[0];
+        var current = MethodInvoker.Create(getEnumerator.ReturnType.GetProperty(nameof(IEnumerator.Current))!.GetMethod!);
+        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Key))!.GetMethod!);
+        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Value))!.GetMethod!);
+        var cursor = (IEnumerator)MethodInvoker.Create(getEnumerator).Invoke(value)!;
+        try
         {
-            var key = pair.Key;
-            ArgumentNullException.ThrowIfNull(key);
-            yield return new DictionaryEntry(key, pair.Value);
+            while (cursor.MoveNext())
+            {
+                var pair = current.Invoke(cursor)!;
+                var key = (string?)getKey.Invoke(pair);
+                ArgumentNullException.ThrowIfNull(key);
+                yield return new DictionaryEntry(key, getValue.Invoke(pair));
+            }
         }
+        finally { ((IDisposable?)cursor)?.Dispose(); }
     }
 
     private static bool ShouldWriteMember(XmlPropertyInfo property, object target, object? member)
