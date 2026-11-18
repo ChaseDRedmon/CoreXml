@@ -1,0 +1,40 @@
+{
+  "issues": [
+    6,
+    3
+  ],
+  "criterion": 6976611882,
+  "design": 6947485116,
+  "refinement": 6958312110,
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "anchor": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableDictionaryInfo``3(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0},System.Func{System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{``1,``2}},``0})",
+    "mapping": "Real third delegate/IReadOnlyDictionary constraint/TKey:notnull, private XML Complete/XmlPropertyInfo/typed native roots, not new public XML metadata service",
+    "native": "CreateRange -> Empty.AddRange -> FillFromEmpty; IDictionary clones through SortedDictionary, other sequences can coalesce equal values. Inputshape-sensitive native duplicate policy does not weaken XML duplicates."
+  },
+  "contract": {
+    "admission": "Exact genuine concrete ImmutableSortedDictionary<string,T>, runtime closed roots and ordinary generated element members",
+    "grammar": "Root ImmutableSortedDictionary/unqualified Entry key/singleValue; key is escaped attribute value, not XML name",
+    "staging": "Fresh operation-owned default-comparer SortedDictionary<string,T>, Contains before repeated Value, complete Entry before Add, complete container before precise staticgeneric2 factory; metadata cache only",
+    "presence": "Missing retains initializer, nil map null, both empty native sharedEmpty, nullable/reference Value nil retains key; nonnullable nil rejects",
+    "comparer": "Default native key comparison/culture-sensitive strings; writes use source enumeration, not key/valuecomparer or culture transport/canonical ordering",
+    "effects": "Key comparison during staging/finalization, unlike sortedset all-at-end policy. Earlier effects/complete-child assignment may survive later failure; no fixedcounts/hardwork-memory/sandbox/deepfreeze/rollback",
+    "generator": "Genuine/global nativeTarget/SortedDictionary builder/precise generic2 KVP factory signature+closedcall, recursivevalues and neverinvoked constructor/factory code edges",
+    "unchanged": "XmlSerializer/options/scalars/publicAPI/dependencies/ArrayNullable/SortedSet/otherimmutable+mutable/writer safeguard"
+  },
+  "evidence": {
+    "runtime": "ImmutableSortedDictionaryCollectionTests: two Facts, independent key/value literal/null/persistence/modes/transports/culture comparison-zero duplicate-before-secondValue/ownedchild exceptions/privatebackend fault distinct frompublic/securityquotaEOF/borrowedownership/sharedoptions",
+    "identity": "One full additive nativeidentity Fact/five value types/twomodes/three spellings/actual semantic+ReleaseIL/lookalike-duplicate-staticfactory-attractiveoverload-sortedbuilder-externonly-nonstring negatives; wholeoldfixture/12588Checktail preserved",
+    "gates": "Full3750+actual3/0retirements/15markers/separatebuild; exactcommit/freshcommitted gates/packages7success+2intendednegatives/actualDefaultMetadata consumer/currentimmutablepeers",
+    "status": "Source/fixture plan not execution evidence; exacthead/commands/results/failures/review provenance in current PR/#6/#3 comments/checkpoint",
+    "checkpoint": "/tmp/stx-active-checkpoint.json",
+    "local_evidence": "/tmp/stx-pi-single-session-20261118/artifacts/pi-single-session-goal-20261118/loop22-sorted-dictionary/"
+  },
+  "excluded": [
+    "Interfaces/nonstringkeys/genericgeneratedroots/customcreators/populate/newpublicXMLmetadatafactory",
+    "Comparer/valuecomparer/culture transport/canonicalorder/fixedcallbackcounts/deepfreeze/documenttransaction/hardwork-memory/generalAOT",
+    "No Debug/benchmark/hostedCI/fullconformance/primitiveadoption/trueasync/release/publication"
+  ],
+  "inventory": "1086 declarations plus separate forwarder/NotAssessed unchanged; bounded family assessment in existing featuremap, not newly unmapped"
+}
