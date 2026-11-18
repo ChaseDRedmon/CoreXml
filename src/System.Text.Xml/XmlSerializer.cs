@@ -824,6 +824,7 @@ public static class XmlSerializer
             }
             reader.ReadEndElement();
         }
+        if (shape.Complete is { } complete) return complete(target);
         if (!shape.IsArray) return target;
         var array = Array.CreateInstance(shape.ItemType!, ((ArrayList)target).Count);
         ((ArrayList)target).CopyTo(array);

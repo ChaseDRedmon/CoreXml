@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "issue": 6,
+  "criterion_comments": [
+    6941240518,
+    6941949852
+  ],
+  "base": "e438045667c00ff9fbbc02f2f83b539467ddb984",
+  "branch": "sol/sorted-dictionary-generator",
+  "upstream": {
+    "runtime": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "declaration_id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateIDictionaryInfo``3(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0})",
+    "signature": "public static JsonTypeInfo<TCollection> CreateIDictionaryInfo<TCollection,TKey,TValue>(JsonSerializerOptions options, JsonCollectionInfoValues<TCollection> collectionInfo) where TCollection : IDictionary<TKey,TValue> where TKey : notnull",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "source_pins": {
+      "SortedDictionary_cs": "86e8425dcb9002db0928752961f4d9883ae819b679fea92e7d30cd85fc09ae1e",
+      "metadata_services": "d39fcb8179716d80c4d71813f3adb241033b1c0bbffa8402c3a647f6cb13cabd",
+      "IDictionaryOfTKeyTValueConverter": "216d1f1072e92315b7dfacc26ff64ca341d32032ecd3754cd631788e9beacb3b"
+    },
+    "not_equivalent": "CreateDictionaryInfo``3 requires Dictionary base; CreateIDictionaryInfo``1 requires nongeneric IDictionary. Native JSON duplicate options are not XML policy."
+  },
+  "design": {
+    "disposition": "Existing A33 XML adaptation, not newly unmapped family or public metadata-service mirror; formal inventory unchanged.",
+    "scope": "Exact direct genuine SortedDictionary<string,T> ordinary generated members; actual closed sorted target and nested value metadata instead of Dictionary fallback.",
+    "runtime": "Existing concrete IDictionary factory/Contains-before-Value/Add-after-conversion/native enumeration unchanged. Key attribute VALUES use native default string comparison, not XML expanded-name equality.",
+    "literal": "b:2,a:1 entries -> fresh exact SortedDictionary<string,int>, default comparer, native order a:1,b:2.",
+    "culture": "Explicit en-US comparison control: composed é and e+combiningacute differ ordinally but compare equal; duplicate rejected before repeated malformed Value/converter. No Unicode canonicalization or culture-independent transport promise.",
+    "limits": "No comparer/creator/populate/capacity injection, generic/derived/custom generated roots, atomic Contains/Add, rollback, hard bounds or general AOT."
+  },
+  "implementation": {
+    "status": "implemented",
+    "production_files": [
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+    ],
+    "production_delta": "+6/-3",
+    "runtime_changed": false,
+    "public_api_changed": false,
+    "dependencies_added": false,
+    "details": "TryCollection retains string-key guard; exact SortedDictionary definition and globally bound CanEmitCollection/ObjectTypes actual constructor target; reuse existing ctor metadata/dead newobj/nested value discovery, no mutation invoker."
+  },
+  "verification": {
+    "author": "Completed on corrected source epoch. Only this new evidence registry follows product proof; README/FEATURES already pinned before execution.",
+    "independent_committed_sha": "pending; separate exact-head acceptance after commit",
+    "reviews": {
+      "production": "PASS before tests /tmp/stx-loop23-sorteddictionary-production-review.{md,json}",
+      "pregate": "Initial static PASS did not detect two new test-oracle defects; retained /tmp/stx-loop23-sorteddictionary-pregate-review.{md,json}",
+      "correction": "PASS before Gate02 /tmp/stx-loop23-sorteddictionary-correction-review.{md,json}",
+      "final_retained": "pending final receipt review; separate report supersedes handoff state"
+    },
+    "environment": {
+      "sdk": "10.0.300",
+      "runtime": "10.0.8",
+      "platform": "Linux x64",
+      "testhost": "LatestPatch",
+      "corpus": "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+      "profiles": "env -i/private HOME/CLI homes/external TMPDIR/cert generation false; SDK10 global before first external .NET; cleared local-only feeds, shared solution cache/private consumer cache; implicit SDK library-pack/fallback feeds disabled."
+    },
+    "initial_gate": {
+      "build": "exit0,0 warnings/errors",
+      "tests": {
+        "passed": 3635,
+        "failed": 2,
+        "skipped": 0
+      },
+      "failure": "Two new test oracles: XNode.DeepEquals treated <Value/> versus <Value></Value> as different; alias-only fixture removed global CLR refs and caused CS0616/CS0518 plus expected CS0534.",
+      "correction": "Recursive expanded-name/attribute/value/ordered-child comparison ignores unpromised prefix/empty-tag spelling. Alias only the actual SortedDictionary assembly, retaining CLR refs.",
+      "production_code_changed": false,
+      "retained": "trx-release-01/full.trx, tested-diff-01, inputs-before/after-01 and v1 sourceSnapshots preserve original failed sources."
+    },
+    "final_release_build": {
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0,
+      "attempt": "02"
+    },
+    "final_release_tests": {
+      "passed": 3637,
+      "failed": 0,
+      "skipped": 0,
+      "trx_sha256": "dc8579c19636f10989e5494bc02e271718817d1492775208683bf9c3e42850a1"
+    },
+    "strict_identities": {
+      "retained": 3634,
+      "added": 3,
+      "retired": 0,
+      "baseline_sha256": "f086030595fe29b0fd5a40b2450a7668a4d59ecd121442f5d4234ff166e5f93f",
+      "new": "two runtime Facts and one generator Fact; existing identity-file bytes preserved outside new Fact"
+    },
+    "packages": {
+      "successful_commands": 7,
+      "intended_negative_builds": 2,
+      "output": "packages-02",
+      "diagnostics": "CS0534; STXG005/consequential CS0534 retained as intended failures."
+    },
+    "packaged_consumer": {
+      "actual_process_assertions": 2496,
+      "modes": [
+        "Default",
+        "Metadata"
+      ],
+      "assertions_not_xunit": true,
+      "pairings": "six read/write pairings plus one explicit typed-metadata pairing per mode,14 total; not Cartesian",
+      "per_mode_closed_constructor_targets": 5,
+      "per_mode_dependencies": 6,
+      "per_mode_helper_statements": 5,
+      "per_mode_Add_edges": 0,
+      "helpers_invoked": false,
+      "actual_host": "dotnet exec --fx-version 10.0.8 --roll-forward Disable",
+      "effects": "Actual generated-context comparison-equal duplicate before repeated Value conversion (one call), literal/order/default-vs-reverse comparer/nil/empty/missing/namespaces/nested leaf/spans/borrowed streams/frozen contexts. No arbitrary native effects completeness.",
+      "core_sha256": "a8d392c8a21128dcd9a26e623a8d29d58dab2eb64bbffdf866fcbb3a4564cc24",
+      "analyzer_sha256": "66241bb53a9ae094eef42d3d0177853bc5c76b4e35538ed0b91d80f39dea6bfb",
+      "producer": "witness-proof-v2/authorloop23prepare-and-run-v2.py with exclusive attempt-v2; native inner labels retain v1-*-01 but directory/argv/output roots are new and explicit.",
+      "source_history": "Original v1 Program/project/global/config/producer/snapshots/manifests unmodified and UNEXECUTED. New v2 Program/global byte-identical; owned project/config/producer path adaptations and corrected test snapshots pinned BEFORE first execution. No producer overwrite/recovery/replay."
+    },
+    "preservation": {
+      "final_source_epoch_inputs_unchanged": 322,
+      "witness_execution_inputs_unchanged": 4826,
+      "prepared_v2_pins": 4821,
+      "shared_check_bytes": 12588,
+      "shared_check_sha256": "d739ead8b896674f9fff88008651b8e94be77b462f37ca7d6fc2565117cdf750",
+      "entire_tail_base_equal": true,
+      "original_generator_identity_file_bytes_restored_after_new_fact_removal": true,
+      "prior_finite_markers_equal": 15,
+      "runtime_experiments_tools_base_equal": true,
+      "initial_to_final_source_changes": "Only the two new-test oracle/fixture files; source snapshots retain exact failed versions. New registry only post-proof."
+    },
+    "setup_safety": {
+      "raw_streams_without_certificate_install_message": 54,
+      "no_existing_certificate_store_profile_inspection_or_cleanup": true,
+      "not_claimed": "No retrospective loop20 or whole-profile/store immutability proof."
+    },
+    "source_epoch_pins": {
+      "README.md": "6e42c872c9c2f3e6e41c0487b5d12f22804868b68298704db84d3b0f0f828be9",
+      "docs/FEATURES.md": "1749feb6032e4855950b31683e6027ba783eac25aa7d89ea5261019ecc88682e",
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "7471eb79cf550c16de559a95f65429af4274c3fe6a3dd4a5de494133925d24c3",
+      "tests/System.Text.Xml.Tests/SortedDictionaryCollectionTests.cs": "e87091bd6418c0c33cd91d939d82093d2d8d053aaee264a12670d351f784ecf5",
+      "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "be9ad8270cd444f2ea90c2b0b63ef0d5645cffe04418f76d9ec880c9a873abcb"
+    },
+    "artifact_hashes": {
+      "/tmp/stx-sorted-dictionary-generator-20261117/artifacts/goal-loop23-sorteddictionary-20261117/trx-release-02/full.trx": "dc8579c19636f10989e5494bc02e271718817d1492775208683bf9c3e42850a1",
+      "/tmp/stx-sorted-dictionary-generator-20261117/artifacts/goal-loop23-sorteddictionary-20261117/trx-release-01/full.trx": "06acbc8b90cd940971dbfc0ed8a2a0b519505b7502a512a06a3577cdd3cd9778",
+      "/tmp/stx-sorted-dictionary-generator-20261117/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll": "a8d392c8a21128dcd9a26e623a8d29d58dab2eb64bbffdf866fcbb3a4564cc24",
+      "/tmp/stx-sorted-dictionary-generator-20261117/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll": "66241bb53a9ae094eef42d3d0177853bc5c76b4e35538ed0b91d80f39dea6bfb",
+      "/tmp/stx-sorted-dictionary-generator-20261117/artifacts/goal-loop23-sorteddictionary-20261117/witness-proof-v2/authorloop23prepare-and-run-v2.py": "5936f0034f7905adea73a5b4be58e6cafdd221ac874c4ac1cf1a26137c6f93de"
+    }
+  },
+  "local_evidence_root": "/tmp/stx-sorted-dictionary-generator-20261117/artifacts/goal-loop23-sorteddictionary-20261117",
+  "limits": [
+    "Local byte/receipt consistency, not authenticated publisher/source-to-PE/transitive attestation.",
+    "No general AOT/trim/global reflection disable, comparer/culture transport, generic/derived/custom roots, populate/creators, transaction/work/memory guarantees.",
+    "No #16 historicalCS0144 comparison (UNRUN under6788708260), no Debug/Rust/warning/host/ABI/performance/Pipeline/public-reader/parser-adoption/full-conformance proof.",
+    "PR38-41 independent unmerged same-base branches; counts not additive. Operator integration must reconcile allowlists/current-only unsupported controls preserving identities/Check."
+  ],
+  "next": "Fresh exact-SHA acceptance after commit/push; operator owns merging. Sol advances separate SortedList generator buffer6941474219; independent ConcurrentDictionary source refinement6942189715 preserves weak consistency, not snapshot."
+}
