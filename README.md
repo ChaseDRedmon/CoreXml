@@ -202,6 +202,14 @@ mutable Collection. Generic generated roots, populate/custom collection creators
 transport and general trim/AOT guarantees remain outside this slice. Keep source enumeration
 quiescent; failures do not roll back earlier effects. See [scope/evidence](docs/evidence/objectmodel-collection-generator-summary.json).
 
+Generated ordinary containers also support direct genuine `SortedDictionary<string,T>` members,
+retaining the closed sorted constructor and nested value metadata rather than Dictionary backing.
+The existing runtime constructs a fresh default-comparer target; comparer-equal keys are duplicates
+before repeated Value conversion. Key attribute values are not XML names: native string comparison
+can equate different code-unit strings. Writes use the source comparer order; no comparer/culture
+transport, populate, generic/derived generated roots or general trim/AOT promise is made.
+See [bounded evidence](docs/evidence/sorted-dictionary-generator-summary.json).
+
 Direct declared `HashSet<T>` and `ISet<T>` use the same unqualified `Item` sequence grammar;
 root names are `HashSet` and `ISet`. Reads create a new `HashSet<T>` with default equality.
 Each wire item converts before one Add attempt; comparer-equal duplicates coalesce, including
