@@ -72,6 +72,14 @@ public sealed class XmlIgnoreAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlRequiredAttribute : Attribute;
 
+/// <summary>Selects a public instance constructor for deserialization.</summary>
+/// <remarks>Argument constructors require a supported flat scalar root contract. Nonpublic or conflicting selections fail without fallback.</remarks>
+[AttributeUsage(AttributeTargets.Constructor, AllowMultiple = false)]
+public sealed class XmlConstructorAttribute : Attribute
+{
+    public XmlConstructorAttribute() { }
+}
+
 /// <summary>Orders supported properties within the attribute/content phases; ties retain definition order.</summary>
 /// <remarks>All signed values are valid. Does not impose input sequence validation or canonical XML.</remarks>
 [AttributeUsage(AttributeTargets.Property)]

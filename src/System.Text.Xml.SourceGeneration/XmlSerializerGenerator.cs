@@ -17,6 +17,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Ignore = "System.Text.Xml.Serialization.XmlIgnoreAttribute";
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
     private const string PropertyOrder = "System.Text.Xml.Serialization.XmlPropertyOrderAttribute";
+    private const string Constructor = "System.Text.Xml.Serialization.XmlConstructorAttribute";
     private const string ImmutableSortedSetPrefix = "global::System.Collections.Immutable.ImmutableSortedSet<";
     private const string ImmutableArrayPrefix = "global::System.Collections.Immutable.ImmutableArray<";
     private const string ImmutableListPrefix = "global::System.Collections.Immutable.ImmutableList<";
@@ -264,13 +265,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated)
     {
         if (!validated.Add(model)) return true;
-        string? reason = null;
-        var parameterized = ScalarConstructor(coreAssembly, model);
+        var parameterized = ScalarConstructor(coreAssembly, model, out string? reason);
+        if (reason is not null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
+            return false;
+        }
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public)
             reason = "only public, nonnested, nongeneric concrete classes are supported";
         else if (parameterized is null && model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
             reason = "a public parameterless constructor is required";
-        else if (model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public &&
+        else if (parameterized is null && model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public &&
             IsErrorObsolete(c)))
             reason = "a public parameterless constructor not marked Obsolete(error: true) is required";
         else
@@ -358,18 +363,27 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
         { reason = $"unsupported type '{type}'"; return false; }
-        if (ScalarConstructor(coreAssembly, named) is not null)
+        var scalarConstructor = ScalarConstructor(coreAssembly, named, out reason);
+        if (reason is not null) return false;
+        if (scalarConstructor is not null)
         { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
         return Validate(coreAssembly, module, binding, named, context, validated);
     }
 
-    private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
+    private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model, out string? reason)
     {
+        reason = null;
+        var marked = model.InstanceConstructors.Where(c => Find(coreAssembly, c, Constructor) is not null).Take(2).ToArray();
+        if (marked.Length > 1) { reason = "only one instance constructor may have XmlConstructor"; return null; }
+        if (marked is [var selected] && (selected.DeclaredAccessibility != Accessibility.Public || selected.IsVararg || IsErrorObsolete(selected)))
+        { reason = "XmlConstructor requires a supported public constructor"; return null; }
+        if (marked is [{ Parameters.Length: 0 }]) return null;
+        if (marked.Length != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
             model.DeclaredAccessibility != Accessibility.Public || model.BaseType?.SpecialType != SpecialType.System_Object ||
             IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             AllProperties(model).Any(p => p.IsRequired) || AllFields(model).Any(f => f.IsRequired)) return null;
-        var constructors = model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray();
+        var constructors = marked.Length == 0 ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
         if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
         var parameters = constructors[0].Parameters;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
@@ -384,6 +398,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type)).Take(2).ToArray();
             if (matches.Length != 1 || !seen.Add(matches[0])) return null;
         }
+        reason = null;
         return constructors[0];
     }
 
@@ -787,7 +802,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var constructor = ScalarConstructor(coreAssembly, model);
+        var constructor = ScalarConstructor(coreAssembly, model, out _);
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (constructor is not null) b.Append("{ var __members = new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
         else b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");

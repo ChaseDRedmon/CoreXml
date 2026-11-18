@@ -157,8 +157,10 @@ also supports normal reflection/generated reads for flat roots with a lone publi
 all scalar members matched by CLR name and exact type. The [C0-D extension](tests/System.Text.Xml.OptionalConstructorDeployment/README.md)
 adds declared optional scalar defaults, preserving typed enum/decimal/floating values; absent is not nil/empty
 and XmlRequired still requires occurrence. Optional-without-default and nonoptional CLR default metadata
-are outside the common profile. Public parameterless construction still wins. No XmlConstructor attribute,
-nested plan or general trim/AOT support is implied.
+are outside the common profile. Public parameterless construction still wins unless a genuine
+[XmlConstructor](tests/System.Text.Xml.ConstructorMarkerDeployment/README.md) selects another public instance
+constructor. Argument constructors still require the flat scalar profile; invalid/nonpublic/conflicting
+markers fail without fallback. No nested plan or general trim/AOT support is implied.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
