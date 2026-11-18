@@ -375,7 +375,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (parameters.Length is < 1 or > 32 || parameters.Length != properties.Length ||
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
-            parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional || p.HasExplicitDefaultValue)) return null;
+            parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
         var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
         foreach (var parameter in parameters)
@@ -396,6 +396,32 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")");
         if (!SymbolEqualityComparer.Default.Equals(constructor,
             binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        foreach (var parameter in constructor.Parameters)
+        {
+            object? value = parameter.HasExplicitDefaultValue ? parameter.ExplicitDefaultValue : null;
+            if (value is not (float or double or decimal or DateTime)) continue;
+            var expression = SyntaxFactory.ParseExpression(ConstructorDefault(parameter)!);
+            var operation = expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>()
+                .Single(n => n is InvocationExpressionSyntax or ObjectCreationExpressionSyntax);
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, operation, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
+            if (value is float or double)
+            {
+                var bits = compilation.GetTypeByMetadataName("System.BitConverter");
+                var input = value is float ? SpecialType.System_Int32 : SpecialType.System_Int64;
+                var output = value is float ? SpecialType.System_Single : SpecialType.System_Double;
+                if (bits is null || !IsFrameworkType(module, bits, "System.BitConverter") || !CanEmitType(binding, bits) ||
+                    actual is not { IsStatic: true, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 1 } ||
+                    !SymbolEqualityComparer.Default.Equals(actual.ContainingType, bits) || actual.Parameters[0].Type.SpecialType != input ||
+                    actual.ReturnType.SpecialType != output) return false;
+            }
+            else
+            {
+                var expectedType = parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableParameter
+                    ? nullableParameter.TypeArguments[0] : parameter.Type;
+                if (actual is not { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public } ||
+                    !SymbolEqualityComparer.Default.Equals(actual.ContainingType, expectedType)) return false;
+            }
+        }
         var info = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
         var property = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
         var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlUnmappedMemberHandling");
@@ -807,10 +833,37 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var parameter in constructor.Parameters)
                 b.Append("__members[").Append(Array.FindIndex(properties, p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
                     SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type))).Append("],");
-            b.Append("}, new object?[] {").Append(string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")"))).Append("}");
+            b.Append("}, new object?[] {").Append(string.Join(", ", constructor.Parameters.Select(ConstructorDefault))).Append("}");
         }
         b.Append(")");
         if (constructor is not null) b.Append("; }");
+    }
+
+    private static string? ConstructorDefault(IParameterSymbol parameter)
+    {
+        string type = parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        if (!parameter.HasExplicitDefaultValue || parameter.ExplicitDefaultValue is null) return "default(" + type + ")";
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        string? value = parameter.ExplicitDefaultValue switch
+        {
+            string text => Literal(text),
+            char character => SymbolDisplay.FormatLiteral(character, true),
+            bool flag => flag ? "true" : "false",
+            float number => "global::System.BitConverter.Int32BitsToSingle(" + BitConverter.SingleToInt32Bits(number).ToString(culture) + ")",
+            double number => "global::System.BitConverter.Int64BitsToDouble(" + BitConverter.DoubleToInt64Bits(number).ToString(culture) + "L)",
+            decimal number => Decimal(number),
+            DateTime date when date.Kind == DateTimeKind.Unspecified => "new global::System.DateTime(" + date.Ticks.ToString(culture) + "L)",
+            sbyte or byte or short or ushort or int or uint or long or ulong => Convert.ToString(parameter.ExplicitDefaultValue, culture),
+            _ => null
+        };
+        return value is null ? null : "(" + type + ")(" + value + ")";
+
+        string Decimal(decimal number)
+        {
+            var bits = decimal.GetBits(number);
+            return "new decimal(" + string.Join(", ", bits.Take(3).Select(n => n.ToString(culture))) + ", " +
+                (bits[3] < 0 ? "true" : "false") + ", (byte)" + ((bits[3] >> 16) & 255).ToString(culture) + ")";
+        }
     }
 
     private static AttributeData? UnmappedAttribute(INamedTypeSymbol model, IAssemblySymbol coreAssembly)

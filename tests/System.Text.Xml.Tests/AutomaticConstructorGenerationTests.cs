@@ -76,7 +76,7 @@ public sealed class AutomaticConstructorGenerationTests
     {
         var cases = new[] {
             "public class Model{public Model(int unused){} public int Value{get;}}",
-            "public class Model{public Model(int value=7){} public int Value{get;}}",
+            "public class Model{public Model([System.Runtime.InteropServices.Optional]int value){} public int Value{get;}}",
             "public class Model{public Model(params byte[] value){} public byte[] Value{get;}=new byte[0];}",
             "public class Model{public Model(ref int value){} public int Value{get;}}",
             "public class Model{public Model(in int value){} public int Value{get;}}",
@@ -145,6 +145,79 @@ public sealed class AutomaticConstructorGenerationTests
         }
         var (_, legacy) = Generate("using System.Text.Xml.Serialization;public class Model{public int Value{get;set;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");
         Assert.Empty(legacy.Diagnostics); string text = Assert.Single(Assert.Single(legacy.Results).GeneratedSources).SourceText.ToString(); Assert.Contains("static () => new global::Model()", text); Assert.DoesNotContain("__members", text); Assert.DoesNotContain("__args", text);
+    }
+
+    [Fact]
+    public void Optional_defaults_emit_bit_exact_values_and_execute_for_source_and_imported_models()
+    {
+        const string models = """
+            using System;using System.Runtime.CompilerServices;using System.Runtime.InteropServices;
+            public enum E:short{None,Ready=9}
+            public sealed record Model(int Count=7,string? Label="a&<\r\n",E? Mode=E.Ready,int? Maybe=17,decimal Money=-0.00m,double Number=-0.0d,float Single=float.NaN,Memory<byte> Buffer=default,Int128 Wide=default);
+            public sealed record Clock([Optional,DateTimeConstant(638000000000000000)]DateTime Value);
+            public sealed record Literals(char Character='&',bool Flag=true,uint Unsigned=uint.MaxValue,long Signed=long.MinValue,ulong Big=ulong.MaxValue,double Infinity=double.PositiveInfinity);
+            """;
+        const string consumer = """
+            using System.Text.Xml;using System.Text.Xml.Serialization;
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Clock))][XmlSerializable(typeof(Literals))]public partial class C:XmlSerializerContext{}
+            [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)]
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Clock))][XmlSerializable(typeof(Literals))]public partial class D:XmlSerializerContext{}
+            public static class Consumer{public static string Run(){
+                foreach(XmlSerializerContext c in new XmlSerializerContext[]{new C(),new D()}){
+                    var m=XmlSerializer.Deserialize<Model>("<Model/>",c)!;
+                    if(m.Count!=7||m.Label!="a&<\r\n"||m.Mode!=E.Ready||m.Maybe!=17||!m.Buffer.IsEmpty||m.Wide!=0)throw new System.Exception("typed");
+                    var bits=decimal.GetBits(m.Money);if(bits[0]!=0||bits[1]!=0||bits[2]!=0||bits[3]!=unchecked((int)0x80020000))throw new System.Exception("decimal bits");
+                    if(System.BitConverter.DoubleToInt64Bits(m.Number)!=long.MinValue||!float.IsNaN(m.Single))throw new System.Exception("float bits");
+                    if(XmlSerializer.Deserialize<Clock>("<Clock/>",c)!.Value.Ticks!=638000000000000000)throw new System.Exception("clock");
+                    var v=XmlSerializer.Deserialize<Literals>("<Literals/>",c)!;if(v.Character!='&'||!v.Flag||v.Unsigned!=uint.MaxValue||v.Signed!=long.MinValue||v.Big!=ulong.MaxValue||!double.IsPositiveInfinity(v.Infinity))throw new System.Exception("literal bounds");
+                    var present=XmlSerializer.Deserialize<Model>("<Model><Count>0</Count><Label/><Mode xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Model>",c)!;
+                    if(present.Count!=0||present.Label!=""||present.Mode!=null)throw new System.Exception("presence");
+                }return "ok";
+            }}
+            """;
+        var component = CSharpCompilation.Create("OptionalModels", [CSharpSyntaxTree.ParseText(models)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        byte[] modelImage = Emit(component);
+        foreach (bool imported in new[] { false, true })
+        {
+            var refs = imported ? References.Append(MetadataReference.CreateFromImage(modelImage)) : References;
+            // Consumer using directives must precede source declarations.
+            var (output, run) = Generate(imported ? consumer : consumer[..consumer.IndexOf("[XmlSerializable", StringComparison.Ordinal)] + models + consumer[consumer.IndexOf("[XmlSerializable", StringComparison.Ordinal)..], refs);
+            Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+            Assert.All(Assert.Single(run.Results).GeneratedSources, s => { string text=s.SourceText.ToString(); Assert.Contains("Int64BitsToDouble",text); Assert.Contains("new decimal(",text); Assert.Contains("new global::System.DateTime(",text); });
+            var load = new AssemblyLoadContext("optional" + imported, true);
+            try
+            {
+                if (imported) load.LoadFromStream(new MemoryStream(modelImage));
+                var assembly=load.LoadFromStream(new MemoryStream(Emit(output))); Assert.Equal("ok",assembly.GetType("Consumer",true)!.GetMethod("Run")!.Invoke(null,null));
+                if (!imported)
+                {
+                    var model=assembly.GetType("Model",true)!;var edges=assembly.GetTypes().SelectMany(t=>t.GetMethods(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly)).SelectMany(Edges);
+                    Assert.Equal(2,edges.Count(e=>e.Op==OpCodes.Newobj&&e.Target is ConstructorInfo c&&c.DeclaringType==model&&c.GetParameters().Length==9));
+                }
+            }
+            finally { load.Unload(); }
+        }
+    }
+
+    [Fact]
+    public void Optional_float_defaults_reject_a_rebound_global_BitConverter_without_losing_a_healthy_context()
+    {
+        const string code="using System.Text.Xml.Serialization;namespace System{public static class BitConverter{public static double Int64BitsToDouble(long value)=>throw new global::System.Exception();}}public class Model(double value=-0.0d){public double Value{get;}=value;}[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}";
+        var (_,run)=Generate(code);Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));var text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);
+    }
+
+    [Fact]
+    public void Optional_defaults_keep_thirty_two_slot_limit_and_do_not_expand_nested_plans()
+    {
+        foreach(int count in new[]{32,33})
+        {
+            string parameters=string.Join(",",Enumerable.Range(0,count).Select(i=>"int p"+i+"="+(i+1)));
+            string members=string.Concat(Enumerable.Range(0,count).Select(i=>"public int P"+i+"{get;}=p"+i+";"));
+            var(output,run)=Generate("using System.Text.Xml.Serialization;public class Model("+parameters+"){"+members+"}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");
+            if(count==33){Assert.NotEmpty(run.Diagnostics);Assert.Empty(Assert.Single(run.Results).GeneratedSources);continue;}Assert.Empty(run.Diagnostics);
+            var load=new AssemblyLoadContext("optional32",true);try{var a=load.LoadFromStream(new MemoryStream(Emit(output)));var c=(XmlSerializerContext)Activator.CreateInstance(a.GetType("C",true)!)!;var t=a.GetType("Model",true)!;var value=XmlSerializer.Deserialize("<Model/>",t,c)!;Assert.Equal(32,t.GetProperty("P31")!.GetValue(value));}finally{load.Unload();}
+        }
+        var(_,nested)=Generate("using System.Text.Xml.Serialization;public class Child(int value=7){public int Value{get;}=value;}public class Model{public Child? Value{get;set;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.NotEmpty(nested.Diagnostics);Assert.All(nested.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Empty(Assert.Single(nested.Results).GeneratedSources);
     }
 
     private static IEnumerable<(OpCode Op, MethodBase Target)> Edges(MethodInfo method)
