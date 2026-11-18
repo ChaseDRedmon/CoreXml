@@ -765,6 +765,7 @@ public static class XmlSerializer
             if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
             info.OnDeserializing?.Invoke(value);
         }
+        var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
         var seen = new bool[info.Properties.Count];
         if (reader.MoveToFirstAttribute())
         {
@@ -772,7 +773,7 @@ public static class XmlSerializer
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
-                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index, gathered);
+                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index, gathered, assignmentOrder);
                 else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
@@ -791,7 +792,7 @@ public static class XmlSerializer
                     {
                         if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
-                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index, gathered);
+                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index, gathered, assignmentOrder);
                     }
                     else { Unknown(reader, unmapped); reader.Skip(); }
                 }
@@ -813,7 +814,7 @@ public static class XmlSerializer
             // Empty text is a present value, including an empty string.
             object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
                 ? null : Scalar.Parse(text.ToString(), p.PropertyType);
-            Assign(value, p, content, reader, seen, info.TextIndex, gathered);
+            Assign(value, p, content, reader, seen, info.TextIndex, gathered, assignmentOrder);
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
@@ -827,15 +828,17 @@ public static class XmlSerializer
             value = info.CreateObjectWithArgs!(arguments);
             if (value is null || !type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a null or different type.");
             info.OnDeserializing?.Invoke(value);
+            foreach (int index in assignmentOrder!)
+                if (!indices.Contains(index)) info.Properties[index].Set!(value, gathered[index]);
         }
         info.OnDeserialized?.Invoke(value!);
         return value!;
     }
 
-    private static void Assign(object? target, XmlPropertyInfo property, object? value, XmlReader reader, bool[] seen, int index, object?[]? gathered = null)
+    private static void Assign(object? target, XmlPropertyInfo property, object? value, XmlReader reader, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
     {
         if (seen[index]) throw Error(reader, $"Duplicate member '{property.Name}'.");
-        if (gathered is not null) { gathered[index] = value; seen[index] = true; return; }
+        if (gathered is not null) { gathered[index] = value; assignmentOrder!.Add(index); seen[index] = true; return; }
         if (property.Set is null) throw new NotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
         property.Set(target!, value);
         seen[index] = true;

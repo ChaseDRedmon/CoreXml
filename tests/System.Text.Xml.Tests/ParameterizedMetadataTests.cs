@@ -173,7 +173,7 @@ public sealed class ParameterizedMetadataTests
         var id = Id(); var name = Name();
         Assert.Throws<NotSupportedException>(() => Untyped(typeof(List<int>), [id], [id], [0]));
         Assert.Throws<NotSupportedException>(() => Untyped(typeof(OneInfo), [id], [id], [0]));
-        Assert.Throws<ArgumentException>(() => Untyped(typeof(ConstructorRow), [id, name], [id], [0]));
+        Assert.Single(Untyped(typeof(ConstructorRow), [id, name], [id], [0]).ConstructorParameters);
         Assert.Throws<ArgumentException>(() => Untyped(typeof(ConstructorRow), [id], [id], []));
         Assert.Throws<ArgumentNullException>(() => new XmlTypeInfo<ConstructorRow>("row", null, [id, name], "", null, null, null, null, null, null!, [name, id], [null, 0]));
     }
