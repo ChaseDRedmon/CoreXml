@@ -380,6 +380,10 @@ Read converters consume exactly one element; closing/disposing a subtree may leg
 A successful callback cannot hide a parser or reader-guard failure, even when subtree cleanup suppresses
 it. The first reader failure is rethrown; a propagating callback/binding exception remains primary over
 cleanup failures. This does not prevalidate converter code or roll back its side effects.
+Serialization attempts cleanup of its owned writer once. A propagating write/binding failure remains
+primary if that cleanup also throws; after a successful operation, disposal/final-flush failures still
+escape. Caller streams stay open; partial output and user effects are not rolled back. See the
+[writer failure scope](docs/evidence/writer-primary-failure-summary.json).
 Write converters are trusted and responsible for their own depth.
 
 ## Current boundaries
