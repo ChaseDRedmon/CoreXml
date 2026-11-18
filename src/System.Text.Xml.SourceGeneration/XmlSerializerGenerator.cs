@@ -489,7 +489,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static INamedTypeSymbol CollectionType(IModuleSymbol module, INamedTypeSymbol type)
     {
         string? concreteName = IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableList`1") ? "System.Collections.Immutable.ImmutableList`1" :
-            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableQueue`1") ? "System.Collections.Immutable.ImmutableQueue`1" : null;
+            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableQueue`1") ? "System.Collections.Immutable.ImmutableQueue`1" :
+            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableStack`1") ? "System.Collections.Immutable.ImmutableStack`1" : null;
         if (type.TypeKind == TypeKind.Interface && concreteName is not null &&
             type.ContainingAssembly.GetTypeByMetadataName(concreteName) is { TypeKind: TypeKind.Class } concrete &&
             IsFrameworkType(module, concrete, concreteName) &&
