@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Reflection;
 
 namespace System.Text.Xml;
@@ -14,6 +15,7 @@ internal sealed class CollectionShape
     internal bool IsConcurrentStack { get; private init; }
     internal Func<object>? Create { get; private init; }
     internal Action<object, object?>? Add { get; private init; }
+    internal Func<object, object>? Complete { get; private init; }
 
     internal static CollectionShape Inspect(Type type)
     {
@@ -22,6 +24,46 @@ internal sealed class CollectionShape
         {
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
             return new() { ItemType = type.GetElementType()!, IsArray = true };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableList<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            var factory = typeof(ImmutableList).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == typeof(ImmutableList) && m.Name == nameof(ImmutableList.CreateRange) &&
+                    m.IsGenericMethodDefinition && m.GetGenericArguments() is [var parameter] &&
+                    m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(parameter) &&
+                    m.ReturnType == typeof(ImmutableList<>).MakeGenericType(parameter));
+            var invoker = MethodInvoker.Create(factory.MakeGenericMethod(itemType));
+            return new()
+            {
+                ItemType = itemType,
+                Create = Factory(typeof(List<>).MakeGenericType(itemType)),
+                Complete = target => invoker.Invoke(null, target)!
+            };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>))
+        {
+            var args = type.GetGenericArguments();
+            if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
+            var factory = typeof(ImmutableDictionary).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == typeof(ImmutableDictionary) && m.Name == nameof(ImmutableDictionary.CreateRange) &&
+                    m.IsGenericMethodDefinition && m.GetGenericArguments() is [var key, var value] &&
+                    m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(typeof(KeyValuePair<,>).MakeGenericType(key, value)) &&
+                    m.ReturnType == typeof(ImmutableDictionary<,>).MakeGenericType(key, value));
+            var invoker = MethodInvoker.Create(factory.MakeGenericMethod(args));
+            return new()
+            {
+                ItemType = args[1],
+                IsDictionary = true,
+                Create = Factory(typeof(Dictionary<,>).MakeGenericType(args)),
+                Complete = target => invoker.Invoke(null, target)!
+            };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LinkedList<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<int>.AddLast), [itemType])!);
+            return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => add.Invoke(target, item) };
         }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
         var dictionary = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
@@ -36,7 +78,7 @@ internal sealed class CollectionShape
                 throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
             return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete) };
         }
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(HashSet<>))
+        if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(HashSet<>) || type.GetGenericTypeDefinition() == typeof(SortedSet<>)))
             return SetShape(type, type.GetGenericArguments()[0]);
         if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ISet<>))
             return SetShape(typeof(HashSet<>).MakeGenericType(type.GetGenericArguments()), type.GetGenericArguments()[0]);
