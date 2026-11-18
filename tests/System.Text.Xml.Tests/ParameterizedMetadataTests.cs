@@ -38,10 +38,13 @@ public sealed class ParameterizedMetadataTests
         Row(S.Deserialize<ConstructorRow>(Input, options, info)!); Row(S.Deserialize(Input, options, (XmlTypeInfo)info) as ConstructorRow ?? throw new Exception());
         Row(S.Deserialize<ConstructorRow>(Input.AsSpan(), options, info)!); Row(S.Deserialize<ConstructorRow>(bytes, options, info)!);
         using var source = new MemoryStream(bytes); Row(S.Deserialize<ConstructorRow>(source, options, info)!); Assert.True(source.CanRead);
-        Assert.Equal(5, calls); Assert.Equal(Enumerable.Repeat(new[] { "create", "before", "after" }, 5).SelectMany(x => x), trace);
+        Row(Assert.IsType<ConstructorRow>(S.Deserialize(Input.AsSpan(), options, (XmlTypeInfo)info)));
+        Row(Assert.IsType<ConstructorRow>(S.Deserialize(bytes.AsSpan(), options, (XmlTypeInfo)info)));
+        using var untypedSource = new MemoryStream(bytes); Row(Assert.IsType<ConstructorRow>(S.Deserialize(untypedSource, options, (XmlTypeInfo)info))); Assert.True(untypedSource.CanRead);
+        Assert.Equal(8, calls); Assert.Equal(Enumerable.Repeat(new[] { "create", "before", "after" }, 8).SelectMany(x => x), trace);
         var value = new ConstructorRow(7, "Alice"); string xml = S.Serialize(value, options, info);
         var root = XElement.Parse(xml); Assert.Equal(XName.Get("row"), root.Name); Assert.Equal("7", (string?)root.Attribute("id"));
-        var element = Assert.Single(root.Elements()); Assert.Equal(XName.Get("alias", "urn:n"), element.Name); Assert.Equal("Alice", element.Value); Assert.Equal(5, calls);
+        var element = Assert.Single(root.Elements()); Assert.Equal(XName.Get("alias", "urn:n"), element.Name); Assert.Equal("Alice", element.Value); Assert.Equal(8, calls);
         using var output = new MemoryStream(); S.Serialize(output, value, options, info); Assert.True(output.CanWrite); Assert.Equal(xml, Encoding.UTF8.GetString(output.ToArray()));
         Assert.Equal(xml, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, options, info)));
     }
@@ -82,6 +85,8 @@ public sealed class ParameterizedMetadataTests
             else Assert.Throws<XmlException>(() => S.Deserialize<ConstructorRow>(xml, strict, info));
         }
         Assert.Equal(0, calls); Assert.Empty(trace);
+        Assert.Throws<XmlException>(() => S.Deserialize<ConstructorRow>("<row/><!--ok--><row/>", strict, info));
+        Assert.Equal(1, calls); Assert.Equal(new[] { "before", "after" }, trace); // Object completion is not document completion.
     }
 
     [Fact]
