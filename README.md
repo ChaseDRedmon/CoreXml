@@ -247,6 +247,18 @@ document transactional: prior callbacks or completed-child assignments can survi
 Existing reader security, quotas and borrowed-stream ownership remain. See the
 [bounded evidence](docs/evidence/immutable-list-collections-summary.json).
 
+Exact declared `IImmutableList<T>` uses root `IImmutableList` and the same ordered `Item` grammar.
+Reads use an owned `List<T>` then precise **concrete** `ImmutableList.CreateRange<T>`; nil is null,
+missing retains the initializer, and both empty spellings may share native `Empty`. Ordinary generated
+members validate the declared interface separately from the concrete factory/result and builder,
+including their global bindings; helpers preserve native factory edges, not interface constructors.
+Explicit declared-interface writes accept supplied implementations via ordinary `IEnumerable` traversal,
+without copying or probing Count/indexer. Custom enumeration is trusted, not a snapshot or sandbox;
+existing `foreach` disposal can mask an earlier enumeration/child-converter failure. Other immutable
+interfaces, custom implementation construction, generic generated roots, populate, deep freeze,
+whole-document rollback and general trim/AOT guarantees remain excluded. See the
+[bounded evidence](docs/evidence/immutable-list-interface-summary.json).
+
 Exact declared `ImmutableHashSet<T>` uses root `ImmutableHashSet` and unqualified `Item` children.
 Reads stage all converted items in an owned `List<T>`, then call genuine native `CreateRange` after
 the complete container. Default hash/equality coalesces duplicates; no wire/enumeration order or
