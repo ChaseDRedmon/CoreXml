@@ -744,8 +744,8 @@ public static class XmlSerializer
     private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
-        if (info.ConstructorParameterIndices is not null && !ReferenceEquals(info, rootInfo))
-            throw new NotSupportedException("Parameterized creation requires the exact definition as explicit root metadata.");
+        if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
+            throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
         var lookup = info.Lookup;
         if (options.PropertyNameCaseInsensitive)
         {
