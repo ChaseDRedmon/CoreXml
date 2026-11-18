@@ -69,6 +69,15 @@ public class XmlTypeInfo
 {
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal readonly int TextIndex = -1;
+    internal readonly int[]? ConstructorParameterIndices;
+
+    private static TItem[] ConstructorSequence<TItem>(IEnumerable<TItem> items, string name)
+    {
+        ArgumentNullException.ThrowIfNull(items, name);
+        var snapshot = items.Take(33).ToArray();
+        if (snapshot.Length is 0 or > 32) throw new ArgumentException("Constructor metadata requires 1–32 members and arguments.", name);
+        return snapshot;
+    }
 
     public XmlTypeInfo(Type type, string rootName, Func<object>? createObject,
         IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
@@ -129,6 +138,48 @@ public class XmlTypeInfo
         UnmappedMemberHandling = unmappedMemberHandling;
     }
 
+    /// <summary>Constructs explicit-root, scalar-only metadata whose members are all creator arguments.</summary>
+    /// <remarks>Parameter member identities and defaults are shallow snapshots in argument order, independent of output order.
+    /// Supply null for createObject. Every mapped member must occur exactly once in constructorParameters (maximum 32).
+    /// Missing members use the supplied typed defaults; XmlRequired still requires occurrence. No member setters run.
+    /// Read activation requires this exact definition as explicit root metadata; no automatic constructor discovery is added.
+    /// Creators receive a fresh owned array which is never cleared, pooled or reused, even after failure.</remarks>
+    public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
+        string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
+        Action<object>? onDeserializing, Action<object>? onDeserialized, XmlUnmappedMemberHandling? unmappedMemberHandling,
+        Func<object?[], object> createObjectWithArgs, IEnumerable<XmlPropertyInfo> constructorParameters,
+        IEnumerable<object?> constructorParameterDefaults)
+        : this(type, rootName, createObject, ConstructorSequence(properties, nameof(properties)), namespaceUri,
+            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling)
+    {
+        ArgumentNullException.ThrowIfNull(createObjectWithArgs);
+        if (createObject is not null) throw new ArgumentException("Specify only one object creator.", nameof(createObject));
+        if (!type.IsClass || !type.IsVisible || type.IsNested || type.IsGenericType || type.IsAbstract || type == typeof(object) ||
+            Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
+            Properties.Any(p => !Scalar.IsSupported(p.PropertyType)))
+            throw new NotSupportedException("Parameterized metadata requires a public nonnested nongeneric ordinary class with scalar members.");
+        var parameters = ConstructorSequence(constructorParameters, nameof(constructorParameters));
+        var defaults = ConstructorSequence(constructorParameterDefaults, nameof(constructorParameterDefaults));
+        if (parameters.Length != Properties.Count || defaults.Length != parameters.Length)
+            throw new ArgumentException("Every member needs exactly one constructor parameter and typed default.");
+        var members = Properties.Select((property, index) => (property, index)).ToDictionary(p => p.property, p => p.index);
+        var indices = new int[parameters.Length];
+        var seen = new HashSet<int>();
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            if (parameters[i] is null || !members.TryGetValue(parameters[i], out indices[i]) || !seen.Add(indices[i]))
+                throw new ArgumentException("Constructor parameters must be distinct member instances from this definition.", nameof(constructorParameters));
+            var parameterType = parameters[i].PropertyType;
+            var nullable = Nullable.GetUnderlyingType(parameterType);
+            if (defaults[i] is null ? parameterType.IsValueType && nullable is null : !(nullable ?? parameterType).IsInstanceOfType(defaults[i]))
+                throw new ArgumentException("A constructor default is incompatible with its member type.", nameof(constructorParameterDefaults));
+        }
+        ConstructorParameterIndices = indices;
+        ConstructorParameters = Array.AsReadOnly(parameters);
+        ConstructorParameterDefaults = Array.AsReadOnly(defaults);
+        CreateObjectWithArgs = createObjectWithArgs;
+    }
+
     /// <summary>Overrides options for unknown attributes/elements during ordinary object binding; null inherits options.</summary>
     /// <remarks>Nil, scalar, collection and structural hosts retain options policy. Does not cascade to other contracts.</remarks>
     public XmlUnmappedMemberHandling? UnmappedMemberHandling { get; }
@@ -146,6 +197,12 @@ public class XmlTypeInfo
     public Type Type { get; }
     public XmlQualifiedName RootName { get; }
     public Func<object>? CreateObject { get; }
+    /// <summary>Explicit-root scalar creator; null for legacy zero-argument definitions.</summary>
+    public Func<object?[], object>? CreateObjectWithArgs { get; }
+    /// <summary>Creator argument order, associated by exact member instance rather than wire or CLR names.</summary>
+    public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
+    /// <summary>Shallow typed defaults for absent arguments; referenced objects are not cloned or frozen.</summary>
+    public IReadOnlyList<object?> ConstructorParameterDefaults { get; } = Array.Empty<object?>();
     public IReadOnlyList<XmlPropertyInfo> Properties { get; }
 }
 
@@ -165,4 +222,13 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
         XmlUnmappedMemberHandling? unmappedMemberHandling)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling) { }
+
+    /// <summary>Constructs an explicit-root scalar constructor definition with typed creation.</summary>
+    public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
+        Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized,
+        XmlUnmappedMemberHandling? unmappedMemberHandling, Func<object?[], T> createObjectWithArgs,
+        IEnumerable<XmlPropertyInfo> constructorParameters, IEnumerable<object?> constructorParameterDefaults)
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
+            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
+            createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults) { }
 }

@@ -744,6 +744,8 @@ public static class XmlSerializer
     private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
+        if (info.ConstructorParameterIndices is not null && !ReferenceEquals(info, rootInfo))
+            throw new NotSupportedException("Parameterized creation requires the exact definition as explicit root metadata.");
         var lookup = info.Lookup;
         if (options.PropertyNameCaseInsensitive)
         {
@@ -754,9 +756,15 @@ public static class XmlSerializer
                     throw new InvalidOperationException($"Case-insensitive XML member name '{key.Item1}' is ambiguous.");
         }
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
-        var value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
-        if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
-        info.OnDeserializing?.Invoke(value);
+        object? value = null;
+        object?[]? gathered = null;
+        if (info.ConstructorParameterIndices is not null) gathered = new object?[info.Properties.Count];
+        else
+        {
+            value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
+            if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
+            info.OnDeserializing?.Invoke(value);
+        }
         var seen = new bool[info.Properties.Count];
         if (reader.MoveToFirstAttribute())
         {
@@ -764,7 +772,7 @@ public static class XmlSerializer
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
-                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index);
+                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index, gathered);
                 else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
@@ -783,7 +791,7 @@ public static class XmlSerializer
                     {
                         if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
-                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index);
+                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index, gathered);
                     }
                     else { Unknown(reader, unmapped); reader.Skip(); }
                 }
@@ -805,19 +813,31 @@ public static class XmlSerializer
             // Empty text is a present value, including an empty string.
             object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
                 ? null : Scalar.Parse(text.ToString(), p.PropertyType);
-            Assign(value, p, content, reader, seen, info.TextIndex);
+            Assign(value, p, content, reader, seen, info.TextIndex, gathered);
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
-        info.OnDeserialized?.Invoke(value);
-        return value;
+        if (gathered is not null)
+        {
+            var indices = info.ConstructorParameterIndices!;
+            var arguments = new object?[indices.Length];
+            for (int i = 0; i < indices.Length; i++)
+                arguments[i] = seen[indices[i]] ? gathered[indices[i]] : info.ConstructorParameterDefaults[i];
+            // The creator may retain this array, including when it throws. Never pool, clear or reuse it.
+            value = info.CreateObjectWithArgs!(arguments);
+            if (value is null || !type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a null or different type.");
+            info.OnDeserializing?.Invoke(value);
+        }
+        info.OnDeserialized?.Invoke(value!);
+        return value!;
     }
 
-    private static void Assign(object target, XmlPropertyInfo property, object? value, XmlReader reader, bool[] seen, int index)
+    private static void Assign(object? target, XmlPropertyInfo property, object? value, XmlReader reader, bool[] seen, int index, object?[]? gathered = null)
     {
         if (seen[index]) throw Error(reader, $"Duplicate member '{property.Name}'.");
+        if (gathered is not null) { gathered[index] = value; seen[index] = true; return; }
         if (property.Set is null) throw new NotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
-        property.Set(target, value);
+        property.Set(target!, value);
         seen[index] = true;
     }
 
