@@ -1,0 +1,161 @@
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.Loader;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed class AutomaticConstructorGenerationTests
+{
+    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+        .Where(p => p != typeof(XmlSerializerContext).Assembly.Location).Select(p => MetadataReference.CreateFromFile(p))
+        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+    private static (Compilation Output, GeneratorDriverRunResult Run) Generate(string source, IEnumerable<MetadataReference>? references = null)
+    {
+        var parse = new CSharpParseOptions(LanguageVersion.Latest);
+        var input = CSharpCompilation.Create("AutomaticCtorProbe", [CSharpSyntaxTree.ParseText(source, parse)], references ?? References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: true));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parse);
+        driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); return (output, driver.GetRunResult());
+    }
+    private static byte[] Emit(Compilation output) { using var pe = new MemoryStream(); var result = output.Emit(pe); Assert.True(result.Success, string.Join("\n", result.Diagnostics)); Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning); return pe.ToArray(); }
+
+    [Fact]
+    public void Default_and_Metadata_emit_real_closed_constructor_calls_and_execute_independent_alias_record_and_transport_checks()
+    {
+        const string code = """
+            using System; using System.IO; using System.Text; using System.Text.Xml; using System.Text.Xml.Serialization;
+            public static class Probe { public static int Created,After; }
+            [XmlRoot("wire")] public class Model : IXmlOnDeserialized {
+                public Model(string? label,int count){Label=label;Count=count;Probe.Created++;}
+                [XmlElement("alias",Namespace="urn:x"),XmlPropertyOrder(-7)] public string? Label{get;}
+                [XmlAttribute("n"),XmlRequired,XmlPropertyOrder(9)] public int Count{get;}
+                public void OnDeserialized(){if(Count!=7||Label!="hi")throw new Exception("fields before hooks");Probe.After++;}
+            }
+            public sealed record Record([property:XmlAttribute("n")]int Count,[property:XmlElement("name")]string? Name);
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Record))]public partial class C:XmlSerializerContext{}
+            [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)]
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Record))]public partial class D:XmlSerializerContext{}
+            public static class Consumer {
+                static void Row(Model? m){if(m?.Count!=7||m.Label!="hi")throw new Exception("value");}
+                public static string Run(){
+                    const string xml="<wire n='7'><q:alias xmlns:q='urn:x'>hi</q:alias></wire>";
+                    foreach(XmlSerializerContext c in new XmlSerializerContext[]{new C(),new D()}){
+                        var info=c.GetTypeInfo(typeof(Model))!;if(info.CreateObject!=null||info.CreateObjectWithArgs==null||Probe.Created!=Probe.After)throw new Exception("metadata activation");
+                        Row(XmlSerializer.Deserialize<Model>(xml,c));Row((Model?)XmlSerializer.Deserialize(xml,typeof(Model),c));
+                        Row(XmlSerializer.Deserialize<Model>(xml.AsSpan(),c));Row(XmlSerializer.Deserialize<Model>(Encoding.UTF8.GetBytes(xml).AsSpan(),c));
+                        using var s=new MemoryStream(Encoding.UTF8.GetBytes(xml));Row(XmlSerializer.Deserialize<Model>(s,c));if(!s.CanRead)throw new Exception("borrowed");
+                        Row((Model?)XmlSerializer.Deserialize(xml,new XmlSerializerOptions(),info));
+                        var r=XmlSerializer.Deserialize<Record>("<Record n='3'><name>x</name></Record>",c)!;if(r.Count!=3||r.Name!="x")throw new Exception("record");
+                        try{XmlSerializer.Deserialize<Model>("<wire/>",c);throw new Exception("required");}catch(System.Xml.XmlException){}
+                    }
+                    if(Probe.Created!=12||Probe.After!=12)throw new Exception("one constructor/hook per read");return "ok";
+                }
+            }
+            """;
+        var (output, run) = Generate(code); Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+        Assert.All(Assert.Single(run.Results).GeneratedSources, s => { string text = s.SourceText.ToString(); Assert.Contains("static __args => new global::Model", text); Assert.Contains("__members[", text); Assert.DoesNotContain("new global::Model()", text); });
+        var load = new AssemblyLoadContext("automatic-ctor", true);
+        try
+        {
+            var assembly = load.LoadFromStream(new MemoryStream(Emit(output))); var model = assembly.GetType("Model", true)!;
+            var edges = assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)).SelectMany(Edges).ToArray();
+            Assert.Equal(2, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == model && c.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), typeof(int) })));
+            Assert.Equal("ok", assembly.GetType("Consumer", true)!.GetMethod("Run")!.Invoke(null, null));
+        }
+        finally { load.Unload(); }
+    }
+
+    [Fact]
+    public void Unsupported_constructor_shapes_and_nested_dependencies_fail_STXG002_without_losing_a_healthy_context()
+    {
+        var cases = new[] {
+            "public class Model{public Model(int unused){} public int Value{get;}}",
+            "public class Model{public Model(int value=7){} public int Value{get;}}",
+            "public class Model{public Model(params byte[] value){} public byte[] Value{get;}=new byte[0];}",
+            "public class Model{public Model(ref int value){} public int Value{get;}}",
+            "public class Model{public Model(in int value){} public int Value{get;}}",
+            "public class Model{public Model(out int value){value=0;} public int Value{get;}}",
+            "public class Model{public Model(int value){}public Model(string value){}public int Value{get;}}",
+            "public class Model{public Model(int value){}public string Value{get;}=\"\";}",
+            "public class Model{public Model(int VALUE,int value){}public int Value{get;}public int value{get;}}",
+            "public class Model{public Model(int value){}public int Value{get;}public int Computed=>Value;}",
+            "public class Base{}public class Model:Base{public Model(int value){}public int Value{get;}}",
+            "public class Model{public Model(int value){}public required int Value{get;init;}}",
+            "public class Model{[System.Obsolete(\"no\",true)]public Model(int value){}public int Value{get;}}",
+            "public class Model{public Model(System.Collections.Generic.List<int> value){}public System.Collections.Generic.List<int> Value{get;}=new();}",
+            "public class Child{public Child(int value){}public int Value{get;}}public class Model{public Child? Child{get;set;}}",
+            "public class Child{public Child(int value){}public int Value{get;}}public class Model{public System.Collections.Generic.List<Child> Children{get;set;}=new();}",
+            "public class Model{private Model(){}public int Value{get;}}",
+            "public class Model{public int Value{get;init;}}"
+        };
+        foreach (var model in cases)
+        {
+            var (output, run) = Generate("using System.Text.Xml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");
+            Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id)); var source = Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Contains("partial class Healthy", source.SourceText.ToString()); Assert.DoesNotContain("partial class Broken", source.SourceText.ToString());
+        }
+    }
+
+    [Fact]
+    public void New_constructor_profile_requires_the_exact_C0_metadata_signature_and_globally_bound_Core()
+    {
+        const string model = "using System.Text.Xml.Serialization;public class Model{public Model(int value){Value=value;}public int Value{get;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
+        var core = References.Single(r => r.Display == typeof(XmlSerializerContext).Assembly.Location);
+        var refs = References.Where(r => r != core).ToArray();
+        const string oldCore = """
+            using System;using System.Collections.Generic;
+            namespace System.Text.Xml{public static class XmlSerializer{}public class XmlSerializerOptions{}public enum XmlUnmappedMemberHandling{Skip,Disallow}}
+            namespace System.Text.Xml.Serialization{
+                public sealed class XmlSerializableAttribute:Attribute{public XmlSerializableAttribute(Type t){}}
+                public sealed class XmlSourceGenerationOptionsAttribute:Attribute{}
+                public abstract class XmlSerializerContext{public global::System.Text.Xml.XmlSerializerOptions Options{get;}=new();public abstract Metadata.XmlTypeInfo? GetTypeInfo(Type t);}
+            }
+            namespace System.Text.Xml.Serialization.Metadata{
+                public class XmlPropertyInfo{}
+                public class XmlTypeInfo{}
+                public sealed class XmlTypeInfo<T>:XmlTypeInfo{public XmlTypeInfo(string root,Func<T>? creator,IEnumerable<XmlPropertyInfo> members,string ns="") {}}
+            }
+            """;
+        var fake = CSharpCompilation.Create("OldCore", [CSharpSyntaxTree.ParseText(oldCore)], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        using var pe = new MemoryStream(Emit(fake)); var oldReference = MetadataReference.CreateFromImage(pe.ToArray());
+        var (_, run) = Generate(model, refs.Append(oldReference)); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.NotEmpty(run.Diagnostics); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        var alias = core.WithProperties(core.Properties.WithAliases(["xml"]));
+        var (_, hidden) = Generate("extern alias xml;using xml::System.Text.Xml.Serialization;public class Model{public Model(int value){Value=value;}public int Value{get;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}", refs.Append(alias));
+        Assert.NotEmpty(hidden.Diagnostics); Assert.All(hidden.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.Empty(Assert.Single(hidden.Results).GeneratedSources);
+    }
+
+    [Fact]
+    public void Thirty_two_slots_compile_and_execute_but_thirty_three_do_not_emit_and_legacy_source_stays_on_its_old_path()
+    {
+        foreach (int count in new[] { 32, 33 })
+        {
+            string names = string.Join(",", Enumerable.Range(0, count).Select(i => "int p" + i));
+            string members = string.Concat(Enumerable.Range(0, count).Select(i => "public int P" + i + "{get;}=p" + i + ";"));
+            string code = "using System.Text.Xml.Serialization;public class Model(" + names + "){" + members + "}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
+            var (output, run) = Generate(code);
+            if (count == 33) { Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.Empty(Assert.Single(run.Results).GeneratedSources); continue; }
+            Assert.Empty(run.Diagnostics); var load = new AssemblyLoadContext("arity32", true);
+            try { var assembly = load.LoadFromStream(new MemoryStream(Emit(output))); var model = assembly.GetType("Model", true)!; var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!; var value = XmlSerializer.Deserialize("<Model/>", model, context)!; Assert.Equal(0, model.GetProperty("P31")!.GetValue(value)); Assert.Equal(32, context.GetTypeInfo(model)!.ConstructorParameters.Count); }
+            finally { load.Unload(); }
+        }
+        var (_, legacy) = Generate("using System.Text.Xml.Serialization;public class Model{public int Value{get;set;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");
+        Assert.Empty(legacy.Diagnostics); string text = Assert.Single(Assert.Single(legacy.Results).GeneratedSources).SourceText.ToString(); Assert.Contains("static () => new global::Model()", text); Assert.DoesNotContain("__members", text); Assert.DoesNotContain("__args", text);
+    }
+
+    private static IEnumerable<(OpCode Op, MethodBase Target)> Edges(MethodInfo method)
+    {
+        var bytes = method.GetMethodBody()?.GetILAsByteArray(); if (bytes is null) yield break;
+        var codes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.FieldType == typeof(OpCode)).Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => o.Value);
+        for (int i = 0; i < bytes.Length;)
+        {
+            short value = bytes[i++] == 0xfe ? unchecked((short)(0xfe00 | bytes[i++])) : bytes[i - 1]; var op = codes[value];
+            if (op.OperandType == OperandType.InlineMethod) yield return (op, method.Module.ResolveMethod(BitConverter.ToInt32(bytes, i), method.DeclaringType?.GetGenericArguments(), method.GetGenericArguments())!);
+            i += op.OperandType switch { OperandType.InlineNone => 0, OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1, OperandType.InlineVar => 2, OperandType.InlineI8 or OperandType.InlineR => 8, OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes, i), _ => 4 };
+        }
+    }
+}

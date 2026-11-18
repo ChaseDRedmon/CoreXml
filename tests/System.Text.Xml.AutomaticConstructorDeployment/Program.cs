@@ -1,0 +1,113 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Xml;
+using System.Xml.Linq;
+using S = System.Text.Xml.XmlSerializer;
+
+internal static class Program
+{
+    private const string Wire = "<packet n='7' enabled='true'><v:label xmlns:v='urn:label'>A&amp;B</v:label><maybe xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/><state>Ready</state><bytes>AAEC</bytes></packet>";
+    private static int assertions, passed; private static readonly List<(string Name, string Error)> failures = [];
+    private static void Check(bool value) { if (!value) throw new Exception("Assertion " + (assertions + 1)); assertions++; }
+    private static void Case(string name, Action action) { try { action(); passed++; } catch (Exception e) { failures.Add((name, e.ToString())); } }
+    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
+    private static void Value(Packet? p) { Check(p is not null && p.Number == 7 && p.Label == "A&B" && p.Enabled && p.Optional is null && p.State == PacketState.Ready && p.Bytes.Span.SequenceEqual(new byte[] { 0, 1, 2 })); Check(p!.Before == 1 && p.After == 1); }
+    private static void Inspect(string xml)
+    {
+        var e = XElement.Parse(xml); Check(e.Name == XName.Get("packet") && (string?)e.Attribute("n") == "7" && (string?)e.Attribute("enabled") == "true");
+        Check(e.Elements().Select(x => x.Name).SequenceEqual(new[] { XName.Get("label", "urn:label"), XName.Get("maybe"), XName.Get("state"), XName.Get("bytes") }));
+        Check(e.Element(XName.Get("label", "urn:label"))!.Value == "A&B"); Check((string?)e.Element("maybe")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance")) == "true"); Check(e.Element("state")!.Value == "Ready" && e.Element("bytes")!.Value == "AAEC");
+    }
+    public static int Main(string[] args)
+    {
+        if (args.Length != 5) throw new ArgumentException("profile inputCore sha commit report"); var version = typeof(S).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        if (Environment.Version.ToString() != "10.0.8" || Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(args[1]))) != args[2] || !version.EndsWith("+" + args[3], StringComparison.Ordinal)) throw new Exception("Input/runtime mismatch");
+        foreach (XmlSerializerContext context in new XmlSerializerContext[] { new DefaultContext(), new MetadataContext() })
+        {
+            string mode = context.GetType().Name; var bytes = Encoding.UTF8.GetBytes(Wire);
+            Case(mode + "-metadata-and-read-first", () =>
+            {
+                int before = Packet.Created; var info = context.GetTypeInfo(typeof(Packet))!; Check(info.CreateObject is null && info.CreateObjectWithArgs is not null && info.ConstructorParameters.Count == 6); Check(Packet.Created == before);
+                Value(S.Deserialize<Packet>(Wire, context)); Value((Packet?)S.Deserialize(Wire, typeof(Packet), context)); Check(Packet.Created == before + 2);
+            });
+            Case(mode + "-transport-and-explicit", () =>
+            {
+                Value(S.Deserialize<Packet>(Wire.AsSpan(), context)); Value(S.Deserialize<Packet>(bytes.AsSpan(), context));
+                using var input = new MemoryStream(bytes); Value(S.Deserialize<Packet>(input, context)); Check(input.CanRead);
+                Value((Packet?)S.Deserialize(Wire, new XmlSerializerOptions(), context.GetTypeInfo(typeof(Packet))!));
+            });
+            Case(mode + "-independent-wire", () =>
+            {
+                var p = S.Deserialize<Packet>(Wire, context)!; int count = Packet.Created;
+                Inspect(S.Serialize(p, context)); Inspect(Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(p, context)));
+                using var output = new MemoryStream(); S.Serialize(output, p, context); Check(output.CanWrite); Inspect(Encoding.UTF8.GetString(output.ToArray())); Check(count == Packet.Created);
+            });
+            Case(mode + "-record-init-and-text", () =>
+            {
+                var record = S.Deserialize<ScalarRecord>("<record n='3'>text&amp;value</record>", context)!; Check(record.Number == 3 && record.Text == "text&value");
+                var empty = S.Deserialize<ScalarRecord>("<record/>", context)!; Check(empty.Number == 0 && empty.Text == "");
+            });
+            Case(mode + "-nil-required-and-defaults", () =>
+            {
+                int before = Packet.Created; Check(S.Deserialize<Packet>("<packet xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", context) is null); Check(before == Packet.Created);
+                Throws<XmlException>(() => S.Deserialize<Packet>("<packet/>", context)); Check(before == Packet.Created);
+                var p = S.Deserialize<Packet>("<packet n='0'/>", context)!; Check(p.Number == 0 && p.Label is null && !p.Enabled && p.Optional is null && p.State == PacketState.None && p.Bytes.IsEmpty);
+            });
+            Case(mode + "-malformed-security-and-duplicate", () =>
+            {
+                int before = Packet.Created;
+                foreach (var xml in new[] { "<packet n='7'><state>Ready", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet n='7'/>" }) Throws<XmlException>(() => S.Deserialize<Packet>(xml, context)); Check(before == Packet.Created);
+                var converter = new TextConverter(); var options = new XmlSerializerOptions { TypeInfoResolver = context, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }; options.Converters.Add(converter);
+                Throws<XmlException>(() => S.Deserialize<Packet>("<packet n='7'><label xmlns='urn:label'>a</label><label xmlns='urn:label'>b</label></packet>", options)); Check(converter.Reads == 1 && before == Packet.Created);
+                Throws<XmlException>(() => S.Deserialize<Packet>("<packet n='7'><unknown/></packet>", options)); Check(before == Packet.Created);
+            });
+            Case(mode + "-owned-faults", () =>
+            {
+                Check(ReferenceEquals(ThrowPacket.Failure, Throws<ApplicationException>(() => S.Deserialize<ThrowPacket>("<ThrowPacket><Value>7</Value></ThrowPacket>", context))));
+                using var input = new FailedRead(); int before = Packet.Created; Check(ReferenceEquals(input.Failure, Throws<IOException>(() => S.Deserialize<Packet>(input, context)))); Check(!input.Disposed && before == Packet.Created);
+            });
+            Case(mode + "-context-only-and-case-options", () =>
+            {
+                Throws<NotSupportedException>(() => S.Deserialize<Unregistered>("<Unregistered/>", context));
+                var options = new XmlSerializerOptions { TypeInfoResolver = context, PropertyNameCaseInsensitive = true }; Value(S.Deserialize<Packet>(Wire.Replace("label", "LABEL", StringComparison.Ordinal).Replace("urn:LABEL", "urn:label", StringComparison.Ordinal), options));
+                var info = context.GetTypeInfo(typeof(Packet))!; Check(info.ConstructorParameters[0].Name == "label" && info.ConstructorParameters[1].Name == "n");
+            });
+        }
+        using var file = File.Create(args[4]); using var json = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
+        json.WriteStartObject(); json.WriteString("verdict", failures.Count == 0 ? "PASS" : "FAIL"); json.WriteString("profile", args[0]); json.WriteString("runtime", Environment.Version.ToString()); json.WriteString("inputCoreSha256", args[2]); json.WriteString("linkedCoreInformationalVersion", version); json.WriteBoolean("dynamicCodeSupported", RuntimeFeature.IsDynamicCodeSupported); json.WriteBoolean("dynamicCodeCompiled", RuntimeFeature.IsDynamicCodeCompiled); json.WriteNumber("passedCases", passed); json.WriteNumber("failedCases", failures.Count); json.WriteNumber("completedAssertions", assertions); json.WriteStartArray("failures"); foreach (var f in failures) { json.WriteStartObject(); json.WriteString("name", f.Name); json.WriteString("error", f.Error); json.WriteEndObject(); } json.WriteEndArray(); json.WriteEndObject(); json.Flush(); return failures.Count == 0 ? 0 : 1;
+    }
+    private sealed class TextConverter : XmlConverter<string> { public int Reads; public override string Read(XmlReader r, XmlSerializerOptions o) { Reads++; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
+    private sealed class FailedRead : Stream
+    {
+        public readonly IOException Failure = new("owned source"); public bool Disposed; public override bool CanRead => !Disposed; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override int Read(byte[] b, int o, int c) => throw Failure; public override int Read(Span<byte> b) => throw Failure;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException(); public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException(); public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b, int o, int c) => throw new NotSupportedException(); protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+    }
+}
+public enum PacketState { None, Ready }
+[XmlRoot("packet")]
+public sealed class Packet : IXmlOnDeserializing, IXmlOnDeserialized
+{
+    public static int Created;
+    public Packet(string? label, int number, bool enabled, int? optional, PacketState state, Memory<byte> bytes) { Label = label; Number = number; Enabled = enabled; Optional = optional; State = state; Bytes = bytes; Created++; }
+    [XmlElement("label", Namespace = "urn:label"), XmlPropertyOrder(-5)] public string? Label { get; }
+    [XmlAttribute("n"), XmlRequired, XmlPropertyOrder(9)] public int Number { get; }
+    [XmlAttribute("enabled")] public bool Enabled { get; }
+    [XmlElement("maybe"), XmlPropertyOrder(1)] public int? Optional { get; }
+    [XmlElement("state"), XmlPropertyOrder(2)] public PacketState State { get; }
+    [XmlElement("bytes"), XmlPropertyOrder(3)] public Memory<byte> Bytes { get; }
+    [XmlIgnore] public int Before { get; private set; } [XmlIgnore] public int After { get; private set; }
+    public void OnDeserializing() => Before++; public void OnDeserialized() => After++;
+}
+[XmlRoot("record")]public sealed record ScalarRecord([property: XmlAttribute("n")]int Number,[property: XmlText]string Text);
+public sealed class ThrowPacket { public static readonly ApplicationException Failure = new("owned ctor"); public ThrowPacket(int value) => throw Failure; public int Value { get; } }
+public sealed class Unregistered { }
+[XmlSerializable(typeof(Packet))][XmlSerializable(typeof(ScalarRecord))][XmlSerializable(typeof(ThrowPacket))]public partial class DefaultContext : XmlSerializerContext { }
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(Packet))][XmlSerializable(typeof(ScalarRecord))][XmlSerializable(typeof(ThrowPacket))]public partial class MetadataContext : XmlSerializerContext { }
