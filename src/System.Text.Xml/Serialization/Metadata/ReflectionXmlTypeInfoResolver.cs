@@ -41,9 +41,18 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 throw new NotSupportedException("C# required members need constructor/required-contract support (not yet implemented).");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
         var members = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
-        var constructor = type.GetConstructor(Type.EmptyTypes);
+        var marked = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Where(c => c.IsDefined(typeof(XmlConstructorAttribute), inherit: false)).Take(2).ToArray();
+        if (marked.Length > 1) throw new InvalidOperationException("Only one instance constructor may have XmlConstructor.");
+        var selected = marked.SingleOrDefault();
+        if (selected is not null && (!selected.IsPublic || selected.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+            (selected.CallingConvention & CallingConventions.VarArgs) != 0))
+            throw new NotSupportedException("XmlConstructor requires a supported public constructor.");
+        var constructor = selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
         int[] parameterIndices = [];
-        var parameterized = constructor is null ? ScalarConstructor(type, members, out parameterIndices) : null;
+        var parameterized = constructor is null ? ScalarConstructor(type, members, selected, out parameterIndices) : null;
+        if (selected is not null && constructor is null && parameterized is null)
+            throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
         var properties = new List<XmlPropertyInfo>();
         foreach (var p in members)
         {
@@ -92,12 +101,12 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return underlying.IsEnum ? Enum.ToObject(underlying, value) : value;
     }
 
-    private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, out int[] parameterIndices)
+    private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, ConstructorInfo? selected, out int[] parameterIndices)
     {
         parameterIndices = [];
         if (type.IsNested || type.IsGenericType || type.BaseType != typeof(object) || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type)) return null;
-        var constructors = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray();
+        var constructors = selected is null ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
         if (constructors.Length != 1 || constructors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
             (constructors[0].CallingConvention & CallingConventions.VarArgs) != 0) return null;
         var parameters = constructors[0].GetParameters();

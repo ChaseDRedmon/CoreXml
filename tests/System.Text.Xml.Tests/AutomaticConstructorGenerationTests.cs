@@ -220,6 +220,72 @@ public sealed class AutomaticConstructorGenerationTests
         var(_,nested)=Generate("using System.Text.Xml.Serialization;public class Child(int value=7){public int Value{get;}=value;}public class Model{public Child? Value{get;set;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.NotEmpty(nested.Diagnostics);Assert.All(nested.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Empty(Assert.Single(nested.Results).GeneratedSources);
     }
 
+    [Fact]
+    public void Marker_selection_executes_chosen_constructor_for_source_and_imported_models_in_both_modes()
+    {
+        const string models = """
+            using System;using Pick=System.Text.Xml.Serialization.XmlConstructorAttribute;
+            public sealed class Model{
+                [Obsolete("unselected",true)]public Model()=>throw new Exception("zero");public Model(string other)=>throw new Exception("other");
+                [Pick]public Model(int value=7){Value=value;}public int Value{get;}
+            }
+            [method:Pick]public sealed record Record(int Value=7,string? Label="fallback"){public Record():this(-1,"zero"){}}
+            public sealed class Zero{[Pick]public Zero(){UsedZero=true;}public Zero(int value)=>throw new Exception("other");public int Value{get;set;}[global::System.Text.Xml.Serialization.XmlIgnore]public bool UsedZero{get;}}
+            """;
+        const string consumer = """
+            using System.Text.Xml;using System.Text.Xml.Serialization;
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Record))][XmlSerializable(typeof(Zero))]public partial class C:XmlSerializerContext{}
+            [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)]
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(Record))][XmlSerializable(typeof(Zero))]public partial class D:XmlSerializerContext{}
+            public static class Consumer{public static string Run(){foreach(XmlSerializerContext c in new XmlSerializerContext[]{new C(),new D()}){
+                var m=XmlSerializer.Deserialize<Model>("<Model/>",c)!;if(m.Value!=7)throw new System.Exception("default");
+                if(XmlSerializer.Deserialize<Model>("<Model><Value>3</Value></Model>",c)!.Value!=3)throw new System.Exception("value");
+                var r=XmlSerializer.Deserialize<Record>("<Record/>",c)!;if(r.Value!=7||r.Label!="fallback")throw new System.Exception("record");
+                var z=XmlSerializer.Deserialize<Zero>("<Zero><Value>9</Value></Zero>",c)!;if(z.Value!=9||!z.UsedZero)throw new System.Exception("zero");
+            }return "ok";}}
+            """;
+        var modelCompilation=CSharpCompilation.Create("MarkedModels",[CSharpSyntaxTree.ParseText(models)],References,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,nullableContextOptions:NullableContextOptions.Enable));var image=Emit(modelCompilation);
+        foreach(bool imported in new[]{false,true})
+        {
+            var refs=imported?References.Append(MetadataReference.CreateFromImage(image)):References;
+            int at=consumer.IndexOf("[XmlSerializable",StringComparison.Ordinal);var(output,run)=Generate(imported?consumer:consumer[..at]+models+consumer[at..],refs);Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);
+            Assert.All(Assert.Single(run.Results).GeneratedSources,s=>{Assert.Contains("static __args => new global::Model",s.SourceText.ToString());Assert.DoesNotContain("new global::Model()",s.SourceText.ToString());});
+            var load=new AssemblyLoadContext("marked"+imported,true);try{if(imported)load.LoadFromStream(new MemoryStream(image));var a=load.LoadFromStream(new MemoryStream(Emit(output)));Assert.Equal("ok",a.GetType("Consumer",true)!.GetMethod("Run")!.Invoke(null,null));if(!imported){var model=a.GetType("Model",true)!;var edges=a.GetTypes().SelectMany(t=>t.GetMethods(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly)).SelectMany(Edges);Assert.Equal(2,edges.Count(e=>e.Op==OpCodes.Newobj&&e.Target is ConstructorInfo c&&c.DeclaringType==model&&c.GetParameters() is[{ParameterType:var type}]&&type==typeof(int)));}}finally{load.Unload();}
+        }
+    }
+
+    [Fact]
+    public void Invalid_marked_constructors_fail_instead_of_falling_back_to_public_zero_and_preserve_healthy_context()
+    {
+        var cases=new[]{
+            "public class Model{[XmlConstructor]public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}}",
+            "public class Model{public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;set;}}",
+            "public class Model{[XmlConstructor]public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;set;}}",
+            "public class Model{public Model(){}[XmlConstructor]public Model(string unused){}public int Value{get;set;}}",
+            "public class Model{public Model(){}[XmlConstructor]public Model(System.Collections.Generic.List<int> values){}public System.Collections.Generic.List<int> Values{get;}=new();}",
+            "public class Base{}public class Model:Base{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;set;}}",
+            "public class Model{public Model(){}[XmlConstructor]public Model([System.Runtime.InteropServices.Optional]int value){}public int Value{get;set;}}",
+            "public class Model{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}public int Extra=>Value;}",
+            "public class Model{[XmlConstructor]private Model(){}public Model(int value){}public int Value{get;}}",
+            "public class Child{public Child(){}[XmlConstructor]public Child(int value){}public int Value{get;}}public class Model{public Child? Value{get;set;}}"
+        };
+        foreach(var model in cases){var(_,run)=Generate("using System.Text.Xml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));var text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);}
+    }
+
+    [Fact]
+    public void Foreign_same_short_name_static_and_context_markers_do_not_select_model_argument_constructors()
+    {
+        const string code="""
+            using System;using System.Text.Xml;using System.Text.Xml.Serialization;
+            namespace Other{public sealed class XmlConstructorAttribute:Attribute{}}
+            public class Model{public Model(){Value=23;}[Other.XmlConstructor]public Model(int value)=>throw new Exception("foreign");public int Value{get;set;}}
+            public class StaticModel{[XmlConstructor]static StaticModel(){}public StaticModel(){Value=17;}public int Value{get;set;}}
+            [XmlSerializable(typeof(Model))][XmlSerializable(typeof(StaticModel))]public partial class C:XmlSerializerContext{[XmlConstructor]public C(){}}
+            public static class Consumer{public static string Run(){var c=new C();if(XmlSerializer.Deserialize<Model>("<Model/>",c)!.Value!=23||XmlSerializer.Deserialize<StaticModel>("<StaticModel/>",c)!.Value!=17)throw new Exception("precedence");return "ok";}}
+            """;
+        var(output,run)=Generate(code);Assert.Empty(run.Diagnostics);var text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("static () => new global::Model()",text);Assert.DoesNotContain("static __args",text);var load=new AssemblyLoadContext("foreignMarker",true);try{var a=load.LoadFromStream(new MemoryStream(Emit(output)));Assert.Equal("ok",a.GetType("Consumer",true)!.GetMethod("Run")!.Invoke(null,null));}finally{load.Unload();}
+    }
+
     private static IEnumerable<(OpCode Op, MethodBase Target)> Edges(MethodInfo method)
     {
         var bytes = method.GetMethodBody()?.GetILAsByteArray(); if (bytes is null) yield break;
