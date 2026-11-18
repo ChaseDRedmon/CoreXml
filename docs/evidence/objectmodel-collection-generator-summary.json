@@ -1,0 +1,251 @@
+{
+  "schema": 1,
+  "issue": 6,
+  "criterion_comments": [
+    6938198419,
+    6938707336
+  ],
+  "base": "e438045667c00ff9fbbc02f2f83b539467ddb984",
+  "branch": "sol/objectmodel-collection-generator",
+  "upstream": {
+    "runtime": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "declaration_id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateIListInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0})",
+    "signature": "public static JsonTypeInfo<TCollection> CreateIListInfo<TCollection,TElement>(JsonSerializerOptions options, JsonCollectionInfoValues<TCollection> collectionInfo) where TCollection : IList<TElement>",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "source_pins": {
+      "Collection_cs": "7ce68360d37e126a00a9e9ae31902461f5c306bf50f8c01e2c62eceb7174f0da",
+      "IListOfTConverter_cs": "8125b41e8c28f0f4a5bfc2d1b37d21fac0b99303295d27a051f3e94c2a4f6590",
+      "IEnumerableConverterFactory_cs": "08c99fe22c20747a15ecaff6f7c8c677bbdafbd9cad1b2136590fd2a18c3fded"
+    },
+    "selected_native_behavior": "Collection default constructor creates List backing while retaining exact Collection result; non-generic IList.Add validates/casts then calls public Add and virtual InsertItem. JSON factory selects generic IList adapter; CreateIListInfo``1 is a different nongeneric constraint."
+  },
+  "design": {
+    "disposition": "XML adaptation under existing A31/A37; not a new public helper or unmapped-family claim.",
+    "scope": "Exact direct genuine System.Collections.ObjectModel.Collection<T> members of supported generated ordinary containers, including recursively validated item contracts.",
+    "not_changed": "Generic generated-root admission and existing runtime derived/custom IList-compatible construction, root naming, converter/nil, getter/reader/ownership/effect policies."
+  },
+  "implementation": {
+    "status": "implemented",
+    "production_files": [
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+    ],
+    "production_delta": "+5/-2",
+    "runtime_changed": false,
+    "public_api_changed": false,
+    "dependencies_added": false,
+    "details": "TryCollection exact symbol; CanEmitCollection and ObjectTypes use closed Collection rather than List; existing public parameterless ctor dependency and never-invoked new Collection<T>() body reused, without Add invoker."
+  },
+  "verification": {
+    "author": "completed on the base plus exact source pins below",
+    "independent_committed_sha": "pending",
+    "review": {
+      "production": "Independent source PASS before tests",
+      "pre_gate": "Independent full source/test/effect/security/compatibility PASS before execution",
+      "final_retained": "Independent retained-source/receipt PASS. Actual raw gates/identity mappings/package and witness bytes reviewed; retrospective source history qualified. Registry chronology pointer now resolves through byte-identical canonical artifact copies; original checkout-root evidence retained."
+    },
+    "environment": {
+      "sdk": "10.0.300",
+      "runtime": "10.0.8",
+      "platform": "Linux x64",
+      "testhost": "LatestPatch",
+      "corpus": "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+      "solution_restore": "Shared cached packages, cleared feeds, audit disabled",
+      "final_witness": "Recorded env -i environment, private local-only cache, dotnet exec --fx-version 10.0.8 --roll-forward Disable"
+    },
+    "release_build": {
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "release_tests": {
+      "passed": 3637,
+      "failed": 0,
+      "skipped": 0,
+      "trx_sha256": "0ce63ab970ab7929f08b8e20ba7b0d7325071f2d676f0a3bbbe4a28627f779e3"
+    },
+    "strict_identities": {
+      "retained": 3634,
+      "added": 3,
+      "retired": 0,
+      "distribution": "two runtime Facts and one generator Fact",
+      "baseline_sha256": "f086030595fe29b0fd5a40b2450a7668a4d59ecd121442f5d4234ff166e5f93f"
+    },
+    "packages": {
+      "successful_commands": 7,
+      "intended_negative_builds": 2
+    },
+    "packaged_consumer": {
+      "final_actual_checks": 1378,
+      "earlier_exploratory_checks": 1159,
+      "modes": [
+        "Default",
+        "Metadata"
+      ],
+      "routes": [
+        "reflection",
+        "manual",
+        "default-generated",
+        "metadata-generated",
+        "context-typed",
+        "generated-typed-metadata",
+        "char-span",
+        "UTF8-span",
+        "borrowed-stream-read-write"
+      ],
+      "per_mode_closed_constructor_targets": 5,
+      "per_mode_metadata_dependencies": 6,
+      "per_mode_never_invoked_helper_ctor_statements": 5,
+      "core_sha256": "28f8e57ba6c2614f5054621e000f70e1f0a3a17f68449916fa1cef1734343306",
+      "analyzer_sha256": "9c5dd3c6fec1f8f727251b3802be48c603e87a984ba39e910fc377cdf9bb9d99",
+      "readme_sha256": "90a5e2e8c8b311c114fb8a3db3041d27cba92cb6aca993f3206ff405d64ff34b",
+      "core_package_sha256": "1bb5b28fc50116206d9097048ec7517263b10083ecfe73a0915f1fe7791479d2",
+      "analyzer_package_sha256": "1c5d2f6925a7aa6c5188f7827b969833d157d3b5b91b0861c41dc291e2d673f7",
+      "independent_copy": "Program uses fresh expected Core path/SHA/generated-directory argv, no hard-coded author hash. A fresh copy adapts feed/cache/argv and records input pins.",
+      "scope": "Assert counters within executed processes, not xUnit identity counts; helpers inspected, never invoked. No general trim/AOT acceptance."
+    },
+    "source_preservation": {
+      "pre_gate_inputs_unchanged": 310,
+      "witness_manifest_paths_unchanged": 378,
+      "witness_manifest_limit": "The 378-path before/after manifest excludes the new private witness directory; it does not establish unchanged Program/proof producer versions.",
+      "shared_Check_bytes": 12588,
+      "shared_Check_sha256": "d739ead8b896674f9fff88008651b8e94be77b462f37ca7d6fc2565117cdf750",
+      "shared_tail_base_equal": true,
+      "all_original_identity_test_bytes_preserved": true,
+      "prior_finite_markers_equal": 15,
+      "runtime_experiments_tools_base_equal": true,
+      "historical_issue16": "Restricted/UNRUN under6788708260"
+    }
+  },
+  "source_pins": {
+    "README.md": "90a5e2e8c8b311c114fb8a3db3041d27cba92cb6aca993f3206ff405d64ff34b",
+    "docs/FEATURES.md": "cee86c9b8c5a1c31e3eb9c92f41bed6315642e4d11eaf62d0bae053f5edbc76a",
+    "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "7aea27e8710e97a2358d89e5b4aee401d30e36fc6551b7a670c9e37ae1104d31",
+    "tests/System.Text.Xml.Tests/ObjectModelCollectionTests.cs": "409cf611f67e00ad952fc6698633039a3246683da95c3d7dc5cdca27cc1a5a65",
+    "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "5e0cbbaf25901a156e2f262d8581c0429453c24154fc032ad132c02fc70ff289"
+  },
+  "commands": [
+    {
+      "label": "release-build-01",
+      "automatic_retry": false,
+      "command": [
+        "env",
+        "DOTNET_ROLL_FORWARD=LatestPatch",
+        "NUGET_PACKAGES=/home/chase/.nuget/packages",
+        "dotnet",
+        "build",
+        "/tmp/stx-objectmodel-collection-20261117/System.Text.Xml.slnx",
+        "-c",
+        "Release",
+        "-p:RestoreConfigFile=/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/NuGet.Config",
+        "-p:NuGetAudit=false"
+      ],
+      "cwd": "/tmp/stx-objectmodel-collection-20261117",
+      "owned_process_group": true,
+      "post_termination_drain_seconds": 5,
+      "timeout_seconds": 600
+    },
+    {
+      "label": "full-release-01",
+      "automatic_retry": false,
+      "command": [
+        "env",
+        "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+        "DOTNET_ROLL_FORWARD=LatestPatch",
+        "NUGET_PACKAGES=/home/chase/.nuget/packages",
+        "dotnet",
+        "test",
+        "/tmp/stx-objectmodel-collection-20261117/tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj",
+        "-c",
+        "Release",
+        "--no-build",
+        "--no-restore",
+        "--logger",
+        "trx;LogFileName=full.trx",
+        "--results-directory",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/trx-release-01"
+      ],
+      "cwd": "/tmp/stx-objectmodel-collection-20261117",
+      "owned_process_group": true,
+      "post_termination_drain_seconds": 5,
+      "timeout_seconds": 600
+    },
+    {
+      "label": "check-trx-01",
+      "automatic_retry": false,
+      "command": [
+        "/tmp/stx-integrate-open-prs-20261117/tools/stx-workflow/target/release/stx-workflow",
+        "--root",
+        "/tmp/stx-objectmodel-collection-20261117",
+        "check-trx",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/trx-release-01/full.trx",
+        "3637",
+        "/tmp/stx-objectmodel-collection-20261117/tests/System.Text.Xml.Tests/bin/Release/net10.0/System.Text.Xml.Tests.dll",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/identities.json"
+      ],
+      "cwd": "/tmp/stx-objectmodel-collection-20261117",
+      "owned_process_group": true,
+      "post_termination_drain_seconds": 5,
+      "timeout_seconds": 600
+    },
+    {
+      "label": "compare-trx-01",
+      "automatic_retry": false,
+      "command": [
+        "/tmp/stx-integrate-open-prs-20261117/tools/stx-workflow/target/release/stx-workflow",
+        "--root",
+        "/tmp/stx-objectmodel-collection-20261117",
+        "compare-trx",
+        "/tmp/stx-integrate-open-prs-20261117/artifacts/integrate-open-prs-20261117/identities-release.json",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/identities.json",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/additions.json",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/identity-comparison.json"
+      ],
+      "cwd": "/tmp/stx-objectmodel-collection-20261117",
+      "owned_process_group": true,
+      "post_termination_drain_seconds": 5,
+      "timeout_seconds": 600
+    },
+    {
+      "label": "packages-01",
+      "automatic_retry": false,
+      "command": [
+        "env",
+        "DOTNET_ROLL_FORWARD=LatestPatch",
+        "NUGET_PACKAGES=/home/chase/.nuget/packages",
+        "/tmp/stx-integrate-open-prs-20261117/tools/stx-workflow/target/release/stx-workflow",
+        "--root",
+        "/tmp/stx-objectmodel-collection-20261117",
+        "verify-packages",
+        "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117/packages-01"
+      ],
+      "cwd": "/tmp/stx-objectmodel-collection-20261117",
+      "owned_process_group": true,
+      "post_termination_drain_seconds": 5,
+      "timeout_seconds": 600
+    }
+  ],
+  "evidence": {
+    "local_only": true,
+    "root": "/tmp/stx-objectmodel-collection-20261117/artifacts/goal-loop20-objectmodel-collection-20261117",
+    "witness": "/tmp/stx-objectmodel-collection-package-witness-20261117",
+    "witness_summary": "witness-proof/summary.json",
+    "witness_verdict": "witness-proof/verdict.md",
+    "source_history": "witness-proof/evidence/source-history-addendum.json",
+    "producer_chronology": "witness-proof/evidence/chronology.json",
+    "source_contrast": "source-contrast.json",
+    "final_review": ["final-review.md", "final-review.json"],
+    "evidence_location_reconciliation": "evidence-location-reconciliation.json"
+  },
+  "retained_corrections": [
+    "Before first product execution, the derived-collection test mistakenly expected XmlRoot to override ordinary collection naming. Initial file retained; literal changed to default ThrowingCollection root and attribute removed. No runtime change needed.",
+    "Worker initially alleged concurrent test edits, then withdrew that attribution: it authored all initial bytes (8ced8acf...), no other-writer difference evidenced; initial snapshot retained. This was a comparison mistake, not a product blocker.",
+    "New private proof.py was edited in-place twice and Program.cs expanded between exploratory and final proof. All eight captured commands exited0. Earlier proof versions were recovered retrospectively from exact original write/recorded edits, SHA-matching per-invocation pins; initial Program recovered likewise with exact diff to final. Preservation was not contemporaneous or authenticated. Final env-i/private-cache restore/build/exec yielded1378 checks; initial inherited-environment execution yielded1159. No initial failure was relabeled or old historical producer replayed."
+  ],
+  "limits": [
+    "Only exact direct generated Collection<T> members are newly admitted; runtime derived/custom IList-compatible policy already existed and remains unchanged.",
+    "No List result substitution, generic generated-root admission, populate/custom collection creator, event/subscriber transport, snapshot/deep freeze/rollback, hard item/work/memory bounds.",
+    "No new Debug/Rust/warning/AOT/IDE/TFM/ABI/performance, public reader, replacement parser adoption or full XML conformance claim.",
+    "Machine-local byte/receipt consistency, not authenticated publisher/source-to-PE/transitive closure. Precommit packages may retain base repository metadata.",
+    "Fresh exact committed-SHA execution pending. No merge/release/external package publication/hosted CI dispatch; PR38 remains separate and unmerged."
+  ]
+}
