@@ -25,14 +25,17 @@ internal sealed class CollectionShape
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
             return new() { ItemType = type.GetElementType()!, IsArray = true };
         }
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableList<>))
+        if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableList<>) ||
+            type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>)))
         {
+            var definition = type.GetGenericTypeDefinition();
+            var factoryType = definition == typeof(ImmutableList<>) ? typeof(ImmutableList) : typeof(ImmutableHashSet);
             var itemType = type.GetGenericArguments()[0];
-            var factory = typeof(ImmutableList).GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.DeclaringType == typeof(ImmutableList) && m.Name == nameof(ImmutableList.CreateRange) &&
+            var factory = factoryType.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == factoryType && m.Name == nameof(ImmutableList.CreateRange) &&
                     m.IsGenericMethodDefinition && m.GetGenericArguments() is [var parameter] &&
                     m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(parameter) &&
-                    m.ReturnType == typeof(ImmutableList<>).MakeGenericType(parameter));
+                    m.ReturnType == definition.MakeGenericType(parameter));
             var invoker = MethodInvoker.Create(factory.MakeGenericMethod(itemType));
             return new()
             {
