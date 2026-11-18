@@ -202,8 +202,8 @@ public sealed class ImmutableDictionaryInterfaceTests
     public void Supplied_interface_writes_retain_IDictionary_bridge_and_failure_policy()
     {
         var genericOnly = new ProbeMap(); var options = new XmlSerializerOptions(); using var rejected = new MemoryStream();
-        Assert.Contains("non-generic IDictionary", Assert.Throws<NotSupportedException>(() => Serializer.Serialize<IImmutableDictionary<string, int>>(rejected, genericOnly, options)).Message);
-        Assert.True(rejected.CanWrite); Assert.True(options.IsReadOnly); Assert.Equal(0, genericOnly.Acquires);
+        Assert.Same(genericOnly.Primary, Assert.Throws<InvalidOperationException>(() => Serializer.Serialize<IImmutableDictionary<string, int>>(rejected, genericOnly, options)));
+        Assert.True(rejected.CanWrite); Assert.True(options.IsReadOnly); Assert.Equal(1, genericOnly.Acquires);
         var supplied = new BridgeMap(); using var output = new MemoryStream();
         Serializer.Serialize<IImmutableDictionary<string, int>>(output, supplied); Assert.True(output.CanWrite);
         var wire = XElement.Parse(Encoding.UTF8.GetString(output.ToArray())); Assert.Equal(XName.Get("IImmutableDictionary"), wire.Name);
