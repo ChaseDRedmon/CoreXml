@@ -28,12 +28,13 @@ internal sealed class CollectionShape
             return new() { ItemType = type.GetElementType()!, IsArray = true };
         }
         if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableList<>) ||
-            type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>) ||
+            type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>) || type.GetGenericTypeDefinition() == typeof(ImmutableSortedSet<>) ||
             type.GetGenericTypeDefinition() == typeof(ImmutableQueue<>) || type.GetGenericTypeDefinition() == typeof(ImmutableStack<>) ||
             type.GetGenericTypeDefinition() == typeof(ImmutableArray<>)))
         {
             var definition = type.GetGenericTypeDefinition();
-            var factoryType = definition == typeof(ImmutableArray<>) ? typeof(ImmutableArray) :
+            var factoryType = definition == typeof(ImmutableSortedSet<>) ? typeof(ImmutableSortedSet) :
+                definition == typeof(ImmutableArray<>) ? typeof(ImmutableArray) :
                 definition == typeof(ImmutableQueue<>) ? typeof(ImmutableQueue) :
                 definition == typeof(ImmutableStack<>) ? typeof(ImmutableStack) :
                 definition == typeof(ImmutableList<>) ? typeof(ImmutableList) : typeof(ImmutableHashSet);
