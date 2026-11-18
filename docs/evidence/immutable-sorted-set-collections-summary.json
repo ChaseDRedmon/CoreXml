@@ -1,0 +1,40 @@
+{
+  "issues": [
+    6,
+    3
+  ],
+  "criterion": 6976146917,
+  "design": 6947485116,
+  "refinement": 6958312110,
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "anchor": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableEnumerableInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0},System.Func{System.Collections.Generic.IEnumerable{``1},``0})",
+    "mapping": "Real third factory delegate/IEnumerable constraint/no new(); private XML Complete/XmlPropertyInfo/native roots, not new public XML metadata factory",
+    "native": "ImmutableSortedSet.CreateRange(IEnumerable) ->Empty.Union ->empty refill List copy/Sort/adjacent comparison-zero dedup; not incremental Node.Add first representative path"
+  },
+  "contract": {
+    "admission": "Exact genuine runtime closed roots and ordinary generated members only",
+    "grammar": "Root ImmutableSortedSet/unqualified Item. Every successful child including duplicate payload converts/stages before complete-container precise factory",
+    "ordering": "Default comparer sorting/coalescing, native source enumeration writes. No first-wire equal representative, source comparer/culture transport or canonical ordering",
+    "presence": "Missing defaults retained/nil null/both empty native sharedEmpty allowed; eligible null coalescing by default comparer",
+    "failure": "Native comparison can invoke user code/wrap Sort exceptions. Actual MethodInvoker/backend fixtures distinguish bounded profiles, not universal direct/wrapped identity or fixed comparison counts",
+    "effects": "Metadata cache only/freshList target/nonempty native result; topology not deep freeze. Earlier effects/completechildassignment may survive later failure, no transaction/sandbox/hardwork-memory guarantee",
+    "generator": "Genuine/global nativeTarget/Listbuilder/precise factory identity+signature/speculativeclosedcall, recursiveitems and neverinvoked constructor/factory code edges",
+    "unchanged": "XmlSerializer/options/scalars/publicAPI/dependencies/ArrayNullable/writer safeguard/current immutable and mutable families"
+  },
+  "evidence": {
+    "runtime": "ImmutableSortedSetCollectionTests: two Facts, independent ordered literals/rank labels either representative/malformed final equalpayload/conversion-beforecomparison/nonnil-null-empty/culture/ownedsortcause vs separately labeled nativeAdd/security/ownership/shared options",
+    "identity": "One additive full generator Fact/five itemtypes/two modes/three spellings/actual semantic+ReleaseIL edges/lookalike-factory-builder-global negatives; all old12588Check/tail untouched",
+    "gates": "Full3747+actual3/zero retirements/15markers/separatebuild; freshcommitted packages7success+2intendednegatives/actualDefaultMetadata consumer with Array+nullable and other immutable peers",
+    "status": "Source/fixture plan is not execution evidence; exact head/commands/results/failures/review provenance in current PR/#6/#3 comments/checkpoint",
+    "checkpoint": "/tmp/stx-active-checkpoint.json",
+    "local_evidence": "/tmp/stx-pi-single-session-20261118/artifacts/pi-single-session-goal-20261118/loop21-sorted-set/"
+  },
+  "excluded": [
+    "No immutable interfaces/generic generated roots/custom creators/populate/comparer transport",
+    "No firstrepresentative/canonicalcultureorder/exactcomparisoncounts/deepfreeze/documentrollback/hardwork-memory/sandbox/generaltrim-AOT guarantee",
+    "No Debug/benchmark/hostedCI/fullconformance/primitiveadoption/trueasync/release/publication claim"
+  ],
+  "inventory": "1086 declarations plus separate forwarder/NotAssessed unchanged; bounded family assessment in existing map, not newly unmapped"
+}

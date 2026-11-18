@@ -17,6 +17,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Ignore = "System.Text.Xml.Serialization.XmlIgnoreAttribute";
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
     private const string PropertyOrder = "System.Text.Xml.Serialization.XmlPropertyOrderAttribute";
+    private const string ImmutableSortedSetPrefix = "global::System.Collections.Immutable.ImmutableSortedSet<";
     private const string ImmutableArrayPrefix = "global::System.Collections.Immutable.ImmutableArray<";
     private const string ImmutableListPrefix = "global::System.Collections.Immutable.ImmutableList<";
     private const string ImmutableHashSetPrefix = "global::System.Collections.Immutable.ImmutableHashSet<";
@@ -376,13 +377,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (definition is null || !IsFrameworkType(compilation.SourceModule, definition, metadataName)) return false;
         var concrete = dictionary ? definition.Construct(compilation.GetSpecialType(SpecialType.System_String), item) : definition.Construct(item);
         if (!CanEmitType(binding, type) || !CanEmitType(binding, concrete)) return false;
+        bool immutableSortedSet = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedSet`1");
         bool immutableArray = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1");
         bool immutableHashSet = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableHashSet`1");
         bool immutableQueue = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableQueue`1");
         bool immutableStack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableStack`1");
-        if (immutableArray || immutableQueue || immutableStack || immutableHashSet || IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
+        if (immutableSortedSet || immutableArray || immutableQueue || immutableStack || immutableHashSet || IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
         {
-            string factoryName = immutableArray ? "System.Collections.Immutable.ImmutableArray" : immutableQueue ? "System.Collections.Immutable.ImmutableQueue" :
+            string factoryName = immutableSortedSet ? "System.Collections.Immutable.ImmutableSortedSet" : immutableArray ? "System.Collections.Immutable.ImmutableArray" : immutableQueue ? "System.Collections.Immutable.ImmutableQueue" :
                 immutableStack ? "System.Collections.Immutable.ImmutableStack" :
                 immutableHashSet ? "System.Collections.Immutable.ImmutableHashSet" : "System.Collections.Immutable.ImmutableList";
             var factoryType = compilation.GetTypeByMetadataName(factoryName);
@@ -472,7 +474,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
              IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedSet`1") ||
              IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.ISet`1")))
         { item = named.TypeArguments[0]; return true; }
-        var allowed = new[] { "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableQueue`1", "System.Collections.Immutable.ImmutableStack`1", "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.ObjectModel.ObservableCollection`1", "System.Collections.ObjectModel.Collection`1", "System.Collections.Generic.LinkedList`1", "System.Collections.Concurrent.ConcurrentStack`1", "System.Collections.Concurrent.ConcurrentQueue`1", "System.Collections.Generic.Stack`1", "System.Collections.Generic.Queue`1", "System.Collections.Generic.List`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IReadOnlyCollection`1" };
+        var allowed = new[] { "System.Collections.Immutable.ImmutableSortedSet`1", "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableQueue`1", "System.Collections.Immutable.ImmutableStack`1", "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.ObjectModel.ObservableCollection`1", "System.Collections.ObjectModel.Collection`1", "System.Collections.Generic.LinkedList`1", "System.Collections.Concurrent.ConcurrentStack`1", "System.Collections.Concurrent.ConcurrentQueue`1", "System.Collections.Generic.Stack`1", "System.Collections.Generic.Queue`1", "System.Collections.Generic.List`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IReadOnlyCollection`1" };
         if (named.TypeArguments.Length == 1 && allowed.Any(name => IsFrameworkType(module, named.OriginalDefinition, name)))
         { item = named.TypeArguments[0]; return true; }
         var any = definitions.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
@@ -515,6 +517,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.HashSet`1") || IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.ISet`1")
                     ? "global::System.Collections.Generic.HashSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedSet`1") ? "global::System.Collections.Generic.SortedSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.LinkedList`1") ? "global::System.Collections.Generic.LinkedList<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Queue`1") ? "global::System.Collections.Generic.Queue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Stack`1") ? "global::System.Collections.Generic.Stack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1") ? "global::System.Collections.Concurrent.ConcurrentQueue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1") ? "global::System.Collections.Concurrent.ConcurrentStack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.ObservableCollection`1") ? "global::System.Collections.ObjectModel.ObservableCollection<" : "global::System.Collections.Generic.List<";
             collections.Add(concrete + item!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedSet`1"))
+                collections.Add(ImmutableSortedSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1"))
                 collections.Add(ImmutableArrayPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
@@ -611,7 +615,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal("__xmlInfo" + i + "Collections")).AppendLine(")]");
             foreach (var collection in collections[models[i]])
             {
-                if (collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ||
+                if (collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ||
+                    collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ||
                     collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ||
                     collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ||
                     collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ||
@@ -642,7 +647,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
                 foreach (var collection in collections[models[i]])
                 {
-                    var immutablePrefix = collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ? ImmutableArrayPrefix :
+                    var immutablePrefix = collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ? ImmutableSortedSetPrefix :
+                        collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ? ImmutableArrayPrefix :
                         collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ? ImmutableListPrefix :
                         collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ? ImmutableHashSetPrefix :
                         collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ? ImmutableQueuePrefix :
