@@ -486,10 +486,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static INamedTypeSymbol CollectionType(IModuleSymbol module, INamedTypeSymbol type) =>
-        type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
-        type.TypeArguments[0] is INamedTypeSymbol underlying &&
-        IsFrameworkType(module, underlying.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1") ? underlying : type;
+    private static INamedTypeSymbol CollectionType(IModuleSymbol module, INamedTypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Interface && IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableList`1") &&
+            type.ContainingAssembly.GetTypeByMetadataName("System.Collections.Immutable.ImmutableList`1") is { TypeKind: TypeKind.Class } concrete &&
+            IsFrameworkType(module, concrete, "System.Collections.Immutable.ImmutableList`1") &&
+            concrete.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, type.OriginalDefinition)))
+            return concrete.Construct(type.TypeArguments.ToArray());
+        return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+            type.TypeArguments[0] is INamedTypeSymbol underlying &&
+            IsFrameworkType(module, underlying.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1") ? underlying : type;
+    }
 
     // ponytail: scan trusted consumer references per classification; precompute only if profiling warrants it.
     private static bool IsFrameworkType(IModuleSymbol module, INamedTypeSymbol type, string metadataName)
