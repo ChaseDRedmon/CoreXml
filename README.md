@@ -294,6 +294,19 @@ members preserve closed builder/factory edges. No immutable interfaces, generic 
 populate, deep freeze, document rollback or general trim/AOT guarantee is added. See the
 [bounded evidence](docs/evidence/immutable-hashset-collections-summary.json).
 
+Exact declared `IImmutableSet<T>` uses root `IImmutableSet`. All Items convert into an owned
+`List<T>` before concrete `ImmutableHashSet.CreateRange<T>` completes the container with default
+hash/equality. Duplicates/nulls may coalesce; no wire/enumeration order or comparer is transported.
+Stable equal references retain the first representative on this List path. Nested sets use default
+reference equality, not a structural SetEquals adapter. Missing/nil/both-empty/shared `Empty` follow
+the shared immutable path. Generated ordinary members validate declared interface separately from
+native concrete/builder/factory global bindings. Supplied implementations (including immutable sorted
+sets) write their ordinary trusted enumeration without Count/set-method probes or native-only guards,
+copying, hashing or deduplication by the XML writer. Mutable leaves, partial effects and existing
+foreach-disposal masking remain; no deep freeze/snapshot/rollback/generic generated roots/populate/
+custom construction/general trim-AOT promise. See the
+[bounded evidence](docs/evidence/immutable-set-interface-summary.json).
+
 Exact `ImmutableQueue<T>` and `ImmutableStack<T>` use their native root names and unqualified
 `Item` children. Reads stage converted items in an owned `List<T>`, then call precise native
 `CreateRange` after the container completes. Queue reads/writes are FIFO; Stack reads Push-fold

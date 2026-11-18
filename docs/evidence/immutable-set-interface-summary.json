@@ -1,0 +1,40 @@
+{
+  "scope": "Exact genuine IImmutableSet<T> runtime closed roots/ordinary generated element members under #6/#3 A40/A47",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6979155997",
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "nativeInterface": "Invariant IReadOnlyCollection<T>/Count/set methods; CollectionBuilder.Create NOT serializer factory",
+    "factory": "ImmutableHashSet.CreateRange<T>(IEnumerable<T>)->concrete HashSet via Empty.Union, List input no nativeSet reuse",
+    "mapping": "Existing JSON CreateImmutableEnumerableInfo``2 third Func/IEnumerable constraint maps to private CollectionShape/Complete/XmlPropertyInfo, NOT new public service"
+  },
+  "contract": {
+    "root": "IImmutableSet/declared converter, concrete converter not implicitly substituted, nil bypass",
+    "read": "All children converted into owned List then precise native factory after container; default equality/hashing coalesces3,1,3->{1,3}, not order",
+    "membership": "Reference/nullable null coalesces; default string a/A distinct; first stable equal List-path representative, not SortedSet refill guarantee",
+    "nested": "Default reference equality of separately read nonempty inner sets, not structural SetEquals adaptation",
+    "effects": "Hash/equality begins after all conversions; exact owned failures beforeassignment/incomplete container hashes0; prior completechild may survive laterEOF failure, no rollback/workbound",
+    "write": "Any assignable implementation including nativeSortedSet via ordinary nonGeneric IEnumerable, no Count/set-method/Reset/native-only/copy/hash/dedup probes by engine; comparator/concrete identity nottransported",
+    "topology": "Persistent native targets/shared Empty/missing/nil; shallow mutable leaves/stable membershipstate; trusted enumeration/existingDispose masking, not thread safety/snapshot/deepfreeze/sandbox"
+  },
+  "generator": {
+    "identity": "Genuine/global declared interface before normalization; actualassembly unique public concrete HashSet class/implementedinterface/nativeconcrete+List+staticfactory/global signature and closedcall",
+    "preservation": "FiveListbuilders/sixdeps/10newobj/five concrete closed CreateRange MethodSpecs/15actualReleaseILedges/helpers neverinvoked/no interface ctor or ignored-return Add mutator",
+    "controls": "Fakes/duplicates/missing-unassignable/globalshadow/nativefactory-attractiveoverload/builder/extern-only/derived/generic generated roots"
+  },
+  "checks": {
+    "fixtures": [
+      "ImmutableSetInterfaceTests.cs",
+      "GeneratorCollectionIdentityTests.Current_IImmutableSet_declared_interface_and_concrete_identity_builder_and_CreateRange_edges_bind_to_native_symbols"
+    ],
+    "plan": "Full unfilteredcorpus Release baseline3762+4newcases/0retired/15everyStdOutmarkers/separatebuild; exactcommitfreshgates/packages7+2/actualpackageDefaultMetadata five Setshapes/currentpeers10.0.8Disable. Execution recordedexternally, not claimed by thissourcefile."
+  },
+  "preserved": "Wholepriorgeneratorfixture/12588Checktail/allidentities/inventory1086+forwarder+NotAssessed. Explicit one-line Setnegative->IImmutableDictionary<string,int> in EACH List/Queue/Stack runtimefixture published BEFOREproduction/execution; exact reverse recoverswholefixtures/allotherassertions unchanged.",
+  "excluded": [
+    "Other immutable interface construction",
+    "Custom creators/populate/generic generated roots",
+    "Comparer transport/structural equality/order/deepfreeze/snapshot/rollback/threadsafe/sandbox/hardbounds",
+    "Universal cleanup-exception precedence",
+    "General trim-AOT/reflection-disable/primitive adoption/fullconformance/controlledperformance/hostedCI/release/publication"
+  ]
+}

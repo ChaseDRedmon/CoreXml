@@ -110,7 +110,7 @@ public sealed class ImmutableQueueInterfaceTests
         var converterProbe = new ProbeQueue(); var writeChild = new IntConverter { FailWrite = true }; var writeOptions = new XmlSerializerOptions(); writeOptions.Converters.Add(writeChild);
         Assert.Same(writeChild.Failure, Assert.Throws<InvalidOperationException>(() => S.Serialize<IImmutableQueue<int>>(converterProbe, writeOptions))); Assert.Equal(1, converterProbe.Disposes);
         Assert.Throws<NotSupportedException>(() => S.Serialize(new ProbeQueue()));
-        foreach (string other in new[] { "<IImmutableSet/>", $"<IImmutableSet xmlns:i='{Xsi}' i:nil='true'/>" }) Assert.Throws<NotSupportedException>(() => S.Deserialize<IImmutableSet<int>>(other));
+        foreach (string other in new[] { "<IImmutableDictionary/>", $"<IImmutableDictionary xmlns:i='{Xsi}' i:nil='true'/>" }) Assert.Throws<NotSupportedException>(() => S.Deserialize<IImmutableDictionary<string, int>>(other));
         foreach (bool primary in new[] { false, true })
         {
             var failed = new ProbeQueue { FailCurrent = primary, FailDispose = true };
