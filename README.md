@@ -351,6 +351,19 @@ No interfaces, nonstring keys, generic generated roots, populate, deep freeze, d
 hard work/memory bound or general trim/AOT promise. See the
 [bounded evidence](docs/evidence/immutable-sorted-dictionary-collections-summary.json).
 
+Exact declared `IImmutableDictionary<string,T>` uses root `IImmutableDictionary` and the same
+`Entry key` / `Value` grammar. Reads stage an owned ordinal Dictionary, reject duplicates BEFORE
+repeated Value conversion (even equal values), then complete with concrete ImmutableDictionary
+CreateRange after the container. Default key/value comparers, missing/nil/shared Empty and shallow
+persistence follow the concrete path. Generated ordinary members validate declared interface/global
+binding separately from actual native concrete class, Dictionary builder and precise factory.
+**Writes retain the existing non-generic IDictionary requirement:** native immutable/sorted maps and
+IDictionary-backed custom implementations work; generic-only custom IImmutableDictionary fails before
+enumeration. No new generic write bridge, Count/lookup/persistent-method probes, native-only guard,
+sorting, comparer/order transport, deep freeze, snapshot or rollback. Existing enumeration-disposal
+masking remains. Nonstring keys/generic generated roots/populate/custom construction/general trim-AOT
+remain out of scope. See [bounded evidence](docs/evidence/immutable-dictionary-interface-summary.json).
+
 Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
 `Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
 keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only
@@ -359,7 +372,7 @@ construction can coalesce them. Results are exact immutable dictionaries with de
 case-sensitive key equality; source comparers and enumeration order are not transported. Missing,
 nil and both empty spellings retain existing rules; shared native `Empty` is allowed. Generated
 ordinary containers preserve closed builder constructors, static factory calls and recursive value
-metadata. No immutable interfaces, nonstring keys, generic generated roots, populate/custom creators,
+metadata. The declared interface profile above is separate. No nonstring keys, generic generated roots, populate/custom creators,
 whole-document rollback, deep value freeze or general trim/AOT promise is added. See the
 [bounded evidence](docs/evidence/immutable-dictionary-collections-summary.json).
 

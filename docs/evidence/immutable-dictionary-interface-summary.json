@@ -1,0 +1,39 @@
+{
+  "scope": "Exact genuine IImmutableDictionary<string,TValue> runtimeclosedroots/ordinarygeneratedelementmembers #6/#3 A40/A47",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6979928920",
+  "native": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "interface": "Invariant2args IReadOnlyDictionary/persistent operations, no generic new() construction",
+    "factory": "Precise ordinary two-generic nonbyref IEnumerable<KVP<TKey,TValue>>->CONCRETE ImmutableDictionary.CreateRange, TKey:notnull/Empty.AddRange; no comparer/overwrite/ignored-return Add",
+    "mapping": "Existing CreateImmutableDictionaryInfo``3 actualthirdFunc/IReadOnlyDictionary/TKey:notnull, privateCollectionShape/Complete/XmlPropertyInfo NOT newpublicservice; no inventorysentinel rewrite"
+  },
+  "contract": {
+    "root": "Declared IImmutableDictionary/converter/cachekey retained, concrete converter notimplicitlyused/nil bypass/no builtinobjectmetadata discovery",
+    "read": "Owned ordinalDictionary key/Entryvalidate/Contains BEFOREduplicateValue/completeValue+EntryAdd/completecontainer thennativefactory/Assign. Equal-value/malformedduplicate rejects beforesecondValue, nativecoalescing NOT imported",
+    "literal": "b2,a1 -> exactnative count2/a1/b2; escaped+emptykeys/aA/composed-decomposed string keys/defaultkey+valuecomparers, unordered/notComparertransport",
+    "presence": "Missinginitializer/nilnull/bothempty sharedEmpty/nilreference-nullablevaluesretainkeys/intnilrejects; nativepersistentAdd-SetItem/shallowmutableleaves",
+    "write": "EXISTING non-generic IDictionary bridge REQUIRED: nativesorted/customIDictionary work; generic-onlycustom rejectsbeforeenum. ActualDictionaryEntryenumeration/no Count-Keys-Values-indexer-lookups-persistentmethod-Reset-EntryKeyValue property probes. No native-onlyguard/copy/sort/newgenericbridge",
+    "effects": "Exactownedconverter-enum-setterfault/disposal/partialeffects/borrowedIO/frozenoptions/EOF; completechildassignmentmayprecedeslaterdocfailure; existingforeachDisposemasking remains/nativewriterfacade safeguardseparate/privateCompleteprobe labelledbackend",
+    "security": "ExistingDTDexternaldenial/quotas/depth/namespace-Entry-key-Value/invalidchar/EOF unchanged; notsandbox/hardworkbound/deepfreeze/rollback/threadsafe"
+  },
+  "generator": {
+    "identity": "Declaredglobalinterface BEFOREnormalization, sameactualassembly uniquepublicconcreteclass implements exactinterface; nativeconcreteDictionarybuilder/staticfactory precise signature returnclosedcall",
+    "preservation": "5Dictionarybuilders/6deps/10newobj/5closedtwo-genericKVPFactoryMethodSpecs/15actualReleaseILedges/helpersNEVERinvoked/nointerfaceconstructor/ignored-returnAdd roots",
+    "controls": "Spelling×Default-Metadata/fake/duplicates/missing-unassignable/globalinterface-concrete-builder-factory-attractiveoverload/externonly/nonstringkey/derived/genericgeneratedroot; unusedListshadowpositive"
+  },
+  "tests": {
+    "fixtures": [
+      "ImmutableDictionaryInterfaceTests.cs 3Facts",
+      "GeneratorCollectionIdentityTests.Current_IImmutableDictionary_declared_interface_and_concrete_identity_builder_and_CreateRange_edges_bind_to_native_symbols"
+    ],
+    "expectedGates": "Fullcorpus3770/strict3766+4/0retired/15everyStdOutmarkers/separatebuild; freshexactcommit/packages7+2/actualpackage-onlyDefaultMetadata fiveMapshapes+currentpeers10.0.8Disable; actualexecution external, not claimedbythissourcefile"
+  },
+  "preservation": "Wholepriorgeneratorfixture/12588Checktail/identities/inventory1086+forwarder+NotAssessed. ONLYfourpublished BEFOREcode/execution oldListQueueStackSet exclusionlines IImmutableDictionary<string,int>-><int,int>, literals unchanged/sameidentity/allotherassertions/reversewholefixture recovery.",
+  "excluded": [
+    "Generic-onlycustomdictionarywritebridge followup independent",
+    "Nonstringkeys/customconstruction/populate/genericgeneratedroots",
+    "Comparer-ordertransport/deepfreeze/snapshot/rollback/threadsafe/sandbox/workbounds",
+    "GeneraltrimAOT/reflection-disable/productionprimitiveadoption/fullconformance/controlledperformance/hostedCI/release/publication/wholegoalcompletion"
+  ]
+}
