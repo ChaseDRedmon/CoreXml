@@ -256,6 +256,16 @@ members preserve closed builder/factory edges. No immutable interfaces, generic 
 populate, deep freeze, document rollback or general trim/AOT guarantee is added. See the
 [bounded evidence](docs/evidence/immutable-hashset-collections-summary.json).
 
+Exact `ImmutableQueue<T>` and `ImmutableStack<T>` use their native root names and unqualified
+`Item` children. Reads stage converted items in an owned `List<T>`, then call precise native
+`CreateRange` after the container completes. Queue reads/writes are FIFO; Stack reads Push-fold
+wire `1,2,3` into top-first `3,2,1`, then writes top-first. **Stack serialize/read reverses top-first
+order; no reverse adapter makes it an order-preserving roundtrip.** Duplicates/null positions remain.
+Native queue enumeration can initialize a lazy reversal cache. Missing/nil/both-empty/shared `Empty`
+and ordinary generated-member builder/factory roots follow the shared immutable path. No interfaces,
+generic generated roots, populate, deep freeze, document rollback, hard work/allocation bounds or
+general trim/AOT promise. See the [bounded evidence](docs/evidence/immutable-queue-stack-collections-summary.json).
+
 Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
 `Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
 keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only

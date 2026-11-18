@@ -1029,6 +1029,380 @@ public class GeneratorCollectionIdentityTests
     }
 
     [Fact]
+    public void Current_ImmutableQueue_identity_builder_and_CreateRange_edges_bind_to_native_symbols()
+    {
+        const string immutable = "System.Collections.Immutable.";
+        const string family = immutable + "ImmutableQueue`1";
+        const string model = "public class Model { public global::System.Collections.Immutable.ImmutableQueue<int> Value {get;set;} = null!; }";
+        const string leaf = "public class Leaf { public int N {get;set;} }";
+        var generated = new List<string>();
+        foreach (bool metadata in new[] { false, true })
+        foreach (int spelling in new[] { 0, 1, 2 })
+        {
+            string prefix = spelling == 0 ? "using System.Collections.Immutable;" : spelling == 2 ? "using Values = global::System.Collections.Immutable.ImmutableQueue<int>;" : "";
+            string valueType = spelling == 0 ? "ImmutableQueue<int>" : spelling == 2 ? "Values" : "global::System.Collections.Immutable.ImmutableQueue<int>";
+            string source = prefix + leaf + "public class Model { public " + valueType + " Value {get;set;} = null!; public global::System.Collections.Immutable.ImmutableQueue<string?> Text {get;set;} = null!; public global::System.Collections.Immutable.ImmutableQueue<int?> Nullable {get;set;} = null!; public global::System.Collections.Immutable.ImmutableQueue<Leaf> Leaves {get;set;} = null!; public global::System.Collections.Immutable.ImmutableQueue<global::System.Collections.Immutable.ImmutableQueue<int>> Nested {get;set;} = null!; }";
+            var (output, tree) = Generate(source, true, metadata: metadata);
+            var syntax = tree!.GetRoot(); var semantic = output.GetSemanticModel(tree);
+            var native = output.GetTypeByMetadataName(family)!;
+            var factory = output.GetTypeByMetadataName(immutable + "ImmutableQueue")!;
+            var builder = output.GetTypeByMetadataName("System.Collections.Generic.List`1")!;
+            var expectedItems = new ITypeSymbol[] { output.GetSpecialType(SpecialType.System_Int32), output.GetSpecialType(SpecialType.System_String), output.GetSpecialType(SpecialType.System_Nullable_T).Construct(output.GetSpecialType(SpecialType.System_Int32)), output.GetTypeByMetadataName("Leaf")!, native.Construct(output.GetSpecialType(SpecialType.System_Int32)) };
+            var attributes = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                .Where(a => Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(a).Symbol).ContainingType.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute").ToArray();
+            Assert.Equal(6, attributes.Length);
+            var ctorTargets = attributes.Where(a => a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>().Any()).ToArray();
+            Assert.Equal(5, ctorTargets.Length);
+            foreach (var attribute in ctorTargets)
+            {
+                Assert.Equal((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, semantic.GetConstantValue(attribute.ArgumentList!.Arguments[0].Expression).Value);
+                var target = Assert.IsAssignableFrom<INamedTypeSymbol>(semantic.GetTypeInfo(Assert.Single(attribute.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type);
+                Assert.True(SymbolEqualityComparer.Default.Equals(builder, target.OriginalDefinition));
+            }
+            foreach (var item in expectedItems)
+                Assert.Single(ctorTargets, a => SymbolEqualityComparer.Default.Equals(semantic.GetTypeInfo(Assert.Single(a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type, builder.Construct(item)));
+            Assert.Equal("__xmlInfo0Collections", semantic.GetConstantValue(Assert.Single(attributes.Except(ctorTargets)).ArgumentList!.Arguments[0].Expression).Value);
+            var helper = Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>(), m => m.Identifier.ValueText == "__xmlInfo0Collections");
+            var creations = helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().ToArray();
+            Assert.Equal(10, creations.Length);
+            foreach (var creation in creations)
+            {
+                var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
+                Assert.Equal(MethodKind.Constructor, ctor.MethodKind); Assert.Empty(ctor.Parameters);
+                Assert.True(SymbolEqualityComparer.Default.Equals(builder, ctor.ContainingType.OriginalDefinition));
+            }
+            var calls = helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().ToArray(); Assert.Equal(5, calls.Length);
+            foreach (var call in calls)
+            {
+                var method = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(call).Symbol);
+                Assert.Equal("CreateRange", method.Name); Assert.True(method.IsStatic); Assert.Equal(Accessibility.Public, method.DeclaredAccessibility); Assert.Equal(1, method.Arity);
+                Assert.True(SymbolEqualityComparer.Default.Equals(factory, method.ContainingType));
+                var item = Assert.Single(method.TypeArguments);
+                Assert.True(SymbolEqualityComparer.Default.Equals(native.Construct(item), method.ReturnType));
+                var parameter = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(method.Parameters).Type);
+                Assert.Equal(SpecialType.System_Collections_Generic_IEnumerable_T, parameter.OriginalDefinition.SpecialType);
+                Assert.True(SymbolEqualityComparer.Default.Equals(item, Assert.Single(parameter.TypeArguments)));
+            }
+            Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(), c => c.Expression.ToString().Contains("__xmlInfo0Collections", StringComparison.Ordinal));
+            generated.Add(tree.ToString());
+
+            using var pe = new MemoryStream(); EmitClean(output, pe);
+            var load = new AssemblyLoadContext("ImmutableQueue-native-edges", isCollectible: true);
+            try
+            {
+                var assembly = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false));
+                var contextType = assembly.GetType("Context", true)!; var modelType = assembly.GetType("Model", true)!; var leafType = assembly.GetType("Leaf", true)!;
+                var context = Assert.IsAssignableFrom<XmlSerializerContext>(Activator.CreateInstance(contextType));
+                Assert.NotNull(context.GetTypeInfo(leafType));
+                Type[] items = [typeof(int), typeof(string), typeof(int?), leafType, typeof(ImmutableQueue<int>)];
+                var field = contextType.GetField("__xmlInfo0", BindingFlags.Static | BindingFlags.NonPublic)!;
+                var dependencies = field.GetCustomAttributes<System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute>().ToArray(); Assert.Equal(6, dependencies.Length);
+                foreach (var item in items) Assert.Single(dependencies, d => d.Type == typeof(List<>).MakeGenericType(item) && d.MemberTypes == System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor);
+                Assert.Single(dependencies, d => d.MemberSignature == "__xmlInfo0Collections" && d.Type is null);
+                var compiledHelper = contextType.GetMethod("__xmlInfo0Collections", BindingFlags.Static | BindingFlags.NonPublic)!;
+                var edges = Edges(compiledHelper).ToArray();
+                var constructors = edges.Where(e => e.Op == System.Reflection.Emit.OpCodes.Newobj).ToArray(); Assert.Equal(10, constructors.Length);
+                foreach (var item in items) Assert.Equal(2, constructors.Count(e => e.Target is ConstructorInfo c && c.IsPublic && c.DeclaringType == typeof(List<>).MakeGenericType(item) && c.GetParameters().Length == 0));
+                var factories = edges.Where(e => e.Op == System.Reflection.Emit.OpCodes.Call).ToArray(); Assert.Equal(5, factories.Length);
+                foreach (var edge in factories)
+                {
+                    Assert.Equal(0x2b000000, edge.Token & unchecked((int)0xff000000)); // closed generic MethodSpec, not a name-only edge
+                    var method = Assert.IsAssignableFrom<MethodInfo>(edge.Target);
+                    Assert.Equal(typeof(ImmutableQueue), method.DeclaringType); Assert.Equal("CreateRange", method.Name); Assert.True(method.IsPublic); Assert.True(method.IsStatic);
+                    Assert.True(method.IsGenericMethod); Assert.False(method.IsGenericMethodDefinition);
+                    var item = Assert.Single(method.GetGenericArguments()); Assert.Contains(item, items);
+                    Assert.Equal(typeof(IEnumerable<>).MakeGenericType(item), Assert.Single(method.GetParameters()).ParameterType);
+                    Assert.Equal(typeof(ImmutableQueue<>).MakeGenericType(item), method.ReturnType);
+                    var definition = method.GetGenericMethodDefinition(); var parameter = Assert.Single(definition.GetGenericArguments());
+                    Assert.Equal(typeof(IEnumerable<>).MakeGenericType(parameter), Assert.Single(definition.GetParameters()).ParameterType);
+                    Assert.Equal(typeof(ImmutableQueue<>).MakeGenericType(parameter), definition.ReturnType);
+                }
+                foreach (var item in items) Assert.Single(factories, e => e.Target is MethodInfo m && m.GetGenericArguments().SequenceEqual(new[] { item }));
+                foreach (var type in assembly.GetTypes())
+                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly).Cast<MethodBase>()
+                    .Concat(type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)))
+                    Assert.DoesNotContain(Edges(method), e => e.Target.Equals(compiledHelper));
+                const string xml = "<Model><Value><Item>1</Item><Item>2</Item><Item>3</Item></Value><Leaves><Item><N>7</N></Item></Leaves><Nested><Item><Item>8</Item></Item></Nested></Model>";
+                var copy = XmlSerializer.Deserialize(xml, modelType, context)!;
+                var values = Assert.IsType<ImmutableQueue<int>>(modelType.GetProperty("Value")!.GetValue(copy)); Assert.Equal(new[] { 1, 2, 3 }, values.ToArray());
+                Assert.Equal(typeof(ImmutableQueue<>).MakeGenericType(leafType), modelType.GetProperty("Leaves")!.GetValue(copy)!.GetType());
+                Assert.Equal(7, leafType.GetProperty("N")!.GetValue(Assert.Single(((System.Collections.IEnumerable)modelType.GetProperty("Leaves")!.GetValue(copy)!).Cast<object>())));
+                Assert.Equal(new[] { 8 }, Assert.Single(Assert.IsType<ImmutableQueue<ImmutableQueue<int>>>(modelType.GetProperty("Nested")!.GetValue(copy))).ToArray());
+                Assert.Contains("<Item>1</Item><Item>2</Item><Item>3</Item>", XmlSerializer.Serialize(copy, modelType, context));
+            }
+            finally { load.Unload(); }
+        }
+        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        const string fake = "namespace System.Collections.Immutable { public interface ImmutableQueue<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
+        foreach (bool metadata in new[] { false, true })
+        {
+            var foreign = Foreign("extern alias framework;" + fake, "ForeignImmutableQueue");
+            var refs = metadata ? References.Append(foreign.Reference) : References;
+            string source = "extern alias framework;" + (metadata ? "extern alias foreign;" : "") + (metadata ? model.Replace("global::", "foreign::", StringComparison.Ordinal) : model + fake);
+            var (output, _) = Generate(source, false, refs);
+            var bound = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(output.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition;
+            var owner = metadata ? Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(foreign.Reference)) : output.Assembly;
+            Assert.True(SymbolEqualityComparer.Default.Equals(bound, owner.GetTypeByMetadataName(family)));
+            var frameworkRef = References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(ImmutableQueue<>).Assembly.Location);
+            Assert.False(SymbolEqualityComparer.Default.Equals(bound, Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(frameworkRef)).GetTypeByMetadataName(family)));
+            using var pe = new MemoryStream(); EmitClean(Input(source, refs), pe);
+            var load = new AssemblyLoadContext("ImmutableQueue-lookalike", isCollectible: true);
+            try
+            {
+                if (metadata) load.Resolving += (_, requested) => requested.Name == "ForeignImmutableQueue" ? load.LoadFromStream(new MemoryStream(foreign.Pe, writable: false)) : null;
+                var type = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false)).GetType("Model", true)!.GetProperty("Value")!.PropertyType;
+                Assert.NotEqual(typeof(ImmutableQueue<>), type.GetGenericTypeDefinition());
+                var inspect = typeof(XmlSerializer).Assembly.GetType("System.Text.Xml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
+                Assert.IsType<NotSupportedException>(Assert.Throws<TargetInvocationException>(() => inspect.Invoke(null, [type])).InnerException);
+            }
+            finally { load.Unload(); }
+        }
+        var duplicate = Foreign("namespace System.Collections.Immutable { public interface ImmutableQueue<T> {} }", "UnusedImmutableQueue");
+        Generate(model, false, References.Append(duplicate.Reference));
+        Generate("extern alias framework;" + model.Replace("global::", "framework::", StringComparison.Ordinal) + fake, false);
+        // Source static-factory shadows, including an attractive overload, must not bypass classification/global binding.
+        foreach (string overload in new[] { "", "public static framework::System.Collections.Immutable.ImmutableQueue<T> CreateRange<T>(framework::System.Collections.Generic.List<T> items) => throw new global::System.NotSupportedException();" })
+            Generate("extern alias framework;" + model + "namespace System.Collections.Immutable { public static class ImmutableQueue { " + overload + " } }", false);
+        Generate(model + "namespace System.Collections.Generic { public class List<T> {} }", false);
+        var aliasOnly = References.Select(r => r is PortableExecutableReference p && p.FilePath == typeof(ImmutableQueue<>).Assembly.Location ? p.WithAliases(["framework"]) : r).ToArray();
+        Generate("extern alias framework;" + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
+
+        static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, bool metadata = false)
+        {
+            string registration = metadata ? Registration.Replace("public partial class", "[core::System.Text.Xml.Serialization.XmlSourceGenerationOptions(GenerationMode = core::System.Text.Xml.Serialization.XmlSourceGenerationMode.Metadata)] public partial class", StringComparison.Ordinal) : Registration;
+            var input = Input(source, references).AddSyntaxTrees(CSharpSyntaxTree.ParseText(registration));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var updated, out var diagnostics);
+            var result = Assert.Single(driver.GetRunResult().Results); Assert.Null(result.Exception);
+            Assert.Equal(accepted ? 1 : 0, result.GeneratedSources.Length);
+            Assert.Equal(diagnostics.Select(d => d.Id).Order(), driver.GetRunResult().Diagnostics.Select(d => d.Id).Order());
+            if (accepted) { Assert.Empty(diagnostics); using var pe = new MemoryStream(); EmitClean((CSharpCompilation)updated, pe); }
+            else
+            {
+                Assert.NotEmpty(diagnostics); Assert.All(diagnostics, d => { Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); });
+                Assert.Equal(new[] { "CS0534" }, updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            }
+            return ((CSharpCompilation)updated, accepted ? Assert.Single(result.GeneratedSources).SyntaxTree : null);
+        }
+        // Decode operands, resolving generic context explicitly. Constructors are MethodBase, not void-return MethodInfo.
+        static IEnumerable<(System.Reflection.Emit.OpCode Op, int Token, MethodBase Target)> Edges(MethodBase method)
+        {
+            var bytes = method.GetMethodBody()?.GetILAsByteArray(); if (bytes is null) yield break;
+            var codes = typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Static | BindingFlags.Public)
+                .Where(f => f.FieldType == typeof(System.Reflection.Emit.OpCode)).Select(f => (System.Reflection.Emit.OpCode)f.GetValue(null)!).ToDictionary(o => unchecked((ushort)o.Value));
+            for (int i = 0; i < bytes.Length;)
+            {
+                ushort code = bytes[i++]; if (code == 0xfe) code = (ushort)(0xfe00 | bytes[i++]);
+                var op = codes[code]; int start = i;
+                int size = op.OperandType switch
+                {
+                    System.Reflection.Emit.OperandType.InlineNone => 0,
+                    System.Reflection.Emit.OperandType.ShortInlineBrTarget or System.Reflection.Emit.OperandType.ShortInlineI or System.Reflection.Emit.OperandType.ShortInlineVar => 1,
+                    System.Reflection.Emit.OperandType.InlineVar => 2,
+                    System.Reflection.Emit.OperandType.InlineI8 or System.Reflection.Emit.OperandType.InlineR => 8,
+                    System.Reflection.Emit.OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes, start),
+                    _ => 4
+                };
+                i += size; Assert.InRange(i, 0, bytes.Length);
+                if (op.OperandType == System.Reflection.Emit.OperandType.InlineMethod)
+                {
+                    int token = BitConverter.ToInt32(bytes, start);
+                    yield return (op, token, method.Module.ResolveMethod(token, method.DeclaringType?.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : null)!);
+                }
+            }
+        }
+    }
+
+
+    [Fact]
+    public void Current_ImmutableStack_identity_builder_and_CreateRange_edges_bind_to_native_symbols()
+    {
+        const string immutable = "System.Collections.Immutable.";
+        const string family = immutable + "ImmutableStack`1";
+        const string model = "public class Model { public global::System.Collections.Immutable.ImmutableStack<int> Value {get;set;} = null!; }";
+        const string leaf = "public class Leaf { public int N {get;set;} }";
+        var generated = new List<string>();
+        foreach (bool metadata in new[] { false, true })
+        foreach (int spelling in new[] { 0, 1, 2 })
+        {
+            string prefix = spelling == 0 ? "using System.Collections.Immutable;" : spelling == 2 ? "using Values = global::System.Collections.Immutable.ImmutableStack<int>;" : "";
+            string valueType = spelling == 0 ? "ImmutableStack<int>" : spelling == 2 ? "Values" : "global::System.Collections.Immutable.ImmutableStack<int>";
+            string source = prefix + leaf + "public class Model { public " + valueType + " Value {get;set;} = null!; public global::System.Collections.Immutable.ImmutableStack<string?> Text {get;set;} = null!; public global::System.Collections.Immutable.ImmutableStack<int?> Nullable {get;set;} = null!; public global::System.Collections.Immutable.ImmutableStack<Leaf> Leaves {get;set;} = null!; public global::System.Collections.Immutable.ImmutableStack<global::System.Collections.Immutable.ImmutableStack<int>> Nested {get;set;} = null!; }";
+            var (output, tree) = Generate(source, true, metadata: metadata);
+            var syntax = tree!.GetRoot(); var semantic = output.GetSemanticModel(tree);
+            var native = output.GetTypeByMetadataName(family)!;
+            var factory = output.GetTypeByMetadataName(immutable + "ImmutableStack")!;
+            var builder = output.GetTypeByMetadataName("System.Collections.Generic.List`1")!;
+            var expectedItems = new ITypeSymbol[] { output.GetSpecialType(SpecialType.System_Int32), output.GetSpecialType(SpecialType.System_String), output.GetSpecialType(SpecialType.System_Nullable_T).Construct(output.GetSpecialType(SpecialType.System_Int32)), output.GetTypeByMetadataName("Leaf")!, native.Construct(output.GetSpecialType(SpecialType.System_Int32)) };
+            var attributes = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                .Where(a => Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(a).Symbol).ContainingType.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute").ToArray();
+            Assert.Equal(6, attributes.Length);
+            var ctorTargets = attributes.Where(a => a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>().Any()).ToArray();
+            Assert.Equal(5, ctorTargets.Length);
+            foreach (var attribute in ctorTargets)
+            {
+                Assert.Equal((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, semantic.GetConstantValue(attribute.ArgumentList!.Arguments[0].Expression).Value);
+                var target = Assert.IsAssignableFrom<INamedTypeSymbol>(semantic.GetTypeInfo(Assert.Single(attribute.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type);
+                Assert.True(SymbolEqualityComparer.Default.Equals(builder, target.OriginalDefinition));
+            }
+            foreach (var item in expectedItems)
+                Assert.Single(ctorTargets, a => SymbolEqualityComparer.Default.Equals(semantic.GetTypeInfo(Assert.Single(a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type, builder.Construct(item)));
+            Assert.Equal("__xmlInfo0Collections", semantic.GetConstantValue(Assert.Single(attributes.Except(ctorTargets)).ArgumentList!.Arguments[0].Expression).Value);
+            var helper = Assert.Single(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>(), m => m.Identifier.ValueText == "__xmlInfo0Collections");
+            var creations = helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().ToArray();
+            Assert.Equal(10, creations.Length);
+            foreach (var creation in creations)
+            {
+                var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
+                Assert.Equal(MethodKind.Constructor, ctor.MethodKind); Assert.Empty(ctor.Parameters);
+                Assert.True(SymbolEqualityComparer.Default.Equals(builder, ctor.ContainingType.OriginalDefinition));
+            }
+            var calls = helper.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().ToArray(); Assert.Equal(5, calls.Length);
+            foreach (var call in calls)
+            {
+                var method = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(call).Symbol);
+                Assert.Equal("CreateRange", method.Name); Assert.True(method.IsStatic); Assert.Equal(Accessibility.Public, method.DeclaredAccessibility); Assert.Equal(1, method.Arity);
+                Assert.True(SymbolEqualityComparer.Default.Equals(factory, method.ContainingType));
+                var item = Assert.Single(method.TypeArguments);
+                Assert.True(SymbolEqualityComparer.Default.Equals(native.Construct(item), method.ReturnType));
+                var parameter = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(method.Parameters).Type);
+                Assert.Equal(SpecialType.System_Collections_Generic_IEnumerable_T, parameter.OriginalDefinition.SpecialType);
+                Assert.True(SymbolEqualityComparer.Default.Equals(item, Assert.Single(parameter.TypeArguments)));
+            }
+            Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(), c => c.Expression.ToString().Contains("__xmlInfo0Collections", StringComparison.Ordinal));
+            generated.Add(tree.ToString());
+
+            using var pe = new MemoryStream(); EmitClean(output, pe);
+            var load = new AssemblyLoadContext("ImmutableStack-native-edges", isCollectible: true);
+            try
+            {
+                var assembly = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false));
+                var contextType = assembly.GetType("Context", true)!; var modelType = assembly.GetType("Model", true)!; var leafType = assembly.GetType("Leaf", true)!;
+                var context = Assert.IsAssignableFrom<XmlSerializerContext>(Activator.CreateInstance(contextType));
+                Assert.NotNull(context.GetTypeInfo(leafType));
+                Type[] items = [typeof(int), typeof(string), typeof(int?), leafType, typeof(ImmutableStack<int>)];
+                var field = contextType.GetField("__xmlInfo0", BindingFlags.Static | BindingFlags.NonPublic)!;
+                var dependencies = field.GetCustomAttributes<System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute>().ToArray(); Assert.Equal(6, dependencies.Length);
+                foreach (var item in items) Assert.Single(dependencies, d => d.Type == typeof(List<>).MakeGenericType(item) && d.MemberTypes == System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor);
+                Assert.Single(dependencies, d => d.MemberSignature == "__xmlInfo0Collections" && d.Type is null);
+                var compiledHelper = contextType.GetMethod("__xmlInfo0Collections", BindingFlags.Static | BindingFlags.NonPublic)!;
+                var edges = Edges(compiledHelper).ToArray();
+                var constructors = edges.Where(e => e.Op == System.Reflection.Emit.OpCodes.Newobj).ToArray(); Assert.Equal(10, constructors.Length);
+                foreach (var item in items) Assert.Equal(2, constructors.Count(e => e.Target is ConstructorInfo c && c.IsPublic && c.DeclaringType == typeof(List<>).MakeGenericType(item) && c.GetParameters().Length == 0));
+                var factories = edges.Where(e => e.Op == System.Reflection.Emit.OpCodes.Call).ToArray(); Assert.Equal(5, factories.Length);
+                foreach (var edge in factories)
+                {
+                    Assert.Equal(0x2b000000, edge.Token & unchecked((int)0xff000000)); // closed generic MethodSpec, not a name-only edge
+                    var method = Assert.IsAssignableFrom<MethodInfo>(edge.Target);
+                    Assert.Equal(typeof(ImmutableStack), method.DeclaringType); Assert.Equal("CreateRange", method.Name); Assert.True(method.IsPublic); Assert.True(method.IsStatic);
+                    Assert.True(method.IsGenericMethod); Assert.False(method.IsGenericMethodDefinition);
+                    var item = Assert.Single(method.GetGenericArguments()); Assert.Contains(item, items);
+                    Assert.Equal(typeof(IEnumerable<>).MakeGenericType(item), Assert.Single(method.GetParameters()).ParameterType);
+                    Assert.Equal(typeof(ImmutableStack<>).MakeGenericType(item), method.ReturnType);
+                    var definition = method.GetGenericMethodDefinition(); var parameter = Assert.Single(definition.GetGenericArguments());
+                    Assert.Equal(typeof(IEnumerable<>).MakeGenericType(parameter), Assert.Single(definition.GetParameters()).ParameterType);
+                    Assert.Equal(typeof(ImmutableStack<>).MakeGenericType(parameter), definition.ReturnType);
+                }
+                foreach (var item in items) Assert.Single(factories, e => e.Target is MethodInfo m && m.GetGenericArguments().SequenceEqual(new[] { item }));
+                foreach (var type in assembly.GetTypes())
+                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly).Cast<MethodBase>()
+                    .Concat(type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)))
+                    Assert.DoesNotContain(Edges(method), e => e.Target.Equals(compiledHelper));
+                const string xml = "<Model><Value><Item>1</Item><Item>2</Item><Item>3</Item></Value><Leaves><Item><N>7</N></Item></Leaves><Nested><Item><Item>8</Item></Item></Nested></Model>";
+                var copy = XmlSerializer.Deserialize(xml, modelType, context)!;
+                var values = Assert.IsType<ImmutableStack<int>>(modelType.GetProperty("Value")!.GetValue(copy)); Assert.Equal(new[] { 3, 2, 1 }, values.ToArray());
+                Assert.Equal(typeof(ImmutableStack<>).MakeGenericType(leafType), modelType.GetProperty("Leaves")!.GetValue(copy)!.GetType());
+                Assert.Equal(7, leafType.GetProperty("N")!.GetValue(Assert.Single(((System.Collections.IEnumerable)modelType.GetProperty("Leaves")!.GetValue(copy)!).Cast<object>())));
+                Assert.Equal(new[] { 8 }, Assert.Single(Assert.IsType<ImmutableStack<ImmutableStack<int>>>(modelType.GetProperty("Nested")!.GetValue(copy))).ToArray());
+                Assert.Contains("<Item>3</Item><Item>2</Item><Item>1</Item>", XmlSerializer.Serialize(copy, modelType, context));
+            }
+            finally { load.Unload(); }
+        }
+        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        const string fake = "namespace System.Collections.Immutable { public interface ImmutableStack<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
+        foreach (bool metadata in new[] { false, true })
+        {
+            var foreign = Foreign("extern alias framework;" + fake, "ForeignImmutableStack");
+            var refs = metadata ? References.Append(foreign.Reference) : References;
+            string source = "extern alias framework;" + (metadata ? "extern alias foreign;" : "") + (metadata ? model.Replace("global::", "foreign::", StringComparison.Ordinal) : model + fake);
+            var (output, _) = Generate(source, false, refs);
+            var bound = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(output.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition;
+            var owner = metadata ? Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(foreign.Reference)) : output.Assembly;
+            Assert.True(SymbolEqualityComparer.Default.Equals(bound, owner.GetTypeByMetadataName(family)));
+            var frameworkRef = References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(ImmutableStack<>).Assembly.Location);
+            Assert.False(SymbolEqualityComparer.Default.Equals(bound, Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(frameworkRef)).GetTypeByMetadataName(family)));
+            using var pe = new MemoryStream(); EmitClean(Input(source, refs), pe);
+            var load = new AssemblyLoadContext("ImmutableStack-lookalike", isCollectible: true);
+            try
+            {
+                if (metadata) load.Resolving += (_, requested) => requested.Name == "ForeignImmutableStack" ? load.LoadFromStream(new MemoryStream(foreign.Pe, writable: false)) : null;
+                var type = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false)).GetType("Model", true)!.GetProperty("Value")!.PropertyType;
+                Assert.NotEqual(typeof(ImmutableStack<>), type.GetGenericTypeDefinition());
+                var inspect = typeof(XmlSerializer).Assembly.GetType("System.Text.Xml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
+                Assert.IsType<NotSupportedException>(Assert.Throws<TargetInvocationException>(() => inspect.Invoke(null, [type])).InnerException);
+            }
+            finally { load.Unload(); }
+        }
+        var duplicate = Foreign("namespace System.Collections.Immutable { public interface ImmutableStack<T> {} }", "UnusedImmutableStack");
+        Generate(model, false, References.Append(duplicate.Reference));
+        Generate("extern alias framework;" + model.Replace("global::", "framework::", StringComparison.Ordinal) + fake, false);
+        // Source static-factory shadows, including an attractive overload, must not bypass classification/global binding.
+        foreach (string overload in new[] { "", "public static framework::System.Collections.Immutable.ImmutableStack<T> CreateRange<T>(framework::System.Collections.Generic.List<T> items) => throw new global::System.NotSupportedException();" })
+            Generate("extern alias framework;" + model + "namespace System.Collections.Immutable { public static class ImmutableStack { " + overload + " } }", false);
+        Generate(model + "namespace System.Collections.Generic { public class List<T> {} }", false);
+        var aliasOnly = References.Select(r => r is PortableExecutableReference p && p.FilePath == typeof(ImmutableStack<>).Assembly.Location ? p.WithAliases(["framework"]) : r).ToArray();
+        Generate("extern alias framework;" + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
+
+        static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, bool metadata = false)
+        {
+            string registration = metadata ? Registration.Replace("public partial class", "[core::System.Text.Xml.Serialization.XmlSourceGenerationOptions(GenerationMode = core::System.Text.Xml.Serialization.XmlSourceGenerationMode.Metadata)] public partial class", StringComparison.Ordinal) : Registration;
+            var input = Input(source, references).AddSyntaxTrees(CSharpSyntaxTree.ParseText(registration));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var updated, out var diagnostics);
+            var result = Assert.Single(driver.GetRunResult().Results); Assert.Null(result.Exception);
+            Assert.Equal(accepted ? 1 : 0, result.GeneratedSources.Length);
+            Assert.Equal(diagnostics.Select(d => d.Id).Order(), driver.GetRunResult().Diagnostics.Select(d => d.Id).Order());
+            if (accepted) { Assert.Empty(diagnostics); using var pe = new MemoryStream(); EmitClean((CSharpCompilation)updated, pe); }
+            else
+            {
+                Assert.NotEmpty(diagnostics); Assert.All(diagnostics, d => { Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); });
+                Assert.Equal(new[] { "CS0534" }, updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            }
+            return ((CSharpCompilation)updated, accepted ? Assert.Single(result.GeneratedSources).SyntaxTree : null);
+        }
+        // Decode operands, resolving generic context explicitly. Constructors are MethodBase, not void-return MethodInfo.
+        static IEnumerable<(System.Reflection.Emit.OpCode Op, int Token, MethodBase Target)> Edges(MethodBase method)
+        {
+            var bytes = method.GetMethodBody()?.GetILAsByteArray(); if (bytes is null) yield break;
+            var codes = typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Static | BindingFlags.Public)
+                .Where(f => f.FieldType == typeof(System.Reflection.Emit.OpCode)).Select(f => (System.Reflection.Emit.OpCode)f.GetValue(null)!).ToDictionary(o => unchecked((ushort)o.Value));
+            for (int i = 0; i < bytes.Length;)
+            {
+                ushort code = bytes[i++]; if (code == 0xfe) code = (ushort)(0xfe00 | bytes[i++]);
+                var op = codes[code]; int start = i;
+                int size = op.OperandType switch
+                {
+                    System.Reflection.Emit.OperandType.InlineNone => 0,
+                    System.Reflection.Emit.OperandType.ShortInlineBrTarget or System.Reflection.Emit.OperandType.ShortInlineI or System.Reflection.Emit.OperandType.ShortInlineVar => 1,
+                    System.Reflection.Emit.OperandType.InlineVar => 2,
+                    System.Reflection.Emit.OperandType.InlineI8 or System.Reflection.Emit.OperandType.InlineR => 8,
+                    System.Reflection.Emit.OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes, start),
+                    _ => 4
+                };
+                i += size; Assert.InRange(i, 0, bytes.Length);
+                if (op.OperandType == System.Reflection.Emit.OperandType.InlineMethod)
+                {
+                    int token = BitConverter.ToInt32(bytes, start);
+                    yield return (op, token, method.Module.ResolveMethod(token, method.DeclaringType?.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : null)!);
+                }
+            }
+        }
+    }
+
+
+    [Fact]
     public void Current_ImmutableHashSet_identity_builder_and_CreateRange_edges_bind_to_native_symbols()
     {
         const string immutable = "System.Collections.Immutable.";

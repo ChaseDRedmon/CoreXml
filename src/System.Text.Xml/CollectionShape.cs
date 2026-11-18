@@ -26,10 +26,13 @@ internal sealed class CollectionShape
             return new() { ItemType = type.GetElementType()!, IsArray = true };
         }
         if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableList<>) ||
-            type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>)))
+            type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>) ||
+            type.GetGenericTypeDefinition() == typeof(ImmutableQueue<>) || type.GetGenericTypeDefinition() == typeof(ImmutableStack<>)))
         {
             var definition = type.GetGenericTypeDefinition();
-            var factoryType = definition == typeof(ImmutableList<>) ? typeof(ImmutableList) : typeof(ImmutableHashSet);
+            var factoryType = definition == typeof(ImmutableQueue<>) ? typeof(ImmutableQueue) :
+                definition == typeof(ImmutableStack<>) ? typeof(ImmutableStack) :
+                definition == typeof(ImmutableList<>) ? typeof(ImmutableList) : typeof(ImmutableHashSet);
             var itemType = type.GetGenericArguments()[0];
             var factory = factoryType.GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Single(m => m.DeclaringType == factoryType && m.Name == nameof(ImmutableList.CreateRange) &&
