@@ -20,6 +20,8 @@ internal sealed class CollectionShape
     internal static CollectionShape Inspect(Type type)
     {
         if (Scalar.IsSupported(type)) return None;
+        if (Nullable.GetUnderlyingType(type) is { IsGenericType: true } underlying &&
+            underlying.GetGenericTypeDefinition() == typeof(ImmutableArray<>)) type = underlying;
         if (type.IsArray)
         {
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
@@ -27,10 +29,12 @@ internal sealed class CollectionShape
         }
         if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableList<>) ||
             type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>) ||
-            type.GetGenericTypeDefinition() == typeof(ImmutableQueue<>) || type.GetGenericTypeDefinition() == typeof(ImmutableStack<>)))
+            type.GetGenericTypeDefinition() == typeof(ImmutableQueue<>) || type.GetGenericTypeDefinition() == typeof(ImmutableStack<>) ||
+            type.GetGenericTypeDefinition() == typeof(ImmutableArray<>)))
         {
             var definition = type.GetGenericTypeDefinition();
-            var factoryType = definition == typeof(ImmutableQueue<>) ? typeof(ImmutableQueue) :
+            var factoryType = definition == typeof(ImmutableArray<>) ? typeof(ImmutableArray) :
+                definition == typeof(ImmutableQueue<>) ? typeof(ImmutableQueue) :
                 definition == typeof(ImmutableStack<>) ? typeof(ImmutableStack) :
                 definition == typeof(ImmutableList<>) ? typeof(ImmutableList) : typeof(ImmutableHashSet);
             var itemType = type.GetGenericArguments()[0];

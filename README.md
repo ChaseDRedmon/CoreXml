@@ -266,6 +266,18 @@ and ordinary generated-member builder/factory roots follow the shared immutable 
 generic generated roots, populate, deep freeze, document rollback, hard work/allocation bounds or
 general trim/AOT promise. See the [bounded evidence](docs/evidence/immutable-queue-stack-collections-summary.json).
 
+Exact `ImmutableArray<T>` and `ImmutableArray<T>?` use root `ImmutableArray` and ordered unqualified
+`Item` children, including bytes (not Base64). Reads stage in an owned `List<T>` and call precise
+native `ImmutableArray.CreateRange<T>` after the complete container. Present-empty is initialized
+empty, not the default struct; missing members retain their defaults. Nonnullable nil rejects;
+nullable nil is null and nonnil retains presence, including empty. A present default array throws
+`InvalidOperationException` on ordinary write, never silently becoming empty/nil. Exact declared-type
+converters retain precedence. Generated ordinary members preserve the underlying value-type factory
+and List builder with recursive item metadata; no struct/generic generated roots or arbitrary struct
+collections are admitted. Backing is owned but referenced leaves remain mutable; no populate, deep
+freeze, document rollback or general trim/AOT promise. See the
+[bounded evidence](docs/evidence/immutable-array-collections-summary.json).
+
 Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
 `Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
 keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only

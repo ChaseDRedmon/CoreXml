@@ -1,0 +1,45 @@
+{
+  "feature": "Exact ImmutableArray<T> and Nullable<ImmutableArray<T>> runtime closed roots/generated ordinary members",
+  "issues": [
+    6,
+    3
+  ],
+  "criterion": 6975483247,
+  "design": 6946519254,
+  "choice": "N explicitnullable support; not N0",
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "declaration": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableEnumerableInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0},System.Func{System.Collections.Generic.IEnumerable{``1},``0})",
+    "native_factory": "ImmutableArray.CreateRange<T>(IEnumerable<T>) -> ImmutableArray<T>",
+    "mapping": "Existing private CollectionShape/Complete + XmlPropertyInfo native List/factory roots, no new public XML metadata factory",
+    "inventory": "1086 declarations plus separate forwarder, original NotAssessed untouched; bounded family implementation assessment not whole declaration parity"
+  },
+  "semantics": {
+    "grammar": "root ImmutableArray/unqualified ordered Item; bytes Item not Base64",
+    "construction": "Fresh typed List staging/all successful child conversions/complete container then precise factory; owned initialized backing",
+    "presence": "Missing retains initializer/default. Both present-empty spellings initialized IsDefault=false. Nonnullable nil rejects; Nullable nil returns null and nonnil HasValue=true including empty",
+    "default_write": "Native IEnumerable InvalidOperationException on present default array, not silent empty/nil",
+    "converters": "Exact declared-type nonnil converter wins; nullable does not implicitly reuse underlying converter; nil bypass remains",
+    "effects": "No rollback/deepfreeze/hardwork-memory bound; prior effects or completed child assignment can survive later document failure",
+    "generator": "Genuine definition/declaredNullable+underlying global binding/typedList+precise publicstatic generic1 factory identity/speculative closed call; native valuetype has no rooted parameterlessconstructor; helper edges never invoked",
+    "unchanged": "XmlSerializer/options/scalars/public declarations/mutable and existing immutable paths/writer-primary safeguards"
+  },
+  "verification": {
+    "status": "Source/fixture plan is not execution evidence; current PR/#6/#3 comments and checkpoint record exact SHA, commands, results/failures and review provenance",
+    "expected_baseline": 3742,
+    "expected_additions": 5,
+    "fixtures": [
+      "ImmutableArrayCollectionTests.cs: two bool Theories/four xUnit rows",
+      "GeneratorCollectionIdentityTests.cs: one additive full native identity/Release IL Fact",
+      "Actual local package-only Default/Metadata consumer, not BCL counts as xUnit cases"
+    ]
+  },
+  "limits": [
+    "No arbitrary struct collections/immutable interfaces/custom creators/populate",
+    "No generic or struct generated root registration",
+    "No reflection-disable/general trim-NativeAOT guarantee",
+    "No Debug/benchmark/hostedCI/fullconformance/primitiveadoption/async/release/publication claim"
+  ],
+  "evidence_root": "/tmp/stx-pi-single-session-20261118/artifacts/pi-single-session-goal-20261118/loop20-array/"
+}
