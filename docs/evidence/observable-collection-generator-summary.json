@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "issue": 6,
+  "criterion_comments": [
+    6938198419,
+    6940170609
+  ],
+  "base": "e438045667c00ff9fbbc02f2f83b539467ddb984",
+  "branch": "sol/observable-collection-generator",
+  "upstream": {
+    "runtime": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "declaration_id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateIListInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0})",
+    "signature": "public static JsonTypeInfo<TCollection> CreateIListInfo<TCollection,TElement>(JsonSerializerOptions options, JsonCollectionInfoValues<TCollection> collectionInfo) where TCollection : IList<TElement>",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "source_pins": {
+      "ObservableCollection_cs": "90e467c62b863bbc99f92cdbd4cba1b397b849b92623c9ae176fe1035c6c6f2d",
+      "Collection_cs": "7ce68360d37e126a00a9e9ae31902461f5c306bf50f8c01e2c62eceb7174f0da",
+      "IListOfTConverter_cs": "8125b41e8c28f0f4a5bfc2d1b37d21fac0b99303295d27a051f3e94c2a4f6590"
+    },
+    "selected_native_behavior": "IList<T> insertion reaches Collection.Add(T) -> virtual ObservableCollection.InsertItem. Default ctor exact target; insertion precedes Count, Item[], CollectionChanged notifications. ObservableCollection(IEnumerable<T>) copies its input to mutable default storage, unlike Collection<T>(IList<T>) wrapping."
+  },
+  "design": {
+    "disposition": "XML adaptation under existing A31/A37; not a newly unmapped family or new public API.",
+    "scope": "Exact direct genuine ObservableCollection<T> members of supported generated ordinary containers, recursively validated items.",
+    "literal_example": "<ObservableEnvelope><Values><Item>3</Item><Item>4</Item><Item>3</Item></Values></ObservableEnvelope> -> fresh exact ObservableCollection<int> [3,4,3].",
+    "not_changed": "Runtime IList-compatible derived/custom construction, nil/converter priority, root names, getter-only refusal, reader limits, ownership and effects."
+  },
+  "implementation": {
+    "status": "implemented",
+    "production_files": [
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+    ],
+    "production_delta": "+3/-3",
+    "runtime_changed": false,
+    "public_api_changed": false,
+    "dependencies_added": false,
+    "details": "TryCollection exact original-definition identity; CanEmitCollection and ObjectTypes preserve closed ObservableCollection target; existing constructor dependencies/dead newobj helpers reused; no mutator invoker."
+  },
+  "verification": {
+    "author": "completed on tested base plus exact product-source pins; only FEATURES and this registry were added/updated after product gates. README/package README unchanged.",
+    "independent_committed_sha": "pending; additive exact-head acceptance is a separate epoch",
+    "reviews": {
+      "production": "PASS before tests, /tmp/stx-loop21-observable-production-review.{md,json}",
+      "pregate": "PASS full source/test/security/effect and external prepared producer review, /tmp/stx-loop21-observable-pregate-review.{md,json}",
+      "final_retained": "pending final receipt review"
+    },
+    "environment": {
+      "sdk": "10.0.300",
+      "runtime": "10.0.8",
+      "platform": "Linux x64",
+      "testhost": "LatestPatch",
+      "corpus": "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+      "nuget": "Shared cache/cleared feeds for solution; private local-only cache/feed for actual external consumer.",
+      "profiles": "New private HOME and CLI homes; DOTNET_GENERATE_ASPNET_CERTIFICATE=false; unchanged SDK global.json pinned before external execution.",
+      "actual_witness_host": "dotnet --fx-version 10.0.8 --roll-forward Disable Witness.dll; implicit application invocation, not compiler/metadata-only execution."
+    },
+    "release_build": {
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "release_tests": {
+      "passed": 3637,
+      "failed": 0,
+      "skipped": 0,
+      "trx_sha256": "46c6f1f016db3f636fb729476c2bb58acb0b38daaccbe75829b070e0b7591165"
+    },
+    "strict_identities": {
+      "retained": 3634,
+      "added": 3,
+      "retired": 0,
+      "distribution": "two runtime Facts and one generator Fact",
+      "baseline_sha256": "f086030595fe29b0fd5a40b2450a7668a4d59ecd121442f5d4234ff166e5f93f"
+    },
+    "packages": {
+      "successful_commands": 7,
+      "intended_negative_builds": 2,
+      "output": "packages-02",
+      "first_attempt": "packages-01 rejected repository-contained TMPDIR before package commands. New external TMPDIR and new output/label passed; no product code change/build/test replay."
+    },
+    "packaged_consumer": {
+      "actual_process_assertions": 2648,
+      "not_xunit_tests": true,
+      "modes": [
+        "Default",
+        "Metadata"
+      ],
+      "read_routes": [
+        "reflection-string",
+        "manual-string",
+        "context-string",
+        "typed-char-span",
+        "typed-UTF8-span",
+        "borrowed-stream"
+      ],
+      "writer_routes": [
+        "reflection",
+        "manual",
+        "context"
+      ],
+      "route_scope": "Six read/write pairings per mode plus explicit typed generated metadata; not 18 Cartesian combinations.",
+      "per_mode_closed_constructor_targets": 5,
+      "per_mode_dependencies": 6,
+      "per_mode_helper_constructor_statements": 5,
+      "helpers_invoked": false,
+      "loaded_core_sha256": "3de9335c2a1b46df667e58773b68077d60478536239c006d25918ac93c621183",
+      "analyzer_sha256": "72b76b6316395ae38d02e02c3989ea72dfab4fc5e45365143b2b067bc0dc6f16",
+      "evidence": "witness-proof/attempt-v1/summary.json",
+      "producer": "prepare-and-run-v1.py and Program/project/config/global written once and pinned before execution; same bytes after. No private producer overwrite/recovery or replay.",
+      "effects": "Actual fresh-result notifications and no subscriber transport. Derived insertion/event/converter failure order and primary exception identity covered by executed xUnit Facts, not claimed as external arbitrary effects proof."
+    },
+    "preservation": {
+      "source_epoch_pins": 316,
+      "witness_inputs": 4480,
+      "shared_check_bytes": 12588,
+      "shared_check_sha256": "d739ead8b896674f9fff88008651b8e94be77b462f37ca7d6fc2565117cdf750",
+      "shared_tail_base_equal": true,
+      "all_original_identity_test_bytes_preserved": true,
+      "prior_finite_markers_equal": 15,
+      "runtime_experiments_tools_base_equal": true,
+      "documentation_epoch": "Only docs/FEATURES.md and this new registry follow the source/test/package/witness epoch; README remains package-equal."
+    },
+    "setup_safety": {
+      "certificate_disable_flag_verified_in_installed_sdk": true,
+      "observed_install_messages_in_new_raw_streams": 0,
+      "no_existing_certificate_store_inspection_or_cleanup": true,
+      "not_claimed": "No whole-user-profile/store immutability or retrospective cleanup/absence claim for loop20."
+    },
+    "retained_inspection_failure": "Coordinator summary command failed relative_to for Core outside artifact root after passing source/witness comparisons. New captured artifact-audit-02 uses absolute artifact names and passed; no product gate replay.",
+    "source_epoch_pins": {
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "f5d2a673af273f1bf434c258efca5fbfdc7b1e869c86111d34a8c9ac17b5b44d",
+      "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "894a75ee48d57e6464e76f459714312ab3dcd100f1283108e4e2aabd95e6d915",
+      "tests/System.Text.Xml.Tests/ObservableCollectionTests.cs": "06f7e96330f1a7b4c43ed5322c0db7b23cc432d08d2c94bf9070858df187132e",
+      "README.md": "ab3a4dae3f03caf408e0c7db6aaa298ea6155d37fea7f90328d441b7c4d29c5b",
+      "docs/FEATURES.md": "cc23b5fe6d94c6e21e5144bf5cc0a50b8c118f667a92acb1ef1ea71b0952b91f"
+    },
+    "artifact_hashes": {
+      "/tmp/stx-observable-collection-20261117/artifacts/goal-loop21-observable-collection-20261117/trx-release-01/full.trx": "46c6f1f016db3f636fb729476c2bb58acb0b38daaccbe75829b070e0b7591165",
+      "/tmp/stx-observable-collection-20261117/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll": "3de9335c2a1b46df667e58773b68077d60478536239c006d25918ac93c621183",
+      "/tmp/stx-observable-collection-20261117/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll": "72b76b6316395ae38d02e02c3989ea72dfab4fc5e45365143b2b067bc0dc6f16",
+      "/tmp/stx-observable-collection-20261117/artifacts/goal-loop21-observable-collection-20261117/witness-proof/prepare-and-run-v1.py": "005ffe62af788f9d3052b67ec1dc0d61b676b0c8af96670cb966a8dac3d461d0"
+    }
+  },
+  "limits": [
+    "Machine-local byte/receipt consistency, not authenticated publisher/source-to-PE/transitive provenance.",
+    "No general trimming/AOT, global reflection disable, generated generic/derived/custom roots, populate/custom creators, event/subscriber transport, rollback, thread-safety or hard work/memory guarantee.",
+    "Original #16 historical CS0144 comparison remains restricted and UNRUN under6788708260.",
+    "PR38/39 remain independent unmerged branches on same base, not additive test totals. Future integration must reconcile source allowlists and current-only negative string subrows: PR39 rejects Observable; this branch rejects Collection. Preserve identities, do not replay historical generators.",
+    "No new Debug/Rust/warning/host/ABI/performance/public-reader/parser-adoption/full-conformance claim."
+  ],
+  "local_evidence_root": "/tmp/stx-observable-collection-20261117/artifacts/goal-loop21-observable-collection-20261117",
+  "next": "Fresh exact-SHA executable acceptance after commit/push; operator owns merging. Advance independent SortedSet criterion6938865393."
+}
