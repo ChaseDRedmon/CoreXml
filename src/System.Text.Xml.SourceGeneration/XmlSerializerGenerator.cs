@@ -363,7 +363,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         bool concurrentStack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1");
         bool collection = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.Collection`1");
         bool linkedList = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.LinkedList`1");
-        string metadataName = linkedList ? "System.Collections.Generic.LinkedList`1" : dictionary ? (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2") ? "System.Collections.Generic.SortedDictionary`2" : "System.Collections.Generic.Dictionary`2") : collection ? "System.Collections.ObjectModel.Collection`1" : set ? "System.Collections.Generic.HashSet`1" : sortedSet ? "System.Collections.Generic.SortedSet`1" : queue ? "System.Collections.Generic.Queue`1" : stack ? "System.Collections.Generic.Stack`1" : concurrentQueue ? "System.Collections.Concurrent.ConcurrentQueue`1" : concurrentStack ? "System.Collections.Concurrent.ConcurrentStack`1" : IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.ObservableCollection`1") ? "System.Collections.ObjectModel.ObservableCollection`1" : "System.Collections.Generic.List`1";
+        string metadataName = linkedList ? "System.Collections.Generic.LinkedList`1" : dictionary ? (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedList`2") ? "System.Collections.Generic.SortedList`2" : IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2") ? "System.Collections.Generic.SortedDictionary`2" : "System.Collections.Generic.Dictionary`2") : collection ? "System.Collections.ObjectModel.Collection`1" : set ? "System.Collections.Generic.HashSet`1" : sortedSet ? "System.Collections.Generic.SortedSet`1" : queue ? "System.Collections.Generic.Queue`1" : stack ? "System.Collections.Generic.Stack`1" : concurrentQueue ? "System.Collections.Concurrent.ConcurrentQueue`1" : concurrentStack ? "System.Collections.Concurrent.ConcurrentStack`1" : IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.ObservableCollection`1") ? "System.Collections.ObjectModel.ObservableCollection`1" : "System.Collections.Generic.List`1";
         var definition = compilation.GetTypeByMetadataName(metadataName);
         if (definition is null || !IsFrameworkType(compilation.SourceModule, definition, metadataName)) return false;
         var concrete = dictionary ? definition.Construct(compilation.GetSpecialType(SpecialType.System_String), item) : definition.Construct(item);
@@ -389,7 +389,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (dictionary.TypeArguments[0].SpecialType != SpecialType.System_String ||
                 !SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, dictionary.OriginalDefinition) &&
                 !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.Dictionary`2") &&
-                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")) { unsupported = true; return false; }
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2") &&
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedList`2")) { unsupported = true; return false; }
             item = dictionary.TypeArguments[1]; return true;
         }
         if (named.TypeArguments.Length == 1 &&
@@ -424,7 +425,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             var collectionType = (INamedTypeSymbol)type;
             var concrete = collectionType.TypeArguments.Length == 2
-                ? IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")
+                ? IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedList`2")
+                    ? "global::System.Collections.Generic.SortedList<string, "
+                    : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")
                     ? "global::System.Collections.Generic.SortedDictionary<string, " : "global::System.Collections.Generic.Dictionary<string, "
                 : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.Collection`1")
                     ? "global::System.Collections.ObjectModel.Collection<"
