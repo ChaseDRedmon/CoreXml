@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "issue": 6,
+  "design_comment": 6943118525,
+  "criterion_comment": 6946317231,
+  "base": "e438045667c00ff9fbbc02f2f83b539467ddb984",
+  "branch": "sol/immutable-list-collections",
+  "upstream": {
+    "runtime": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "declaration_id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableEnumerableInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0},System.Func{System.Collections.Generic.IEnumerable{``1},``0})",
+    "signature": "public static JsonTypeInfo<TCollection> CreateImmutableEnumerableInfo<TCollection,TElement>(JsonSerializerOptions options, JsonCollectionInfoValues<TCollection> collectionInfo, Func<IEnumerable<TElement>,TCollection> createRangeFunc) where TCollection : IEnumerable<TElement>",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "formal_status": "NotAssessed; existing responsibility refinement, no new public XML metadata API.",
+    "native_source_pins": {
+      "ImmutableList_cs": "dd2e8dd556ca0fb75a77028acab70986c12712849ca1424ca3eba4979506170d",
+      "ImmutableList_1_cs": "1f88043bda8d3775db2bcd4aa95be2844e002323842d6c42aa1fc1c355f251d6"
+    }
+  },
+  "design": {
+    "scope": "Exact concrete genuine ImmutableList<T> runtime closed roots/members and ordinary generated-container members. Generic GENERATED root registrations/interfaces/custom creators/populate remain excluded.",
+    "construction": "Per-operation owned List<T>; complete every item conversion before staging Add; genuine exact public static CreateRange<T>(IEnumerable<T>) after collection container completion, including both empty spellings.",
+    "literal": "<Root><Values><Item>3</Item><Item>4</Item><Item>3</Item></Values></Root> => exact native ImmutableList<int>, ordered3,4,3.",
+    "null_presence": "Missing retains model default; nil reference collection null; present empty native empty/shared Empty permitted; no fresh-empty identity promise.",
+    "effects": "Immutable topology not deep freeze. Cached shape captures metadata/invoker, not shared target. Prior callbacks/completed child assignments may survive later parent/setter/EOF failure. No whole-document rollback.",
+    "factory": "Genuine declaring type/publicstatic/name/genericarity1/exact IEnumerable<parameter>/ImmutableList<parameter> return; native CollectionBuilder overloads not substituted."
+  },
+  "implementation": {
+    "status": "implemented",
+    "production_delta": "+57/-3",
+    "production_files": [
+      "src/System.Text.Xml/CollectionShape.cs",
+      "src/System.Text.Xml/XmlSerializer.cs",
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+    ],
+    "details": "Private Complete hook at post-container boundary; exact immutable family/builder/factory global symbol checks; rooted never-invoked helper closed factory and builder edges; recursive item metadata. Arrays and other mutable family paths unchanged.",
+    "public_api_changed": false,
+    "dependencies_added": false
+  },
+  "verification": {
+    "status": "Author source-epoch execution completed; independent committed-SHA execution separate/pending.",
+    "production_review": "PASS before tests /tmp/stx-loop25-immutable-list-production-review.{md,json}",
+    "preparation_review": "L26-01 wrong Item namespace fixed newv2; L26-02 support membership fixed newv3; /tmp/stx-loop26-immutable-list-correction-review-v3.{md,json} PASS source-only.",
+    "final_receipt_review": "PASS author source-epoch review; artifacts/goal-loop26-immutable-list-20261117/final-review.{md,json}. Fresh committed-SHA execution separate.",
+    "environment": {
+      "sdk": "10.0.300",
+      "runtime": "10.0.8",
+      "platform": "Linux x64",
+      "testhost": "LatestPatch",
+      "controls": "env-i/privateHOME+CLIHOME/externalTMP/certgenerationfalse; SDK10global before first external.NET; cleared solution feeds/shared cache, private local-only consumer feed/cache; noimplicitSDKpacks/fallback. Corpus opt-in STX_XML5_CORPUS_ROOT supplied."
+    },
+    "release_build": {
+      "successful_attempt": "02",
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "full_release_tests": {
+      "attempt": "02",
+      "passed": 3637,
+      "failed": 0,
+      "skipped": 0,
+      "strict_baseline_retained": 3634,
+      "additions": 3,
+      "retirements": 0,
+      "baseline_sha256": "f086030595fe29b0fd5a40b2450a7668a4d59ecd121442f5d4234ff166e5f93f",
+      "new_facts": "two runtime + one current-only generator; full old identity-file body restored after removing new Fact."
+    },
+    "packages": {
+      "directory": "packages-02",
+      "successful_commands": 7,
+      "intended_negative_builds": 2,
+      "negative_diagnostics": "CS0534; STXG005 with consequential CS0534."
+    },
+    "packaged_consumer": {
+      "witness": "/tmp/stx-immutable-list-package-witness-20261117-v4",
+      "actual_BCL_process_assertions": 2365,
+      "modes": [
+        "Default",
+        "Metadata"
+      ],
+      "pairings": 14,
+      "pairing_scope": "six ordinary +one typed metadata per mode, not Cartesian matrix/not xUnit test count",
+      "per_mode": {
+        "builder_ctor_targets": 5,
+        "dependencies": 6,
+        "newobj": 10,
+        "standalone_builders": 5,
+        "closed_CreateRange_calls": 5,
+        "helper_statements": 10,
+        "immutable_constructor_or_Add_edges": 0,
+        "helper_invoked": false
+      },
+      "host": "dotnet exec --fx-version 10.0.8 --roll-forward Disable",
+      "controls": "Actual native exact result/order/duplicates/null/empty/namespace/converter/failure/readonly behavior; precise actual generic factory IL/native identity; immutable topology not deep freeze."
+    },
+    "preservation": {
+      "source_epoch_inputs_unchanged": 316,
+      "prepared_v4_source_inputs": 4509,
+      "prepared_v4_support_records": 316,
+      "prepared_snapshots": 310,
+      "actual_execution_inputs_unchanged": 4830,
+      "all_original_identity_bytes_preserved_except_new_fact": true,
+      "shared_Check_bytes": 12588,
+      "shared_Check_sha256": "d739ead8b896674f9fff88008651b8e94be77b462f37ca7d6fc2565117cdf750",
+      "entire_tail_equal": true,
+      "old_finite_markers_equal": 15,
+      "README_FEATURES_before_proof": true,
+      "only_new_registry_after_proof": true
+    },
+    "retained_product_failure": "release-build-01 CS8620 new-test nullable Deserialize passed to typed Serialize,0warnings1error; tests01/packages01/privateconsumer UNRUN. Sole one-char test correction null-forgiving Deserialize result; no production fix. release-build-02/full3637/nativeidentity/packages02 and new privateV4 actual consumer PASS.",
+    "retained_preparation_failures": {
+      "v1": "Unqualified required Item fixture accidentally inherited urn:values; pregate L26-01. UNEXECUTED.",
+      "v2": "Corrected one Program fixture to xmlns empty, identity/effects2 assertions retained. Static L26-02 support membership additions onlypreflight notafter. UNEXECUTED.",
+      "v3": "Support membership reenumerated every capture/final boundary; source review PASS, UNEXECUTED because test compile error changed snapshot epoch.",
+      "v4": "Program/global byte-identical correctedV2/V3; required owned path/config/key/feedpackages02 and corrected test current snapshots before first actualexec. Exact source/support membershipbyte/mode atcapturebefore/after/final verified."
+    },
+    "old_pin_qualification": "All v1-v3 readonlyinputfiles/manifests/snapshots preserved. Exactly one live test source pin in old versions intentionally stale after CS8620 correction, old snapshots match failed600ac877...e3cd9 bytes. Do not claim full historical-live input equality.",
+    "setup_safety": {
+      "raw_streams_without_specific_certificate_install_message": 56,
+      "no_profile_store_inspection_or_cleanup": true,
+      "limit": "Not whole-profile/store attestation or retrospective loop20 cleanup. Byte/mode consistency not authenticated publisher/source-to-PE provenance."
+    },
+    "source_epoch_pins": {
+      "README.md": "137e19720b4d80b434c838d6106628bc6f11bdf20f8c8590bbdb9a2810f13e3e",
+      "docs/FEATURES.md": "4b6d5d5576423d6eb870c7c12397e47a2ded42dc2c67f06f889a01682eb9a077",
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "74d88e0bf50bd0b7b3606427b8efd01717c7458dcc83f41cf9b88c54df9a94da",
+      "tests/System.Text.Xml.Tests/ImmutableListCollectionTests.cs": "9193b3dcf318c500fee22427d48754d956d9244bbab7e5da67cdea6ab272745a",
+      "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "ac31ad70634e82f2d2f7476e6647fa9d803cad9bb6892fa485ba8d7734bef6bc"
+    },
+    "artifact_hashes": {
+      "/tmp/stx-immutable-list-collections-20261117/artifacts/goal-loop26-immutable-list-20261117/trx-release-02/full.trx": "f34e602e4144da355f9754c667625d0f36d3c4012a75c61d5510894cd7922a79",
+      "/tmp/stx-immutable-list-collections-20261117/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll": "e240cf62885da17328c31ec52f58caf58215ddcfbacd8b2d0c8bda3a35324f43",
+      "/tmp/stx-immutable-list-collections-20261117/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll": "d95f49655889ebb3d02a2ae3d75250869b5c672344284991f3220896daf0d456",
+      "/tmp/stx-immutable-list-collections-20261117/artifacts/goal-loop26-immutable-list-20261117/witness-proof-v4/immutableauthorloop26prepare-and-run-v4.py": "be910823408161d63fb424d407150e65f2043216ff42ddf65e403ba1a539c998"
+    },
+    "local_evidence_root": "/tmp/stx-immutable-list-collections-20261117/artifacts/goal-loop26-immutable-list-20261117"
+  },
+  "limits": [
+    "No generic GENERATED roots, immutable interfaces, custom creator/populate, general trim/AOT/globalreflectiondisable, deepfreeze/whole-documenttransaction/hard resource bound.",
+    "No new Debug/Rust/warning/host/ABI/performance/parser adoption/full conformance gate.",
+    "#16 historical CS0144 restricted UNRUN under6788708260; unchanged Check bytes are not historical replay.",
+    "PR38–44 unmerged sibling allowlists not imported. Future operator integration must reconcile controls/allowlists preserving identity/Check and verify aggregate."
+  ],
+  "next": "Fresh exact-head independent acceptance after commit/draftPR. ImmutableDictionary6944350138 explicitly depends on private Complete branch; other immutable buffers6946519254 remain DesignProposed, no automatic main integration."
+}
