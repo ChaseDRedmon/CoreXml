@@ -274,7 +274,7 @@ public class GeneratorCollectionIdentityTests
         Generate(Payload + "public class Model { public global::System.Collections.Generic.Queue<Payload> Value {get;set;} = null!; }", false, References.Append(duplicate.Reference));
         Generate("extern alias framework; namespace System.Collections.Generic { public class Queue<T> {} } public class Model { public framework::System.Collections.Generic.Queue<int> Value {get;set;} = null!; }", false);
         Generate("public class Derived : global::System.Collections.Generic.Queue<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
-        Generate("public class Model { public global::System.Collections.Generic.LinkedList<int> Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.Concurrent.ConcurrentBag<int> Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.Generic.Queue<int>");
 
         static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
@@ -361,7 +361,7 @@ public class GeneratorCollectionIdentityTests
         Generate(Payload + "public class Model { public global::System.Collections.Generic.Stack<Payload> Value {get;set;} = null!; }", false, References.Append(duplicate.Reference));
         Generate("extern alias framework; namespace System.Collections.Generic { public class Stack<T> {} } public class Model { public framework::System.Collections.Generic.Stack<int> Value {get;set;} = null!; }", false);
         Generate("public class Derived : global::System.Collections.Generic.Stack<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
-        Generate("public class Model { public global::System.Collections.Generic.LinkedList<int> Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.Concurrent.ConcurrentBag<int> Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.Generic.Stack<int>");
 
         static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
@@ -539,6 +539,124 @@ public class GeneratorCollectionIdentityTests
         Generate("public class Derived : global::System.Collections.Concurrent.ConcurrentStack<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
         Generate("public class Model { public global::System.Collections.Concurrent.ConcurrentBag<int> Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.Concurrent.ConcurrentStack<int>");
+
+        static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
+        {
+            var input = Input(source, references).AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration.Replace("typeof(Model)", "typeof(" + root + ")", StringComparison.Ordinal)));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var updated, out var diagnostics);
+            var result = Assert.Single(driver.GetRunResult().Results); Assert.Null(result.Exception);
+            Assert.Equal(accepted ? 1 : 0, result.GeneratedSources.Length);
+            if (accepted) { Assert.Empty(diagnostics); using var pe = new MemoryStream(); EmitClean((CSharpCompilation)updated, pe); }
+            else
+            {
+                Assert.NotEmpty(diagnostics); Assert.All(diagnostics, d => { Assert.Equal("STXG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); });
+                Assert.Equal(new[] { "CS0534" }, updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            }
+            return ((CSharpCompilation)updated, accepted ? result.GeneratedSources.Single().SyntaxTree : null);
+        }
+    }
+
+    [Fact]
+    public void Current_LinkedList_definitions_and_closed_AddLast_roots_bind_to_genuine_symbols()
+    {
+        var generated = new List<string>();
+        foreach (bool alias in new[] { false, true })
+        {
+            var (output, tree) = Generate((alias ? "using Values = global::System.Collections.Generic.LinkedList<Payload>;" : "") + Payload +
+                "public class Model { public " + (alias ? "Values" : "global::System.Collections.Generic.LinkedList<Payload>") + " Value {get;set;} = null!; public global::System.Collections.Generic.LinkedList<int> Numbers {get;set;} = null!; public global::System.Collections.Generic.LinkedList<string?> Names {get;set;} = null!; }", true);
+            var semantic = output.GetSemanticModel(tree!); var syntax = tree!.GetRoot();
+            var linkedList = output.GetTypeByMetadataName("System.Collections.Generic.LinkedList`1")!;
+            var node = output.GetTypeByMetadataName("System.Collections.Generic.LinkedListNode`1")!;
+            var creations = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>()
+                .Where(c => c.Type.ToString().StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(3, creations.Length);
+            foreach (var creation in creations)
+            {
+                var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
+                Assert.True(SymbolEqualityComparer.Default.Equals(linkedList, ctor.ContainingType.OriginalDefinition));
+                Assert.Equal(MethodKind.Constructor, ctor.MethodKind); Assert.Empty(ctor.Parameters);
+                var call = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(creation.Parent!.Parent);
+                var addLast = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(call).Symbol);
+                Assert.Equal("AddLast", addLast.Name); Assert.False(addLast.ReturnsVoid);
+                var returnType = Assert.IsAssignableFrom<INamedTypeSymbol>(addLast.ReturnType);
+                Assert.True(SymbolEqualityComparer.Default.Equals(node, returnType.OriginalDefinition));
+                Assert.True(SymbolEqualityComparer.Default.Equals(ctor.ContainingType.TypeArguments[0], Assert.Single(returnType.TypeArguments)));
+                Assert.Equal("value", Assert.Single(addLast.Parameters).Name);
+                Assert.Equal("value", Assert.Single(call.ArgumentList.Arguments).NameColon!.Name.Identifier.ValueText);
+                Assert.True(SymbolEqualityComparer.Default.Equals(ctor.ContainingType, addLast.ContainingType));
+                Assert.True(SymbolEqualityComparer.Default.Equals(ctor.ContainingType.TypeArguments[0], Assert.Single(addLast.Parameters).Type));
+            }
+            var closedTargets = creations.Select(c => Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(c).Symbol).ContainingType).ToArray();
+            var attributes = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                .Where(a => a.ArgumentList?.Arguments.Count == 2 && semantic.GetConstantValue(a.ArgumentList.Arguments[0].Expression).Value is string s && s == "AddLast").ToArray();
+            Assert.Equal(3, attributes.Length);
+            foreach (var attribute in attributes)
+            {
+                Assert.Equal("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute", Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(attribute).Symbol).ContainingType.ToDisplayString());
+                var typeOf = Assert.Single(attribute.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>());
+                var target = Assert.IsAssignableFrom<INamedTypeSymbol>(semantic.GetTypeInfo(typeOf.Type).Type);
+                Assert.True(SymbolEqualityComparer.Default.Equals(linkedList, target.OriginalDefinition));
+                Assert.Single(closedTargets, t => SymbolEqualityComparer.Default.Equals(t, target));
+            }
+            foreach (var target in closedTargets)
+                Assert.Single(attributes, a => SymbolEqualityComparer.Default.Equals(target,
+                    semantic.GetTypeInfo(Assert.Single(a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type));
+            var constructors = syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
+                .Where(a => a.ArgumentList?.Arguments.Count == 2 &&
+                    Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(a).Symbol).Parameters[0].Type.ToDisplayString() ==
+                        "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes").ToArray();
+            Assert.Equal(3, constructors.Length);
+            foreach (var attribute in constructors)
+            {
+                Assert.Equal("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute", Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(attribute).Symbol).ContainingType.ToDisplayString());
+                Assert.Equal((int)global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor,
+                    semantic.GetConstantValue(attribute.ArgumentList!.Arguments[0].Expression).Value);
+                var typeOf = Assert.Single(attribute.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>());
+                var target = Assert.IsAssignableFrom<INamedTypeSymbol>(semantic.GetTypeInfo(typeOf.Type).Type);
+                Assert.True(SymbolEqualityComparer.Default.Equals(linkedList, target.OriginalDefinition));
+                Assert.Single(closedTargets, t => SymbolEqualityComparer.Default.Equals(t, target));
+            }
+            foreach (var target in closedTargets)
+                Assert.Single(constructors, a => SymbolEqualityComparer.Default.Equals(target,
+                    semantic.GetTypeInfo(Assert.Single(a.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>()).Type).Type));
+            generated.Add(tree.ToString());
+        }
+        Assert.Equal(generated[0], generated[1]);
+        const string definition = "namespace System.Collections.Generic { public interface LinkedList<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
+        foreach (bool metadata in new[] { false, true })
+        {
+            var foreign = Foreign("extern alias framework; " + definition, "ForeignLinkedList");
+            string source = "extern alias framework; " + (metadata ? "extern alias foreign; " : "") + Payload +
+                "public class Model { public " + (metadata ? "foreign::" : "global::") + Namespace + "LinkedList<Payload> Value {get;set;} = null!; }" + (metadata ? "" : definition);
+            var refs = metadata ? References.Append(foreign.Reference) : References;
+            var (output, _) = Generate(source, false, refs);
+            var bound = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(output.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition;
+            var owner = metadata ? Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(foreign.Reference)) : output.Assembly;
+            Assert.True(SymbolEqualityComparer.Default.Equals(bound, owner.GetTypeByMetadataName(Namespace + "LinkedList`1")));
+            var frameworkRef = References.OfType<PortableExecutableReference>().Single(r => r.FilePath == typeof(LinkedList<>).Assembly.Location);
+            var genuine = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(frameworkRef)).GetTypeByMetadataName(Namespace + "LinkedList`1")!;
+            Assert.Equal(genuine.ToDisplayString(), bound.ToDisplayString()); Assert.False(SymbolEqualityComparer.Default.Equals(genuine, bound));
+            Assert.Contains(bound.AllInterfaces, i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+            using var pe = new MemoryStream(); EmitClean(Input(source, refs), pe);
+            var load = new AssemblyLoadContext("linked-list-shape-fixture", isCollectible: true);
+            try
+            {
+                if (metadata) load.Resolving += (_, requested) => requested.Name == "ForeignLinkedList" ? load.LoadFromStream(new MemoryStream(foreign.Pe, writable: false)) : null;
+                var type = load.LoadFromStream(new MemoryStream(pe.ToArray(), writable: false)).GetType("Model", true)!.GetProperty("Value")!.PropertyType;
+                var inspect = typeof(XmlSerializer).Assembly.GetType("System.Text.Xml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
+                Assert.IsType<NotSupportedException>(Assert.Throws<TargetInvocationException>(() => inspect.Invoke(null, [type])).InnerException);
+            }
+            finally { load.Unload(); }
+        }
+        var duplicate = Foreign("namespace System.Collections.Generic { public interface LinkedList<T> {} }", "UnusedLinkedList");
+        Generate(Payload + "public class Model { public global::System.Collections.Generic.LinkedList<Payload> Value {get;set;} = null!; }", false, References.Append(duplicate.Reference));
+        Generate("extern alias framework; namespace System.Collections.Generic { public class LinkedList<T> {} } public class Model { public framework::System.Collections.Generic.LinkedList<int> Value {get;set;} = null!; }", false);
+        Generate("public class Derived : global::System.Collections.Generic.LinkedList<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.Concurrent.ConcurrentBag<int> Value {get;set;} = null!; }", false);
+        Generate("", false, root: "global::System.Collections.Generic.LinkedList<int>");
+        Generate("public class Model { public global::System.Collections.Generic.LinkedList<string?> Value {get;set;} = null!; }", true);
 
         static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
         {
