@@ -40,8 +40,12 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute))))
                 throw new NotSupportedException("C# required members need constructor/required-contract support (not yet implemented).");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
+        var members = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        var constructor = type.GetConstructor(Type.EmptyTypes);
+        int[] parameterIndices = [];
+        var parameterized = constructor is null ? ScalarConstructor(type, members, out parameterIndices) : null;
         var properties = new List<XmlPropertyInfo>();
-        foreach (var p in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        foreach (var p in members)
         {
             if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0) continue;
             bool ignored = p.IsDefined(typeof(XmlIgnoreAttribute)), required = p.IsDefined(typeof(XmlRequiredAttribute));
@@ -52,21 +56,56 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             bool text = p.IsDefined(typeof(XmlTextAttribute));
             if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1)
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
-            if (p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
+            if (parameterized is null && p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
                 throw new NotSupportedException($"Init-only property '{p.Name}' needs constructor binding (not yet supported).");
             properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
-                p.GetValue, p.SetMethod?.IsPublic == true ? p.SetValue : null,
+                p.GetValue, parameterized is null && p.SetMethod?.IsPublic == true ? p.SetValue : null,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0));
         }
-        var constructor = type.GetConstructor(Type.EmptyTypes);
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
-        return new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
+        var info = new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
             constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "",
             callbacks && typeof(IXmlOnSerializing).IsAssignableFrom(type) ? static o => ((IXmlOnSerializing)o).OnSerializing() : null,
             callbacks && typeof(IXmlOnSerialized).IsAssignableFrom(type) ? static o => ((IXmlOnSerialized)o).OnSerialized() : null,
             callbacks && typeof(IXmlOnDeserializing).IsAssignableFrom(type) ? static o => ((IXmlOnDeserializing)o).OnDeserializing() : null,
             callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null,
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
+        if (parameterized is null) return info;
+        var invoker = ConstructorInvoker.Create(parameterized);
+        var parameters = parameterIndices.Select(i => properties[i]).ToArray();
+        var defaults = parameters.Select(p => p.PropertyType.IsValueType && Nullable.GetUnderlyingType(p.PropertyType) is null
+            ? Array.CreateInstance(p.PropertyType, 1).GetValue(0) : null).ToArray();
+        return new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
+            info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
+            args => invoker.Invoke(args.AsSpan()), parameters, defaults);
+    }
+
+    private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, out int[] parameterIndices)
+    {
+        parameterIndices = [];
+        if (type.IsNested || type.IsGenericType || type.BaseType != typeof(object) || Scalar.IsSupported(type) ||
+            typeof(System.Collections.IEnumerable).IsAssignableFrom(type)) return null;
+        var constructors = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray();
+        if (constructors.Length != 1 || constructors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+            (constructors[0].CallingConvention & CallingConventions.VarArgs) != 0) return null;
+        var parameters = constructors[0].GetParameters();
+        var properties = members.Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0 &&
+            !p.IsDefined(typeof(XmlIgnoreAttribute))).ToArray();
+        if (parameters.Length is < 1 or > 32 || parameters.Length != properties.Length ||
+            properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
+            parameters.Any(p => p.IsOptional || p.HasDefaultValue || p.ParameterType.IsByRef ||
+                p.IsDefined(typeof(ParamArrayAttribute), inherit: false))) return null;
+        var indices = new int[parameters.Length]; var seen = new HashSet<int>();
+        // ponytail: at most 32 members; index CLR keys if the admission limit grows.
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            var matches = properties.Select((p, index) => (p, index)).Where(v => v.p.PropertyType == parameters[i].ParameterType &&
+                string.Equals(v.p.Name, parameters[i].Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (matches.Length != 1 || !seen.Add(matches[0].index)) return null;
+            indices[i] = matches[0].index;
+        }
+        parameterIndices = indices;
+        return constructors[0];
     }
 }

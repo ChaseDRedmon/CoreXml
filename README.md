@@ -152,8 +152,10 @@ Explicit root metadata can create a scalar immutable object through one argument
 see [the bounded constructor contract and example](tests/System.Text.Xml.ConstructorDeployment/README.md).
 This C0 subset requires a public nonnested nongeneric ordinary class and 1–32 scalar members,
 all explicitly associated with factory arguments/defaults. Required presence is checked before
-creation; no member setters run. It adds no XmlConstructor attribute or automatic reflection/generated
-constructor selection, and does not enable nested constructor plans or general trim/AOT support.
+creation; no member setters run. The [C0-A discovery subset](tests/System.Text.Xml.AutomaticConstructorDeployment/README.md)
+also supports normal reflection/generated reads for flat roots with a lone public by-value constructor,
+all scalar members matched by CLR name and exact type, and no optional parameters. Public parameterless
+construction still wins. No XmlConstructor attribute, nested plan or general trim/AOT support is implied.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
@@ -531,7 +533,7 @@ Write converters are trusted and responsible for their own depth.
 
 - Generated object contracts use direct getters/setters/construction; collections still use runtime
   reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
-- No async/segmented streaming, polymorphism, reference preservation, automatic constructor discovery, populate,
+- No async/segmented streaming, polymorphism, reference preservation, general constructor binding beyond C0-A, populate,
   mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
 - C# required/init-only model members are rejected until their contracts are implemented.
   XmlRequired currently enforces presence, not non-nullability.
