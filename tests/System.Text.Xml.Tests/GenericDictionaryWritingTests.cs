@@ -107,6 +107,28 @@ public sealed class GenericDictionaryWritingTests
         Parallel.For(0, 16, i => { var own = new GenericWriteMap<int>([new("k", i)]); Assert.Equal(i, (int)XElement.Parse(S.Serialize<IReadOnlyDictionary<string, int>>(own, shared)).Element("Entry")!.Element("Value")!); Assert.Equal((1, 2, 1, 1), own.Counts); });
     }
 
+    [Fact]
+    public void Multiple_generic_enumerables_select_the_declared_pair_contract_without_wrapping_source_failure()
+    {
+        var source = new MixedSource();
+        Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(source)));
+        using var sink = new MemoryStream();
+        Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize(sink, source, typeof(IReadOnlyDictionary<string, int>))));
+        Assert.Equal(2, source.Acquires); Assert.True(sink.CanWrite);
+    }
+
+    private sealed class MixedSource : IReadOnlyDictionary<string, int>, IEnumerable<string>, IEnumerable<KeyValuePair<string, string>>
+    {
+        internal readonly ApplicationException Primary = new("selected genuine int pairs"); internal int Acquires;
+        public IEnumerator<KeyValuePair<string, int>> GetEnumerator() { Acquires++; throw Primary; }
+        IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new NotSupportedException("wrong string sequence");
+        IEnumerator<KeyValuePair<string, string>> IEnumerable<KeyValuePair<string, string>>.GetEnumerator() => throw new NotSupportedException("wrong pair value type");
+        IEnumerator IEnumerable.GetEnumerator() => throw new NotSupportedException("wrong nongeneric sequence");
+        public int Count => throw new NotSupportedException(); public int this[string key] => throw new NotSupportedException();
+        public IEnumerable<string> Keys => throw new NotSupportedException(); public IEnumerable<int> Values => throw new NotSupportedException();
+        public bool ContainsKey(string key) => throw new NotSupportedException(); public bool TryGetValue(string key, out int value) => throw new NotSupportedException();
+    }
+
     private static GenericWriteEnvelope Model() => new()
     {
         Readonly = new GenericWriteMap<int>([new("b", 2), new("a", 1)]), Mutable = new GenericWriteMap<int>([new("b", 2), new("a", 1)]), Immutable = new GenericWriteMap<int>([new("b", 2), new("a", 1)]),
