@@ -266,6 +266,17 @@ and ordinary generated-member builder/factory roots follow the shared immutable 
 generic generated roots, populate, deep freeze, document rollback, hard work/allocation bounds or
 general trim/AOT promise. See the [bounded evidence](docs/evidence/immutable-queue-stack-collections-summary.json).
 
+Exact `ImmutableSortedSet<T>` uses root `ImmutableSortedSet` and unqualified `Item` children.
+Every child, including comparison-equal duplicate payloads, converts into an owned `List<T>` before
+native `CreateRange` sorts/coalesces after the complete container. Reads use the default comparer;
+writes use source enumeration, not a comparer-transport or canonicalization adapter. Empty native
+refill uses unstable sorting: **no first-wire equal representative is guaranteed**. String comparison
+can be culture-sensitive, and unsupported/throwing comparisons can fail after conversion effects.
+Missing/nil/empty, converter precedence, borrowed ownership and ordinary generated builder/factory
+roots follow the shared engine. No interfaces, generic generated roots, populate, deep freeze,
+document rollback, hard work/memory bound or general trim/AOT promise. See the
+[bounded evidence](docs/evidence/immutable-sorted-set-collections-summary.json).
+
 Exact `ImmutableArray<T>` and `ImmutableArray<T>?` use root `ImmutableArray` and ordered unqualified
 `Item` children, including bytes (not Base64). Reads stage in an owned `List<T>` and call precise
 native `ImmutableArray.CreateRange<T>` after the complete container. Present-empty is initialized
