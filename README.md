@@ -259,6 +259,18 @@ interfaces, custom implementation construction, generic generated roots, populat
 whole-document rollback and general trim/AOT guarantees remain excluded. See the
 [bounded evidence](docs/evidence/immutable-list-interface-summary.json).
 
+Exact declared `IImmutableQueue<T>` uses root `IImmutableQueue` with ordered `Item` children.
+Owned `List<T>` staging completes through concrete native `ImmutableQueue.CreateRange<T>` after
+all children and the container complete: FIFO, duplicate/null positions, missing/nil/shared `Empty`.
+Ordinary generated members validate declared interface and concrete factory/result/global builder
+identities separately. Explicit interface writes accept supplied implementations through ordinary
+trusted `IEnumerable`, without IsEmpty/Peek/mutator probes or a native-only guard/copy. Native queue
+enumeration can allocate/cache a lazy reversed chain; immutable topology is not a deep freeze or
+whole-document snapshot. Existing enumerator-disposal masking behavior remains. Aside from the
+separately supported list interface, other immutable interfaces/custom construction/generic generated
+roots/populate/general trim-AOT remain outside this slice. See the
+[bounded evidence](docs/evidence/immutable-queue-interface-summary.json).
+
 Exact declared `ImmutableHashSet<T>` uses root `ImmutableHashSet` and unqualified `Item` children.
 Reads stage all converted items in an owned `List<T>`, then call genuine native `CreateRange` after
 the complete container. Default hash/equality coalesces duplicates; no wire/enumeration order or
