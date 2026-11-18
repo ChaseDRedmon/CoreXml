@@ -23,6 +23,12 @@ internal sealed class CollectionShape
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
             return new() { ItemType = type.GetElementType()!, IsArray = true };
         }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LinkedList<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<int>.AddLast), [itemType])!);
+            return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => add.Invoke(target, item) };
+        }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
         var dictionary = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
         if (dictionary is null && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))
