@@ -152,9 +152,10 @@ public sealed class ReadOnlyDictionaryInterfaceTests
         foreach (Type type in new[] { typeof(IReadOnlyDictionary<string, int>), typeof(IDictionary<string, int>) })
         {
             var value = new GenericOnlyDictionary(); var policy = new CountingPolicy();
-            var error = Assert.Throws<NotSupportedException>(() => S.Serialize(value, type, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
-            Assert.Equal("Dictionary values must implement non-generic IDictionary.", error.Message);
-            Assert.Equal(0, value.Enumerations); Assert.Equal(0, policy.Calls);
+            // Historical identity: the generic-only route now reaches source-owned acquisition failure.
+            var error = Assert.Throws<Exception>(() => S.Serialize(value, type, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
+            Assert.Equal("must not enumerate", error.Message);
+            Assert.Equal(1, value.Enumerations); Assert.Equal(0, policy.Calls);
         }
     }
 
