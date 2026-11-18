@@ -1,0 +1,67 @@
+{
+  "scope": "Refs #3/#6/#14; finite packaged generic-only dictionary deployment witness and shared private adapter correction",
+  "criteria": [
+    6981379372,
+    6981380138,
+    6981380893,
+    6981736713,
+    6981737456,
+    6981738294,
+    6982391916,
+    6982392656,
+    6982393294
+  ],
+  "baseline": {
+    "packageCommit": "d0fb6ca883088b468c4a9832070fa5780557e26e",
+    "CoreSha256": "fcedbf56362972a4337082f163e81ce99ebeb24057da7e56712b29ca45ac6ad5",
+    "runtime": "10.0.8",
+    "jit": {
+      "passed": 30,
+      "failed": 0,
+      "assertions": 4134
+    },
+    "fulltrim": {
+      "passed": 30,
+      "failed": 0,
+      "assertions": 4134
+    },
+    "aot": {
+      "passed": 12,
+      "failed": 18,
+      "completedAssertions": 1740,
+      "exit": 1
+    },
+    "cause": "Actual NotSupportedException missing native code GenericDictionaryEntries<int>/<int?> at MakeGenericMethod/CreateDelegate; nested cases fail inner int. Reference text/Leaf cases pass, not general reference success theorem.",
+    "failedPreparation": "Initial NU1101 NativeAOT runtime absent only from local feed. Existing cached archive added in fresh AOT-only prefix; no JIT/trim rerun/download/install; old failed restore remains failed.",
+    "rawWarningOccurrences": {
+      "fulltrim": {
+        "IL2026": 13,
+        "IL2055": 2,
+        "IL2060": 2,
+        "IL2070": 8
+      },
+      "aot": {
+        "IL2026": 13,
+        "IL2055": 2,
+        "IL2060": 2,
+        "IL2070": 8,
+        "IL3050": 30
+      }
+    }
+  },
+  "failedFirstAdapter": {
+    "commit": "3ce38c576a39edf963595a118aaa1ab4d4e357fd",
+    "CoreSha256": "3c852e5117f8f7f79660de1f27748760e0a5d4c77cd193fad1f133af9b59b21a",
+    "jitAndFulltrim": "Each30/30 PASS4134 assertions; two full-suite3774/0/0 epochs, separatebuild0/0/packages7+2/unchanged559 consumer passed. Not NativeAOT acceptance.",
+    "aot": "Publish0/app1/0PASS30FAIL/60 completedassertions, NullReferenceException DictionaryEntries.MoveNext+0xd6.",
+    "diagnosis": "Read-only matching native symbol/addr2line/objdump: start0x3349b0+0xd6=0x334a86, source679. Type.GetMethod(GetEnumerator) result in r15 is null when obtaining ReturnType. Selected actual generic interface exists; its method reflection metadata absent. Later Current/Key/Value paths UNREACHED, not claimed successful or failed.",
+    "rawAotWarningOccurrences": {"IL2026":13,"IL2055":2,"IL2060":2,"IL2065":2,"IL2070":8,"IL2075":3,"IL3050":29},
+    "status": "FAILED retained source/packages/images/caches/outputs/producers. No fixture change/filter/suppression or unchanged retry."
+  },
+  "correction": "Private nongeneric adapter selects actual genuine IEnumerable<KVP<string,ItemType>>; MethodInvoker binds existing generic GetEnumerator/Current and KVP accessors once per write, Current once/pair. Three narrow production DynamicDependency selectors preserve public methods of BCL IEnumerable<>, public properties of IEnumerator<> and KeyValuePair<,>, not all user/assembly members or fixture roots. No runtime-created private generic helper/newpublic metadata API. IDictionary fast path/shared entry body/read/generator/admissions unchanged. Actual finite success requires the separate exact-head delivery receipts.",
+  "performanceContractRefinement": "Pre-bound accessor invocation per pair is admitted; no per-item metadata discovery/PropertyInfo.GetValue lookup, Count/lookup/indexer/materialization/sort/dedup. Per-write binding cache only if profiled; no performance superiority claim.",
+  "acceptance": "Same unchanged package-only Program/csproj/oracles/no private-helper caller roots, fresh JIT/fulltrim/AOT each30 cases against exact reviewed committed package, full unfiltered corpus baseline3773+1additive=3774/zero retired/15markers/separatebuild/packages7+2/unchanged559 prior package-consumer assertions. Actual exact-head PASS/FAIL and warnings are recorded in delivery PR/issue receipts; this acceptance requirement is not a claim of unrun corrected profiles.",
+  "fixture": "tests/System.Text.Xml.DictionaryDeployment",
+  "limits": "Three app processes/90 inner cases, not90xUnit/processes; ordinary source/graph constructor and generated helper roots explicit inputs; no clean linker/general trim-AOT/reflection-disable/provenance/source-to-native attestation, snapshot/deepfreeze/rollback/threadsafe/hard bounds/full conformance/System.Xml replacement.",
+  "inventory": "Original 1086 declarations+forwarder/NotAssessed sentinel bytes unchanged; JSON factory anchor mappings remain private XML implementation mappings, not new public services."
+}
