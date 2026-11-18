@@ -190,6 +190,7 @@ and foreach-disposal masking are unchanged; no snapshot/rollback/general trim-AO
 [bounded generic-only writing](docs/evidence/generic-dictionary-writing-summary.json). Its private
 adapter now binds existing generic interface/KVP accessors once per write via MethodInvoker,
 with Current once per pair, instead of creating a new private generic method at runtime.
+Production preservation declarations retain the specific BCL interface and KVP accessor metadata.
 The [packaged deployment witness](tests/System.Text.Xml.DictionaryDeployment/README.md) and
 [finite scope](docs/evidence/generic-dictionary-deployment-summary.json) retain PR65's observed
 NativeAOT counterexample and separate corrected-profile acceptance from general AOT claims.
