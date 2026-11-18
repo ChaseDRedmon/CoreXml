@@ -271,6 +271,20 @@ separately supported list interface, other immutable interfaces/custom construct
 roots/populate/general trim-AOT remain outside this slice. See the
 [bounded evidence](docs/evidence/immutable-queue-interface-summary.json).
 
+Exact declared `IImmutableStack<T>` uses root `IImmutableStack` with unqualified `Item` children.
+Owned `List<T>` staging completes through concrete native `ImmutableStack.CreateRange<T>` after
+all children and the container. Native Push-fold reads wire `1,2,3` into top-first `3,2,1`, then
+writes that top-first enumeration. **Serialize/read reverses the order again; no reverse adapter
+makes this an order-preserving roundtrip.** Duplicate/null positions reverse with their sequence;
+missing/nil/both-empty may retain defaults/null/native shared `Empty`. Ordinary generated members
+validate declared interface and concrete factory/result/global builder identities separately.
+Explicit interface writes follow the supplied implementation's trusted `IEnumerable`, without
+IsEmpty/Peek/Push/Pop/Reset or native-only/copy probes. Native non-generic enumeration uses a
+disposable object; immutable topology is shallow, not a snapshot/transaction/allocation guarantee.
+Existing enumerator-disposal masking remains. Other interfaces/custom construction/generic generated
+roots/populate/general trim-AOT remain outside this slice. See the
+[bounded evidence](docs/evidence/immutable-stack-interface-summary.json).
+
 Exact declared `ImmutableHashSet<T>` uses root `ImmutableHashSet` and unqualified `Item` children.
 Reads stage all converted items in an owned `List<T>`, then call genuine native `CreateRange` after
 the complete container. Default hash/equality coalesces duplicates; no wire/enumeration order or
