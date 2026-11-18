@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "issue": 6,
+  "criterion_comments": [
+    6942189715,
+    6944286339
+  ],
+  "base": "e438045667c00ff9fbbc02f2f83b539467ddb984",
+  "branch": "sol/concurrent-dictionary-generator",
+  "upstream": {
+    "runtime": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "declaration_id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateIDictionaryInfo``3(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0})",
+    "signature": "public static JsonTypeInfo<TCollection> CreateIDictionaryInfo<TCollection,TKey,TValue>(JsonSerializerOptions options, JsonCollectionInfoValues<TCollection> collectionInfo) where TCollection : IDictionary<TKey,TValue> where TKey : notnull",
+    "inventory_sha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "source_pins": {
+      "ConcurrentDictionary_cs": "81d1e4e4aac4768b7dfceff33b7c45f59f001283599064a2940ca1c164c0951e",
+      "NonRandomizedStringEqualityComparer_cs": "083fc121c8e8f7fd54ad8871ff9ac3ce8e716d8ea4935cc1a9258abe6425b2ff"
+    },
+    "association": "Generic IDictionary, not Dictionary-base/nongeneric metadata. No ConcurrentDictionary-specific inventory helper claimed."
+  },
+  "design": {
+    "disposition": "Existing A33 XML adaptation; not newly unmapped discovery/formal status promotion or new public metadata-service mirror.",
+    "scope": "Exact direct genuine ConcurrentDictionary<string,T> supported ordinary generated members; actual closed constructor and recursive value metadata instead of Dictionary fallback.",
+    "runtime": "Unchanged concrete IDictionary default ctor, Contains-before-Value/Add-after-conversion and native unordered weak enumeration.",
+    "literal": "Entries b:2,a:1 -> exact fresh ConcurrentDictionary<string,int> keyset a,b values1,2, no order assertion.",
+    "equality": "Default ordinal/case-sensitive string equality; composed/decomposed keys and A/a distinct even under scoped en-US. Repeated exact key rejects before malformed second Value.",
+    "concurrency": "Weakly consistent NOT moment-in-time snapshot; native buckets captured first MoveNext. No ToArray/exact-runtime guard like queue/stack. Controlled int existing-value updates show first captured old value then updated next value, live both99; reference payload mutability remains visible. These do not specify arbitrary schedules/deep coherence/global freeze.",
+    "limits": "No source comparer transport, generic/derived/custom generated roots, creators/populate, globalatomic Contains/Add/rollback/hard bounds/general AOT."
+  },
+  "implementation": {
+    "status": "implemented",
+    "production_files": [
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs"
+    ],
+    "production_delta": "+7/-3",
+    "runtime_changed": false,
+    "public_api_changed": false,
+    "dependencies_added": false,
+    "details": "Exact classifier + global concrete validation/ObjectTypes actual closed constructor target and nested value discovery. Existing constructor metadata/dead helper reused, no mutator edges or concurrency policy change."
+  },
+  "verification": {
+    "author": "Completed on pinned source epoch; README/FEATURES before proof, only new registry afterwards.",
+    "independent_committed_sha": "pending; exact-head fresh execution separate",
+    "reviews": {
+      "production": "PASS before tests /tmp/stx-loop25-concurrentdictionary-production-review.{md,json}",
+      "pregate": "P2 prep NuGet URL finding /tmp/stx-loop25-concurrentdictionary-pregate-review.{md,json}, no production/test defect",
+      "correction": "PASS v3 /tmp/stx-loop25-concurrentdictionary-correction-review.{md,json}",
+      "final_retained": "PASS author source-epoch review; artifacts/goal-loop25-concurrentdictionary-20261117/final-review.{md,json}. Not fresh exact-commit independent execution."
+    },
+    "environment": {
+      "sdk": "10.0.300",
+      "runtime": "10.0.8",
+      "platform": "Linux x64",
+      "testhost": "LatestPatch",
+      "corpus": "STX_XML5_CORPUS_ROOT=/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf",
+      "profiles": "env-i private HOME/CLI homes/external TMPDIR/cert generation false/SDK10 global before first external .NET/no implicit SDK library-pack/fallback feeds; cleared-feed shared solution cache and private local-only witness cache."
+    },
+    "release_build": {
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    "release_tests": {
+      "passed": 3637,
+      "failed": 0,
+      "skipped": 0,
+      "trx_sha256": "65bf92cd44b46c88800d0ab121651d797451326a6b7f58bb55a363186572295a"
+    },
+    "strict_identities": {
+      "retained": 3634,
+      "added": 3,
+      "retired": 0,
+      "baseline_sha256": "f086030595fe29b0fd5a40b2450a7668a4d59ecd121442f5d4234ff166e5f93f",
+      "new": "two runtime Facts and one generator Fact, no old identity/body edit"
+    },
+    "packages": {
+      "successful_commands": 7,
+      "intended_negative_builds": 2,
+      "output": "packages-01",
+      "diagnostics": "CS0534; STXG005/consequential CS0534, retained as intended failing builds."
+    },
+    "packaged_consumer": {
+      "actual_BCL_process_assertions": 2686,
+      "modes": [
+        "Default",
+        "Metadata"
+      ],
+      "pairings": "six ordinary + one explicit typed-metadata per mode =14, not Cartesian/not xUnit tests",
+      "per_mode_ctor_targets": 5,
+      "per_mode_dependencies": 6,
+      "per_mode_helper_statements": 5,
+      "Add_edges": 0,
+      "helpers_invoked": false,
+      "host": "dotnet exec --fx-version 10.0.8 --roll-forward Disable",
+      "effects": "Actual ordinal-key distinction/exact duplicate-before-Value generated converters/key-policy collision controls plus native delayed MoveNext/paired in-place int updates/mutable reference observations; no snapshot/arbitrary schedules/deep freeze.",
+      "core_sha256": "b4d13a83fe6a33e45ec3f61a0fd8a9f20ddf30384e9bbd18a30072b2aa206a1e",
+      "analyzer_sha256": "7b9563a98ef0b40d72e0787eb4c9fb05d6868f9c9a9ec9275e26e72c19b62b59",
+      "source_history": "V1/V2 remain immutable UNEXECUTED; V1 stale NuGet source corrected in new V2, V2 inventory mismatch corrected in new V3. V3 Program/global byte-identical to V1/V2, paths/config/producer/new manifests before actual execution. No overwritten producer or replay."
+    },
+    "retained_preparation_failures": {
+      "v1": "Pre-gate P2: NuGet.Config stale unrelated SortedList URL; no execution.",
+      "v2": "Static manifest inventory included copy-diffs file not producer source_paths, 5148 vs5147; no execution.",
+      "v3": "New immutable roots/source/config/argv/inventory5470 agree; copydiffs excluded both and review-pinned; first actual SDK/restore/build/exec passes.",
+      "old_versions": "All original v1/v2 Program/global/project/config/producers/manifests/sourceSnapshots retained unexecuted; Program/global byte-identical v1/v2/v3. No product source/test fix was needed."
+    },
+    "product_gates": {
+      "all_first_attempt_passed": true,
+      "unexpected_product_failures": 0
+    },
+    "preservation": {
+      "source_epoch_inputs_unchanged": 316,
+      "witness_execution_inputs_unchanged": 5475,
+      "prepared_v3_inputs": 5470,
+      "shared_Check_bytes": 12588,
+      "shared_Check_sha256": "d739ead8b896674f9fff88008651b8e94be77b462f37ca7d6fc2565117cdf750",
+      "all_original_identity_bytes_restored_after_new_fact_removal": true,
+      "entire_tail_base_equal": true,
+      "prior_finite_markers_equal": 15,
+      "runtime_experiments_tools_base_equal": true,
+      "only_new_registry_post_proof": true
+    },
+    "setup_safety": {
+      "raw_streams_without_certificate_install_message": 48,
+      "no_existing_profile_credentials_certificate_store_inspection_or_cleanup": true,
+      "not_claimed": "No whole-profile/store immutability or retrospective loop20 setup attestation."
+    },
+    "source_epoch_pins": {
+      "README.md": "28780faebdaaf626e57d0823f758414c6b1fe7bb1f840c80954577d4d581512b",
+      "docs/FEATURES.md": "a95622d7a68d532d8ce5aa5f0bca5ef1d66f54b93a1ceecde294876f94a066b5",
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs": "ff6cf7eb99deaaf685e50098e292f0b4ded6bb914f0f74603b02824e81934a77",
+      "tests/System.Text.Xml.Tests/ConcurrentDictionaryCollectionTests.cs": "27aa967c29adbb74e7eb42cac18676884f455cad4cb924c1acb0113548d02e87",
+      "tests/System.Text.Xml.Tests/GeneratorCollectionIdentityTests.cs": "8ce19f9f3cbe17558bc2fb5c51c07fbb3a1c9f469087054c263037b0c26daee6"
+    },
+    "artifact_hashes": {
+      "/tmp/stx-concurrent-dictionary-generator-20261117/artifacts/goal-loop25-concurrentdictionary-20261117/trx-release-01/full.trx": "65bf92cd44b46c88800d0ab121651d797451326a6b7f58bb55a363186572295a",
+      "/tmp/stx-concurrent-dictionary-generator-20261117/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll": "b4d13a83fe6a33e45ec3f61a0fd8a9f20ddf30384e9bbd18a30072b2aa206a1e",
+      "/tmp/stx-concurrent-dictionary-generator-20261117/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll": "7b9563a98ef0b40d72e0787eb4c9fb05d6868f9c9a9ec9275e26e72c19b62b59",
+      "/tmp/stx-concurrent-dictionary-generator-20261117/artifacts/goal-loop25-concurrentdictionary-20261117/witness-proof-v3/authorloop25prepare-and-run-v3.py": "e31bba4021958857bee25b70a1a874b61fb97a9da7169f32427764c9ed299296"
+    }
+  },
+  "local_evidence_root": "/tmp/stx-concurrent-dictionary-generator-20261117/artifacts/goal-loop25-concurrentdictionary-20261117",
+  "limits": [
+    "Local source/byte/receipt consistency, not authenticated publisher/source-to-PE/transitive provenance.",
+    "No universal arbitrary schedule/topology/value-graph coherence, source order/snapshot, generic/derived/custom roots, creators/populate/comparer transport, globalatomicity/rollback/hard bounds or general trim/AOT/globalreflectiondisable.",
+    "#16 historicalCS0144 restricted/UNRUN under6788708260; no new Debug/Rust/warning/host/ABI/performance/Pipeline/public-reader/parser-adoption/fullconformance.",
+    "PR38–43 independent unmerged same-base siblings; operator integration must reconcile source allowlists/current unsupported-string oracles preserving IDs/Check; counts not additive."
+  ],
+  "next": "Fresh exact-head independent acceptance after commit/push; operator owns merging. Sol advances concrete ImmutableList staging/native factory buffer6943118525. ImmutableDictionary staging refinement6944350138 remains source/design only with explicit shared-finalizer dependency."
+}
