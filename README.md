@@ -247,6 +247,15 @@ document transactional: prior callbacks or completed-child assignments can survi
 Existing reader security, quotas and borrowed-stream ownership remain. See the
 [bounded evidence](docs/evidence/immutable-list-collections-summary.json).
 
+Exact declared `ImmutableHashSet<T>` uses root `ImmutableHashSet` and unqualified `Item` children.
+Reads stage all converted items in an owned `List<T>`, then call genuine native `CreateRange` after
+the complete container. Default hash/equality coalesces duplicates; no wire/enumeration order or
+source comparer is transported. Null items may coalesce, shared native `Empty` is allowed, and
+stable equal references retain the first representative on this staging path. Generated ordinary
+members preserve closed builder/factory edges. No immutable interfaces, generic generated roots,
+populate, deep freeze, document rollback or general trim/AOT guarantee is added. See the
+[bounded evidence](docs/evidence/immutable-hashset-collections-summary.json).
+
 Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
 `Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
 keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only
