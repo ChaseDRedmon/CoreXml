@@ -25,9 +25,16 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 ```
 
 Runtime and generator have no added NuGet dependencies. Tests use xUnit and the SDK's Roslyn assemblies.
-Target: net10.0. The generator requires a compatible .NET 10 compiler host. Source-project references
-and local runtime/analyzer packages are supported within the recorded verification scope; a broader
-compiler/IDE-host and cross-TFM matrix, publication, trimming and NativeAOT acceptance remain open.
+Target: net10.0. The generator requires a compatible compiler host, not merely a .NET 10 SDK.
+In the [retained local-package compiler probe](https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6963828635),
+Roslyn 5.6 from SDK 10.0.300 accepted the analyzer and the generated consumer ran; Roslyn 5.0
+from SDK 10.0.108 rejected that analyzer with CS9057. Both compiler binaries ran explicitly on
+runtime 10.0.8. These direct compiler probes establish neither an exact minimum nor normal
+SDK/MSBuild/IDE-host certification.
+
+Source-project references and local runtime/analyzer packages are supported within the recorded
+verification scope; a broader compiler/IDE-host and cross-TFM matrix, publication, trimming and
+NativeAOT acceptance remain open.
 GitHub verification is manual-dispatch only; no hosted workflows or paid services were run.
 
 ## Local package verification
