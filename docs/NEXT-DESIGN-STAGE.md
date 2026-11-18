@@ -39,9 +39,12 @@ and [duplicate-order refinement](https://github.com/ChaseDRedmon/System.Text.Xml
 admit exactly the genuine declared `IReadOnlyDictionary<string,T>` interface. Reads create an
 assignable `Dictionary<string,T>` through the existing shape factory. The legacy `Entry`/`key`/`Value`
 wire, namespaces, key policy, nil/empty values and native reader limits remain shared.
-Writes require a non-generic `IDictionary` backing value; a generic-only implementation now receives
-an explicit `NotSupportedException` before enumeration/key policy, not a generic enumeration adapter.
-The host start element may already have been written; this is not output atomicity.
+The original profile required a non-generic `IDictionary` backing value. The separately admitted
+[generic-only write profile](evidence/generic-dictionary-writing-summary.json) retains that native
+branch and adds typed `IEnumerable<KeyValuePair<string,T>>` fallback for already-supported declared
+interfaces, without Count/lookup/materialization or custom concrete construction. Generic Current is
+read once; null keys reject before policy/Entry, legacy IDictionary invalid-key behavior is unchanged.
+Source acquisition/callback failures and partial output remain observable, not output atomicity.
 
 **Behavioral compatibility:** all dictionary reads now check the actual constructed dictionary's
 membership after Entry attribute validation and before advancing into Value. Duplicate keys reject
