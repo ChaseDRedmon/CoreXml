@@ -1,0 +1,65 @@
+{
+  "scope": "Refs #3/#6/#14/#1; finite package-only generated immutable-interface deserialization/roundtrip deployment, not new API/production admission",
+  "criteria": [
+    6983280303,
+    6983281193,
+    6983281953
+  ],
+  "fixtureCorrectionPublishedBeforeEdit": [
+    6983482948,
+    6983484282,
+    6983485405
+  ],
+  "mapping": {
+    "inventorySha256": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "exactUpstream": [
+      {
+        "Id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableDictionaryInfo``3(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0},System.Func{System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{``1,``2}},``0})",
+        "Signature": "public static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<TCollection> global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableDictionaryInfo<TCollection, TKey, TValue>(global::System.Text.Json.JsonSerializerOptions options, global::System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues<TCollection> collectionInfo, global::System.Func<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<TKey, TValue>>, TCollection> createRangeFunc) where TCollection : global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue> where TKey : notnull",
+        "ParityAssessment": "NotAssessed"
+      },
+      {
+        "Id": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableEnumerableInfo``2(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues{``0},System.Func{System.Collections.Generic.IEnumerable{``1},``0})",
+        "Signature": "public static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<TCollection> global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateImmutableEnumerableInfo<TCollection, TElement>(global::System.Text.Json.JsonSerializerOptions options, global::System.Text.Json.Serialization.Metadata.JsonCollectionInfoValues<TCollection> collectionInfo, global::System.Func<global::System.Collections.Generic.IEnumerable<TElement>, TCollection> createRangeFunc) where TCollection : global::System.Collections.Generic.IEnumerable<TElement>",
+        "ParityAssessment": "NotAssessed"
+      }
+    ],
+    "privateXml": "Existing CollectionShape.Inspect/Create/Complete and generated immutable native factory edges + XmlPropertyInfo.Assign. ThirdFunc native services are design anchors, NOT new public metadata APIs. Preserve1086+forwarder+NotAssessed sentinels."
+  },
+  "baseline": {
+    "sourceMain": "2dad0321ed922dccca2f620abd662cc1796f56a2",
+    "packageCommit": "37a1e27f1a32aad6e055386a75087df20ee7aaa0",
+    "CoreSha256": "6836be8632cb841f4cda56fa6ea24895bc5f3c710add47b37edcc8644f8f8b40",
+    "profileResults": "Correctedfixture-v2 JIT/fulltrim/NativeAOT each50PASS0FAIL/6952assertions, 3processes150innercases20856assertions. Actual unmodified preexisting production package; not finalfixture-commit package compilation.",
+    "rawWarningOccurrences": {
+      "jit": {},
+      "fulltrim": {
+        "IL2026": 43,
+        "IL2055": 2,
+        "IL2060": 2,
+        "IL2065": 2,
+        "IL2070": 8,
+        "IL2075": 3
+      },
+      "aot": {
+        "IL2026": 43,
+        "IL2055": 2,
+        "IL2060": 2,
+        "IL2065": 2,
+        "IL2070": 8,
+        "IL2075": 3,
+        "IL3050": 59
+      }
+    }
+  },
+  "failedNewFixtureV1": {
+    "result": "All3profiles40PASS10FAIL/6902partialassertions, publish0/app1. Numbers cases fail at source-I/O control after validread/wire/empty/etc; subsequentduplicate-intMap/Listopaquecontrols UNREACHED.",
+    "actual": "EmptyMemoryStream testdouble produced XmlException Root element is missing instead of injectedIOException. Not evidence of product factory/preservation failure.",
+    "correction": "OnlyplainStream throwing-read testdouble corrected after published explanation and1565selectedcompiled/image files archived561735695B; reverse exactspan recoversWHOLEoldProgram, project/everyotherassertion-oracle unchanged. Frozenfailedsources/images/cache/producers keptFAILED, no unchangedretry."
+  },
+  "unchangedProduction": "No runtime/generator/options/metadata/publicAPI/dependency/oldtest changes; no speculative rooting/rewrite. Exact5nativeinterfaces and shapes alreadyadmitted.",
+  "oracles": "Read-first1active/24null model slots; string/UTF8span/borrowedStream/directroot; concrete genericdefinition+assembly fromactualresult without closednative factory references; independent values/order/multiset/escapedkeys/nil/nested+expandednamespace/structural grammar; nativeStacktwofold, Setreferenceequalitydistinct; missingnilbothempty; malformed/wrongstructnamespace/DTD/sourceIOowned/rootconverterowned/Mapduplicatebeforesecondconverter.",
+  "rootingBoundary": "No caller immutable initializers/directCreateRange/Create/Empty/ToImmutable/builder/adapter preservation roots. Existing generated DynamicDependency namedhelper + closed builder/factory code edges ARE inputs; no fixturehelperinvocation. Source/generated audit is not a universal compiled-callgraph or preservation necessity/sufficiency theorem.",
+  "acceptance": "Finalexactreviewedfixturecommit must pass fullunfiltered3774+actualadditions/zero retired/15everyStdOutmarkers/separatebuild/packages7+2/unchanged559consumer and fresh3profiles50each on finalcommittedpackage. Actual exacthead PASS/FAIL/warnings recorded in PR/issue receipts; baseline evidence not relabeledfinalcommit.",
+  "limits": "FiniteLinuxx64/runtime10.0.8 SDK10.0.300 package association not publisher/source-to-native/transitive/profile-store/hostilefilesystem closure. No clean linker/generaltrim-AOT/reflectiondisable/Debug/controlledperformance/snapshot/deepfreeze/rollback/threadsafe/hardbounds/fullconformance orSystem.Xml replacement; broaderissuesstayOPEN."
+}
