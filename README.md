@@ -181,8 +181,13 @@ Generated scalar global names must bind to the recognized symbols; rebinding rej
 Generated struct roots and arbitrary Memory<T> remain unsupported.
 
 The declared `IReadOnlyDictionary<string,T>` interface is supported for roots and members; reads
-create `Dictionary<string,T>`. Writing still requires a non-generic `IDictionary` backing value
-(such as `Dictionary` or `ReadOnlyDictionary`), not an arbitrary generic-only implementation.
+create `Dictionary<string,T>`. Writing uses an actual non-generic `IDictionary` when supplied;
+generic-only assignable values now use their true `IEnumerable<KeyValuePair<string,T>>` enumeration
+without Count/lookup/materialization. The same fallback supports declared `IDictionary<string,T>`
+and `IImmutableDictionary<string,T>`; it adds no custom concrete construction. Generic null keys
+reject before policy/Entry, empty keys are legal. Existing legacy IDictionary invalid-key behavior
+and foreach-disposal masking are unchanged; no snapshot/rollback/general trim-AOT promise. See
+[bounded generic-only writing](docs/evidence/generic-dictionary-writing-summary.json).
 Dictionary reads reject a repeated key after Entry attribute validation and before its Value is
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
@@ -357,10 +362,10 @@ repeated Value conversion (even equal values), then complete with concrete Immut
 CreateRange after the container. Default key/value comparers, missing/nil/shared Empty and shallow
 persistence follow the concrete path. Generated ordinary members validate declared interface/global
 binding separately from actual native concrete class, Dictionary builder and precise factory.
-**Writes retain the existing non-generic IDictionary requirement:** native immutable/sorted maps and
-IDictionary-backed custom implementations work; generic-only custom IImmutableDictionary fails before
-enumeration. No new generic write bridge, Count/lookup/persistent-method probes, native-only guard,
-sorting, comparer/order transport, deep freeze, snapshot or rollback. Existing enumeration-disposal
+Writes use actual non-generic IDictionary for native immutable/sorted and IDictionary-backed maps;
+generic-only assignable implementations now use the shared typed-pair fallback described above.
+No Count/lookup/persistent-method probes, native-only guard, materialization, sorting,
+comparer/order transport, deep freeze, snapshot or rollback. Existing enumeration-disposal
 masking remains. Nonstring keys/generic generated roots/populate/custom construction/general trim-AOT
 remain out of scope. See [bounded evidence](docs/evidence/immutable-dictionary-interface-summary.json).
 

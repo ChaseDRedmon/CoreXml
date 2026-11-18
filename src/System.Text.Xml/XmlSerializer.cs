@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
 using System.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -592,11 +593,9 @@ public static class XmlSerializer
                         throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
                     if (shape.IsDictionary)
                     {
-                        if (value is not IDictionary dictionary)
-                            throw new NotSupportedException("Dictionary values must implement non-generic IDictionary.");
                         var keyPolicy = options.DictionaryKeyPolicy;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
-                        foreach (DictionaryEntry item in dictionary)
+                        void WriteEntry(DictionaryEntry item)
                         {
                             if (depth + 1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
                             string? key = null;
@@ -609,9 +608,13 @@ public static class XmlSerializer
                             }
                             writer.WriteStartElement("Entry", "");
                             writer.WriteAttributeString("key", keyPolicy is null ? (string)item.Key : key);
-                            WriteElement(writer, "Value", "", item.Value, shape.ItemType, options, active, depth + 2, rootInfo);
+                            WriteElement(writer, "Value", "", item.Value, shape.ItemType!, options, active, depth + 2, rootInfo);
                             writer.WriteEndElement();
                         }
+                        if (value is IDictionary dictionary)
+                            foreach (DictionaryEntry item in dictionary) WriteEntry(item);
+                        else
+                            foreach (var item in DictionaryEntries(value, shape.ItemType!)) WriteEntry(item);
                     }
                     else foreach (var item in (IEnumerable)value)
                         WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1, rootInfo);
@@ -663,6 +666,24 @@ public static class XmlSerializer
             finally { active.Remove(value); }
         }
         writer.WriteEndElement();
+    }
+
+    private static IEnumerable<DictionaryEntry> DictionaryEntries(object value, Type itemType)
+    {
+        // ponytail: bind per generic-only write; cache only if profiling shows this matters.
+        var entries = typeof(XmlSerializer).GetMethod(nameof(GenericDictionaryEntries), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(itemType).CreateDelegate<Func<object, IEnumerable<DictionaryEntry>>>();
+        return entries(value);
+    }
+
+    private static IEnumerable<DictionaryEntry> GenericDictionaryEntries<T>(object value)
+    {
+        foreach (var pair in (IEnumerable<KeyValuePair<string, T>>)value)
+        {
+            var key = pair.Key;
+            ArgumentNullException.ThrowIfNull(key);
+            yield return new DictionaryEntry(key, pair.Value);
+        }
     }
 
     private static bool ShouldWriteMember(XmlPropertyInfo property, object target, object? member)
