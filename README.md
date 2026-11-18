@@ -289,6 +289,17 @@ collections are admitted. Backing is owned but referenced leaves remain mutable;
 freeze, document rollback or general trim/AOT promise. See the
 [bounded evidence](docs/evidence/immutable-array-collections-summary.json).
 
+Exact `ImmutableSortedDictionary<string,T>` uses root `ImmutableSortedDictionary` and the same
+unqualified `Entry key`/`Value` grammar. Reads stage in an owned default-comparer
+`SortedDictionary<string,T>`, rejecting comparison-equal duplicate keys **before** repeated Value
+conversion, then call precise native `CreateRange` after the complete container. Even equal-valued
+duplicates are XML errors. Writes use source enumeration; custom key/value comparers and culture are
+not transported, and string key comparison can be culture-sensitive. Nil values retain their keys;
+missing/nil/empty maps and ordinary generated sorted-builder/factory roots follow the shared engine.
+No interfaces, nonstring keys, generic generated roots, populate, deep freeze, document rollback,
+hard work/memory bound or general trim/AOT promise. See the
+[bounded evidence](docs/evidence/immutable-sorted-dictionary-collections-summary.json).
+
 Exact `ImmutableDictionary<string,T>` uses root `ImmutableDictionary` and the existing unqualified
 `Entry key` / `Value` grammar. Reads own a fresh `Dictionary<string,T>` staging target, reject repeated
 keys before their Value conversion, then call genuine native `ImmutableDictionary.CreateRange` only
