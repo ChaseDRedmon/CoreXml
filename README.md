@@ -187,7 +187,13 @@ without Count/lookup/materialization. The same fallback supports declared `IDict
 and `IImmutableDictionary<string,T>`; it adds no custom concrete construction. Generic null keys
 reject before policy/Entry, empty keys are legal. Existing legacy IDictionary invalid-key behavior
 and foreach-disposal masking are unchanged; no snapshot/rollback/general trim-AOT promise. See
-[bounded generic-only writing](docs/evidence/generic-dictionary-writing-summary.json).
+[bounded generic-only writing](docs/evidence/generic-dictionary-writing-summary.json). Its private
+adapter now binds existing generic interface/KVP accessors once per write via MethodInvoker,
+with Current once per pair, instead of creating a new private generic method at runtime.
+Production preservation declarations retain the specific BCL interface and KVP accessor metadata.
+The [packaged deployment witness](tests/System.Text.Xml.DictionaryDeployment/README.md) and
+[finite scope](docs/evidence/generic-dictionary-deployment-summary.json) retain PR65's observed
+NativeAOT counterexample and separate corrected-profile acceptance from general AOT claims.
 Dictionary reads reject a repeated key after Entry attribute validation and before its Value is
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
