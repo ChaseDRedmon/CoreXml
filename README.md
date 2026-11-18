@@ -147,6 +147,14 @@ public partial class OrderContext : XmlSerializerContext;
 Own mapping attributes live in System.Text.Xml.Serialization; they are NOT
 System.Xml.Serialization attributes and do not imply compatibility with that serializer's wire format.
 Element namespaces default to empty, not to the root namespace.
+
+Explicit root metadata can create a scalar immutable object through one argument-array factory:
+see [the bounded constructor contract and example](tests/System.Text.Xml.ConstructorDeployment/README.md).
+This C0 subset requires a public nonnested nongeneric ordinary class and 1–32 scalar members,
+all explicitly associated with factory arguments/defaults. Required presence is checked before
+creation; no member setters run. It adds no XmlConstructor attribute or automatic reflection/generated
+constructor selection, and does not enable nested constructor plans or general trim/AOT support.
+
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
 
@@ -523,7 +531,7 @@ Write converters are trusted and responsible for their own depth.
 
 - Generated object contracts use direct getters/setters/construction; collections still use runtime
   reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
-- No async/segmented streaming, polymorphism, reference preservation, constructor binding, populate,
+- No async/segmented streaming, polymorphism, reference preservation, automatic constructor discovery, populate,
   mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
 - C# required/init-only model members are rejected until their contracts are implemented.
   XmlRequired currently enforces presence, not non-nullability.

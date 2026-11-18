@@ -1,0 +1,15 @@
+{
+  "scope": "C0 explicit-root scalar immutable-object creation; partial #6, related #3/#1/#14",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6984499622",
+  "nativeBaseline": { "runtime": "10.0.8", "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc" },
+  "mapping": {
+    "JsonObjectInfoValues<T>.ObjectCreator": "Existing zero-argument XmlTypeInfo.CreateObject remains unchanged",
+    "JsonObjectInfoValues<T>.ObjectWithParameterizedConstructorCreator": "Narrow explicit-root XmlTypeInfo/XmlTypeInfo<T> overload plus CreateObjectWithArgs; not new JsonMetadataServices-style public factory service",
+    "JsonParameterInfoValues / ConstructorParameterMetadataInitializer": "No automatic CLR parameter metadata counterpart admitted; explicit existing XmlPropertyInfo member identities and typed default vectors only",
+    "JsonConstructorAttribute": "Deferred: no XmlConstructorAttribute or automatic reflection/generated constructor selection"
+  },
+  "contract": "Public nonnested nongeneric concrete ordinary class/record-class; 1–32 built-in scalar mapped members, all bound once by exact member instance in argument order. Explicit root authority, one-pass shared member codecs/reader, required-before-creator, then OnDeserializing/OnDeserialized, no setters. Fresh unpooled retained-safe arrays; shallow defaults/captures, bounded slot counts not transitive memory/work.",
+  "fixture": "tests/System.Text.Xml.ConstructorDeployment/Program.cs: 16 inner cases per profile, not xUnit cases; package-only closed typed factory, runtime10.0.8 and input Core/commit checks",
+  "verificationAuthority": "Matching committed-tree/package raw captures and passing verdicts in the PR/issue; the recipe/fixture/this mapping is not a claim of executed acceptance",
+  "limits": "A48 C1 CLR-name/type/default discovery, nested plans/remaining setters/recursive graph preflight/physical stage budgets, sourcegen/marker/struct/fields/populate/reference preservation/general trim-AOT/reflection-disable/clean linker/performance/full XML conformance remain open. Production uses System.Xml. Two old exact-constructor-count fixtures deliberately migrated under published #6 comment6985362465/#3 comment6985363189, preserving all old signatures/identities/other assertions and adding exact fourth-signature checks; v1 failed3784/2/0 retained. Pinned1086+forwarder NotAssessed inventory remains unchanged."
+}
