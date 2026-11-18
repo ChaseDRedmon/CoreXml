@@ -175,7 +175,7 @@ public sealed class ImmutableSetInterfaceTests
         var child = new WriteIntConverter { Fail = true }; var childOptions = new XmlSerializerOptions(); childOptions.Converters.Add(child); var failedChild = new ProbeSet();
         Assert.Same(child.Failure, Assert.Throws<InvalidOperationException>(() => S.Serialize<IImmutableSet<int>>(failedChild, childOptions))); Assert.Equal(1, failedChild.Disposes);
         Assert.Throws<NotSupportedException>(() => S.Serialize(new ProbeSet()));
-        foreach (string other in new[] { "<IImmutableDictionary/>", $"<IImmutableDictionary xmlns:i='{Xsi}' i:nil='true'/>" }) Assert.Throws<NotSupportedException>(() => S.Deserialize<IImmutableDictionary<string, int>>(other));
+        foreach (string other in new[] { "<IImmutableDictionary/>", $"<IImmutableDictionary xmlns:i='{Xsi}' i:nil='true'/>" }) Assert.Throws<NotSupportedException>(() => S.Deserialize<IImmutableDictionary<int, int>>(other));
         IImmutableSet<int> sorted = ImmutableSortedSet<int>.Empty.WithComparer(Comparer<int>.Create((a, b) => b.CompareTo(a))).Union([1, 2, 3]);
         var wire = S.Serialize<IImmutableSet<int>>(sorted);
         Assert.Equal(new[] { 3, 2, 1 }, XElement.Parse(wire).Elements("Item").Select(e => (int)e));

@@ -28,6 +28,8 @@ internal sealed class CollectionShape
             type = typeof(ImmutableStack<>).MakeGenericType(type.GetGenericArguments());
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IImmutableSet<>))
             type = typeof(ImmutableHashSet<>).MakeGenericType(type.GetGenericArguments());
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IImmutableDictionary<,>))
+            type = typeof(ImmutableDictionary<,>).MakeGenericType(type.GetGenericArguments());
         if (Nullable.GetUnderlyingType(type) is { IsGenericType: true } underlying &&
             underlying.GetGenericTypeDefinition() == typeof(ImmutableArray<>)) type = underlying;
         if (type.IsArray)
