@@ -668,6 +668,9 @@ public static class XmlSerializer
         writer.WriteEndElement();
     }
 
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(IEnumerator<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(KeyValuePair<,>))]
     private static IEnumerable<DictionaryEntry> DictionaryEntries(object value, Type itemType)
     {
         // ponytail: bind existing interface accessors per write; cache only if profiling warrants it.
