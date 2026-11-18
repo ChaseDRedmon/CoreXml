@@ -1,0 +1,31 @@
+{
+  "issue": 6,
+  "criterion": 6960206624,
+  "original_checkpoint": 6960486044,
+  "scope": "Existing serializer facade writer ownership/error-precedence safeguard; no new public API or JSON-family admission",
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "anchor": "M:System.Text.Json.JsonSerializer.Serialize``1(System.IO.Stream,``0,System.Text.Json.JsonSerializerOptions)",
+    "difference": "XML operation-owned XmlWriter cleanup must not replace an in-flight primary. Not a universal System.Text.Json exception guarantee; generic/context facade is XML-only. Extracted1086+forwarder/NotAssessed inventory unchanged."
+  },
+  "behavior": {
+    "ownership": "Eight writer factories transfer ownership to shared private WriteRoot; CloseOutput=false retains caller stream.",
+    "failure": "Attempt engine cleanup once; secondary cleanup failure suppressed only while a root operation exception propagates, then bare rethrow preserves the primary instance/stack.",
+    "success": "Disposal outside primary catch propagates normal final-flush/disposal errors without retry.",
+    "effects": "Partial bytes, converter/model effects and frozen options are not rolled back; trusted converters can perform their own writer operations."
+  },
+  "evidence": {
+    "old_baseline": "Retained old Core: unchanged Program162checks/156pass/6RED/exit1; not a passing regression suite. Source-only original remains unchanged/uncompiled in place.",
+    "repository_fixture": "WriterPrimaryFailureTests.cs:6 Stream route rows,4 other-primary rows,1 owned string/bytes Fact. Inner combinations are not extra xUnit cases.",
+    "intended_gates": "Fresh full unfiltered corpus Release, strict3722 retained+actual additions/zero retirements/all15markers, separate Release build; exact tested-tree commit then fresh committed gates. Unchanged162-check Program in fresh roots against built and actual packaged Core, plus native local-package consumer profile.",
+    "execution_record": "Exact tested SHA, commands/raw streams/results/limits and parent-vs-distinct review belong to current PR/#6 delivery comments and active checkpoint; this source plan alone is not execution evidence.",
+    "local_checkpoint": "/tmp/stx-active-checkpoint.json",
+    "local_evidence": "/tmp/stx-pi-single-session-20261118/artifacts/pi-single-session-goal-20261118/loop17-writer/"
+  },
+  "limits": [
+    "No reader policy change or reopening closed reader issue17.",
+    "Production still uses System.Xml; no full XML conformance, public resumability, trueasync, trim/AOT, performance, sandbox, catastrophic-failure/resource-work bounds or transactional-output claim.",
+    "Package publication/releases/protection changes remain separately authorized."
+  ]
+}
