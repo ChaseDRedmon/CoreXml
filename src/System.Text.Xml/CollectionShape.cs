@@ -52,21 +52,25 @@ internal sealed class CollectionShape
                 Complete = target => invoker.Invoke(null, target)!
             };
         }
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>))
+        if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>) ||
+            type.GetGenericTypeDefinition() == typeof(ImmutableSortedDictionary<,>)))
         {
+            var definition = type.GetGenericTypeDefinition();
+            bool sorted = definition == typeof(ImmutableSortedDictionary<,>);
+            var factoryType = sorted ? typeof(ImmutableSortedDictionary) : typeof(ImmutableDictionary);
             var args = type.GetGenericArguments();
             if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
-            var factory = typeof(ImmutableDictionary).GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.DeclaringType == typeof(ImmutableDictionary) && m.Name == nameof(ImmutableDictionary.CreateRange) &&
+            var factory = factoryType.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == factoryType && m.Name == nameof(ImmutableDictionary.CreateRange) &&
                     m.IsGenericMethodDefinition && m.GetGenericArguments() is [var key, var value] &&
                     m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(typeof(KeyValuePair<,>).MakeGenericType(key, value)) &&
-                    m.ReturnType == typeof(ImmutableDictionary<,>).MakeGenericType(key, value));
+                    m.ReturnType == definition.MakeGenericType(key, value));
             var invoker = MethodInvoker.Create(factory.MakeGenericMethod(args));
             return new()
             {
                 ItemType = args[1],
                 IsDictionary = true,
-                Create = Factory(typeof(Dictionary<,>).MakeGenericType(args)),
+                Create = Factory((sorted ? typeof(SortedDictionary<,>) : typeof(Dictionary<,>)).MakeGenericType(args)),
                 Complete = target => invoker.Invoke(null, target)!
             };
         }
