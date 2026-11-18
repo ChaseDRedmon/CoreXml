@@ -5,7 +5,7 @@ System.Text.Json-for-XML implementation yet.** The requested full parity/conform
 tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
 
 Implemented foundation: string/UTF-8/stream serialization, XML scalar values, public-property
-contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/sets/queues/stacks/concurrent-queues/concurrent-stacks/string-key
+contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/linked-lists/sets/queues/stacks/concurrent-queues/concurrent-stacks/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/SortedSet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>/LinkedList<T> and generated members declared as System.Collections.ObjectModel.Collection<T> or System.Collections.ObjectModel.ObservableCollection<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
@@ -180,6 +180,36 @@ Dictionary reads reject a repeated key after Entry attribute validation and befo
 processed. This intentionally suppresses repeated-value effects that older versions allowed;
 prior effects are not rolled back. See the [bounded scope](docs/NEXT-DESIGN-STAGE.md#declared-read-only-dictionary-interface-6-a33).
 
+Direct declared `LinkedList<T>` uses root `LinkedList` and unqualified `Item` children. Reads
+create an exact new list and append each completely converted value once with `AddLast(T value)`;
+forward order, duplicate values and nullable/reference nil positions remain. This is value insertion,
+not transfer of supplied LinkedListNode instances. Writes use the supplied ordinary enumeration
+without draining, reversing or copying. Keep topology and mutable item graphs quiescent; native
+version checks are not snapshot isolation or universal mutation detection. Missing/nil/empty and
+converter/getter-only/security/error rules remain shared, with no rollback of earlier effects.
+Generated ordinary containers root the exact closed constructor and AddLast metadata, plus a
+never-invoked named-value call selecting the value overload. Node identity/links, arbitrary derived
+construction, generic generated roots, populate/custom creators and general trim/AOT guarantees
+are not promised. See [bounded evidence](docs/evidence/linked-list-collections-summary.json).
+
+Generated ordinary containers also support direct genuine `System.Collections.ObjectModel.Collection<T>`
+members. Their closed constructor and preserved type remain Collection, not its internal List backing.
+This extends generator recognition only: runtime factory/non-generic IList insertion, ordered Item
+children, duplicates, nil/missing/empty, converters and reader safeguards are unchanged. Runtime
+parameterless derived/custom IList-compatible collections may already work; generator admission
+remains exact/direct. Read-only backing is not transported: ordinary reads create a fresh default
+mutable Collection. Generic generated roots, populate/custom collection creators, subscriber/event
+transport and general trim/AOT guarantees remain outside this slice. Keep source enumeration
+quiescent; failures do not roll back earlier effects. See [scope/evidence](docs/evidence/objectmodel-collection-generator-summary.json).
+
+Generated ordinary containers also support direct genuine `SortedDictionary<string,T>` members,
+retaining the closed sorted constructor and nested value metadata rather than Dictionary backing.
+The existing runtime constructs a fresh default-comparer target; comparer-equal keys are duplicates
+before repeated Value conversion. Key attribute values are not XML names: native string comparison
+can equate different code-unit strings. Writes use the source comparer order; no comparer/culture
+transport, populate, generic/derived generated roots or general trim/AOT promise is made.
+See [bounded evidence](docs/evidence/sorted-dictionary-generator-summary.json).
+
 Generated ordinary containers also support direct genuine `SortedList<string,T>` members, keeping
 the closed sorted-list constructor and nested value metadata rather than Dictionary substitution.
 The existing runtime creates a default-comparer target; comparer-equal keys reject before repeated
@@ -200,6 +230,16 @@ physical-memory limits. Generated ordinary containers support these members with
 HashSet constructor/Add preservation; explicit generic/interface root registration, derived,
 read-only/frozen/immutable/struct set construction and general trim/AOT support remain outside
 this slice. See [bounded evidence](docs/evidence/set-collections-summary.json).
+
+Direct declared `SortedSet<T>` uses root `SortedSet` and unqualified `Item` children. Reads create
+an exact fresh set with `Comparer<T>.Default`: each child converts before Add, compare-zero values
+coalesce and the first representative remains. Writes use the supplied enumeration/comparer order;
+reading does not transport that comparer or promise culture-independent ordering. Comparisons may
+run user code and fail after earlier effects; even a duplicate Add can invalidate native enumeration.
+Keep topology and comparison-relevant state quiescent. Generated ordinary members preserve genuine
+closed constructors/Add edges; generic/derived generated roots, populate and general trim/AOT remain
+excluded. See [bounded evidence](docs/evidence/sorted-set-collections-summary.json).
+
 Direct declared `Queue<T>` uses the same unqualified `Item` sequence grammar and root `Queue`.
 Reads create a new exact queue and enqueue each completely converted item once in wire order;
 FIFO order, duplicate values and nullable/reference nil positions remain. Writes enumerate without
