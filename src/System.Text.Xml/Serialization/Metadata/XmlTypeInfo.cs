@@ -138,10 +138,11 @@ public class XmlTypeInfo
         UnmappedMemberHandling = unmappedMemberHandling;
     }
 
-    /// <summary>Constructs scalar-only root metadata whose members are all creator arguments.</summary>
+    /// <summary>Constructs scalar-only root metadata with creator arguments and optional remaining writable members.</summary>
     /// <remarks>Parameter member identities and defaults are shallow snapshots in argument order, independent of output order.
-    /// Supply null for createObject. Every mapped member must occur exactly once in constructorParameters (maximum 32).
-    /// Missing members use the supplied typed defaults; XmlRequired still requires occurrence. No member setters run.
+    /// Supply null for createObject. Associate 1–32 distinct members with arguments; at most 32 total members are supported.
+    /// Unbound members require setters. Missing arguments use typed defaults; missing unbound members retain constructor state.
+    /// XmlRequired still requires occurrence. After creation and OnDeserializing, present unbound setters run in read order.
     /// Read activation requires the document root or this exact explicit root definition; nested plans remain unsupported.
     /// Creators receive a fresh owned array which is never cleared, pooled or reused, even after failure.</remarks>
     public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
@@ -160,8 +161,8 @@ public class XmlTypeInfo
             throw new NotSupportedException("Parameterized metadata requires a public nonnested nongeneric ordinary class with scalar members.");
         var parameters = ConstructorSequence(constructorParameters, nameof(constructorParameters));
         var defaults = ConstructorSequence(constructorParameterDefaults, nameof(constructorParameterDefaults));
-        if (parameters.Length != Properties.Count || defaults.Length != parameters.Length)
-            throw new ArgumentException("Every member needs exactly one constructor parameter and typed default.");
+        if (parameters.Length > Properties.Count || defaults.Length != parameters.Length)
+            throw new ArgumentException("Every constructor parameter needs one distinct member and typed default.");
         var members = Properties.Select((property, index) => (property, index)).ToDictionary(p => p.property, p => p.index);
         var indices = new int[parameters.Length];
         var seen = new HashSet<int>();
@@ -174,6 +175,8 @@ public class XmlTypeInfo
             if (defaults[i] is null ? parameterType.IsValueType && nullable is null : !(nullable ?? parameterType).IsInstanceOfType(defaults[i]))
                 throw new ArgumentException("A constructor default is incompatible with its member type.", nameof(constructorParameterDefaults));
         }
+        if (Properties.Where((property, index) => !seen.Contains(index)).Any(property => property.Set is null))
+            throw new ArgumentException("Every unbound member requires a setter.", nameof(properties));
         ConstructorParameterIndices = indices;
         ConstructorParameters = Array.AsReadOnly(parameters);
         ConstructorParameterDefaults = Array.AsReadOnly(defaults);

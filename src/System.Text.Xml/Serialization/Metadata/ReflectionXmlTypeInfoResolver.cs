@@ -65,10 +65,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             bool text = p.IsDefined(typeof(XmlTextAttribute));
             if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1)
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
-            if (parameterized is null && p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
+            bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
+            if (!bound && p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
                 throw new NotSupportedException($"Init-only property '{p.Name}' needs constructor binding (not yet supported).");
             properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
-                p.GetValue, parameterized is null && p.SetMethod?.IsPublic == true ? p.SetValue : null,
+                p.GetValue, !bound && p.SetMethod?.IsPublic == true ? p.SetValue : null,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0));
         }
@@ -112,7 +113,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var parameters = constructors[0].GetParameters();
         var properties = members.Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0 &&
             !p.IsDefined(typeof(XmlIgnoreAttribute))).ToArray();
-        if (parameters.Length is < 1 or > 32 || parameters.Length != properties.Length ||
+        if (parameters.Length is < 1 or > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
             parameters.Any(p => p.IsOptional != p.HasDefaultValue || p.ParameterType.IsByRef ||
                 p.IsDefined(typeof(ParamArrayAttribute), inherit: false))) return null;
@@ -125,6 +126,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (matches.Length != 1 || !seen.Add(matches[0].index)) return null;
             indices[i] = matches[0].index;
         }
+        if (properties.Where((property, index) => !seen.Contains(index)).Any(p => p.SetMethod?.IsPublic != true ||
+            p.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)))) return null;
         parameterIndices = indices;
         return constructors[0];
     }
