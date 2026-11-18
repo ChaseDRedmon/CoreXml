@@ -98,7 +98,7 @@ Forwarders to the same public non-error definition are deduplicated; missing or 
 definitions do not confer collection identity. An unused foreign duplicate also denies genuine collection
 recognition. References are trusted inputs, not authenticated publishers; a unique substitute without the
 genuine definition is not detected. The closed collection whitelist includes direct declared
-HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>/LinkedList<T> and generated members declared as System.Collections.ObjectModel.Collection<T>; string-key dictionary and genuine enumerable guards remain.
+HashSet<T>/ISet<T>/Queue<T>/Stack<T>/ConcurrentQueue<T>/ConcurrentStack<T>/LinkedList<T> and generated members declared as System.Collections.ObjectModel.Collection<T> or System.Collections.ObjectModel.ObservableCollection<T>; string-key dictionary and genuine enumerable guards remain.
 Ordinary genuine aliases/FQN remain supported. A recognized collection's emitted declared type and
 closed concrete preservation target must bind to the expected symbols in the consumer compilation.
 Unavailable or rebound global names (including genuine interfaces combined with source-owned List/Dictionary
