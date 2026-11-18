@@ -265,9 +265,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         if (!validated.Add(model)) return true;
         string? reason = null;
+        var parameterized = ScalarConstructor(coreAssembly, model);
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public)
             reason = "only public, nonnested, nongeneric concrete classes are supported";
-        else if (model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
+        else if (parameterized is null && model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
             reason = "a public parameterless constructor is required";
         else if (model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public &&
             IsErrorObsolete(c)))
@@ -277,6 +278,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var member in AllProperties(model).Cast<ISymbol>().Concat(AllFields(model)))
                 if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
                 { reason = $"required member '{member.Name}' prevents generated construction"; break; }
+            if (reason is null && parameterized is not null && !CanEmitConstructor(coreAssembly, module, binding, model, parameterized))
+                reason = "the scalar constructor or C0 metadata factory cannot be emitted with the expected globally bound identity";
             if (reason is null)
                 foreach (var property in Properties(model))
                 {
@@ -285,9 +288,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
                         continue;
                     }
-                    if (property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
+                    if (parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
-                        property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
+                        parameterized is null && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
@@ -355,7 +358,61 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
         { reason = $"unsupported type '{type}'"; return false; }
+        if (ScalarConstructor(coreAssembly, named) is not null)
+        { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
         return Validate(coreAssembly, module, binding, named, context, validated);
+    }
+
+    private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
+    {
+        if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
+            model.DeclaredAccessibility != Accessibility.Public || model.BaseType?.SpecialType != SpecialType.System_Object ||
+            IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+            AllProperties(model).Any(p => p.IsRequired) || AllFields(model).Any(f => f.IsRequired)) return null;
+        var constructors = model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray();
+        if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
+        var parameters = constructors[0].Parameters;
+        var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        if (parameters.Length is < 1 or > 32 || parameters.Length != properties.Length ||
+            properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
+            parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional || p.HasExplicitDefaultValue)) return null;
+        var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        // ponytail: at most 32 members; index CLR keys if the admission limit grows.
+        foreach (var parameter in parameters)
+        {
+            var matches = properties.Where(p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type)).Take(2).ToArray();
+            if (matches.Length != 1 || !seen.Add(matches[0])) return null;
+        }
+        return constructors[0];
+    }
+
+    private static bool CanEmitConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module,
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IMethodSymbol constructor)
+    {
+        var compilation = binding.Model.Compilation;
+        if (!CanEmitType(binding, model)) return false;
+        var call = SyntaxFactory.ParseExpression("new " + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "(" +
+            string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")");
+        if (!SymbolEqualityComparer.Default.Equals(constructor,
+            binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        var info = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
+        var property = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+        var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlUnmappedMemberHandling");
+        var func = compilation.GetTypeByMetadataName("System.Func`1"); var func2 = compilation.GetTypeByMetadataName("System.Func`2");
+        var action = compilation.GetTypeByMetadataName("System.Action`1");
+        if (info is null || property is null || policy?.TypeKind != TypeKind.Enum || func is null || func2 is null || action is null ||
+            !IsFrameworkType(module, func, "System.Func`1") || !IsFrameworkType(module, func2, "System.Func`2") ||
+            !IsFrameworkType(module, action, "System.Action`1") || !CanEmitType(binding, info.Construct(model))) return false;
+        var obj = compilation.GetSpecialType(SpecialType.System_Object); var text = compilation.GetSpecialType(SpecialType.System_String);
+        var enumerable = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
+        var nullable = compilation.GetSpecialType(SpecialType.System_Nullable_T); var t = info.TypeParameters[0];
+        var members = enumerable.Construct(property); var callback = action.Construct(obj);
+        ITypeSymbol[] expected = [text, func.Construct(t), members, text, callback, callback, callback, callback,
+            nullable.Construct(policy), func2.Construct(compilation.CreateArrayTypeSymbol(obj), t), members, enumerable.Construct(obj)];
+        return info.InstanceConstructors.Count(c => c.DeclaredAccessibility == Accessibility.Public &&
+            c.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
+            expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)) == 1;
     }
 
     private static bool CanEmitCollection((SemanticModel Model, int Position) binding, INamedTypeSymbol type, ITypeSymbol item)
@@ -704,8 +761,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
-        foreach (var p in Properties(model).Where(p => GetKind(coreAssembly, p) is not null))
+        var constructor = ScalarConstructor(coreAssembly, model);
+        var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        if (constructor is not null) b.Append("{ var __members = new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+        else b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+        foreach (var p in properties)
         {
             var kind = GetKind(coreAssembly, p)!;
             var name = GetMemberName(coreAssembly, p); var nsValue = GetNamespace(coreAssembly, p);
@@ -715,11 +775,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var prop = Escape(p.Name);
             var declaringType = p.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(declaringType).Append(")o).").Append(prop).Append(", ");
-            b.Append(p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
+            b.Append(constructor is null && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null ? "true" : "false").Append(", ")
                 .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
         }
-        b.Append("}, ").Append(Literal(GetRootNamespace(coreAssembly, model)));
+        if (constructor is not null)
+            b.Append("}; return new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", null, __members, ");
+        else b.Append("}, ");
+        b.Append(Literal(GetRootNamespace(coreAssembly, model)));
         var unmapped = UnmappedAttribute(model, coreAssembly);
         if (!IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported)
         {
@@ -728,13 +791,26 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name);
                 return (Name: name, Implemented: model.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract)));
             }).ToArray();
-            if (callbacks.Any(c => c.Implemented) || unmapped is not null)
+            if (constructor is not null || callbacks.Any(c => c.Implemented) || unmapped is not null)
                 foreach (var callback in callbacks)
                     b.Append(", ").Append(callback.Implemented ? "static o => ((global::System.Text.Xml.Serialization.IXmlOn" + callback.Name + ")o).On" + callback.Name + "()" : "null");
         }
         if (unmapped is not null)
             b.Append(", global::System.Text.Xml.XmlUnmappedMemberHandling.").Append((int)unmapped.ConstructorArguments[0].Value! == 0 ? "Skip" : "Disallow");
+        else if (constructor is not null) b.Append(", null");
+        if (constructor is not null)
+        {
+            var format = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+                SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+            b.Append(", static __args => new ").Append(full).Append("(").Append(string.Join(", ", constructor.Parameters.Select((p, index) =>
+                "(" + p.Type.ToDisplayString(format) + ")__args[" + index + "]!"))).Append("), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+            foreach (var parameter in constructor.Parameters)
+                b.Append("__members[").Append(Array.FindIndex(properties, p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
+                    SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type))).Append("],");
+            b.Append("}, new object?[] {").Append(string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")"))).Append("}");
+        }
         b.Append(")");
+        if (constructor is not null) b.Append("; }");
     }
 
     private static AttributeData? UnmappedAttribute(INamedTypeSymbol model, IAssemblySymbol coreAssembly)

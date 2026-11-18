@@ -138,11 +138,11 @@ public class XmlTypeInfo
         UnmappedMemberHandling = unmappedMemberHandling;
     }
 
-    /// <summary>Constructs explicit-root, scalar-only metadata whose members are all creator arguments.</summary>
+    /// <summary>Constructs scalar-only root metadata whose members are all creator arguments.</summary>
     /// <remarks>Parameter member identities and defaults are shallow snapshots in argument order, independent of output order.
     /// Supply null for createObject. Every mapped member must occur exactly once in constructorParameters (maximum 32).
     /// Missing members use the supplied typed defaults; XmlRequired still requires occurrence. No member setters run.
-    /// Read activation requires this exact definition as explicit root metadata; no automatic constructor discovery is added.
+    /// Read activation requires the document root or this exact explicit root definition; nested plans remain unsupported.
     /// Creators receive a fresh owned array which is never cleared, pooled or reused, even after failure.</remarks>
     public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
         string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
@@ -197,7 +197,7 @@ public class XmlTypeInfo
     public Type Type { get; }
     public XmlQualifiedName RootName { get; }
     public Func<object>? CreateObject { get; }
-    /// <summary>Explicit-root scalar creator; null for legacy zero-argument definitions.</summary>
+    /// <summary>Scalar root creator; null for legacy zero-argument definitions.</summary>
     public Func<object?[], object>? CreateObjectWithArgs { get; }
     /// <summary>Creator argument order, associated by exact member instance rather than wire or CLR names.</summary>
     public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
@@ -223,7 +223,7 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling) { }
 
-    /// <summary>Constructs an explicit-root scalar constructor definition with typed creation.</summary>
+    /// <summary>Constructs a scalar root constructor definition with typed creation.</summary>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized,
         XmlUnmappedMemberHandling? unmappedMemberHandling, Func<object?[], T> createObjectWithArgs,

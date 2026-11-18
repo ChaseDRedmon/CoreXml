@@ -140,9 +140,9 @@ public sealed class ParameterizedMetadataTests
     {
         int calls = 0; var info = Info(a => { calls++; return Create(a); });
         var resolver = new OneInfo(info); var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ConstructorRow>(Input, options)); Assert.Equal(0, calls);
-        Row(S.Deserialize<ConstructorRow>(Input, options, info)!); Assert.Equal(1, calls);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ConstructorRow>("<ConstructorRow/>"));
+        Row(S.Deserialize<ConstructorRow>(Input, options)!); Assert.Equal(1, calls);
+        Row(S.Deserialize<ConstructorRow>(Input, options, info)!); Assert.Equal(2, calls);
+        Row(S.Deserialize<ConstructorRow>("<ConstructorRow/>")!, 0, null);
     }
 
     [Fact]

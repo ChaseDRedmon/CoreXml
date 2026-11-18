@@ -1,7 +1,8 @@
 # Explicit scalar constructor metadata (C0)
 
 Partial #6, related #3/#1/#14. [Settled criterion](https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6984499622).
-This is explicit metadata, not automatic constructor binding or `XmlConstructorAttribute`.
+This fixture exercises explicit metadata. The [C0-A extension](../System.Text.Xml.AutomaticConstructorDeployment/README.md)
+adds bounded automatic discovery and resolver-selected document roots; no `XmlConstructorAttribute`.
 
 ```csharp
 using System.Text.Xml;
@@ -30,8 +31,8 @@ factory/argument associations; legacy definitions expose null/empty lists.
 - Supply typed defaults explicitly. Null is accepted only for reference/nullable members. Missing
   uses that default; present nil/empty/text use existing scalar rules. `XmlRequired` still demands
   occurrence, even when a default exists. No C# nullable/required/optional-constructor facts are inferred.
-- Deserialization requires this exact definition as **explicit root metadata**. Merely returning it
-  from a resolver/context does not enable it; nested constructor plans are unsupported. Legacy
+- Deserialization accepts this exact explicit root definition or the **document-root** definition
+  selected by options/resolver/context. Nested constructor plans are unsupported. Legacy
   enclosing-object effects can occur before an unsupported nested plan; no graph-wide preflight.
 - Shared XML lookup, expanded names, codecs/converters, unknown/duplicate policies, DTD denial,
   quotas and borrowed-stream ownership remain. Duplicate elements reject before another conversion.
@@ -49,9 +50,10 @@ factory/argument associations; legacy definitions expose null/empty lists.
   work, total process memory, CPU, output size, sandboxing or thread safety. Existing document quotas
   do not supply those guarantees.
 
-No reflection constructor selection, generated constructor admission, marker attribute, fields,
-struct roots, remaining setters, populate/reference identity or general trim/AOT claim. Existing
-source-generation requirements remain. A48's broader C1 proposal is not retrospectively accepted.
+The separate C0-A profile admits automatic lone-public scalar constructor roots and associated
+get-only/init properties. Marker attributes, optional/default parameter metadata, fields, inherited/
+struct/nested models, remaining setters, populate/reference identity and general trim/AOT remain
+excluded. A48's broader C1 proposal is not retrospectively accepted.
 
 ## Package-only executable fixture
 
