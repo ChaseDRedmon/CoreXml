@@ -154,8 +154,11 @@ This C0 subset requires a public nonnested nongeneric ordinary class and 1–32 
 all explicitly associated with factory arguments/defaults. Required presence is checked before
 creation; no member setters run. The [C0-A discovery subset](tests/System.Text.Xml.AutomaticConstructorDeployment/README.md)
 also supports normal reflection/generated reads for flat roots with a lone public by-value constructor,
-all scalar members matched by CLR name and exact type, and no optional parameters. Public parameterless
-construction still wins. No XmlConstructor attribute, nested plan or general trim/AOT support is implied.
+all scalar members matched by CLR name and exact type. The [C0-D extension](tests/System.Text.Xml.OptionalConstructorDeployment/README.md)
+adds declared optional scalar defaults, preserving typed enum/decimal/floating values; absent is not nil/empty
+and XmlRequired still requires occurrence. Optional-without-default and nonoptional CLR default metadata
+are outside the common profile. Public parameterless construction still wins. No XmlConstructor attribute,
+nested plan or general trim/AOT support is implied.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.

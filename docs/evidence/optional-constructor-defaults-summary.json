@@ -1,0 +1,16 @@
+{
+  "scope": "C0-D declared optional scalar constructor defaults; partial #6/#3/#1/#14, not full A48 C1",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6988713444",
+  "baseline": { "runtime": "10.0.8", "upstream": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc" },
+  "mapping": {
+    "JsonParameterInfoValues.HasDefaultValue/DefaultValue": "Producer-local actual optional+default facts populate existing C0 typed vectors, no public DTO/API; nullable-enum underlying constants normalize, null nonnullable builtin means true zero",
+    "JsonParameterInfo<T>.EffectiveDefaultValue": "Existing C0 seen/gather chooses typed default only for absent member; XmlRequired still occurrence, Text always present, nil/empty are parsed values",
+    "Json source generator Parser/Emitter/CSharpSyntaxUtilities": "Actual Roslyn optional/default facts emit typed primitive/enum/string/null expressions; decimal bits and float/double bits preserved via BCL operations, DateTimeConstant ticks; additional global method/constructor/type identities validated",
+    "nonoptional DefaultParameterValue": "Outside common profile: finite native research observed CLR HasDefaultValue true/Roslyn HasExplicitDefaultValue false; reflection still rejects, static behavior outside profile not accepted as full reflection parity"
+  },
+  "contract": "No public API/options/dependencies. Existing C0-A bounds/CLR binding/public0precedence/no setters/nested remain. Optional requires genuine declared value; no Missing/DBNull argument or XML parsing/Activator/model probing for defaults. Fresh operation-owned unpooled arrays, shallow immutable definition structure,32slots not physical resource budget.",
+  "fixture": "tests/System.Text.Xml.OptionalConstructorDeployment: package-only generated Default/Metadata four models,16 inner cases per profile; actual JIT/fulltrim/AOT publish-and-execute required before finite claims",
+  "migration": "Two retained historical Facts replace only obsolete optional-with-default negative rows by optional-without-default controls; runtime adds correct AutoOptional absent7+Created1=8 positive after oldzero assertions. Exact reverse spans plus removal of3newGenerationFacts recover whole prior fixtures; all old3800 identities/unaffectedassertions/data retained,0retired/filter.",
+  "verificationAuthority": "Exact committed-tree native TRX/build/package/consumer/profile captures and review, not this fixture/recipe; inventory1086+forwarder/originalNotAssessed unchanged",
+  "limits": "Reflection common profile JIT-only. Finite generated success is not general AOT/clean-linker/reflection-disable/preservation necessity or performance/conformance proof; current scalar wire policies unchanged, decimal negative zero need not survive XML text. Full marker/parameter metadata/inherited/nested/remaining members/required-nullability/graphphysicalbudget deferred. Production remains System.Xml."
+}

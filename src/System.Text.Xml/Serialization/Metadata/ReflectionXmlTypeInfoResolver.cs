@@ -74,11 +74,22 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (parameterized is null) return info;
         var invoker = ConstructorInvoker.Create(parameterized);
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
-        var defaults = parameters.Select(p => p.PropertyType.IsValueType && Nullable.GetUnderlyingType(p.PropertyType) is null
-            ? Array.CreateInstance(p.PropertyType, 1).GetValue(0) : null).ToArray();
+        var defaults = parameterized.GetParameters().Select(ConstructorDefault).ToArray();
         return new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
             info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
             args => invoker.Invoke(args.AsSpan()), parameters, defaults);
+    }
+
+    private static object? ConstructorDefault(ParameterInfo parameter)
+    {
+        var type = parameter.ParameterType;
+        object? value = parameter.IsOptional && parameter.HasDefaultValue ? parameter.DefaultValue : null;
+        if (ReferenceEquals(value, DBNull.Value) || ReferenceEquals(value, Missing.Value))
+            throw new NotSupportedException("A scalar constructor default must be a typed value, not a reflection sentinel.");
+        if (value is null)
+            return type.IsValueType && Nullable.GetUnderlyingType(type) is null ? Array.CreateInstance(type, 1).GetValue(0) : null;
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        return underlying.IsEnum ? Enum.ToObject(underlying, value) : value;
     }
 
     private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, out int[] parameterIndices)
@@ -94,7 +105,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             !p.IsDefined(typeof(XmlIgnoreAttribute))).ToArray();
         if (parameters.Length is < 1 or > 32 || parameters.Length != properties.Length ||
             properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
-            parameters.Any(p => p.IsOptional || p.HasDefaultValue || p.ParameterType.IsByRef ||
+            parameters.Any(p => p.IsOptional != p.HasDefaultValue || p.ParameterType.IsByRef ||
                 p.IsDefined(typeof(ParamArrayAttribute), inherit: false))) return null;
         var indices = new int[parameters.Length]; var seen = new HashSet<int>();
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
