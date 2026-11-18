@@ -142,6 +142,104 @@ public sealed class CandidateMarkupByteBoundaryTests
         }
     }
 
+    [Theory]
+    [InlineData("utf-16le")] [InlineData("utf-16be")] [InlineData("utf-32le")] [InlineData("utf-32be")]
+    public void Non_UTF8_markup_events_and_raw_UTF16_quotas_survive_every_byte_cut(string codec)
+    {
+        string declaration = $"<?xml version='1.0' encoding='{codec}'?>";
+        string document = declaration + Document;
+        foreach (bool bom in new[] { false, true })
+        {
+            byte[] bytes = EncodeMarkup(codec, document, bom);
+            using (var native = XmlReader.Create(new MemoryStream(bytes, writable: false), new XmlReaderSettings
+            { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
+            {
+                ReadDeclaration(native); AssertEvents(native);
+            }
+            foreach (int buffer in new[] { 1, 64 })
+            foreach (var (cut, chunk) in Partitions(bytes.Length))
+            {
+                using var source = new BoundaryStream(bytes, cut, chunk);
+                using var reader = new CandidateXmlReader(source, bufferSize: buffer, documentLimit: document.Length);
+                source.Observe = () => AssertUnpublished(reader);
+                ReadDeclaration(reader); AssertEvents(reader);
+                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(document.Length, reader.Input.Budget.DocumentCharacters); // The byte BOM is not an XML character.
+                Assert.Equal(0, reader.Input.Budget.EntityCharacters); AssertClosedWithoutSourceIO(reader, source);
+                using var shortSource = new BoundaryStream(bytes, cut, chunk);
+                using var shortReader = new CandidateXmlReader(shortSource, bufferSize: buffer, documentLimit: document.Length - 1);
+                Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => { while (shortReader.Read()) { } }).Code);
+                AssertTerminal(shortReader, shortSource);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("utf-16le")] [InlineData("utf-16be")] [InlineData("utf-32le")] [InlineData("utf-32be")]
+    public void Non_UTF8_final_EOF_distinguishes_incomplete_markup_from_incomplete_code_units(string codec)
+    {
+        foreach (string suffix in new[] { "<!--é😀tail--", "<?p é😀tail?", "<![CDATA[é😀tail]]" })
+        foreach (bool bom in new[] { false, true })
+        foreach (bool partialUnit in new[] { false, true })
+        {
+            byte[] completeUnits = EncodeMarkup(codec, $"<?xml version='1.0' encoding='{codec}'?><r>" + suffix, bom);
+            byte[] bytes = partialUnit ? completeUnits[..^1] : completeUnits;
+            foreach (int buffer in new[] { 1, 64 })
+            foreach (var (cut, chunk) in Partitions(bytes.Length))
+            {
+                using var source = new BoundaryStream(bytes, cut, chunk);
+                using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+                source.Observe = () => AssertUnpublished(reader);
+                var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
+                Assert.Equal(partialUnit ? ParserErrorCode.InvalidEncoding : ParserErrorCode.TruncatedToken, error.Code);
+                if (partialUnit) Assert.IsType<DecoderFallbackException>(error.InnerException);
+                AssertTerminal(reader, source);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("utf-16le")] [InlineData("utf-16be")] [InlineData("utf-32le")] [InlineData("utf-32be")]
+    public void Non_UTF8_source_exceptions_inside_a_supplementary_scalar_keep_identity(string codec)
+    {
+        foreach (var (open, close) in new[] { ("<!--", "-->"), ("<?p ", "?>"), ("<![CDATA[", "]]>") })
+        foreach (bool bom in new[] { false, true })
+        {
+            string prefix = $"<?xml version='1.0' encoding='{codec}'?><r>" + open + "é";
+            byte[] bytes = EncodeMarkup(codec, prefix + "😀tail" + close + "</r>", bom);
+            int failureAt = EncodeMarkup(codec, prefix, bom).Length + 1;
+            foreach (bool decoderException in new[] { false, true })
+            foreach (int buffer in new[] { 1, 64 })
+            foreach (var (cut, chunk) in Partitions(bytes.Length))
+            {
+                Exception failure = decoderException ? new DecoderFallbackException("source fault") : new IOException("source fault");
+                using var source = new BoundaryStream(bytes, cut, chunk) { FailureAt = failureAt, Failure = failure };
+                using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+                ReadDeclaration(reader); Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+                source.Observe = () => AssertUnpublished(reader);
+                Assert.Same(failure, Xunit.Record.Exception(() => { reader.Read(); })); Assert.Equal(failureAt, source.Position);
+                AssertTerminal(reader, source);
+            }
+        }
+    }
+
+    private static byte[] EncodeMarkup(string codec, string document, bool bom)
+    {
+        Encoding encoding = codec switch
+        {
+            "utf-16le" => new UnicodeEncoding(false, bom, true), "utf-16be" => new UnicodeEncoding(true, bom, true),
+            "utf-32le" => new UTF32Encoding(false, bom, true), "utf-32be" => new UTF32Encoding(true, bom, true),
+            _ => throw new ArgumentOutOfRangeException(nameof(codec))
+        };
+        return encoding.GetPreamble().Concat(encoding.GetBytes(document)).ToArray();
+    }
+
+    private static void ReadDeclaration(XmlReader reader)
+    {
+        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+        Assert.Equal("xml", reader.Name); Assert.Empty(reader.NamespaceURI); Assert.Equal(0, reader.Depth);
+    }
+
     private static void AssertUnpublished(CandidateXmlReader reader)
     {
         Assert.Equal(XmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
@@ -174,7 +272,7 @@ public sealed class CandidateMarkupByteBoundaryTests
         internal int ReadCalls { get; private set; }
         internal Action? Observe { get; set; }
         internal long FailureAt { get; init; } = long.MaxValue;
-        internal IOException? Failure { get; init; }
+        internal Exception? Failure { get; init; }
         public override int Read(byte[] buffer, int offset, int count)
         {
             ReadCalls++; Observe?.Invoke();
