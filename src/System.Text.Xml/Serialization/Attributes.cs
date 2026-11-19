@@ -12,6 +12,14 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public XmlSourceGenerationMode GenerationMode { get; set; }
 }
 
+/// <summary>Global write suppression for optional ordinary element/attribute members, not required members, Text or reads.</summary>
+public enum XmlIgnoreCondition
+{
+    Never = 0,
+    WhenWritingDefault = 2,
+    WhenWritingNull = 3
+}
+
 /// <summary>Compile-time generation requests. Default currently emits metadata; no optimized writer is implemented.</summary>
 [Flags]
 public enum XmlSourceGenerationMode
@@ -31,6 +39,7 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public XmlSourceGenerationMode GenerationMode { get; set; }
     public bool WriteIndented { get; set; }
     public bool IgnoreNullValues { get; set; }
+    public XmlIgnoreCondition DefaultIgnoreCondition { get; set; }
     public bool AllowDtd { get; set; }
     public int MaxDepth { get; set; } = 64;
     /// <summary>Positive reader quota in UTF16 character units, not bytes or an output limit.</summary>

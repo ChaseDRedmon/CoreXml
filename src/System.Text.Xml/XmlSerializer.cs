@@ -703,6 +703,14 @@ public static class XmlSerializer
             if (property.IsRequired) throw new XmlException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
             return false;
         }
+        if (!property.IsRequired && property.Kind is XmlMemberKind.Element or XmlMemberKind.Attribute &&
+            options.DefaultIgnoreCondition != XmlIgnoreCondition.Never)
+        {
+            bool canBeNull = !property.PropertyType.IsValueType || Nullable.GetUnderlyingType(property.PropertyType) is not null;
+            if (member is null && canBeNull) return false;
+            if (member is not null && !canBeNull && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault &&
+                Scalar.IsDefault(member, property.PropertyType)) return false;
+        }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
             (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && !options.IgnoreNullValues))
             throw new XmlException($"Member '{property.Name}' does not allow a null getter result.");
