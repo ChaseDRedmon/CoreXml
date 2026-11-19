@@ -24,12 +24,13 @@ public sealed class UnmappedMetadataTests
         Check(typeof(XmlTypeInfo<Model>), common); Check(typeof(XmlTypeInfo), untyped);
         void Check(Type type, Type[] original)
         {
-            var ctors = type.GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(4, ctors.Length);
+            var ctors = type.GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(5, ctors.Length);
             Assert.Equal(original, ctors[0].GetParameters().Select(p => p.ParameterType));
             Assert.Equal(original.Concat(actions), ctors[1].GetParameters().Select(p => p.ParameterType));
             Assert.Equal(original.Concat(actions).Append(typeof(XmlUnmappedMemberHandling?)), ctors[2].GetParameters().Select(p => p.ParameterType));
             var creator = type.IsGenericType ? typeof(Func<object[], Model>) : typeof(Func<object[], object>);
             Assert.Equal(original.Concat(actions).Append(typeof(XmlUnmappedMemberHandling?)).Concat(new[] { creator, typeof(IEnumerable<XmlPropertyInfo>), typeof(IEnumerable<object>) }), ctors[3].GetParameters().Select(p => p.ParameterType));
+            Assert.Equal(ctors[3].GetParameters().Select(p => p.ParameterType).Append(typeof(IEnumerable<XmlPropertyInfo>)), ctors[4].GetParameters().Select(p => p.ParameterType));
             Assert.All(ctors.Skip(1).SelectMany(c => c.GetParameters()), p => Assert.False(p.IsOptional));
             Assert.Equal("unmappedMemberHandling", ctors[2].GetParameters()[^1].Name);
             Assert.True(ctors[0].GetParameters()[^1].IsOptional); Assert.Equal("", ctors[0].GetParameters()[^1].DefaultValue);

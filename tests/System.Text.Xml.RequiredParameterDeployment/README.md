@@ -1,0 +1,5 @@
+# C0-RP required constructor-parameter package consumer
+
+PackageReference-only net10.0 fixture. Both generated modes opt into RespectRequiredConstructorParameters. Actual Packet constructor1/logical4: mandatory Number prefix, optional INIT Beta and NoSets keyword-required SET Enabled/Label suffix. Only Number joins RequiredConstructorParameters; keyword whole flags and creator phases stay unchanged. Missing Number fails before base/creator; zero/nullable nil/empty Text are presence. Contrary actual/supplied/copied options retain identity and authority. Nullable argument presence is input-only, not output IsRequired/IgnoreNullValues; optional-null and genuineSets/nonkeyword controls stay separate.
+
+Publish AND execute each claimed JIT/fulltrim/NativeAOT profile with local runtime/analyzer+installed10.0.8 archives/private per-profile homes/TMP/cache. Pass profile/inputCore/sha/commit/report; exact actual counts and raw warnings belong to owning PR/checkpoint. No caller initializers/manual rescue/blanket roots/old Program edits. No RF-discovery AOT, clean-linker/general-AOT/reflection-disable/preservation-necessity/conformance/performance/CI claim.

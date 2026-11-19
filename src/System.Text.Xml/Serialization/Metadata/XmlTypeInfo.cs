@@ -70,6 +70,7 @@ public class XmlTypeInfo
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal readonly int TextIndex = -1;
     internal readonly int[]? ConstructorParameterIndices;
+    internal readonly int[] RequiredConstructorParameterIndices = [];
 
     private static TItem[] ConstructorSequence<TItem>(IEnumerable<TItem> items, string name)
     {
@@ -183,6 +184,28 @@ public class XmlTypeInfo
         CreateObjectWithArgs = createObjectWithArgs;
     }
 
+    /// <summary>Constructs a scalar root definition with an explicit input-presence subset of its creator arguments.</summary>
+    /// <remarks>The subset is a shallow, ordered snapshot of exact argument-member instances, not CLR parameter facts.
+    /// It is checked only when RespectRequiredConstructorParameters is enabled. Empty preserves legacy behavior.
+    /// This does not change whole-property IsRequired, nullable annotations, write behavior or creator authority.</remarks>
+    public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
+        string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
+        Action<object>? onDeserializing, Action<object>? onDeserialized, XmlUnmappedMemberHandling? unmappedMemberHandling,
+        Func<object?[], object> createObjectWithArgs, IEnumerable<XmlPropertyInfo> constructorParameters,
+        IEnumerable<object?> constructorParameterDefaults, IEnumerable<XmlPropertyInfo> requiredConstructorParameters)
+        : this(type, rootName, createObject, properties, namespaceUri, onSerializing, onSerialized,
+            onDeserializing, onDeserialized, unmappedMemberHandling, createObjectWithArgs, constructorParameters, constructorParameterDefaults)
+    {
+        ArgumentNullException.ThrowIfNull(requiredConstructorParameters);
+        var required = requiredConstructorParameters.Take(33).ToArray();
+        var seen = new HashSet<XmlPropertyInfo>();
+        // ponytail: at most 32 slots; index argument identities if the limit grows.
+        if (required.Length > 32 || required.Any(p => p is null || !ConstructorParameters.Contains(p) || !seen.Add(p)))
+            throw new ArgumentException("Required constructor parameters must be distinct argument-member instances from this definition.", nameof(requiredConstructorParameters));
+        RequiredConstructorParameters = Array.AsReadOnly(required);
+        RequiredConstructorParameterIndices = required.Select(p => Lookup[(p.Name, p.NamespaceUri, p.Kind)]).ToArray();
+    }
+
     /// <summary>Overrides options for unknown attributes/elements during ordinary object binding; null inherits options.</summary>
     /// <remarks>Nil, scalar, collection and structural hosts retain options policy. Does not cascade to other contracts.</remarks>
     public XmlUnmappedMemberHandling? UnmappedMemberHandling { get; }
@@ -206,6 +229,9 @@ public class XmlTypeInfo
     public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
     /// <summary>Shallow typed defaults for absent arguments; referenced objects are not cloned or frozen.</summary>
     public IReadOnlyList<object?> ConstructorParameterDefaults { get; } = Array.Empty<object?>();
+    /// <summary>Input-only creator-argument subset checked by RespectRequiredConstructorParameters; all older overloads leave it empty.</summary>
+    /// <remarks>Owner-declared logical slots, not inferred CLR parameters. Does not change property IsRequired or output omission.</remarks>
+    public IReadOnlyList<XmlPropertyInfo> RequiredConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
     public IReadOnlyList<XmlPropertyInfo> Properties { get; }
 }
 
@@ -234,4 +260,15 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
             createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults) { }
+
+    /// <summary>Constructs typed scalar root metadata with an explicit input-presence argument subset.</summary>
+    public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
+        Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized,
+        XmlUnmappedMemberHandling? unmappedMemberHandling, Func<object?[], T> createObjectWithArgs,
+        IEnumerable<XmlPropertyInfo> constructorParameters, IEnumerable<object?> constructorParameterDefaults,
+        IEnumerable<XmlPropertyInfo> requiredConstructorParameters)
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
+            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
+            createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults,
+            requiredConstructorParameters) { }
 }
