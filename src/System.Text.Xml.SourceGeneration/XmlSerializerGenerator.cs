@@ -335,11 +335,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     var leaf = property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
                         IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : property.Type;
                     if (GetKind(coreAssembly, property) == "Element" && leaf is INamedTypeSymbol
-                        { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, ContainingType: null, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
+                        { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
                         !IsScalar(coreAssembly, opaque) &&
-                        !(opaque.MetadataName == "Nullable`1" && opaque.ContainingNamespace.ToDisplayString() == "System") &&
+                        !(opaque.ContainingType is null && opaque.MetadataName == "Nullable`1" && opaque.ContainingNamespace.ToDisplayString() == "System") &&
                         !opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) &&
-                        CanEmitType(binding, property.Type)) continue;
+                        IsPubliclyVisible(opaque) && CanEmitType(binding, property.Type)) continue;
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
             if (reason is null) reason = ValidateMappings(coreAssembly, model);
@@ -354,6 +354,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (reason is null) return true;
         context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
         return false;
+    }
+
+    private static bool IsPubliclyVisible(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+            if (current.DeclaredAccessibility != Accessibility.Public) return false;
+        return true;
     }
 
     private static IEnumerable<IPropertySymbol> AllProperties(INamedTypeSymbol model)
