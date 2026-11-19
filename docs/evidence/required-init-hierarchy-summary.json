@@ -1,0 +1,17 @@
+{
+  "criterion": "6#7000476869",
+  "owner": 6,
+  "related": [
+    3,
+    1,
+    14
+  ],
+  "profile": "C0-UH generatedDefaultMetadata NoSets required-init argumentroots acrossALLsource-backed/public/nonnested/nongeneric/nonhidingclasschains (abstractbases/rootconcrete);everyrequiredpropertyUNBOUNDmappedpublicget/publicINITscalar,actualrootctor1-32/totalmemberslogicalslots<=32",
+  "production": "ONEexpression reusesexistingScalarHierarchy incommon3selectors. No API/runtime/RF/IsErrorObsolete/contextowner/Initializers/CanEmitConstructor/emitter/default/dependencychange.",
+  "mapping": "ExistingC0Ulogicalcreatorprefix+globalOrdinalCLRnameinitSuffix/wholeimmutableIsRequired forinheritedkeywordORXmlRequired. DerivedtypeRequiredMemberCLRmarker may beabsent; fullhierarchyIsRequired facts. NRTnotvalidation/genuineSetskeywordpresenceunchanged/ordinarypresentinputorderafterbeforecallback.",
+  "exclusions": "PE-only/sourceRootPEbase/reflectionNoSets/boundrequired/ordinaryrequiredset/fields/ignored/private/nonscalar/zero/nested/generic/hiding/override/replayedboundsetters/UnsafeAccessor/shim/originheuristic. H1-H3held. SourceCS9039/CS0619invalidmodeldiagnosticsnotwaived.",
+  "research": "SDK10.0.300/runtime10.0.8/1consumer17models48checks252nativeJSONinvocations194generatedfiles/56C#source-importcallcompilations30emitted-invoked/3plaincompilernegatives0gencompilefailures/1353read-onlyauditchecks; notnewfeatureacceptance. ExistingexplicitC0hierarchyfactoryactually3logicalslots1CLRparameter. Pinnedruntimeb82454c+CSharp11fad8344/selectedsourceinspection.",
+  "oracles": "TWOexactoldGennegativeinit->setreplacementsPUBLISHEDbeforecode; BOTHoriginalmodelsadditivepositives. Preserve3869identities/unaffectedassertions-data/oldPrograms/context/inventory/canonicaltail/0retired. Reverse2spans+removeonlynewblockrecoverswholefixture.",
+  "verification": "UNRUNat sourcewriting; exactcounts/SHAs/attempts/rawlinkerwarnings inowningPR/externalcheckpoint.",
+  "limits": "Source-known isgeneratorinputfactrestriction; compiledcontext normaluseallowed. ProductionSystem.Xml; no generalAOT/cleanlinker/reflection-disable/preservationnecessity/conformance/performance/CI/thread-safety/workbudget/sandbox/publisher guarantee."
+}
