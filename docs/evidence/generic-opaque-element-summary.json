@@ -1,0 +1,21 @@
+{
+  "profile": "D1-A-G-G",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-7018119015",
+  "upstream_commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+  "inventory": "25 exact selected IDs in retained research; original1086 declarations+forwarder/NotAssessed unchanged",
+  "implementation": "Generator-only existing mapped-Element leaf admits closed constructed generic structs, optionally genuinely Nullable; full declared property symbol proof includes generic args. Preserve source/PE fake System.Nullable arity1 rejection. Owner/property/mapping/constructor phases unchanged.",
+  "metadata": "Old11argument member/no explicit typed plan/no value-or-argument TypeInfo/graph-recursive ValidateType unchanged; Core/RF/Scalar/options/converters/API sources unchanged.",
+  "semantics": "Actual first exact declared closed converter; explicit member plan includingfalse and scalar priority; existing default-left EqualityComparer<closed>.Default on reached optional nonnullable default omission/no newT. Nullabledefaultnull/no underlyingadapter/equality; presence/NRT/readonly/duplicate/ownedfault/ownership phases unchanged.",
+  "native_json_difference": "JsonRequired may still default-omit7 on output, XML whole-required retains; JSON nullable underlyingadapter notXML; duplicate/read-only differences retained.",
+  "finite_boundary": "Publicnestedargs notnestedleaf; non-ref-like Phantom<Span<int>> actual generated source+PE/publicflow and packaged JIT-trim-AOT fixture, notstandaloneSpanboxing or recursiveargument serialization. Eligible BCLpairs/tuples opaqueonly.",
+  "old_oracles": "2 prepublished exactspans/2Facts/2fixtures/original16+14entries names-data-unaffectedassertions retained/0API-retirements",
+  "verification": "Fresh fullunfiltered Release/separatebuild/committedpackages7+2/whole559/15literalhashes/twoWHOLEPR86gens/no normalization and actual packaged analyzer profiles: authoritative per-head local PR receipts, not inferred from research or this map.",
+  "held": [
+    "genericowners-roots-opaqueitems",
+    "nested-ref-like-enumerableleaf definitions",
+    "structuralmetadata",
+    "non-scalarAttributeText-ctor-init-required extensions",
+    "per-memberconditions",
+    "generalAOT-cleanlinker-preservation-conformance-performance"
+  ]
+}

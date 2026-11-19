@@ -255,7 +255,8 @@ Empty nullable text still reads as null. Present nullable values formatting empt
 instead of silently losing presence; use element mappings to distinguish empty payload from nil.
 Document/entity quotas bound input before decoding, not total process memory or output allocation.
 Generated scalar global names must bind to the recognized symbols; rebinding rejects with STXG002.
-Generated struct roots and arbitrary Memory<T> remain unsupported.
+Generated struct roots remain unsupported. Arbitrary Memory<T> has no built-in scalar codec;
+the bounded closed-generic opaque Element profile below can use an exact declared converter.
 
 The declared `IReadOnlyDictionary<string,T>` interface is supported for roots and members; reads
 create `Dictionary<string,T>`. Writing uses an actual non-generic `IDictionary` when supplied;
@@ -640,7 +641,14 @@ and nonnull 0/7/default values without underlying equality or a struct construct
 presence and existing getter/setter nullable annotations remain independent.
 See [nullable mapping](docs/evidence/nullable-opaque-element-summary.json) and the
 [actual analyzer consumer](tests/System.Text.Xml.NullableOpaqueElementDeployment/README.md).
-Struct roots, opaque generic/nested/collection members, Attribute/Text and non-scalar
+The closed-generic extension also admits eligible constructed struct Element leaves, optionally
+nullable, with full declared-type binding including every type argument. It does not recursively
+serialize those arguments or add struct metadata. A non-ref-like outer value can even have a
+byref-like argument (the finite consumer checks Phantom<Span<int>>); the leaf itself cannot be ref-like.
+Exact closed converter authority, default-left equality and genuine Nullable/fake-Nullable boundaries
+remain unchanged. See [mapping](docs/evidence/generic-opaque-element-summary.json) and the
+[actual packaged-analyzer consumer](tests/System.Text.Xml.GenericOpaqueElementDeployment/README.md).
+Struct roots, opaque nested/collection members, generic owners, Attribute/Text and non-scalar
 argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
 Per-member conditions, other enum fields and broader struct profiles remain open in #6/#3.
