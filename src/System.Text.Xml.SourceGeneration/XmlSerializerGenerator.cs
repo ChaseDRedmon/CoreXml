@@ -293,9 +293,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
                         continue;
                     }
-                    if (parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
+                    bool bound = ConstructorBound(parameterized, property);
+                    if (!bound && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
-                        parameterized is null && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
+                        !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
@@ -370,6 +371,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return Validate(coreAssembly, module, binding, named, context, validated);
     }
 
+    private static bool ConstructorBound(IMethodSymbol? constructor, IPropertySymbol property) =>
+        constructor?.Parameters.Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase) &&
+            SymbolEqualityComparer.Default.Equals(p.Type, property.Type)) == true;
+
     private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model, out string? reason)
     {
         reason = null;
@@ -387,7 +392,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
         var parameters = constructors[0].Parameters;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
-        if (parameters.Length is < 1 or > 32 || parameters.Length != properties.Length ||
+        if (parameters.Length is < 1 or > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
             parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
         var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
@@ -398,6 +403,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type)).Take(2).ToArray();
             if (matches.Length != 1 || !seen.Add(matches[0])) return null;
         }
+        if (properties.Where(p => !seen.Contains(p)).Any(p => p.SetMethod is not { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false })) return null;
         reason = null;
         return constructors[0];
     }
@@ -816,7 +822,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var prop = Escape(p.Name);
             var declaringType = p.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(declaringType).Append(")o).").Append(prop).Append(", ");
-            b.Append(constructor is null && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
+            b.Append(!ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null ? "true" : "false").Append(", ")
                 .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
         }

@@ -151,10 +151,11 @@ Element namespaces default to empty, not to the root namespace.
 Explicit root metadata can create a scalar immutable object through one argument-array factory:
 see [the bounded constructor contract and example](tests/System.Text.Xml.ConstructorDeployment/README.md).
 This C0 subset requires a public nonnested nongeneric ordinary class and 1–32 scalar members,
-all explicitly associated with factory arguments/defaults. Required presence is checked before
-creation; no member setters run. The [C0-A discovery subset](tests/System.Text.Xml.AutomaticConstructorDeployment/README.md)
+explicitly associated with factory arguments/defaults or remaining writable scalar members.
+Required presence is checked before creation; bound setters never run. The [C0-R extension](tests/System.Text.Xml.RemainingConstructorDeployment/README.md)
+assigns present unbound members in read order after creation and OnDeserializing; absent members retain constructor state. The [C0-A discovery subset](tests/System.Text.Xml.AutomaticConstructorDeployment/README.md)
 also supports normal reflection/generated reads for flat roots with a lone public by-value constructor,
-all scalar members matched by CLR name and exact type. The [C0-D extension](tests/System.Text.Xml.OptionalConstructorDeployment/README.md)
+scalar arguments matched by CLR name and exact type; remaining scalar properties require ordinary public setters. The [C0-D extension](tests/System.Text.Xml.OptionalConstructorDeployment/README.md)
 adds declared optional scalar defaults, preserving typed enum/decimal/floating values; absent is not nil/empty
 and XmlRequired still requires occurrence. Optional-without-default and nonoptional CLR default metadata
 are outside the common profile. Public parameterless construction still wins unless a genuine
