@@ -35,10 +35,6 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         ArgumentNullException.ThrowIfNull(type);
         if (!type.IsClass || !type.IsVisible || type == typeof(object) || type.IsAbstract || type.ContainsGenericParameters)
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
-        for (var current = type; current is not null; current = current.BaseType)
-            if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute))))
-                throw new NotSupportedException("C# required members need constructor/required-contract support (not yet implemented).");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
         var members = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
         var marked = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
@@ -51,6 +47,13 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var constructor = selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
         int[] parameterIndices = []; PropertyInfo[] initializers = [];
         var parameterized = constructor is null ? ScalarConstructor(type, members, selected, out parameterIndices, out initializers) : null;
+        for (var current = type; current is not null; current = current.BaseType)
+            if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)) &&
+                    (parameterized?.IsDefined(typeof(SetsRequiredMembersAttribute), inherit: false) != true ||
+                     m is not PropertyInfo p || p.GetMethod?.IsPublic != true || p.SetMethod?.IsPublic != true ||
+                     p.GetIndexParameters().Length != 0 || p.IsDefined(typeof(XmlIgnoreAttribute)) || !Scalar.IsSupported(p.PropertyType))))
+                throw new NotSupportedException("C# required members need a supported scalar argument constructor with SetsRequiredMembers.");
         if (selected is not null && constructor is null && parameterized is null)
             throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
         var properties = new List<XmlPropertyInfo>();
