@@ -61,9 +61,11 @@ public sealed class TypedMemberGenerationTests
             const string healthy = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class Healthy:XmlSerializerContext{}";
             var input = Input(Header + (imported ? "" : Models) + contexts + healthy, imported ? References.Append(MetadataReference.CreateFromImage(model)) : References);
             GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]); driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); var run = driver.GetRunResult();
-            Assert.Null(Assert.Single(run.Results).Exception); Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id));
-            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString(); Assert.Contains("partial class Healthy", generated); Assert.DoesNotContain("XmlPropertyInfo.Create", generated);
-            Assert.All(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), d => Assert.Equal("CS0534", d.Id));
+            Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(run.Diagnostics);
+            Assert.Equal(3, Assert.Single(run.Results).GeneratedSources.Length);
+            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources.Where(s => s.SourceText.ToString().Contains("partial class Healthy", StringComparison.Ordinal))).SourceText.ToString(); Assert.Contains("partial class Healthy", generated); Assert.DoesNotContain("XmlPropertyInfo.Create", generated);
+            Assert.All(Assert.Single(run.Results).GeneratedSources, s => Assert.DoesNotContain("XmlPropertyInfo.Create", s.SourceText.ToString()));
+            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning);
         }
     }
 }
