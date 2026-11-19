@@ -634,7 +634,13 @@ supported ordinary class. The leaf must be public, nonnested, nongeneric, nonnul
 and non-enumerable, with its emitted global type bound to the genuine declared member type.
 Generated metadata uses the existing constructor, no explicit typed plan or struct typeinfo.
 Actual converters still own reached reads/writes; no converter fails when the value is reached.
-Struct roots, opaque nullable/generic/nested/collection members, Attribute/Text and non-scalar
+Genuine Nullable<T> wrapping an eligible leaf is also accepted for Element members.
+It keeps declared T? converter authority (no implicit T adapter), null omission/nil-before-converter,
+and nonnull 0/7/default values without underlying equality or a struct constructor. Required
+presence and existing getter/setter nullable annotations remain independent.
+See [nullable mapping](docs/evidence/nullable-opaque-element-summary.json) and the
+[actual analyzer consumer](tests/System.Text.Xml.NullableOpaqueElementDeployment/README.md).
+Struct roots, opaque generic/nested/collection members, Attribute/Text and non-scalar
 argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
 Per-member conditions, other enum fields and broader struct profiles remain open in #6/#3.
