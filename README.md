@@ -607,12 +607,23 @@ Only optional ordinary Element/Attribute members are omitted, after getter and S
 before nullable checks or converters. A true predicate does not force inclusion. Required members,
 Text, reads, constructor-input occurrence, root values and collection/dictionary items are unchanged.
 Nullable zero, boxed zero, empty references and nondefault empty memory are not declared defaults.
-Nonnullable default comparison supports existing XML scalar types/enums only; other structs throw
-before user equality/converters/constructors. Each supported comparison allocates a boxed zero,
-without invoking a user parameterless constructor; no cache or performance claim.
+For existing constructor/RF/generated metadata, nonnullable default comparison supports existing
+XML scalar types/enums only; other structs throw before equality/converters/constructors.
+That scalar fallback allocates a boxed zero without invoking a user parameterless constructor.
+
+Explicit owners can instead use `XmlPropertyInfo.Create<T>(name, get, set, ...)` (`T : struct`).
+It returns the same immutable member with typed accessors/predicate and a declared-T
+`EqualityComparer<T>.Default.Equals(default, value)` plan. Only actual WhenWritingDefault on
+optional ordinary Element/Attribute invokes it, after getter/predicate and before converter work.
+User equality can throw, retain zero or omit nonzero values; true predicates do not force inclusion.
+Required/Text/reads and actual-options authority stay unchanged. Retained values still need their
+existing converter/contract. No automatic RF/generator struct admission, user default ctor, reflected
+generic comparer factory, custom cache or performance claim.
+See [typed member mapping](docs/evidence/typed-member-summary.json) and the
+[integrated packaged consumer](tests/System.Text.Xml.TypedMemberDeployment/README.md).
 See the [bounded mapping](docs/evidence/ignore-conditions-summary.json) and
 [packaged JIT/trim/AOT consumer](tests/System.Text.Xml.IgnoreConditionDeployment/README.md).
-Per-member conditions, other enum fields and arbitrary struct comparison plans remain open in #6.
+Per-member conditions, other enum fields and automatic struct comparison plans remain open in #6.
 
 ## Current boundaries
 
