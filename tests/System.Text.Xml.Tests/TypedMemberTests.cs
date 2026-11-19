@@ -128,9 +128,10 @@ public sealed class TypedMemberTests
         Assert.Equal("<n>0</n>", S.Serialize(new PlanValue<int>(), Options(), Info<int>(XmlPropertyInfo.Create<int>("v", _ => 0, null, XmlMemberKind.Text))));
         Assert.Equal("<n v=\"0\" />", S.Serialize(new PlanValue<int>(), Options(), Info<int>(XmlPropertyInfo.Create<int>("v", _ => 0, null, XmlMemberKind.Attribute, isRequired: true))));
         var legacy = Info<PlanOdd>(new XmlPropertyInfo("v", typeof(PlanOdd), o => ((PlanValue<PlanOdd>)o).Value, null));
-        PlanEffects.Reset(); Assert.Throws<NotSupportedException>(() => S.Serialize(value, options, legacy)); Assert.Equal(0, PlanEffects.Typed + PlanEffects.Writes);
+        PlanEffects.Reset(); Assert.Equal("<n />", S.Serialize(value, options, legacy)); Assert.Equal(1, PlanEffects.Typed); Assert.Equal(0, PlanEffects.Writes);
+        Assert.Throws<NotSupportedException>(() => S.Serialize(value, Options(), legacy));
         var rf = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(PlanReflection))!;
-        PlanEffects.Reset(); Assert.Throws<NotSupportedException>(() => S.Serialize(new PlanReflection { Value = value.Value }, options, rf)); Assert.Equal(0, PlanEffects.Typed + PlanEffects.Writes);
+        PlanEffects.Reset(); Assert.Equal("<PlanReflection />", S.Serialize(new PlanReflection { Value = value.Value }, options, rf)); Assert.Equal(1, PlanEffects.Typed); Assert.Equal(0, PlanEffects.Writes);
     }
 
     [Fact]

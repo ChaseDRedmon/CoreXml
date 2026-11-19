@@ -709,12 +709,23 @@ public static class XmlSerializer
             bool canBeNull = !property.PropertyType.IsValueType || Nullable.GetUnderlyingType(property.PropertyType) is not null;
             if (member is null && canBeNull) return false;
             if (member is not null && !canBeNull && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault &&
-                (property.DefaultValueTest?.Invoke(member) ?? Scalar.IsDefault(member, property.PropertyType))) return false;
+                IsDefaultMemberValue(property, member, options)) return false;
         }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
             (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && !options.IgnoreNullValues))
             throw new XmlException($"Member '{property.Name}' does not allow a null getter result.");
         return true;
+    }
+
+    private static bool IsDefaultMemberValue(XmlPropertyInfo property, object member, XmlSerializerOptions options)
+    {
+        if (property.DefaultValueTest is { } test) return test(member);
+        if (!Scalar.IsSupported(property.PropertyType) && options.FindConverter(property.PropertyType) is { } converter)
+        {
+            if (!property.PropertyType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{property.PropertyType}'.");
+            return converter.IsDefaultValue(member);
+        }
+        return Scalar.IsDefault(member, property.PropertyType);
     }
 
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
