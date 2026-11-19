@@ -178,6 +178,7 @@ public abstract class XmlConverter
     public abstract Type Type { get; }
     internal abstract object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options);
     internal abstract void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options);
+    internal abstract bool IsDefaultValue(object value);
 }
 
 public abstract class XmlConverter<T> : XmlConverter
@@ -187,4 +188,5 @@ public abstract class XmlConverter<T> : XmlConverter
     public abstract void Write(global::System.Xml.XmlWriter writer, T value, XmlSerializerOptions options);
     internal sealed override object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options) => Read(reader, options);
     internal sealed override void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options) => Write(writer, (T)value, options);
+    internal sealed override bool IsDefaultValue(object value) => EqualityComparer<T>.Default.Equals(default, (T)value);
 }

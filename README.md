@@ -607,9 +607,15 @@ Only optional ordinary Element/Attribute members are omitted, after getter and S
 before nullable checks or converters. A true predicate does not force inclusion. Required members,
 Text, reads, constructor-input occurrence, root values and collection/dictionary items are unchanged.
 Nullable zero, boxed zero, empty references and nondefault empty memory are not declared defaults.
-For existing constructor/RF/generated metadata, nonnullable default comparison supports existing
-XML scalar types/enums only; other structs throw before equality/converters/constructors.
-That scalar fallback allocates a boxed zero without invoking a user parameterless constructor.
+For existing constructor/RF/generated metadata, known XML scalar types/enums keep their scalar
+fallback (a boxed zero without invoking a user parameterless constructor). For an unsupported
+nonnullable struct, an actual first exact declared `XmlConverter<T>` now supplies the closed-T
+standard default-left comparison. No converter still throws before user equality/constructor work.
+Malformed getter values reject assignability before the new comparison. No converter Read/Write is
+probed; equality itself can execute trusted user code and throw. No metadata/options policy capture,
+reflected generic factory, new cache, generator/model admission or performance claim.
+See [converter comparison mapping](docs/evidence/converter-default-summary.json) and the
+[integrated packaged/old-converter PE consumer](tests/System.Text.Xml.ConverterDefaultDeployment/README.md).
 
 Explicit owners can instead use `XmlPropertyInfo.Create<T>(name, get, set, ...)` (`T : struct`).
 It returns the same immutable member with typed accessors/predicate and a declared-T
@@ -623,7 +629,7 @@ See [typed member mapping](docs/evidence/typed-member-summary.json) and the
 [integrated packaged consumer](tests/System.Text.Xml.TypedMemberDeployment/README.md).
 See the [bounded mapping](docs/evidence/ignore-conditions-summary.json) and
 [packaged JIT/trim/AOT consumer](tests/System.Text.Xml.IgnoreConditionDeployment/README.md).
-Per-member conditions, other enum fields and automatic struct comparison plans remain open in #6.
+Per-member conditions, other enum fields and automatic generator struct admission remain open in #6.
 
 ## Current boundaries
 
