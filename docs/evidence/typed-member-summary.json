@@ -1,0 +1,77 @@
+{
+  "profile": "D1-M explicit-owner typed member default comparison",
+  "issues": [
+    6,
+    3,
+    1,
+    14
+  ],
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-7010133002",
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "whole_pinned_sources": 11,
+    "comparison_IDs": 8
+  },
+  "mapping": [
+    {
+      "upstream": "F:System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault",
+      "XML": "F:System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    },
+    {
+      "upstream": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreatePropertyInfo``1(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonPropertyInfoValues{``0})",
+      "XML": "M:System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Create``1(System.String,System.Func{System.Object,``0},System.Action{System.Object,``0},System.Text.Xml.Serialization.Metadata.XmlMemberKind,System.String,System.Boolean,System.Int32,System.Func{System.Object,``0,System.Boolean})",
+      "disposition": "Bounded generic factory adaptation: existing immutable logical member/typed default plan, nonnullable structs only; no options-associated metadata or values scaffolding"
+    },
+    {
+      "upstream": "P:System.Text.Json.JsonSerializerOptions.DefaultIgnoreCondition",
+      "XML": "P:System.Text.Xml.XmlSerializerOptions.DefaultIgnoreCondition",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    },
+    {
+      "upstream": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Get",
+      "XML": "P:System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Get",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    },
+    {
+      "upstream": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.IsRequired",
+      "XML": "P:System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IsRequired",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    },
+    {
+      "upstream": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.PropertyType",
+      "XML": "P:System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.PropertyType",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    },
+    {
+      "upstream": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Set",
+      "XML": "P:System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Set",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    },
+    {
+      "upstream": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.ShouldSerialize",
+      "XML": "P:System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ShouldSerialize",
+      "disposition": "Existing XML counterpart retained; typed bridge uses existing getter/setter/predicate/required/options authority with intentional XML differences"
+    }
+  ],
+  "API": "One public XmlPropertyInfo.Create<T> eight parameters/T:struct/PublicParameterlessConstructor DAM; existing sealed member/four public7-8-9-11ctors/properties unchanged. No public comparer/untyped factory/new metadata type or dependency.",
+  "behavior": "Typed captured getter/setter/predicate adapters; immutable closed default-left EqualityComparer<T> plan only for reached D0 actual WhenDefault optional Element/Attribute/nonnull/nonnullable comparison. Real equality user effects/fault once before converter. Required/Text/read/root/items/constructor-input rules unchanged. No metadata-creation probes or user default ctor/reflection generic factory/cache/lock.",
+  "scope": "Old metadata/RF/generator unknown structs still fail at D0 fallback. Explicit plans do not admit non-omitted unknown values without their converter/contract. No emitter changes or implicit plan.",
+  "research": "1198 subject APIentries/observationhost14assertions/86generated3targetPEs; JITmetadata15assertions/3unexecutedPEs; separate unconnected candidate3x33x171. Research not integrated API/AOT acceptance; exact-head PR records own product gates.",
+  "verification": "New unit/consuming source+PE controls and PackageReference-only integrated public-factory JIT/fulltrim/AOT fixture; actual publish+execute required, raw warnings retained. Zero planned old-oracle spans/retirements;15literalhashes/twoWHOLEgeneratedfiles unchanged, no normalization.",
+  "deferred": [
+    "D1-A automatic reflection/generated custom struct admission/plans",
+    "D2 property conditions/read suppression/other enum fields"
+  ],
+  "no_claims": [
+    "universal AOT",
+    "clean linker",
+    "preservation necessity/sufficiency",
+    "arbitrary comparer thread safety",
+    "performance superiority",
+    "primitive adoption",
+    "full conformance",
+    "release/public package publication"
+  ]
+}

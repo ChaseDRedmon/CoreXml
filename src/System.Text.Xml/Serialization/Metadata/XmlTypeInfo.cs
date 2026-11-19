@@ -65,6 +65,31 @@ public sealed class XmlPropertyInfo
         IsSetNullable = isSetNullable;
     }
 
+    internal readonly Func<object, bool>? DefaultValueTest;
+
+    private XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize,
+        Func<object, bool> defaultValueTest)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, false, false) =>
+        DefaultValueTest = defaultValueTest;
+
+    /// <summary>Creates immutable typed member metadata with a declared default-comparison plan.</summary>
+    /// <remarks>Only reached optional element/attribute writes under WhenWritingDefault invoke the default-left
+    /// EqualityComparer&lt;T&gt;.Default comparison. It may execute user equality and throw. Metadata creation does not
+    /// invoke accessors, predicates, equality or a value-type constructor. Reads, required members and Text retain their rules.</remarks>
+    public static XmlPropertyInfo Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(
+        string name, Func<object, T> get, Action<object, T>? set,
+        XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false,
+        int order = 0, Func<object, T, bool>? shouldSerialize = null) where T : struct
+    {
+        ArgumentNullException.ThrowIfNull(get);
+        return new XmlPropertyInfo(name, typeof(T), o => get(o), set is null ? null : (o, v) => set(o, (T)v!),
+            kind, namespaceUri, isRequired, order, shouldSerialize is null ? null : (o, v) => shouldSerialize(o, (T)v!),
+            static value => EqualityComparer<T>.Default.Equals(default, (T)value));
+    }
+
     /// <summary>Whether a non-omitted getter result may be null when RespectNullableAnnotations is enabled.</summary>
     public bool IsGetNullable { get; }
     /// <summary>Whether a present member input may be null; automatic constructor-bound members use the selected parameter's input annotation.</summary>
