@@ -195,6 +195,18 @@ Set metadata does not replay those members afterward. Genuine selected SetsRequi
 optional ordinary setters and non-keyword XmlRequired ordinary setters retain their existing
 post-callback/input-order behavior. No engine/API change or reflection/PE admission is implied;
 see [the bounded mapping](docs/evidence/required-setter-constructor-summary.json).
+The [C0-RP input-presence option](tests/System.Text.Xml.RequiredParameterDeployment/README.md)
+adds default-false `RespectRequiredConstructorParameters` to runtime and generated settings.
+Enabled reads require the selected definition's immutable `RequiredConstructorParameters` subset
+before any constructor/initializer/callback. Automatic plans declare only non-defaulted real
+constructor-prefix members, not INIT/required-SET suffixes; nullable nil/zero/false are present
+and empty XmlText is always present. This input-only subset does not promote whole IsRequired
+or change IgnoreNullValues/write predicates. Old metadata overloads declare an empty subset;
+new base14/typed13 overloads let opaque factory owners declare exact argument-member requirements.
+No factory reflection or options ownership is inferred. Reflection uses actual HasDefaultValue,
+generation uses Roslyn HasExplicitDefaultValue; the existing source/PE-symbol vs CLR
+DefaultParameterValue discrepancy is retained, not advertised as equivalent metadata facts
+([mapping](docs/evidence/required-parameter-presence-summary.json)).
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
