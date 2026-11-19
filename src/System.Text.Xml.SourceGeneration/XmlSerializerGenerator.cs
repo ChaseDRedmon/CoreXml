@@ -392,7 +392,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static IPropertySymbol[] Initializers(IAssemblySymbol coreAssembly, INamedTypeSymbol model, IMethodSymbol constructor) =>
         Properties(model).Where(p => GetKind(coreAssembly, p) is not null && !ConstructorBound(constructor, p) &&
-            p.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: true }).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+            p.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter &&
+            (setter.IsInitOnly || p.IsRequired && !constructor.GetAttributes().Any(a =>
+                a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute")))
+            .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
 
     private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, out string? reason)
     {
@@ -419,11 +422,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
         bool setsRequired = constructors[0].GetAttributes().Any(a => a.AttributeClass is { } attribute &&
             IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
-        bool sourceRequiredInit = ScalarHierarchy(model) &&
+        bool sourceRequired = ScalarHierarchy(model) &&
             !constructors[0].GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute") &&
-            required.All(p => p.SetMethod?.IsInitOnly == true && !ConstructorBound(constructors[0], p));
+            required.All(p => !ConstructorBound(constructors[0], p));
         if (required.Length != 0 &&
-            (!setsRequired && !sourceRequiredInit ||
+            (!setsRequired && !sourceRequired ||
              module.ContainingAssembly.GetTypeByMetadataName(languageRequired) is not null ||
              !module.ReferencedAssemblySymbols.Any(a => (a.GetTypeByMetadataName(languageRequired) ?? a.ResolveForwardedType(languageRequired)) is { } attribute &&
                 IsFrameworkType(module, attribute, languageRequired)) ||
