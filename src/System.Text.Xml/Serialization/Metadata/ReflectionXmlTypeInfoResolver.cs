@@ -57,6 +57,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (selected is not null && constructor is null && parameterized is null)
             throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
         var properties = new List<XmlPropertyInfo>();
+        var nullableContext = new NullabilityInfoContext();
+        var constructorParameters = parameterized?.GetParameters() ?? [];
         foreach (var p in members)
         {
             if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0) continue;
@@ -71,10 +73,17 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
             if (!bound && p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
                 throw new NotSupportedException($"Init-only property '{p.Name}' needs constructor binding (not yet supported).");
+            // ponytail: generic declaring contracts keep type-only nullability until that annotation profile is admitted.
+            var nullable = p.DeclaringType!.IsGenericType ? null : nullableContext.Create(p);
+            var parameter = constructorParameters.FirstOrDefault(a => a.ParameterType == p.PropertyType &&
+                string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
+            bool canBeNull = !p.PropertyType.IsValueType || Nullable.GetUnderlyingType(p.PropertyType) is not null;
             properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
                 p.GetValue, !bound && p.SetMethod?.IsPublic == true ? p.SetValue : null,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
-                element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0));
+                element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
+                canBeNull && nullable?.ReadState != NullabilityState.NotNull,
+                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull));
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
         var info = new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
@@ -87,7 +96,6 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (parameterized is null) return info;
         var invoker = ConstructorInvoker.Create(parameterized);
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
-        var constructorParameters = parameterized.GetParameters();
         int constructorCount = constructorParameters.Length;
         var defaults = constructorParameters.Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
         return new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
