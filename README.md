@@ -648,7 +648,14 @@ byref-like argument (the finite consumer checks Phantom<Span<int>>); the leaf it
 Exact closed converter authority, default-left equality and genuine Nullable/fake-Nullable boundaries
 remain unchanged. See [mapping](docs/evidence/generic-opaque-element-summary.json) and the
 [actual packaged-analyzer consumer](tests/System.Text.Xml.GenericOpaqueElementDeployment/README.md).
-Struct roots, opaque nested/collection members, generic owners, Attribute/Text and non-scalar
+The public-nested extension admits eligible leaves with an entirely public enclosing-type chain,
+including closed multilevel generic, static, struct, interface and ref-struct containers. Full global
+binding includes enclosing generic arguments. Ordinary nested System.Container.Nullable is not
+framework Nullable; the counterfeit System.Nullable arity-one exclusion applies only at top level.
+The leaf remains boxable and converter-owned, with no structural argument/container metadata.
+See [mapping](docs/evidence/nested-opaque-element-summary.json) and the
+[actual analyzer consumer](tests/System.Text.Xml.NestedOpaqueElementDeployment/README.md).
+Struct roots, opaque collection members, generic/nested owners, Attribute/Text and non-scalar
 argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
 Per-member conditions, other enum fields and broader struct profiles remain open in #6/#3.
