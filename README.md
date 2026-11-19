@@ -165,7 +165,11 @@ markers fail without fallback. The [C0-H hierarchy subset](tests/System.Text.Xml
 adds non-hiding public nongeneric class chains with inherited scalar properties. Generated inherited
 argument plans require source-backed symbols for every class; PE-only inherited roots/bases and
 property overrides/hiders remain unsupported. Legacy public0 and flat imported models are unchanged.
-No nested plan or general trim/AOT support is implied.
+The [C0-I initializer subset](tests/System.Text.Xml.InitOnlyConstructorDeployment/README.md) appends public
+init-only scalar members to the existing logical creator vector. Initializers run in Ordinal CLR-name
+order before OnDeserializing, using typed default(T) on absence (overwriting model seeds); ordinary
+remaining setters retain present-only/read-order behavior after the callback. No new metadata API or
+public0 init-only support is added. No nested plan or general trim/AOT support is implied.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
