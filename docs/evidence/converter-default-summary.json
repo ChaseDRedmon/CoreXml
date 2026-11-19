@@ -1,0 +1,55 @@
+{
+  "profile": "D1-A-C converter-owned default-comparison fallback",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-7012586765",
+  "issues": [
+    6,
+    3,
+    1,
+    14
+  ],
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "whole_reused_sources": 11,
+    "comparison_IDs": 15,
+    "inventory_original_sha": "fec4408351cdca464bda0365d9dd030b52ebef9a6c58ecf267b678a8472b65ee",
+    "original_assessments": "1086NotAssessed +separateforwarder unchanged"
+  },
+  "mapping": {
+    "upstream_runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "selected_IDs": [
+      "F:System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault",
+      "F:System.Text.Json.Serialization.JsonSourceGenerationMode.Metadata",
+      "M:System.Text.Json.Serialization.JsonConverter`1.CanConvert(System.Type)",
+      "M:System.Text.Json.Serialization.JsonSerializableAttribute.#ctor(System.Type)",
+      "M:System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.GetTypeInfo(System.Type,System.Text.Json.JsonSerializerOptions)",
+      "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreatePropertyInfo``1(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonPropertyInfoValues{``0})",
+      "M:System.Text.Json.Serialization.Metadata.JsonTypeInfo.CreateJsonPropertyInfo(System.Type,System.String)",
+      "P:System.Text.Json.JsonSerializerOptions.DefaultIgnoreCondition",
+      "P:System.Text.Json.Serialization.JsonConverter`1.Type",
+      "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Get",
+      "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.IsRequired",
+      "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.PropertyType",
+      "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Set",
+      "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.ShouldSerialize",
+      "T:System.Text.Json.Serialization.JsonConverter`1"
+    ],
+    "XML": "Existing XmlConverter<T> already closes declaredT and seals Type; add internal sealed generic default-left comparison dispatch, not new public API. Existing member-owned plan wins; knownscalar fallback unchanged; unsupportednonnullable optional Element/Attribute reachedWhenDefault can use actual first exact declared converter, otherwise old Scalar.IsDefault failure. RF/resolver/gen discovery unchanged.",
+    "native_adaptation": "JsonConverter<T> typedmetadata/factory path and JsonPropertyInfo<T>.IsDefaultValue(default-left) adapted through XML converter-owned generic dispatch; native Type-based reflection construction is not copied. Whole-required/Text omission semantics remain XML-specific.",
+    "not_inventory_parity_assessment": true,
+    "G_R_types": "Automatic generator admission/reflectedgenericfactory remain separate held designs; D1-A-C does not claim they are delivered.",
+    "converter_identity_difference": "NativeCanConvert is overrideable predicate; XML existing XmlConverter<T>.Type sealed=typeof(T), first exact declared type wins. No predicate/new converter API is imported."
+  },
+  "behavior": "Actual reached optional ordinary Element/Attribute WhenDefault/nonnull nonnullable: immutable member plan preferred; old knownScalar fallback; unsupported struct uses actual first exact declared converter closedT internal sealed EqualityComparer<T>.Default default-left once, assignability guard before new usereffects; noConverter oldNS. Getter/predicate once; actualoptions/converter presence/order notcaptured in metadata. Required/Text/read/C0RP/root/items/admission/securityownership unchanged.",
+  "API": "No public API/constructor/property addition; internal converter virtual dispatch only, generic sealed override/Type sealed=typeof(T). Reflection resolver/generator/options/Scalar/membermetadata source unchanged. No reflectedgenericfactory/newT/cache/lock/dependency.",
+  "migration": "4prepublishedbehavioralspans/2oldFacts/2fixtures,0APIcensus/retirements; originalidentities/unaffectedassertions-data/boxedreceivercast retained with unregistered negatives. Futureexact-headPR records actual new testcount/gates/failures/warnings.",
+  "deployment": "PackageReference-only integrated fallback consumer with actual pre-change compiled converter PE/public same-name collision; publish+execute JITfulltrimAOT. Research virtual3x16/0serializerentries is only feasibility, not integration. No universalAOT/cleanlinker/preservation/performance claim.",
+  "held": [
+    "automatic opaque struct generator admission",
+    "Type-based/reflected metadata factories",
+    "D2conditions/read suppression/otherenum fields",
+    "broadAPI/DOM/async/ownprimitives/conformance/controlledperformance"
+  ],
+  "evidence": "/var/tmp/stx-converter-default-comparison-implementation-next19-epoch1"
+}
