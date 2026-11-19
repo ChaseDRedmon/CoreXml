@@ -102,11 +102,11 @@ public sealed class Scalars
     public Choice Enum{get;set;}[XmlRequired]public int Required{get;set;}
 }
 public sealed class OptionsPacket{public int Zero{get;set;}public int? Maybe{get;set;}public Memory<byte> Memory{get;set;}public ReadOnlyMemory<byte> ReadOnlyMemory{get;set;}public Choice Enum{get;set;}public string? Name{get;set;}public byte[]? Bytes{get;set;}}
-public sealed class Attributes{[XmlAttribute]public int Optional{get;set;}[XmlAttribute,XmlRequired]public int Required{get;set;}}
+public sealed class Attributes{[XmlAttribute("Optional")]public int Optional{get;set;}[XmlAttribute("Required"),XmlRequired]public int Required{get;set;}}
 public sealed class TextValue{[XmlText]public int Value{get;set;}}
 public sealed class NullText{[XmlText]public string? Value{get;set;}}
 public sealed class RequiredReference{[XmlRequired]public string? Name{get;set;}}
-public sealed class RequiredAttribute{[XmlAttribute,XmlRequired]public string? Name{get;set;}}
+public sealed class RequiredAttribute{[XmlAttribute("Name"),XmlRequired]public string? Name{get;set;}}
 public sealed class Seed{public int Value{get;set;}=37;}
 public sealed class Argument(int value){public int Value{get;}=value;}
 public sealed class Nonnull{public string Value{get;set;}=null!;}
