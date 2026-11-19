@@ -51,6 +51,7 @@ public sealed class DefaultOptionsTests
             () => options.DictionaryKeyPolicy = null,
             () => options.RespectRequiredConstructorParameters = true,
             () => options.RespectNullableAnnotations = true,
+            () => options.DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull,
             () => options.TypeInfoResolver = TestContext.Default
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));

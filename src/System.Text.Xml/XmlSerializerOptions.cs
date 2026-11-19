@@ -17,6 +17,7 @@ public sealed class XmlSerializerOptions
     private int _maxDepth = 64;
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
+    private XmlIgnoreCondition _defaultIgnoreCondition;
     private IXmlTypeInfoResolver? _resolver;
     private XmlNamingPolicy? _dictionaryKeyPolicy;
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
@@ -34,6 +35,7 @@ public sealed class XmlSerializerOptions
         ArgumentNullException.ThrowIfNull(options);
         _writeIndented = options._writeIndented;
         _ignoreNullValues = options._ignoreNullValues;
+        _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
@@ -58,7 +60,27 @@ public sealed class XmlSerializerOptions
 
     public bool IsReadOnly => _isReadOnly;
     public bool WriteIndented { get => _writeIndented; set { VerifyMutable(); _writeIndented = value; } }
-    public bool IgnoreNullValues { get => _ignoreNullValues; set { VerifyMutable(); _ignoreNullValues = value; } }
+    public bool IgnoreNullValues
+    {
+        get => _ignoreNullValues;
+        set { VerifyMutable(); if (value && _defaultIgnoreCondition != XmlIgnoreCondition.Never) throw new InvalidOperationException("IgnoreNullValues and DefaultIgnoreCondition cannot both be enabled."); _ignoreNullValues = value; }
+    }
+    /// <summary>Omits optional ordinary element/attribute members on write; Never by default. Required members and Text are unaffected.</summary>
+    /// <remarks>Default comparison supports existing scalar value types and enums only; other nonnullable structs throw.
+    /// Does not change reads, root values or collection items. Cannot be combined with IgnoreNullValues=true.</remarks>
+    public XmlIgnoreCondition DefaultIgnoreCondition
+    {
+        get => _defaultIgnoreCondition;
+        set
+        {
+            VerifyMutable();
+            if (value is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            if (value != XmlIgnoreCondition.Never && _ignoreNullValues)
+                throw new InvalidOperationException("IgnoreNullValues and DefaultIgnoreCondition cannot both be enabled.");
+            _defaultIgnoreCondition = value;
+        }
+    }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
     /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
     public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
