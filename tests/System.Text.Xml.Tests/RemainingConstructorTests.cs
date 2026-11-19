@@ -95,7 +95,7 @@ public sealed class RemainingConstructorTests
     [Fact]
     public void Remaining_readonly_private_init_collection_and_nested_plans_are_not_admitted()
     {
-        foreach (var type in new[] { typeof(RemainingPrivate), typeof(RemainingInit), typeof(RemainingReadonly), typeof(RemainingCollection) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
+        foreach (var type in new[] { typeof(RemainingPrivate), typeof(InitOnlyPrivateRejected), typeof(RemainingReadonly), typeof(RemainingCollection) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
         Assert.Throws<NotSupportedException>(() => S.Deserialize<RemainingParent>("<RemainingParent><Child/></RemainingParent>"));
     }
     private sealed class TextConverter : XmlConverter<string>
