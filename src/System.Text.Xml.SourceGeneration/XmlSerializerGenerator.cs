@@ -265,7 +265,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated)
     {
         if (!validated.Add(model)) return true;
-        var parameterized = ScalarConstructor(coreAssembly, model, out string? reason);
+        var parameterized = ScalarConstructor(coreAssembly, module, model, out string? reason);
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
@@ -280,9 +280,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             reason = "a public parameterless constructor not marked Obsolete(error: true) is required";
         else
         {
-            foreach (var member in AllProperties(model).Cast<ISymbol>().Concat(AllFields(model)))
-                if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
-                { reason = $"required member '{member.Name}' prevents generated construction"; break; }
+            if (parameterized is null)
+                foreach (var member in AllProperties(model).Cast<ISymbol>().Concat(AllFields(model)))
+                    if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+                    { reason = $"required member '{member.Name}' prevents generated construction"; break; }
             if (reason is null && parameterized is not null && !CanEmitConstructor(coreAssembly, module, binding, model, parameterized))
                 reason = "the scalar constructor or C0 metadata factory cannot be emitted with the expected globally bound identity";
             if (reason is null)
@@ -364,7 +365,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
         { reason = $"unsupported type '{type}'"; return false; }
-        var scalarConstructor = ScalarConstructor(coreAssembly, named, out reason);
+        var scalarConstructor = ScalarConstructor(coreAssembly, module, named, out reason);
         if (reason is not null) return false;
         if (scalarConstructor is not null)
         { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
@@ -393,7 +394,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         Properties(model).Where(p => GetKind(coreAssembly, p) is not null && !ConstructorBound(constructor, p) &&
             p.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: true }).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
 
-    private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model, out string? reason)
+    private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, out string? reason)
     {
         reason = null;
         var marked = model.InstanceConstructors.Where(c => Find(coreAssembly, c, Constructor) is not null).Take(2).ToArray();
@@ -405,7 +406,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
             model.DeclaredAccessibility != Accessibility.Public ||
             IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
-            AllProperties(model).Any(p => p.IsRequired) || AllFields(model).Any(f => f.IsRequired)) return null;
+            AllFields(model).Any(f => f.IsRequired)) return null;
         var constructors = marked.Length == 0 ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
         if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
         var parameters = constructors[0].Parameters;
@@ -414,6 +415,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
             parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
         if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
+        var required = AllProperties(model).Where(p => p.IsRequired).ToArray();
+        const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
+        if (required.Length != 0 &&
+            (!constructors[0].GetAttributes().Any(a => a.AttributeClass is { } attribute &&
+                IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute")) ||
+             module.ContainingAssembly.GetTypeByMetadataName(languageRequired) is not null ||
+             !module.ReferencedAssemblySymbols.Any(a => (a.GetTypeByMetadataName(languageRequired) ?? a.ResolveForwardedType(languageRequired)) is { } attribute &&
+                IsFrameworkType(module, attribute, languageRequired)) ||
+             required.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || p.SetMethod?.DeclaredAccessibility != Accessibility.Public))) return null;
         var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
         foreach (var parameter in parameters)
@@ -838,7 +848,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var constructor = ScalarConstructor(coreAssembly, model, out _);
+        var constructor = ScalarConstructor(coreAssembly, module, model, out _);
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (constructor is not null) b.Append("{ var __members = new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
         else b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");

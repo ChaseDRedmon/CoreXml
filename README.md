@@ -170,6 +170,11 @@ init-only scalar members to the existing logical creator vector. Initializers ru
 order before OnDeserializing, using typed default(T) on absence (overwriting model seeds); ordinary
 remaining setters retain present-only/read-order behavior after the callback. No new metadata API or
 public0 init-only support is added. No nested plan or general trim/AOT support is implied.
+The [C0-S required-member subset](tests/System.Text.Xml.RequiredConstructorDeployment/README.md) admits
+mapped scalar C# required properties only when the selected argument constructor carries genuine
+framework SetsRequiredMembers. Keyword alone is not XML presence or nullable enforcement; explicit
+XmlRequired remains authoritative. Bound required setters never replay, and C0-I initializer defaults/
+phases remain. Required fields, ignored/unmapped members, NoSets/public0 and nested plans stay excluded.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
@@ -549,8 +554,8 @@ Write converters are trusted and responsible for their own depth.
   reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
 - No async/segmented streaming, polymorphism, reference preservation, general constructor binding beyond C0-A, populate,
   mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
-- C# required/init-only model members are rejected until their contracts are implemented.
-  XmlRequired currently enforces presence, not non-nullability.
+- Init-only and C# required members are limited to the C0-I/C0-S scalar argument-root subsets above.
+  XmlRequired enforces XML presence, not non-nullability or the C# initialization obligation.
 - Object binding is not lossless XML; use the native DOM for mixed content, comments and lexical structure.
 - Span deserialization currently copies. The XML-only `Deserialize<T>(ReadOnlySpan<char>, XmlSerializerContext)`
   convenience uses context options before copying. Untyped `null`, `default` or `new()` second arguments
