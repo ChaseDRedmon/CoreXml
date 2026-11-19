@@ -181,7 +181,12 @@ without SetsRequiredMembers. Generated Default/Metadata map those keywords to th
 IsRequired flag: missing rejects before creation and required null Elements still write nil under
 IgnoreNullValues. Reflection/PE-only NoSets, bound required members and ordinary required setters remain
 unsupported. No obsolete-error waiver, new API or nullable enforcement is added; see the
-[bounded mapping](docs/evidence/no-sets-constructor-summary.json).
+[bounded mapping](docs/evidence/no-sets-constructor-summary.json). The
+[C0-UH hierarchy extension](tests/System.Text.Xml.RequiredHierarchyDeployment/README.md) permits the
+same NoSets required-init plan across non-hiding public nongeneric class chains only when EVERY
+nonobject class is source-backed. It reuses the same global Ordinal init order and whole IsRequired;
+base-only required properties are recognized even without a derived CLR required-member marker.
+Reflection/PE-only or partially imported chains and property overrides/hiders stay unsupported.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
