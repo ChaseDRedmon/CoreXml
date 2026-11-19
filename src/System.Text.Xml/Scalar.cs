@@ -19,6 +19,13 @@ internal static class Scalar
             || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version);
     }
 
+    internal static bool IsDefault(object value, Type type)
+    {
+        if (!IsSupported(type)) throw new NotSupportedException($"Default comparison for '{type}' requires a supported XML scalar value type.");
+        // ponytail: one boxed zero per comparison; use a declared typed plan if broader struct support is needed.
+        return System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type).Equals(value);
+    }
+
     internal static string Format(object value, Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;

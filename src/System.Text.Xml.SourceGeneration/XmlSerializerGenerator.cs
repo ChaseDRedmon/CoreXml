@@ -132,7 +132,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if ((defaults.Length != 0 || GeneratesOptionsConstructor(type)) &&
                 !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlSerializerOptions") ||
                 settings.Any(setting => setting.NamedArguments.Any(argument => argument.Key == "UnmappedMemberHandling")) &&
-                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling"))
+                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling") ||
+                settings.Any(setting => setting.NamedArguments.Any(argument => argument.Key == "DefaultIgnoreCondition")) &&
+                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.XmlIgnoreCondition"))
             {
                 context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(),
                     $"Context '{type}' cannot emit generated options with the expected globally bound Core identities."));
@@ -186,7 +188,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
                 if (argument.Key is null) continue;
@@ -197,6 +199,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
+                    "DefaultIgnoreCondition" => argument.Value.Kind == TypedConstantKind.Enum &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) &&
+                        value is int condition && condition is 0 or 2 or 3
+                        ? "global::System.Text.Xml.Serialization.XmlIgnoreCondition." + (condition == 0 ? "Never" : condition == 2 ? "WhenWritingDefault" : "WhenWritingNull") : null,
                     _ => null
                 };
                 if (literal is not null) { assignments.Add(name + " = " + literal); continue; }
@@ -205,11 +211,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" => "a Boolean constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
+                    "DefaultIgnoreCondition" => "Never (0), WhenWritingDefault (2) or WhenWritingNull (3)",
                     _ => "an integer constant from 1 through 9223372036854775807"
                 };
                 var syntax = attribute.ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax;
                 var location = syntax?.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == name)?.GetLocation() ?? syntax?.GetLocation();
                 context.ReportDiagnostic(Diagnostic.Create(InvalidRuntimeSetting, location, $"'{name}' must be {expected}."));
+                invalid = true;
+            }
+        foreach (var attribute in settings)
+            if (attribute.NamedArguments.Any(a => a.Key == "IgnoreNullValues" && a.Value.Value is true) &&
+                attribute.NamedArguments.Any(a => a.Key == "DefaultIgnoreCondition" && a.Value.Value is int condition && condition is 2 or 3))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidRuntimeSetting, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                    "IgnoreNullValues=true cannot be combined with a non-Never DefaultIgnoreCondition."));
                 invalid = true;
             }
         return invalid ? null : string.Join(", ", assignments);
