@@ -97,6 +97,10 @@ compilation, even if an additional anchor is unused. References are trusted depe
 cryptographically authenticated publishers; a unique complete unsigned substitute is not detected.
 C# aliases and fully qualified genuine contracts are supported. Core must also be globally available
 because emitted runtime names use `global::System.Text.Xml`; extern-alias-only Core is not supported.
+[Generated binding preflight](docs/evidence/generated-core-binding-summary.json) rejects misbound model,
+metadata and emitted lifecycle-interface names with STXG002 before producing that context's source.
+Misbound generated options/default-policy names use STXG001. Unused hiders and healthy sibling contexts
+remain supported; this does not authenticate dependencies or guarantee arbitrary consumer compilation.
 
 Supported generic collection definitions are matched by symbol identity against the consumer's
 referenced assemblies, excluding source declarations—not displayed type names. Core reference assemblies
