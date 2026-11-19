@@ -102,10 +102,23 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return underlying.IsEnum ? Enum.ToObject(underlying, value) : value;
     }
 
+    private static bool ScalarHierarchy(Type type)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (Type? current = type; current != typeof(object); current = current.BaseType)
+        {
+            if (current is null || !current.IsVisible || current.IsNested || current.IsGenericType) return false;
+            foreach (string name in current.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.Static | BindingFlags.DeclaredOnly).Select(p => p.Name).Distinct(StringComparer.Ordinal))
+                if (!names.Add(name)) return false;
+        }
+        return true;
+    }
+
     private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, ConstructorInfo? selected, out int[] parameterIndices)
     {
         parameterIndices = [];
-        if (type.IsNested || type.IsGenericType || type.BaseType != typeof(object) || Scalar.IsSupported(type) ||
+        if (type.IsNested || type.IsGenericType || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type)) return null;
         var constructors = selected is null ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
         if (constructors.Length != 1 || constructors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
@@ -117,6 +130,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
             parameters.Any(p => p.IsOptional != p.HasDefaultValue || p.ParameterType.IsByRef ||
                 p.IsDefined(typeof(ParamArrayAttribute), inherit: false))) return null;
+        if (type.BaseType != typeof(object) && !ScalarHierarchy(type)) return null;
         var indices = new int[parameters.Length]; var seen = new HashSet<int>();
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
         for (int i = 0; i < parameters.Length; i++)
