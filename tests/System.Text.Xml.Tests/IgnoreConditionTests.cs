@@ -124,9 +124,11 @@ public sealed class IgnoreConditionTests
         var converter = new TrickyConverter(); var options = Options(); options.Converters.Add(converter);
         int gets = 0, predicates = 0;
         var info = Info(Member(typeof(IgnoreTricky), get: _ => { gets++; return seven; }, predicate: (_, _) => { predicates++; return true; }));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new IgnoreBox(), options, info));
+        // Legacy identity retained: owned typed converter now compares; the unowned fallback still rejects.
+        Assert.Equal("<n />", S.Serialize(new IgnoreBox(), options, info));
         Assert.Equal(1, gets); Assert.Equal(1, predicates); Assert.Equal(0, converter.Writes);
-        Assert.Equal(0, IgnoreTricky.Constructors); Assert.Equal(0, IgnoreTricky.Equalities);
+        Assert.Equal(0, IgnoreTricky.Constructors); Assert.Equal(1, IgnoreTricky.Equalities);
+        Assert.Throws<NotSupportedException>(() => S.Serialize(new IgnoreBox(), Options(), Info(Member(typeof(IgnoreTricky), get: _ => seven))));
         foreach (var condition in new[] { XmlIgnoreCondition.Never, XmlIgnoreCondition.WhenWritingNull })
         {
             var allowed = Options(condition); allowed.Converters.Add(converter);
@@ -142,7 +144,7 @@ public sealed class IgnoreConditionTests
         var boxed = Options(); var objectConverter = new ObjectConverter(); boxed.Converters.Add(objectConverter);
         Assert.Equal("<n><v>boxed</v></n>", S.Serialize(new IgnoreBox { Value = 0 }, boxed, Info(Member(typeof(object)))));
         Assert.Equal(1, objectConverter.Writes);
-        Assert.Equal(0, IgnoreTricky.Constructors); Assert.Equal(0, IgnoreTricky.Equalities);
+        Assert.Equal(0, IgnoreTricky.Constructors); Assert.Equal(1, IgnoreTricky.Equalities);
     }
 
     [Fact]
