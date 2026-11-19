@@ -1,0 +1,5 @@
+# C0-U generated required-init package consumer
+
+Local PackageReference-only net10.0 fixture. Source-defined flat NoSets scalar argument roots use generated Default/Metadata; reflection NoSets discovery is deliberately unsupported. Real constructor prefix plus public init suffix, keyword-derived whole XML IsRequired, optional typed defaults, Text/nullable distinctions, namespaces/output, callbacks/ordinary setter phases and exact faults are checked through public serializers.
+
+Pass `profile inputCore sha commit report` to the built app. Publish and execute JIT/fulltrim/NativeAOT separately using local runtime/analyzer packages and the installed10.0.8 runtime/compiler archives; no manual rescue metadata/caller initializer/blanket model roots. Verification records live in the owning PR/checkpoint, not this fixture's existence. Input Core bytes and linked informational commit/runtime are checked; raw linker warnings must be retained. Finite generated success is not general AOT, reflection-disable, clean-linker, performance or conformance acceptance. All earlier deployment Programs remain unchanged.
