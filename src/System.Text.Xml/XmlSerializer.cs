@@ -818,6 +818,9 @@ public static class XmlSerializer
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
+        if (options.RespectRequiredConstructorParameters)
+            foreach (int index in info.RequiredConstructorParameterIndices)
+                if (!seen[index]) throw Error(reader, $"Required constructor parameter member '{info.Properties[index].Name}' is missing.");
         if (gathered is not null)
         {
             var indices = info.ConstructorParameterIndices!;

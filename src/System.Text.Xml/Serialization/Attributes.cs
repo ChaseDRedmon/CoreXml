@@ -40,6 +40,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public XmlUnmappedMemberHandling UnmappedMemberHandling { get; set; }
     /// <summary>Folds ordinary-member local names on read, not XML syntax or namespace URIs.</summary>
     public bool PropertyNameCaseInsensitive { get; set; }
+    /// <summary>Requires metadata-declared constructor arguments on read; omitted settings retain false.</summary>
+    public bool RespectRequiredConstructorParameters { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

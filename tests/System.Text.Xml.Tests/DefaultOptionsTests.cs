@@ -49,6 +49,7 @@ public sealed class DefaultOptionsTests
             () => options.MaxCharactersInDocument = 1, () => options.MaxCharactersFromEntities = 1,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
             () => options.DictionaryKeyPolicy = null,
+            () => options.RespectRequiredConstructorParameters = true,
             () => options.TypeInfoResolver = TestContext.Default
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));

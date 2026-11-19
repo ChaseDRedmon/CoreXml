@@ -13,7 +13,7 @@ public sealed class XmlSerializerOptions
 {
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
-    private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive;
+    private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters;
     private int _maxDepth = 64;
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
@@ -36,6 +36,7 @@ public sealed class XmlSerializerOptions
         _ignoreNullValues = options._ignoreNullValues;
         _allowDtd = options._allowDtd;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
+        _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
         _maxDepth = options._maxDepth;
         _maxCharactersInDocument = options._maxCharactersInDocument;
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
@@ -60,6 +61,9 @@ public sealed class XmlSerializerOptions
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
     /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
     public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
+    /// <summary>Requires the selected metadata's declared constructor-argument subset on read; defaults to false.</summary>
+    /// <remarks>Input presence only, not nullable validation or a write requirement. Legacy explicit metadata declares no subset.</remarks>
+    public bool RespectRequiredConstructorParameters { get => _respectRequiredConstructorParameters; set { VerifyMutable(); _respectRequiredConstructorParameters = value; } }
     public int MaxDepth
     {
         get => _maxDepth;
