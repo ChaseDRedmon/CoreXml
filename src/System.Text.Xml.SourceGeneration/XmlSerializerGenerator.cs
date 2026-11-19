@@ -332,10 +332,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
                         !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
-                    if (GetKind(coreAssembly, property) == "Element" && property.Type is INamedTypeSymbol
+                    var leaf = property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
+                        IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : property.Type;
+                    if (GetKind(coreAssembly, property) == "Element" && leaf is INamedTypeSymbol
                         { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false, ContainingType: null, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
                         !IsScalar(coreAssembly, opaque) && !opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) &&
-                        CanEmitType(binding, opaque)) continue;
+                        CanEmitType(binding, property.Type)) continue;
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
             if (reason is null) reason = ValidateMappings(coreAssembly, model);
