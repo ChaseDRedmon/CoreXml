@@ -11,9 +11,12 @@ public sealed class NullableOpaqueElementGenerationTests
  [Fact]
  public void Actual_generated_source_and_PE_leaf_contexts_execute_full_public_contract()
  {
-  var imported=Emit(Input([Fixture("ImportedModels.cs")]));var(o,run)=Generate(Input([Fixture("Models.cs"),Fixture("Program.cs")],Refs.Append(MetadataReference.CreateFromImage(imported))));Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);
-  foreach(var s in Assert.Single(run.Results).GeneratedSources){var text=s.SourceText.ToString();Assert.Contains("typeof(global::NullableOpaqueDeployment.Value?)",text);Assert.Contains("typeof(global::ImportedNullableOpaque.Token?)",text);Assert.DoesNotContain("XmlPropertyInfo.Create",text);Assert.DoesNotContain("XmlTypeInfo<global::NullableOpaqueDeployment.Value",text);}
-  var load=new AssemblyLoadContext("opaque-contract",true);try{load.LoadFromStream(new MemoryStream(imported));var a=load.LoadFromStream(new MemoryStream(Emit(o)));Assert.True((int)a.GetType("Witness",true)!.GetMethod("Run")!.Invoke(null,null)!>100);}finally{load.Unload();}
+  var imported=Emit(Input([Fixture("ImportedModels.cs")]));var models=Emit(Input([Fixture("Models.cs")]));foreach(bool pe in new[]{false,true})
+  {
+   var references=Refs.Append(MetadataReference.CreateFromImage(imported));if(pe)references=references.Append(MetadataReference.CreateFromImage(models));var(o,run)=Generate(Input(pe?[Fixture("Program.cs")]:[Fixture("Models.cs"),Fixture("Program.cs")],references));Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);
+   foreach(var s in Assert.Single(run.Results).GeneratedSources){var text=s.SourceText.ToString();Assert.Contains("typeof(global::NullableOpaqueDeployment.Value?)",text);Assert.Contains("typeof(global::ImportedNullableOpaque.Token?)",text);Assert.DoesNotContain("XmlPropertyInfo.Create",text);Assert.DoesNotContain("XmlTypeInfo<global::NullableOpaqueDeployment.Value",text);}
+   var load=new AssemblyLoadContext("nullable-opaque-contract",true);try{load.LoadFromStream(new MemoryStream(imported));if(pe)load.LoadFromStream(new MemoryStream(models));var a=load.LoadFromStream(new MemoryStream(Emit(o)));Assert.True((int)a.GetType("Witness",true)!.GetMethod("Run")!.Invoke(null,null)!>100);}finally{load.Unload();}
+  }
  }
  [Fact]
  public void Excluded_shapes_keep_STXG002_and_healthy_siblings_in_source_and_PE()
