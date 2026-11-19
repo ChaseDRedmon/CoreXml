@@ -168,14 +168,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
                 if (argument.Key is null) continue;
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" => value is bool flag ? flag ? "true" : "false" : null,
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" => value is bool flag ? flag ? "true" : "false" : null,
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
@@ -184,7 +184,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (literal is not null) { assignments.Add(name + " = " + literal); continue; }
                 string expected = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" => "a Boolean constant",
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" => "a Boolean constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     _ => "an integer constant from 1 through 9223372036854775807"
@@ -503,7 +503,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var nullable = compilation.GetSpecialType(SpecialType.System_Nullable_T); var t = info.TypeParameters[0];
         var members = enumerable.Construct(property); var callback = action.Construct(obj);
         ITypeSymbol[] expected = [text, func.Construct(t), members, text, callback, callback, callback, callback,
-            nullable.Construct(policy), func2.Construct(compilation.CreateArrayTypeSymbol(obj), t), members, enumerable.Construct(obj)];
+            nullable.Construct(policy), func2.Construct(compilation.CreateArrayTypeSymbol(obj), t), members, enumerable.Construct(obj), members];
         return info.InstanceConstructors.Count(c => c.DeclaredAccessibility == Accessibility.Public &&
             c.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
             expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)) == 1;
@@ -911,7 +911,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var initializer in initializers)
                 b.Append("__members[").Append(Array.FindIndex(properties, p => SymbolEqualityComparer.Default.Equals(p, initializer))).Append("],");
             b.Append("}, new object?[] {").Append(string.Join(", ", constructor.Parameters.Select(ConstructorDefault)
-                .Concat(initializers.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")))).Append("}");
+                .Concat(initializers.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")))).Append("}, new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+            foreach (var parameter in constructor.Parameters.Where(p => !p.HasExplicitDefaultValue))
+                b.Append("__members[").Append(Array.FindIndex(properties, p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
+                    SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type))).Append("],");
+            b.Append("}");
         }
         b.Append(")");
         if (constructor is not null) b.Append("; }");

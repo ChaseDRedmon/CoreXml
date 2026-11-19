@@ -87,8 +87,9 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (parameterized is null) return info;
         var invoker = ConstructorInvoker.Create(parameterized);
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
-        int constructorCount = parameterized.GetParameters().Length;
-        var defaults = parameterized.GetParameters().Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
+        var constructorParameters = parameterized.GetParameters();
+        int constructorCount = constructorParameters.Length;
+        var defaults = constructorParameters.Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
         return new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
             info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
             args =>
@@ -96,7 +97,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 var value = invoker.Invoke(args.AsSpan(0, constructorCount));
                 for (int i = 0; i < initializers.Length; i++) initializers[i].SetValue(value, args[constructorCount + i]);
                 return value;
-            }, parameters, defaults);
+            }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
+                .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
     }
 
     private static object? ConstructorDefault(ParameterInfo parameter)

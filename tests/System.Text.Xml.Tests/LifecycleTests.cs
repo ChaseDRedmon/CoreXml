@@ -15,8 +15,8 @@ public sealed class LifecycleTests
     [Fact]
     public void Lifecycle_slots_are_nullable_immutable_and_new_constructor_arguments_are_required()
     {
-        var baseCtors = typeof(XmlTypeInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 5, 9, 10, 13 }, baseCtors.Select(c => c.GetParameters().Length));
-        var typedCtors = typeof(XmlTypeInfo<Model>).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 4, 8, 9, 12 }, typedCtors.Select(c => c.GetParameters().Length));
+        var baseCtors = typeof(XmlTypeInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 5, 9, 10, 13, 14 }, baseCtors.Select(c => c.GetParameters().Length));
+        var typedCtors = typeof(XmlTypeInfo<Model>).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 4, 8, 9, 12, 13 }, typedCtors.Select(c => c.GetParameters().Length));
         Assert.All(baseCtors[1].GetParameters(), p => Assert.False(p.IsOptional)); Assert.All(typedCtors[1].GetParameters(), p => Assert.False(p.IsOptional));
         Action<object> action = _ => throw new Exception("not during construction"); Action<object> after = _ => throw new Exception("after"); Action<object> beforeRead = _ => throw new Exception("before-read"); Action<object> afterRead = _ => throw new Exception("after-read"); var info = new XmlTypeInfo<Model>("m", null, [], "", action, after, beforeRead, afterRead);
         Assert.Same(action, info.OnSerializing); Assert.Same(after, info.OnSerialized); Assert.Same(beforeRead, info.OnDeserializing); Assert.Same(afterRead, info.OnDeserialized);
