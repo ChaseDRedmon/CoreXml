@@ -161,7 +161,11 @@ and XmlRequired still requires occurrence. Optional-without-default and nonoptio
 are outside the common profile. Public parameterless construction still wins unless a genuine
 [XmlConstructor](tests/System.Text.Xml.ConstructorMarkerDeployment/README.md) selects another public instance
 constructor. Argument constructors still require the flat scalar profile; invalid/nonpublic/conflicting
-markers fail without fallback. No nested plan or general trim/AOT support is implied.
+markers fail without fallback. The [C0-H hierarchy subset](tests/System.Text.Xml.InheritedConstructorDeployment/README.md)
+adds non-hiding public nongeneric class chains with inherited scalar properties. Generated inherited
+argument plans require source-backed symbols for every class; PE-only inherited roots/bases and
+property overrides/hiders remain unsupported. Legacy public0 and flat imported models are unchanged.
+No nested plan or general trim/AOT support is implied.
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
