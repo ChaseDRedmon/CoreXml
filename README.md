@@ -174,7 +174,14 @@ The [C0-S required-member subset](tests/System.Text.Xml.RequiredConstructorDeplo
 mapped scalar C# required properties only when the selected argument constructor carries genuine
 framework SetsRequiredMembers. Keyword alone is not XML presence or nullable enforcement; explicit
 XmlRequired remains authoritative. Bound required setters never replay, and C0-I initializer defaults/
-phases remain. Required fields, ignored/unmapped members, NoSets/public0 and nested plans stay excluded.
+phases remain. Required fields, ignored/unmapped members, public0 and nested plans stay excluded.
+The [C0-U source-only extension](tests/System.Text.Xml.NoSetsConstructorDeployment/README.md) admits flat
+source-defined argument roots whose C# required members are all unbound public init-only scalars,
+without SetsRequiredMembers. Generated Default/Metadata map those keywords to the whole existing XML
+IsRequired flag: missing rejects before creation and required null Elements still write nil under
+IgnoreNullValues. Reflection/PE-only NoSets, bound required members and ordinary required setters remain
+unsupported. No obsolete-error waiver, new API or nullable enforcement is added; see the
+[bounded mapping](docs/evidence/no-sets-constructor-summary.json).
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
