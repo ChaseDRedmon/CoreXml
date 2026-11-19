@@ -13,7 +13,7 @@ public sealed class XmlSerializerOptions
 {
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
-    private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters;
+    private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
@@ -37,6 +37,7 @@ public sealed class XmlSerializerOptions
         _allowDtd = options._allowDtd;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
+        _respectNullableAnnotations = options._respectNullableAnnotations;
         _maxDepth = options._maxDepth;
         _maxCharactersInDocument = options._maxCharactersInDocument;
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
@@ -64,6 +65,9 @@ public sealed class XmlSerializerOptions
     /// <summary>Requires the selected metadata's declared constructor-argument subset on read; defaults to false.</summary>
     /// <remarks>Input presence only, not nullable validation or a write requirement. Legacy explicit metadata declares no subset.</remarks>
     public bool RespectRequiredConstructorParameters { get => _respectRequiredConstructorParameters; set { VerifyMutable(); _respectRequiredConstructorParameters = value; } }
+    /// <summary>Checks present member inputs and non-omitted getter results against immutable nullable metadata; defaults to false.</summary>
+    /// <remarks>Does not require missing members or validate defaults, root null or collection elements. Existing omission and XML representation rules remain.</remarks>
+    public bool RespectNullableAnnotations { get => _respectNullableAnnotations; set { VerifyMutable(); _respectNullableAnnotations = value; } }
     public int MaxDepth
     {
         get => _maxDepth;

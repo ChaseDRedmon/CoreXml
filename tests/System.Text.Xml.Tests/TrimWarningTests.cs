@@ -33,7 +33,7 @@ public sealed class TrimWarningTests
     {
         const DynamicallyAccessedMemberTypes expected = DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
         var constructors = typeof(XmlPropertyInfo).GetConstructors();
-        Assert.Equal(3, constructors.Length);
+        Assert.Equal(4, constructors.Length);
         Assert.All(constructors, constructor =>
         {
             var parameter = Assert.Single(constructor.GetParameters(), p => p.Name == "propertyType");
