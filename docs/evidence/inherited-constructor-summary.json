@@ -1,0 +1,48 @@
+{
+  "feature": "C0-H non-hiding inherited scalar constructor roots",
+  "owner": 6,
+  "related": [
+    3,
+    1,
+    14
+  ],
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-6995936634",
+  "baseline": "f5c2aa5c3593826ff95043e6f9aa3d6311ee6d4d",
+  "upstream": {
+    "runtime": "10.0.8",
+    "commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "anchors": [
+      "JsonObjectInfoValues<T>.ObjectWithParameterizedConstructorCreator",
+      "ConstructorParameterMetadataInitializer",
+      "JsonTypeInfo.ResolveMatchingParameterInfo",
+      "JsonPropertyInfo.Set"
+    ],
+    "sources": "Seven whole JSON hierarchy/parameter/parser/emitter/factory sources pinned; XML1.0FifthEdition/Namespaces1.0ThirdEdition grammar unchanged",
+    "research": "OneactualJITconsumer/10rows29checks: nativeJSONreflection+runtimepropertyfacts+source/importedRoslyn/currentXMLmetadata; existinggeneratortraversalSOURCEemulation only, no upstreamJSONgenerator invocation"
+  },
+  "contract": {
+    "API": "No new API/option/attribute/dependency or reader/metadata engine change",
+    "runtime": "Public visible nonnested nongeneric class chain/rootconcrete/basesmayabstract; allmappedmembersscalar/total32 withC0D-M-R rules, derivedselectedpublicctor only",
+    "generation": "Newinheritedargumentprofile requires source-backed symbols forEVERYnonobjecttype; PE-onlyroot ORbase STXG002. Existingflatimported/public0 support unchanged. Genuineglobaldeclaring-type casts validated",
+    "hiding": "Cross-level repeatedCLRpropertymetadata names reject, includingprivate/static/ignored/override; same-levelindexeroverload namesdistinct beforecheck. No nativeJSON fullconflictresolution or legacyenumeratorrewrite",
+    "phases": "ExistingC0R required/allscalarparse beforeonecreator/compatibility/OnDeserializing/presentunboundsettersinputorder/OnDeserialized, no boundsetters",
+    "authority": "InheritedXmlRoot/mappings/order/callbacks existinglookup; unmappedoverride declaredonly. Explicittrustedmetadata/opaqueauthority/root-only guard unchanged",
+    "effects": "Selectedderivedbody maycallprotectedbase; notseparate nonpublicconstructorselection. Terminalfault/no rollback-disposal-retry. Freshescaped-safe argumentarrays/shallowdefaults;32slotsnotphysicalpayloadCPU-depth-workbudget"
+  },
+  "verification": {
+    "fixtures": [
+      "InheritedConstructorTests sixFacts",
+      "AutomaticConstructorGenerationTests fournewrunnableFacts source-knownDefault/Metadata/private-static-ignore-override-metadataindexer/generic-nested/PEroot-base-negative/legacyPEpositive/total32-33",
+      "System.Text.Xml.InheritedConstructorDeployment package-only source-knownhierarchy witness"
+    ],
+    "old_oracles": "Three exactoldnegative spans published BEFOREcode: non-generictrivialbase negatives->unsupportedgenericbase controls; unchangedAutoDerivednewpositive. All3829identities/unaffectedassertions-data retained/0retired. Reverse3spans+removeonlynewGenblockrecoverswhole2priorfixtures",
+    "gate": "Full3829+actualadditions/TRXstrictidentities/all15markers/separateReleasebuild/exactcommit/freshcommittedgates/packages7+2/whole559consumer+2legacygeneratedbyteequality; actualpackagedJIT/fulltrim/AOTwhenclaimed, actualwarnings authoritative",
+    "status": "Executablefixtures/sourcecontract; results belong toPR/checkpoint, notinvented historicalreruns"
+  },
+  "limits": [
+    "Generatedinheritedprofile source-backed only; privatePEhidersnotfaked",
+    "No override/hiding resolution, generic/nested/nonpublic/inherited-PEgenerated/fullC1 admission",
+    "Reflectiondiscovery JIT-only; finitegenerateddeploy notgeneralAOT/cleanlinker/reflection-disable/preservationnecessity/performance",
+    "ProductionstillSystem.Xml/inventory1086+forwarderNotAssessed unchanged/historicalmissingtmpnotrecertified"
+  ]
+}
