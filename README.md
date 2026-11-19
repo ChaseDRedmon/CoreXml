@@ -207,6 +207,18 @@ No factory reflection or options ownership is inferred. Reflection uses actual H
 generation uses Roslyn HasExplicitDefaultValue; the existing source/PE-symbol vs CLR
 DefaultParameterValue discrepancy is retained, not advertised as equivalent metadata facts
 ([mapping](docs/evidence/required-parameter-presence-summary.json)).
+The [C0-N nullable option](tests/System.Text.Xml.NullableAnnotationDeployment/README.md) adds
+`RespectNullableAnnotations` (default false) and immutable member `IsGetNullable`/`IsSetNullable`.
+Enabled reads reject present null member results before assignment/creation; writes reject null
+getter results after existing omissions/predicates. Missing/default values are not postconditions
+or required occurrences. Automatic metadata uses effective getter/setter facts, with the selected
+actual constructor prefix supplying input annotations; logical initializer suffixes keep setter facts.
+Generated source and PE flow attributes follow the bounded reflection-equivalent policy rather than
+native JSON generator gaps. Old explicit property constructors remain type-permissive; owners can
+use the additive 11-argument overload. Optional null attributes still omit, nullable string Text null
+is still unrepresentable, and required reference Element nil remains allowed when metadata permits.
+Root null, collection-element annotations, generic-declaring annotations and broader A48 remain out
+of scope ([mapping](docs/evidence/nullable-annotations-summary.json)).
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.

@@ -168,14 +168,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
                 if (argument.Key is null) continue;
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" => value is bool flag ? flag ? "true" : "false" : null,
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" => value is bool flag ? flag ? "true" : "false" : null,
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
@@ -184,7 +184,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (literal is not null) { assignments.Add(name + " = " + literal); continue; }
                 string expected = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" => "a Boolean constant",
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" => "a Boolean constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     _ => "an integer constant from 1 through 9223372036854775807"
@@ -870,10 +870,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
             var prop = Escape(p.Name);
             var declaringType = p.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var parameter = constructor?.Parameters.FirstOrDefault(a => string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(a.Type, p.Type));
+            bool inputNullable = parameter is null ? MemberNullable(p, p.Type, output: false) : MemberNullable(parameter, parameter.Type, output: false);
             b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(declaringType).Append(")o).").Append(prop).Append(", ");
             b.Append(!ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null || keywordRequired && p.IsRequired ? "true" : "false").Append(", ")
-                .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine("),");
+                .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(", null, ").Append(MemberNullable(p, p.Type, output: true) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false").AppendLine("),");
         }
         if (constructor is not null)
             b.Append("}; return new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", null, __members, ");
@@ -919,6 +923,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         b.Append(")");
         if (constructor is not null) b.Append("; }");
+    }
+
+    private static bool MemberNullable(ISymbol member, ITypeSymbol type, bool output)
+    {
+        if (!type.IsReferenceType && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T) return false;
+        // ponytail: generic declaring contracts keep type-only nullability until that annotation profile is admitted.
+        if (member.ContainingType?.IsGenericType == true) return true;
+        IEnumerable<AttributeData> attributes = member.GetAttributes();
+        if (member is IPropertySymbol property)
+        {
+            if (output ? property.GetMethod is null : property.SetMethod is null) return true;
+            attributes = attributes.Concat(output ? property.GetMethod!.GetReturnTypeAttributes() : property.SetMethod!.Parameters.Last().GetAttributes());
+        }
+        // C# moves property flow attributes onto accessor parameters when emitting PE metadata.
+        if (attributes.Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis." + (output ? "NotNullAttribute" : "DisallowNullAttribute"))) return false;
+        if (attributes.Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis." + (output ? "MaybeNullAttribute" : "AllowNullAttribute"))) return true;
+        return type.NullableAnnotation != NullableAnnotation.NotAnnotated;
     }
 
     private static string? ConstructorDefault(IParameterSymbol parameter)

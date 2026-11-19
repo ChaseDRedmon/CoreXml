@@ -42,6 +42,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool PropertyNameCaseInsensitive { get; set; }
     /// <summary>Requires metadata-declared constructor arguments on read; omitted settings retain false.</summary>
     public bool RespectRequiredConstructorParameters { get; set; }
+    /// <summary>Checks member nullable metadata; omitted settings retain false, and supplied options remain authoritative.</summary>
+    public bool RespectNullableAnnotations { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

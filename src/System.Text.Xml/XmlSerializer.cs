@@ -629,7 +629,7 @@ public static class XmlSerializer
                     {
                         if (p.Kind != XmlMemberKind.Attribute) continue;
                         var member = p.Get(value);
-                        if (!ShouldWriteMember(p, value, member)) continue;
+                        if (!ShouldWriteMember(p, value, member, options)) continue;
                         if (member is null)
                         {
                             if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
@@ -641,7 +641,7 @@ public static class XmlSerializer
                     {
                         if (p.Kind == XmlMemberKind.Attribute) continue;
                         var member = p.Get(value);
-                        if (!ShouldWriteMember(p, value, member)) continue;
+                        if (!ShouldWriteMember(p, value, member, options)) continue;
                         if (p.Kind == XmlMemberKind.Text)
                         {
                             if (member is not null)
@@ -696,11 +696,17 @@ public static class XmlSerializer
         finally { ((IDisposable?)cursor)?.Dispose(); }
     }
 
-    private static bool ShouldWriteMember(XmlPropertyInfo property, object target, object? member)
+    private static bool ShouldWriteMember(XmlPropertyInfo property, object target, object? member, XmlSerializerOptions options)
     {
-        if (property.ShouldSerialize?.Invoke(target, member) != false) return true;
-        if (property.IsRequired) throw new XmlException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
-        return false;
+        if (property.ShouldSerialize?.Invoke(target, member) == false)
+        {
+            if (property.IsRequired) throw new XmlException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
+            return false;
+        }
+        if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
+            (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && !options.IgnoreNullValues))
+            throw new XmlException($"Member '{property.Name}' does not allow a null getter result.");
+        return true;
     }
 
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
@@ -773,7 +779,7 @@ public static class XmlSerializer
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
-                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, seen, index, gathered, assignmentOrder);
+                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, options, seen, index, gathered, assignmentOrder);
                 else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
@@ -792,7 +798,7 @@ public static class XmlSerializer
                     {
                         if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
-                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, seen, index, gathered, assignmentOrder);
+                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, options, seen, index, gathered, assignmentOrder);
                     }
                     else { Unknown(reader, unmapped); reader.Skip(); }
                 }
@@ -814,7 +820,7 @@ public static class XmlSerializer
             // Empty text is a present value, including an empty string.
             object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
                 ? null : Scalar.Parse(text.ToString(), p.PropertyType);
-            Assign(value, p, content, reader, seen, info.TextIndex, gathered, assignmentOrder);
+            Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
@@ -838,9 +844,11 @@ public static class XmlSerializer
         return value!;
     }
 
-    private static void Assign(object? target, XmlPropertyInfo property, object? value, XmlReader reader, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
+    private static void Assign(object? target, XmlPropertyInfo property, object? value, XmlReader reader, XmlSerializerOptions options, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
     {
         if (seen[index]) throw Error(reader, $"Duplicate member '{property.Name}'.");
+        if (value is null && options.RespectNullableAnnotations && !property.IsSetNullable)
+            throw Error(reader, $"Member '{property.Name}' does not allow a null input.");
         if (gathered is not null) { gathered[index] = value; assignmentOrder!.Add(index); seen[index] = true; return; }
         if (property.Set is null) throw new NotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
         property.Set(target!, value);
