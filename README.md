@@ -596,6 +596,24 @@ escape. Caller streams stay open; partial output and user effects are not rolled
 [writer failure scope](docs/evidence/writer-primary-failure-summary.json).
 Write converters are trusted and responsible for their own depth.
 
+## Global write omission (D0)
+
+Set `DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault` or `WhenWritingNull`
+on runtime options or `XmlSourceGenerationOptions`. Default is `Never`; only values 0/2/3
+are supported. A non-Never condition cannot be combined with `IgnoreNullValues=true`.
+Actual supplied options win over generated lazy defaults; omitted settings preserve generated source.
+
+Only optional ordinary Element/Attribute members are omitted, after getter and ShouldSerialize,
+before nullable checks or converters. A true predicate does not force inclusion. Required members,
+Text, reads, constructor-input occurrence, root values and collection/dictionary items are unchanged.
+Nullable zero, boxed zero, empty references and nondefault empty memory are not declared defaults.
+Nonnullable default comparison supports existing XML scalar types/enums only; other structs throw
+before user equality/converters/constructors. Each supported comparison allocates a boxed zero,
+without invoking a user parameterless constructor; no cache or performance claim.
+See the [bounded mapping](docs/evidence/ignore-conditions-summary.json) and
+[packaged JIT/trim/AOT consumer](tests/System.Text.Xml.IgnoreConditionDeployment/README.md).
+Per-member conditions, other enum fields and arbitrary struct comparison plans remain open in #6.
+
 ## Current boundaries
 
 - Generated object contracts use direct getters/setters/construction; collections still use runtime
