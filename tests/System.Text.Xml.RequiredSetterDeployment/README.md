@@ -1,0 +1,5 @@
+# C0-US source-required ordinary setter package consumer
+
+PackageReference-only net10.0 fixture. Complete-source three-level Packet has actual ctor1/logical4 slots: Number + Ordinal Beta(optionalINIT)/Enabled(base requiredSET)/Label(root requiredSET). Nonnull Set metadata does not replay constructor-index members; public reads prove once-before-hook setters, ordinary Plain afterhook. Both generated modes, literal independent XML/output, public transports, required/null/Text/defaults/explicit XmlRequired/faults/security/legacy controls. GenuineSets and nonkeyword XmlRequired ordinary SET controls retain posthook/inputorder/absence rules.
+
+Publish ANDrun each claimed JIT/fulltrim/NativeAOT profile using localruntime-analyzer+installed10.0.8archives/privateperprofilehomesTMPcache. Pass profile/inputCore/sha/commit/report. Actual counts/warnings/pins inowningPR/checkpoint; fixture existence not acceptance. No callerinitializers/manualrescue/blanketroots/RF-PEdiscovery/obsoletewaiver/cleanlinker-generalAOT-reflection-disable-preservationnecessity-conformance-performance-CI claim. Old Programs unchanged.

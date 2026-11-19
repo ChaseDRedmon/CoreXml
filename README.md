@@ -179,14 +179,22 @@ The [C0-U source-only extension](tests/System.Text.Xml.NoSetsConstructorDeployme
 source-defined argument roots whose C# required members are all unbound public init-only scalars,
 without SetsRequiredMembers. Generated Default/Metadata map those keywords to the whole existing XML
 IsRequired flag: missing rejects before creation and required null Elements still write nil under
-IgnoreNullValues. Reflection/PE-only NoSets, bound required members and ordinary required setters remain
-unsupported. No obsolete-error waiver, new API or nullable enforcement is added; see the
+IgnoreNullValues. Reflection/PE-only NoSets and bound required members remain unsupported; ordinary
+required setters are covered only by the separate C0-US extension below. No obsolete-error waiver,
+new API or nullable enforcement is added; see the
 [bounded mapping](docs/evidence/no-sets-constructor-summary.json). The
 [C0-UH hierarchy extension](tests/System.Text.Xml.RequiredHierarchyDeployment/README.md) permits the
 same NoSets required-init plan across non-hiding public nongeneric class chains only when EVERY
 nonobject class is source-backed. It reuses the same global Ordinal init order and whole IsRequired;
 base-only required properties are recognized even without a derived CLR required-member marker.
 Reflection/PE-only or partially imported chains and property overrides/hiders stay unsupported.
+The [C0-US required-setter extension](tests/System.Text.Xml.RequiredSetterDeployment/README.md) adds
+unbound public C# required ordinary setters to the same complete-source NoSets creator suffix,
+combined with init-only members in global Ordinal CLR-name order before OnDeserializing. Nonnull
+Set metadata does not replay those members afterward. Genuine selected SetsRequiredMembers,
+optional ordinary setters and non-keyword XmlRequired ordinary setters retain their existing
+post-callback/input-order behavior. No engine/API change or reflection/PE admission is implied;
+see [the bounded mapping](docs/evidence/required-setter-constructor-summary.json).
 
 Lists use an enclosing member element with unqualified Item children. Dictionaries use
 unqualified Entry elements with a key attribute and one Value element.
