@@ -709,7 +709,7 @@ public static class XmlSerializer
             bool canBeNull = !property.PropertyType.IsValueType || Nullable.GetUnderlyingType(property.PropertyType) is not null;
             if (member is null && canBeNull) return false;
             if (member is not null && !canBeNull && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault &&
-                Scalar.IsDefault(member, property.PropertyType)) return false;
+                (property.DefaultValueTest?.Invoke(member) ?? Scalar.IsDefault(member, property.PropertyType))) return false;
         }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
             (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && !options.IgnoreNullValues))
