@@ -419,7 +419,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
         bool setsRequired = constructors[0].GetAttributes().Any(a => a.AttributeClass is { } attribute &&
             IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
-        bool sourceRequiredInit = model.BaseType?.SpecialType == SpecialType.System_Object && model.Locations.Any(l => l.IsInSource) &&
+        bool sourceRequiredInit = ScalarHierarchy(model) &&
             !constructors[0].GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute") &&
             required.All(p => p.SetMethod?.IsInitOnly == true && !ConstructorBound(constructors[0], p));
         if (required.Length != 0 &&
