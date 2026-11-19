@@ -294,7 +294,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         continue;
                     }
                     bool bound = ConstructorBound(parameterized, property);
-                    if (!bound && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
+                    if (!bound && parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
                         !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
@@ -389,6 +389,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         constructor?.Parameters.Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase) &&
             SymbolEqualityComparer.Default.Equals(p.Type, property.Type)) == true;
 
+    private static IPropertySymbol[] Initializers(IAssemblySymbol coreAssembly, INamedTypeSymbol model, IMethodSymbol constructor) =>
+        Properties(model).Where(p => GetKind(coreAssembly, p) is not null && !ConstructorBound(constructor, p) &&
+            p.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: true }).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+
     private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model, out string? reason)
     {
         reason = null;
@@ -418,7 +422,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type)).Take(2).ToArray();
             if (matches.Length != 1 || !seen.Add(matches[0])) return null;
         }
-        if (properties.Where(p => !seen.Contains(p)).Any(p => p.SetMethod is not { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false })) return null;
+        if (properties.Where(p => !seen.Contains(p)).Any(p => p.SetMethod?.DeclaredAccessibility != Accessibility.Public)) return null;
         reason = null;
         return constructors[0];
     }
@@ -429,8 +433,18 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var compilation = binding.Model.Compilation;
         if (!CanEmitType(binding, model) || Properties(model).Where(p => GetKind(coreAssembly, p) is not null)
             .Any(p => !CanEmitType(binding, p.ContainingType))) return false;
-        var call = SyntaxFactory.ParseExpression("new " + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "(" +
-            string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")");
+        string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var initializers = Initializers(coreAssembly, model, constructor);
+        foreach (var initializer in initializers)
+        {
+            var access = SyntaxFactory.ParseExpression("default(" + full + ")!." + Escape(initializer.Name));
+            if (!SymbolEqualityComparer.Default.Equals(initializer,
+                binding.Model.GetSpeculativeSymbolInfo(binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        }
+        var call = SyntaxFactory.ParseExpression("new " + full + "(" +
+            string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")" +
+            (initializers.Length == 0 ? "" : " { " + string.Join(", ", initializers.Select(p => Escape(p.Name) + " = default(" +
+                p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + " }"));
         if (!SymbolEqualityComparer.Default.Equals(constructor,
             binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
         foreach (var parameter in constructor.Parameters)
@@ -865,12 +879,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             var format = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
                 SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+            var initializers = Initializers(coreAssembly, model, constructor);
             b.Append(", static __args => new ").Append(full).Append("(").Append(string.Join(", ", constructor.Parameters.Select((p, index) =>
-                "(" + p.Type.ToDisplayString(format) + ")__args[" + index + "]!"))).Append("), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+                "(" + p.Type.ToDisplayString(format) + ")__args[" + index + "]!"))).Append(")");
+            if (initializers.Length != 0)
+                b.Append(" { ").Append(string.Join(", ", initializers.Select((p, index) => Escape(p.Name) + " = (" +
+                    p.Type.ToDisplayString(format) + ")__args[" + (constructor.Parameters.Length + index) + "]!"))).Append(" }");
+            b.Append(", new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
             foreach (var parameter in constructor.Parameters)
                 b.Append("__members[").Append(Array.FindIndex(properties, p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
                     SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type))).Append("],");
-            b.Append("}, new object?[] {").Append(string.Join(", ", constructor.Parameters.Select(ConstructorDefault))).Append("}");
+            foreach (var initializer in initializers)
+                b.Append("__members[").Append(Array.FindIndex(properties, p => SymbolEqualityComparer.Default.Equals(p, initializer))).Append("],");
+            b.Append("}, new object?[] {").Append(string.Join(", ", constructor.Parameters.Select(ConstructorDefault)
+                .Concat(initializers.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")))).Append("}");
         }
         b.Append(")");
         if (constructor is not null) b.Append("; }");

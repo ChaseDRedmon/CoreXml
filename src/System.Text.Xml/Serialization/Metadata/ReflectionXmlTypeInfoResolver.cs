@@ -49,8 +49,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             (selected.CallingConvention & CallingConventions.VarArgs) != 0))
             throw new NotSupportedException("XmlConstructor requires a supported public constructor.");
         var constructor = selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
-        int[] parameterIndices = [];
-        var parameterized = constructor is null ? ScalarConstructor(type, members, selected, out parameterIndices) : null;
+        int[] parameterIndices = []; PropertyInfo[] initializers = [];
+        var parameterized = constructor is null ? ScalarConstructor(type, members, selected, out parameterIndices, out initializers) : null;
         if (selected is not null && constructor is null && parameterized is null)
             throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
         var properties = new List<XmlPropertyInfo>();
@@ -84,10 +84,16 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (parameterized is null) return info;
         var invoker = ConstructorInvoker.Create(parameterized);
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
-        var defaults = parameterized.GetParameters().Select(ConstructorDefault).ToArray();
+        int constructorCount = parameterized.GetParameters().Length;
+        var defaults = parameterized.GetParameters().Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
         return new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
             info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
-            args => invoker.Invoke(args.AsSpan()), parameters, defaults);
+            args =>
+            {
+                var value = invoker.Invoke(args.AsSpan(0, constructorCount));
+                for (int i = 0; i < initializers.Length; i++) initializers[i].SetValue(value, args[constructorCount + i]);
+                return value;
+            }, parameters, defaults);
     }
 
     private static object? ConstructorDefault(ParameterInfo parameter)
@@ -97,10 +103,16 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (ReferenceEquals(value, DBNull.Value) || ReferenceEquals(value, Missing.Value))
             throw new NotSupportedException("A scalar constructor default must be a typed value, not a reflection sentinel.");
         if (value is null)
-            return type.IsValueType && Nullable.GetUnderlyingType(type) is null ? Array.CreateInstance(type, 1).GetValue(0) : null;
+            return ScalarDefault(type);
         var underlying = Nullable.GetUnderlyingType(type) ?? type;
         return underlying.IsEnum ? Enum.ToObject(underlying, value) : value;
     }
+
+    private static object? ScalarDefault(Type type) =>
+        type.IsValueType && Nullable.GetUnderlyingType(type) is null ? Array.CreateInstance(type, 1).GetValue(0) : null;
+
+    private static bool IsInitOnly(PropertyInfo property) =>
+        property.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true;
 
     private static bool ScalarHierarchy(Type type)
     {
@@ -115,9 +127,9 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return true;
     }
 
-    private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, ConstructorInfo? selected, out int[] parameterIndices)
+    private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, ConstructorInfo? selected, out int[] parameterIndices, out PropertyInfo[] initializers)
     {
-        parameterIndices = [];
+        parameterIndices = []; initializers = [];
         if (type.IsNested || type.IsGenericType || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type)) return null;
         var constructors = selected is null ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
@@ -140,9 +152,10 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (matches.Length != 1 || !seen.Add(matches[0].index)) return null;
             indices[i] = matches[0].index;
         }
-        if (properties.Where((property, index) => !seen.Contains(index)).Any(p => p.SetMethod?.IsPublic != true ||
-            p.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)))) return null;
-        parameterIndices = indices;
+        if (properties.Where((property, index) => !seen.Contains(index)).Any(p => p.SetMethod?.IsPublic != true)) return null;
+        initializers = properties.Where((property, index) => !seen.Contains(index) && IsInitOnly(property))
+            .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+        parameterIndices = indices.Concat(initializers.Select(p => Array.IndexOf(properties, p))).ToArray();
         return constructors[0];
     }
 }
