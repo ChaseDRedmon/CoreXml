@@ -34,6 +34,7 @@ public sealed class XmlPropertyInfo
         Kind = kind;
         NamespaceUri = namespaceUri;
         IsRequired = isRequired;
+        IsGetNullable = IsSetNullable = !propertyType.IsValueType || Nullable.GetUnderlyingType(propertyType) is not null;
     }
 
     /// <summary>Constructs an immutable member with signed output order; the original overload uses zero.</summary>
@@ -49,6 +50,26 @@ public sealed class XmlPropertyInfo
         Func<object, object?> get, Action<object, object?>? set,
         XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize)
         : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order) => ShouldSerialize = shouldSerialize;
+
+    /// <summary>Constructs an immutable member with independently declared output and input nullability.</summary>
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize,
+        bool isGetNullable, bool isSetNullable)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize)
+    {
+        if (!IsGetNullable && (isGetNullable || isSetNullable))
+            throw new ArgumentException("A nonnullable value type cannot declare nullable access.", isGetNullable ? nameof(isGetNullable) : nameof(isSetNullable));
+        IsGetNullable = isGetNullable;
+        IsSetNullable = isSetNullable;
+    }
+
+    /// <summary>Whether a non-omitted getter result may be null when RespectNullableAnnotations is enabled.</summary>
+    public bool IsGetNullable { get; }
+    /// <summary>Whether a present member input may be null; automatic constructor-bound members use the selected parameter's input annotation.</summary>
+    /// <remarks>Not an occurrence requirement or validation of missing defaults. Legacy constructors allow null whenever the declared CLR type can represent it.</remarks>
+    public bool IsSetNullable { get; }
 
     /// <summary>Optional write predicate; false omits optional members and rejects suppression of required members.</summary>
     public Func<object, object?, bool>? ShouldSerialize { get; }
