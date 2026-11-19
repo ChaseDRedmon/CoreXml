@@ -86,7 +86,7 @@ public sealed class AutomaticConstructorTests
     [Fact]
     public void Unsupported_automatic_shapes_do_not_probe_or_choose_a_different_constructor()
     {
-        foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(AutoDerived), typeof(AutoRef), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
+        foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(InheritedGenericRejected), typeof(AutoRef), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
         {
             var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; Assert.Null(info.CreateObjectWithArgs); Assert.Null(info.CreateObject);
             Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));

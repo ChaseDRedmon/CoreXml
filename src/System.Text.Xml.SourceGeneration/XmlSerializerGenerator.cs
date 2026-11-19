@@ -371,6 +371,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return Validate(coreAssembly, module, binding, named, context, validated);
     }
 
+    private static bool ScalarHierarchy(INamedTypeSymbol model)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (INamedTypeSymbol? current = model; current?.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            // ponytail: PE symbols can omit private hiders; imported hierarchies need complete declaration facts first.
+            if (current is null || current.DeclaredAccessibility != Accessibility.Public || current.ContainingType is not null ||
+                current.IsGenericType || !current.Locations.Any(l => l.IsInSource)) return false;
+            foreach (string name in current.GetMembers().OfType<IPropertySymbol>().Select(p => p.MetadataName).Distinct(StringComparer.Ordinal))
+                if (!names.Add(name)) return false;
+        }
+        return true;
+    }
+
     private static bool ConstructorBound(IMethodSymbol? constructor, IPropertySymbol property) =>
         constructor?.Parameters.Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase) &&
             SymbolEqualityComparer.Default.Equals(p.Type, property.Type)) == true;
@@ -385,7 +399,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (marked is [{ Parameters.Length: 0 }]) return null;
         if (marked.Length != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
-            model.DeclaredAccessibility != Accessibility.Public || model.BaseType?.SpecialType != SpecialType.System_Object ||
+            model.DeclaredAccessibility != Accessibility.Public ||
             IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             AllProperties(model).Any(p => p.IsRequired) || AllFields(model).Any(f => f.IsRequired)) return null;
         var constructors = marked.Length == 0 ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
@@ -395,6 +409,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (parameters.Length is < 1 or > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
             parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
+        if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
         var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
         foreach (var parameter in parameters)
@@ -412,7 +427,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IMethodSymbol constructor)
     {
         var compilation = binding.Model.Compilation;
-        if (!CanEmitType(binding, model)) return false;
+        if (!CanEmitType(binding, model) || Properties(model).Where(p => GetKind(coreAssembly, p) is not null)
+            .Any(p => !CanEmitType(binding, p.ContainingType))) return false;
         var call = SyntaxFactory.ParseExpression("new " + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "(" +
             string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")");
         if (!SymbolEqualityComparer.Default.Equals(constructor,
