@@ -120,6 +120,24 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 invalid = true;
             }
             if (invalid) continue;
+            // Preserve admission diagnostics before checking emitted identities.
+            foreach (var model in models)
+                if (!CanEmitMetadata(coreAssembly, module, binding, model))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(),
+                        model.ToDisplayString(), "model metadata cannot be emitted with the expected globally bound identities"));
+                    invalid = true;
+                }
+            if (invalid) continue;
+            if ((defaults.Length != 0 || GeneratesOptionsConstructor(type)) &&
+                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlSerializerOptions") ||
+                settings.Any(setting => setting.NamedArguments.Any(argument => argument.Key == "UnmappedMemberHandling")) &&
+                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling"))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(),
+                    $"Context '{type}' cannot emit generated options with the expected globally bound Core identities."));
+                continue;
+            }
             var names = PropertyNames(type, models, registrations, defaults.Length != 0, collections, context);
             if (names is null) continue;
             var source = Generate(coreAssembly, module, type, models, names, defaults, collections);
@@ -592,6 +610,29 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return true;
     }
 
+    private static bool CanEmitMetadata(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
+    {
+        var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        var info = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
+        if (!CanEmitType(binding, model) || properties.Any(p => !CanEmitType(binding, p.ContainingType)) ||
+            info is null || !CanEmitType(binding, info.Construct(model)) ||
+            !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlTypeInfo") ||
+            !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlPropertyInfo") ||
+            properties.Length != 0 && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlMemberKind") ||
+            UnmappedAttribute(model, coreAssembly) is not null && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling")) return false;
+        if (!IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported)
+            foreach (string name in new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" })
+            {
+                var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name);
+                if (contract is not null && model.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract)) &&
+                    !CanEmitType(binding, contract)) return false;
+            }
+        return true;
+    }
+
+    private static bool CanEmitCoreType(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, string metadataName) =>
+        coreAssembly.GetTypeByMetadataName(metadataName) is { } expected && CanEmitType(binding, expected);
+
     private static bool CanEmitType((SemanticModel Model, int Position) binding, ITypeSymbol expected)
     {
         var spelling = SyntaxFactory.ParseTypeName(expected.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
@@ -751,18 +792,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(type, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
     }
 
+    private static bool GeneratesOptionsConstructor(INamedTypeSymbol contextType)
+    {
+        var optionsType = contextType.BaseType!.GetMembers("Options").OfType<IPropertySymbol>().Single().Type;
+        bool ownsOptionsConstructor = contextType.InstanceConstructors.Any(c => c.Parameters.Length == 1 &&
+            c.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(c.Parameters[0].Type, optionsType));
+        // A primary constructor requires this(...), which cannot forward different options to the base.
+        return !ownsOptionsConstructor && !contextType.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ClassDeclarationSyntax { ParameterList: not null });
+    }
+
     private static string Generate(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names, string defaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections)
     {
         var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
         var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
         if (ns is not null) b.Append("namespace ").Append(ns).AppendLine(" {");
         b.Append("partial class ").Append(Escape(contextType.Name)).AppendLine(" {");
-        var optionsType = contextType.BaseType!.GetMembers("Options").OfType<IPropertySymbol>().Single().Type;
-        bool ownsOptionsConstructor = contextType.InstanceConstructors.Any(c => c.Parameters.Length == 1 &&
-            c.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(c.Parameters[0].Type, optionsType));
-        // A primary constructor requires this(...), which cannot forward different options to the base.
-        bool primaryConstructor = contextType.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ClassDeclarationSyntax { ParameterList: not null });
-        if (!ownsOptionsConstructor && !primaryConstructor)
+        if (GeneratesOptionsConstructor(contextType))
         {
             if (contextType.InstanceConstructors.Single(c => c.Parameters.Length == 0).IsImplicitlyDeclared)
                 b.Append("public ").Append(Escape(contextType.Name)).AppendLine("() { }");
