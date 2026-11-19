@@ -623,13 +623,21 @@ It returns the same immutable member with typed accessors/predicate and a declar
 optional ordinary Element/Attribute invokes it, after getter/predicate and before converter work.
 User equality can throw, retain zero or omit nonzero values; true predicates do not force inclusion.
 Required/Text/reads and actual-options authority stay unchanged. Retained values still need their
-existing converter/contract. No automatic RF/generator struct admission, user default ctor, reflected
-generic comparer factory, custom cache or performance claim.
+existing converter/contract. The explicit factory does not provide automatic struct admission,
+user default ctor, reflected generic comparer factory, custom cache or performance claim.
 See [typed member mapping](docs/evidence/typed-member-summary.json) and the
 [integrated packaged consumer](tests/System.Text.Xml.TypedMemberDeployment/README.md).
 See the [bounded mapping](docs/evidence/ignore-conditions-summary.json) and
 [packaged JIT/trim/AOT consumer](tests/System.Text.Xml.IgnoreConditionDeployment/README.md).
-Per-member conditions, other enum fields and automatic generator struct admission remain open in #6.
+Default/Metadata generation now also accepts a direct opaque struct Element leaf on an otherwise
+supported ordinary class. The leaf must be public, nonnested, nongeneric, nonnullable, non-ref-like
+and non-enumerable, with its emitted global type bound to the genuine declared member type.
+Generated metadata uses the existing constructor, no explicit typed plan or struct typeinfo.
+Actual converters still own reached reads/writes; no converter fails when the value is reached.
+Struct roots, opaque nullable/generic/nested/collection members, Attribute/Text and non-scalar
+argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
+and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
+Per-member conditions, other enum fields and broader struct profiles remain open in #6/#3.
 
 ## Current boundaries
 

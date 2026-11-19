@@ -1,0 +1,151 @@
+{
+  "profile": "D1-A-G-E generated direct opaque struct Element leaf",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-7014447111",
+  "issues": [
+    3,
+    6,
+    1,
+    14
+  ],
+  "mapping": {
+    "profile": "D1-A-G-E direct opaque struct Element leaf admission",
+    "base": "a3e01cde3067deafc00511bf885d76eee9c2637d",
+    "runtime_commit": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc",
+    "rows": [
+      {
+        "upstream_ID": "F:System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault",
+        "upstream_signature": "global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault = 2",
+        "XML_mapping": "ExistingglobalXMLignorepolicy/converter-owneddeclaredTcomparison alreadydelivered, reusedunchanged",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "F:System.Text.Json.Serialization.JsonSourceGenerationMode.Default",
+        "upstream_signature": "global::System.Text.Json.Serialization.JsonSourceGenerationMode.Default = 0",
+        "XML_mapping": "XMLDefault/Metadata acceptdirecteligibleopaqueElementleaf inotherwiseacceptedordinaryclassmetadata; no structroot/typeinfo or collection/ctor/Attribute/Text admission; GetTypeInfo(struct)null. Actualruntimeconverter remainsnecessarywhenvaluereached.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "F:System.Text.Json.Serialization.JsonSourceGenerationMode.Metadata",
+        "upstream_signature": "global::System.Text.Json.Serialization.JsonSourceGenerationMode.Metadata = 1",
+        "XML_mapping": "XMLDefault/Metadata acceptdirecteligibleopaqueElementleaf inotherwiseacceptedordinaryclassmetadata; no structroot/typeinfo or collection/ctor/Attribute/Text admission; GetTypeInfo(struct)null. Actualruntimeconverter remainsnecessarywhenvaluereached.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "M:System.Text.Json.Serialization.JsonConverter`1.CanConvert(System.Type)",
+        "upstream_signature": "public override bool global::System.Text.Json.Serialization.JsonConverter<T>.CanConvert(global::System.Type typeToConvert)",
+        "XML_mapping": "ExistingglobalXMLignorepolicy/converter-owneddeclaredTcomparison alreadydelivered, reusedunchanged",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "M:System.Text.Json.Serialization.JsonSerializableAttribute.#ctor(System.Type)",
+        "upstream_signature": "public global::System.Text.Json.Serialization.JsonSerializableAttribute.JsonSerializableAttribute(global::System.Type type)",
+        "XML_mapping": "XMLDefault/Metadata acceptdirecteligibleopaqueElementleaf inotherwiseacceptedordinaryclassmetadata; no structroot/typeinfo or collection/ctor/Attribute/Text admission; GetTypeInfo(struct)null. Actualruntimeconverter remainsnecessarywhenvaluereached.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "M:System.Text.Json.Serialization.JsonSerializerContext.GetTypeInfo(System.Type)",
+        "upstream_signature": "public abstract global::System.Text.Json.Serialization.Metadata.JsonTypeInfo? global::System.Text.Json.Serialization.JsonSerializerContext.GetTypeInfo(global::System.Type type)",
+        "XML_mapping": "XMLDefault/Metadata acceptdirecteligibleopaqueElementleaf inotherwiseacceptedordinaryclassmetadata; no structroot/typeinfo or collection/ctor/Attribute/Text admission; GetTypeInfo(struct)null. Actualruntimeconverter remainsnecessarywhenvaluereached.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "M:System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.GetTypeInfo(System.Type,System.Text.Json.JsonSerializerOptions)",
+        "upstream_signature": "public virtual global::System.Text.Json.Serialization.Metadata.JsonTypeInfo global::System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.GetTypeInfo(global::System.Type type, global::System.Text.Json.JsonSerializerOptions options)",
+        "XML_mapping": "ExistingglobalXMLignorepolicy/converter-owneddeclaredTcomparison alreadydelivered, reusedunchanged",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "M:System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreatePropertyInfo``1(System.Text.Json.JsonSerializerOptions,System.Text.Json.Serialization.Metadata.JsonPropertyInfoValues{``0})",
+        "upstream_signature": "public static global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreatePropertyInfo<T>(global::System.Text.Json.JsonSerializerOptions options, global::System.Text.Json.Serialization.Metadata.JsonPropertyInfoValues<T> propertyInfo)",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "M:System.Text.Json.Serialization.Metadata.JsonTypeInfo.CreateJsonPropertyInfo(System.Type,System.String)",
+        "upstream_signature": "public global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo global::System.Text.Json.Serialization.Metadata.JsonTypeInfo.CreateJsonPropertyInfo(global::System.Type propertyType, string name)",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.JsonSerializerOptions.DefaultIgnoreCondition",
+        "upstream_signature": "public global::System.Text.Json.Serialization.JsonIgnoreCondition global::System.Text.Json.JsonSerializerOptions.DefaultIgnoreCondition",
+        "XML_mapping": "ExistingglobalXMLignorepolicy/converter-owneddeclaredTcomparison alreadydelivered, reusedunchanged",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.JsonConverter`1.Type",
+        "upstream_signature": "public override sealed global::System.Type global::System.Text.Json.Serialization.JsonConverter<T>.Type",
+        "XML_mapping": "ExistingglobalXMLignorepolicy/converter-owneddeclaredTcomparison alreadydelivered, reusedunchanged",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.JsonSerializableAttribute.TypeInfoPropertyName",
+        "upstream_signature": "public string? global::System.Text.Json.Serialization.JsonSerializableAttribute.TypeInfoPropertyName",
+        "XML_mapping": "XMLDefault/Metadata acceptdirecteligibleopaqueElementleaf inotherwiseacceptedordinaryclassmetadata; no structroot/typeinfo or collection/ctor/Attribute/Text admission; GetTypeInfo(struct)null. Actualruntimeconverter remainsnecessarywhenvaluereached.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Get",
+        "upstream_signature": "public global::System.Func<object, object?>? global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Get",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.IsRequired",
+        "upstream_signature": "public bool global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo.IsRequired",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.PropertyType",
+        "upstream_signature": "public global::System.Type global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo.PropertyType",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Set",
+        "upstream_signature": "public global::System.Action<object, object?>? global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Set",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.ShouldSerialize",
+        "upstream_signature": "public global::System.Func<object, object?, bool>? global::System.Text.Json.Serialization.Metadata.JsonPropertyInfo.ShouldSerialize",
+        "XML_mapping": "XML keeps existing11argumentXmlPropertyInfo constructor, typedgetter-boxing/setter-unbox oldmetadata/nullShouldSerialize/no immutablememberplan added; genuine emitted declaredtype binding proof. No new publicproperty/factory/API.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "T:System.Text.Json.Serialization.JsonConverter`1",
+        "upstream_signature": "global::System.Text.Json.Serialization.JsonConverter<T>",
+        "XML_mapping": "ExistingglobalXMLignorepolicy/converter-owneddeclaredTcomparison alreadydelivered, reusedunchanged",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      },
+      {
+        "upstream_ID": "T:System.Text.Json.Serialization.JsonSourceGenerationOptionsAttribute",
+        "upstream_signature": "global::System.Text.Json.Serialization.JsonSourceGenerationOptionsAttribute",
+        "XML_mapping": "XMLDefault/Metadata acceptdirecteligibleopaqueElementleaf inotherwiseacceptedordinaryclassmetadata; no structroot/typeinfo or collection/ctor/Attribute/Text admission; GetTypeInfo(struct)null. Actualruntimeconverter remainsnecessarywhenvaluereached.",
+        "assessment": "BoundedD1-A-Gnewgeneratoradmissionproposal, not shipped parity; originalinventoryNotAssessed untouched"
+      }
+    ],
+    "API_additions": 0,
+    "production_seams": [
+      "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs:Validate mappedpropertyloop",
+      "existingCanEmitType speculative expected-symbol equality"
+    ],
+    "unchanged": [
+      "ObjectTypes/AddModel class-only graph",
+      "ValidateType recursivecollection/root rules",
+      "ScalarConstructor/CanEmitConstructor completeoldproof",
+      "AppendTypeInfo emittedold11ctor source shape",
+      "Core/RF/options/Scalar/converter/membermetadata APIs andbehavior"
+    ],
+    "XML_convention": "OpaqueconvertedElementcharacterbody/whole-required/defaultomission arelibrarychoices;W3CXML1.0Fifth20081126+NamespacesThird20091208 supplyelement-content/name/namespace wellformedness only, not CLRtypeadmission/comparer policy.",
+    "native_difference": "JSON sourcegen builds broader structobject/nullable/collection metadata andruntimeconverterchecks; XMLadmitsnarrowopaqueleafONLY, converterrequiredifretained/reached read; no structuralfallback forToken. Whole-requiredJSONWhenDefaultmayomit7; XMLretains7."
+  },
+  "sources": "11whole10.0.8b82454cad bodies/19exactinventoryIDs/2wholeW3Cspecs; original1086+forwarder/NotAssessed unchanged",
+  "admission": "OnlydirectordinaryElementproperty/nonScalarINamedTypeSymbol StructSpecialNone/publicnonnestednongenericnonref-like/nonnullable/nonIEnumerable +CanEmitTypeexpectedsymbolproof. Allowner/property/ctor/mapping rules and oldrecursiveValidateType/ObjectTypes/emission unchanged. No public API/Core/RF/Scalar/options/converter/memberplan edit.",
+  "semantics": "Old11ctor/nullShouldSerialize/no structmetadata, genuine typedget-setbox-unbox; actualfirstexactdeclaredconverter/PR84guard-fallback; requiredTextreadNRTC0RProotitemssecurityownershipunchanged. Readonlygetteradmissiondoesnotcreate setter; presentconverterreadcanprecedenoSetterNS. Trustedusereffects notpurity-rollback-reentry-arbitrarythread-safety.",
+  "compatibility": "1prepublishedbehavioralspan/1Fact/1fixture/0APIcensus/0retirements. Originalnames-data-unaffectedhealthy-noCreateassertions retained, all3954oldIDs/canonicalfixture/inventory/15literalhashes/twoWHOLEgens-no normalization/whole559 mandatory. ExactheadPR records actualtestcounts/failures/nativewarnings.",
+  "deployment": "NEWPackageReference-onlyactualchangedanalyzer emitsDefault-Metadatasource+PEcontexts; publishANDexecuteJIT/fulltrim/AOT withCore-analyzerhead-byte-input-cache-imagepins/rawwarnings. Notresearchstaticcopy; finiteonly/no universalAOT-cleanlinker-preservation-performanceclaim.",
+  "evidence": "/var/tmp/stx-generated-converter-struct-admission-implementation-next21-epoch1"
+}
