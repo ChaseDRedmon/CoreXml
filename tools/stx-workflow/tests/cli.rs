@@ -71,6 +71,26 @@ fn setup(pc: &str) -> PathBuf {
         )]);
         fs::write(root.join(name),serde_json::to_vec(&json!({"libraries":libraries,"project":{"restore":{"sources":sources,"frameworks":{"net10.0":{"projectReferences":{}}}}}})).unwrap()).unwrap();
     }
+    // Fake generated artifacts only; these stubs are not compiled or executed as C#.
+    let generated = root.join("generated");
+    fs::create_dir(&generated).unwrap();
+    for (name, source) in [
+        (
+            "PackageContext",
+            "partial class PackageContext {\nRecordInfo\n}",
+        ),
+        (
+            "PackageNamedDefaultContext",
+            "partial class PackageNamedDefaultContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };\n}",
+        ),
+        (
+            "PackageNamedMetadataContext",
+            "partial class PackageNamedMetadataContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };\n}",
+        ),
+    ] {
+        let hint: String = name.encode_utf16().map(|c| format!("{c:04X}")).collect();
+        fs::write(generated.join(format!("{hint}.XmlSerializer.g.cs")), source).unwrap();
+    }
     let script = r#"#!/bin/sh
 if [ "$MOCK_BAD_UTF8" = 1 ]; then printf '\377'; exit 0; fi
 if [ "$MOCK_LOG_FAIL" = 1 ]; then /bin/mkdir "$MOCK_ROOT/output/pack-System.Text.Xml.log"; fi
@@ -92,7 +112,7 @@ case "$1" in
     if [ "$MOCK_LEAK" = opposite ]; then case "$configuration" in Release) other=Debug;; *) other=Release;; esac; /bin/mkdir -p "$directory/bin/$other/net10.0"; printf control > "$directory/bin/$other/net10.0/Consumer.dll"; fi
     case "$directory" in *missing-analyzer) printf 'error CS0534: expected rejection\n';; *) printf 'error STXG005: expected rejection\n';; esac
     exit 1;;
-   *) printf fake > "$binary/Consumer.dll"; /bin/cp "$MOCK_ROOT/runtime.json" "$binary/Consumer.runtimeconfig.json"; if [ "$MOCK_NO_GENERATED" != 1 ]; then /bin/mkdir -p "$directory/obj/generated"; printf RecordInfo > "$directory/obj/generated/Context.XmlSerializer.g.cs"; fi;;
+   *) printf fake > "$binary/Consumer.dll"; /bin/cp "$MOCK_ROOT/runtime.json" "$binary/Consumer.runtimeconfig.json"; if [ "$MOCK_NO_GENERATED" != 1 ]; then /bin/mkdir -p "$directory/obj/generated"; /bin/cp "$MOCK_ROOT/generated/"*.XmlSerializer.g.cs "$directory/obj/generated/"; fi;;
   esac;;
  *.dll) printf '%s\n' "$MOCK_MARKERS";;
  *) exit 92;;

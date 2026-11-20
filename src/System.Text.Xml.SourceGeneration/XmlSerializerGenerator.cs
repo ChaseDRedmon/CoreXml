@@ -129,12 +129,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     invalid = true;
                 }
             if (invalid) continue;
+            int dictionaryKeyPolicy = settings.SelectMany(setting => setting.NamedArguments)
+                .FirstOrDefault(argument => argument.Key == "DictionaryKeyPolicy").Value.Value is int selectedPolicy ? selectedPolicy : 0;
             if ((defaults.Length != 0 || GeneratesOptionsConstructor(type)) &&
                 !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlSerializerOptions") ||
                 settings.Any(setting => setting.NamedArguments.Any(argument => argument.Key == "UnmappedMemberHandling")) &&
                 !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling") ||
                 settings.Any(setting => setting.NamedArguments.Any(argument => argument.Key == "DefaultIgnoreCondition")) &&
-                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.XmlIgnoreCondition"))
+                !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.XmlIgnoreCondition") ||
+                settings.Any(setting => setting.NamedArguments.Any(argument => argument.Key == "DictionaryKeyPolicy" && argument.Value.Value is int policy && policy != 0)) &&
+                !CanEmitDictionaryKeyPolicy(coreAssembly, binding, dictionaryKeyPolicy))
             {
                 context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(),
                     $"Context '{type}' cannot emit generated options with the expected globally bound Core identities."));
@@ -188,7 +192,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
                 if (argument.Key is null) continue;
@@ -203,15 +207,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) &&
                         value is int condition && condition is 0 or 2 or 3
                         ? "global::System.Text.Xml.Serialization.XmlIgnoreCondition." + (condition == 0 ? "Never" : condition == 2 ? "WhenWritingDefault" : "WhenWritingNull") : null,
+                    "DictionaryKeyPolicy" => argument.Value.Kind == TypedConstantKind.Enum &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlKnownNamingPolicy")) &&
+                        value is int policy && policy is >= 0 and <= 5
+                        ? policy == 0 ? "" : "global::System.Text.Xml.XmlNamingPolicy." + new[] { "", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper" }[policy]
+                        : null,
                     _ => null
                 };
-                if (literal is not null) { assignments.Add(name + " = " + literal); continue; }
+                if (literal is not null) { if (literal.Length != 0) assignments.Add(name + " = " + literal); continue; }
                 string expected = name switch
                 {
                     "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" => "a Boolean constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     "DefaultIgnoreCondition" => "Never (0), WhenWritingDefault (2) or WhenWritingNull (3)",
+                    "DictionaryKeyPolicy" => "Unspecified (0), CamelCase (1), SnakeCaseLower (2), SnakeCaseUpper (3), KebabCaseLower (4) or KebabCaseUpper (5)",
                     _ => "an integer constant from 1 through 9223372036854775807"
                 };
                 var syntax = attribute.ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax;
@@ -725,6 +735,39 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             ", \"\", false, 0, null, false, false, " + ConditionLiteral(GetIgnoreCondition(coreAssembly, property)!.Value) + ")");
         return SymbolEqualityComparer.Default.Equals(constructors[0],
             binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol);
+    }
+
+    private static bool CanEmitDictionaryKeyPolicy(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, int selectedPolicy)
+    {
+        var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlNamingPolicy");
+        var options = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions");
+        var known = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlKnownNamingPolicy");
+        var keyProperties = options?.GetMembers("DictionaryKeyPolicy").OfType<IPropertySymbol>().Take(2).ToArray() ?? [];
+        var keyPolicy = keyProperties.Length == 1 ? keyProperties[0] : null;
+        if (known is not { TypeKind: TypeKind.Enum } || !CanEmitType(binding, known) || policy is not { TypeKind: TypeKind.Class, IsAbstract: true } || options is null || keyPolicy is null ||
+            keyPolicy.IsStatic || keyPolicy.SetMethod is not { DeclaredAccessibility: Accessibility.Public } setter ||
+            setter.Parameters.Length != 1 || !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, policy) ||
+            !SymbolEqualityComparer.Default.Equals(keyPolicy.Type, policy) || !CanEmitType(binding, policy) || !CanEmitType(binding, options)) return false;
+        var optionsProperty = binding.Model.GetSpeculativeSymbolInfo(binding.Position,
+            SyntaxFactory.ParseExpression("default(global::System.Text.Xml.XmlSerializerOptions)!.DictionaryKeyPolicy"),
+            SpeculativeBindingOption.BindAsExpression).Symbol as IPropertySymbol;
+        if (!SymbolEqualityComparer.Default.Equals(optionsProperty, keyPolicy) || !SymbolEqualityComparer.Default.Equals(setter.ContainingType, options)) return false;
+        string[] enumNames = ["Unspecified", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper"];
+        for (int i = 0; i < enumNames.Length; i++)
+        {
+            var field = known.GetMembers(enumNames[i]).OfType<IFieldSymbol>().Take(2).ToArray();
+            if (field.Length != 1 || field[0].DeclaredAccessibility != Accessibility.Public || !field[0].HasConstantValue ||
+                field[0].ConstantValue is not int value || value != i) return false;
+        }
+        string name = enumNames[selectedPolicy];
+        var properties = policy.GetMembers(name).OfType<IPropertySymbol>().Take(2).ToArray();
+        var property = properties.Length == 1 ? properties[0] : null;
+        if (property is not { IsStatic: true, DeclaredAccessibility: Accessibility.Public, GetMethod.DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } ||
+            !SymbolEqualityComparer.Default.Equals(property.Type, policy) || !CanEmitType(binding, property.Type)) return false;
+        var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position,
+            SyntaxFactory.ParseExpression("global::System.Text.Xml.XmlNamingPolicy." + name),
+            SpeculativeBindingOption.BindAsExpression).Symbol;
+        return SymbolEqualityComparer.Default.Equals(actual, property);
     }
 
     private static bool CanEmitCoreType(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, string metadataName) =>
