@@ -1,0 +1,17 @@
+{
+  "profile": "D1-A-G-I unrecognized enumerable opaque struct Element leaf metadata",
+  "issue": 3,
+  "related": [
+    6,
+    1,
+    14
+  ],
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-7025684630",
+  "mapping": "One existing opaque Element predicate admits otherwise eligible genuine IEnumerable struct leaf, optionally genuine Nullable; keeps TOPLEVEL enumerable System.Collections.Immutable.ImmutableArray arity1 in old complete collection pipeline EVEN classifier denial. Full declared/enclosing-argument identity/public chain/earlier phases/old11/no plan/no leaf-argument TypeInfo; runtime/Core/reflection/Scalar/options/converter/API/classifier/emitter unchanged. Nonenumerable same-named source opacity/PE global ambiguity retained.",
+  "verification_fixture": "tests/System.Text.Xml.EnumerableOpaqueElementDeployment",
+  "verification": "Fresh explicit source/all-Models-PE and actual changed packaged-analyzer gates required; dynamic fixture uses Release. Research precompiled contexts are NOT product acceptance. Exact-head task29 receipts authoritative; this mapping does not claim unrun gates.",
+  "old_oracles": "Exactly4 published spans/Facts/fixtures; all original16+14+13+13 literal entries/names/header/Token/Modelsdata/unaffected assertions/reverseWHOLE preserved;0API census/retired identities.",
+  "runtime": "Actual first exact declared closed converter before collection; default-left7 omission retains0/9/no newT/GetEnumerator/Count/Add. Nullable exactT?/nil independent presence-nullability. No converter can use legacy nongeneric IList Never/WhenNull writes/Item reads/userctor42/Add/setter; WhenDefault fails before fallback. No new collection classification.",
+  "JSON_difference": "Required default omission versus XML whole-required retention; JSON duplicate last-wins versus XML before-second-converter barrier; JSON readonly ignore versus XML converter-read then no-setter failure. Not universal parity or W3C mandates.",
+  "limits": "Heldstructroots-structuralmetadata/opaqueitemscollections/ref-likeboxing/genericnestedowners/nonpublicchain/nonscalarAttrText/ctor-init-keywordrequiredextensions/nullableadapter-D2. RawILwarningsretained/finiteonly/notgeneralAOT-cleanlinker-preservation-conformance-workbudget-sandbox-authentication-arbitrarythread-safety-performance/publication."
+}
