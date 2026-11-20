@@ -1,5 +1,17 @@
 # Actual consumer compiler diagnostics (#14)
 
+## Route-policy inventory (issue #92)
+
+[`route-policy.json`](route-policy.json) records the 42 existing annotated serializer signatures and six reflection-acquisition patterns separately. Each row names its consumer case, source entry, actual forwarding/preparation/engine chain, and existing RUC/RDC policy. Context, explicit metadata, stream, and span routes are not assumed to share one forwarding chain. The policy rationale is conservative: nested contracts and collection construction can reflect or require runtime code generation. This is an inventory of existing warnings, not 48 newly delivered behaviors.
+
+`WarningConsumerBindingTests` retains the independent exact 42-method DocID census and three genuine constructor/three Instance assertions. The added checker partitions the 48 independent `expected.json` line records into 42 signatures and six acquisitions. Each serializer line's bound invocation must have the exact OriginalDefinition DocID of the source declaration selected by the inventory signature and entry. Reflection acquisitions must belong to the genuine resolver; singleton policy is read from the getter, not the property. Parsed reflection patterns also check interface/composition shape and genuine bound dispatch.
+
+Schema 2 serializer chains are route-local hops: `entry` is the source method/type-parameter/parameter-type key; `anchors` are whitespace-free syntax tokens for local calls (including preparation, validation, forwarding and engine calls), context.Options reads and MemoryStream construction in source order; `forward` is the exact next public declaration key or null at the engine. The checker uses one parsed serializer tree and a Roslyn source overlay with explicit global usings to bind forwarding targets; it compares every hop with the checked-in chain, without a global name bag or a second overload list. Reflection chains retain their descriptive form and are checked against acquisition/composition and the local GetTypeInfo → GetTypeInfoCore forwarding expression. Source-overlay dependency diagnostics are not runtime compilation acceptance.
+
+The clean positive inventory check runs before focused mutation controls. Controls require specific InvalidDataException invariant labels for missing/duplicate/unknown cases, stale signatures/policy, invalid entries/forwards, same-name overload swaps, wrong existing engine targets, removed preparation, and altered reflection composition. Source-side forward/engine/preparation mutations supplement inventory mutations. Source-pin HEAD remains baseline provenance, not equality with the running checkout HEAD. The existing 48 IL2026 + 48 IL3050 compiler expectations remain unchanged. These new checks have not yet run; fresh independent source review and coordinator-authorized V1/W1 remain required.
+
+Warning-free metadata-only patterns and analyzer-disabled calibration are separate in the inventory and remain the existing controls. They do not invoke an annotated serializer and do not establish trim/AOT safety. The original 1,086-declaration-plus-forwarder inventory remains a metadata-only NotAssessed snapshot; this file does not revise its assessment.
+
 These are **compile-only consumers**, not executed serializers or trimming/AOT support tests.
 `NegativeConsumer.cs` extends the retained loop23 corrected47-site matrix by appending the
 required generic char-span/context overload: one call to each of 42 serializer overloads, plus

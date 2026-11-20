@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Text.Xml.Serialization;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -40,5 +41,307 @@ public sealed class WarningConsumerBindingTests
         Assert.Equal(3, root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IPropertySymbol>()
             .Count(p => p.Name == "Instance" && SymbolEqualityComparer.Default.Equals(p.ContainingType, reflection)));
+
+        var expected = JsonNode.Parse(ReadResource("WarningConsumers.expected.json"))!;
+        var policy = JsonNode.Parse(ReadResource("WarningConsumers.route-policy.json"))!;
+        var sourceTree = ParseResource("WarningConsumers.XmlSerializer.cs");
+        var resolverRoot = ParseResource("WarningConsumers.ReflectionXmlTypeInfoResolver.cs").GetRoot();
+        var source = new RouteSource(compilation, sourceTree);
+        AssertInventory(policy, expected, root, model, serializer, reflection, source, resolverRoot);
+
+        void Reject(string invariant, Action<JsonNode> mutate)
+        {
+            var changed = policy.DeepClone();
+            mutate(changed);
+            var error = Assert.Throws<InvalidDataException>(() =>
+                AssertInventory(changed, expected, root, model, serializer, reflection, source, resolverRoot));
+            Assert.StartsWith(invariant + ":", error.Message);
+        }
+
+        Reject("coverage", n => n["serializerRoutes"]!.AsArray().RemoveAt(0));
+        Reject("coverage", n => n["serializerRoutes"]!.AsArray().Add(n["serializerRoutes"]![0]!.DeepClone()));
+        Reject("coverage", n => n["serializerRoutes"]![0]!["consumerCase"] = "unknown");
+        Reject("signature", n => n["serializerRoutes"]![0]!["signature"] = "not the bound signature");
+        Reject("policy", n => n["serializerRoutes"]![0]!["policy"] = new JsonArray("RequiresUnreferencedCode"));
+        Reject("entry", n => n["serializerRoutes"]![0]!["entry"] = "XmlSerializer.cs:ImpossibleForwarder()");
+        Reject("chain", n => n["serializerRoutes"]![0]!["chain"]![0]!["forward"] = "ImpossibleForwarder()");
+        Reject("chain", n => n["serializerRoutes"]![0]!["chain"]![1]!["anchors"]![2] =
+            "ReadRoot(reader,inputType,options)");
+        Reject("chain", n => n["serializerRoutes"]![0]!["chain"]![1]!["anchors"]!.AsArray().RemoveAt(1));
+        Reject("pattern", n => n["reflectionAcquisitions"]![4]!["pattern"] =
+            "new ReflectionXmlTypeInfoResolver().GetTypeInfo(type)");
+        Reject("policy", n => n["reflectionAcquisitions"]![1]!["policy"] = new JsonArray("RequiresUnreferencedCode"));
+
+        // Swap two real same-name overload calls without changing the old 42-identity multiset.
+        var first = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Route00")
+            .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var second = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Route01")
+            .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var swapped = tree.WithRootAndOptions(root.ReplaceNodes(new[] { first, second },
+            (node, _) => node == first ? second.WithTriviaFrom(first) : first.WithTriviaFrom(second)), tree.Options);
+        var swappedCompilation = compilation.ReplaceSyntaxTree(tree, swapped);
+        var identityError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, swapped.GetRoot(),
+            swappedCompilation.GetSemanticModel(swapped), swappedCompilation.GetTypeByMetadataName(serializer.ToDisplayString())!,
+            swappedCompilation.GetTypeByMetadataName(reflection.ToDisplayString())!, source, resolverRoot));
+        Assert.StartsWith("identity:", identityError.Message);
+
+        // Source-side mutations must fail the same route-local chain invariant, not merely JSON equality.
+        var prepare = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => MethodKey(m) == "Serialize(object?,Type,XmlSerializerOptions?)")
+            .DescendantNodes().OfType<ExpressionStatementSyntax>().Single(s => Tokens(s) == "options=Prepare(options);");
+        var withoutPrepare = sourceTree.WithRootAndOptions(sourceTree.GetRoot().RemoveNode(prepare,
+            SyntaxRemoveOptions.KeepNoTrivia)!, sourceTree.Options);
+        var prepareError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            serializer, reflection, new RouteSource(compilation, withoutPrepare), resolverRoot));
+        Assert.StartsWith("chain:", prepareError.Message);
+        var write = prepare.Ancestors().OfType<MethodDeclarationSyntax>().Single()
+            .DescendantNodes().OfType<InvocationExpressionSyntax>().Single(i =>
+                i.Expression is IdentifierNameSyntax { Identifier.ValueText: "WriteRoot" });
+        var wrongEngine = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(write,
+            SyntaxFactory.ParseExpression("ReadRoot(null!, inputType, options)").WithTriviaFrom(write)), sourceTree.Options);
+        var engineError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            serializer, reflection, new RouteSource(compilation, wrongEngine), resolverRoot));
+        Assert.StartsWith("chain:", engineError.Message);
+        var forward = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => MethodKey(m) == "Serialize<T>(T,XmlSerializerOptions?)").ExpressionBody!.Expression;
+        var wrongForward = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(forward,
+            SyntaxFactory.ParseExpression("Serialize(value, options, (XmlTypeInfo<T>)null!)").WithTriviaFrom(forward)), sourceTree.Options);
+        var forwardError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            serializer, reflection, new RouteSource(compilation, wrongForward), resolverRoot));
+        Assert.StartsWith("chain:", forwardError.Message);
+    }
+
+    private static void Require(bool condition, string invariant, string detail)
+    {
+        if (!condition) throw new InvalidDataException(invariant + ": " + detail);
+    }
+
+    private static string Tokens(SyntaxNode node) => string.Concat(node.DescendantTokens().Select(t => t.Text));
+
+    private static string MethodKey(MethodDeclarationSyntax method) =>
+        method.Identifier.ValueText + (method.TypeParameterList is null ? "" : Tokens(method.TypeParameterList)) +
+        "(" + string.Join(",", method.ParameterList.Parameters.Select(p => Tokens(p.Type!))) + ")";
+
+    private static string Header(MethodDeclarationSyntax method) => Tokens(method.WithAttributeLists(default)
+        .WithBody(null).WithExpressionBody(null).WithSemicolonToken(default));
+
+    private static string[] WarningPolicy(ISymbol symbol) => symbol.GetAttributes()
+        .Where(a => a.AttributeClass?.ToDisplayString() is
+            "System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute" or
+            "System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute")
+        .Select(a => a.AttributeClass!.Name[..^"Attribute".Length]).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+
+    private static void CheckPolicy(JsonNode row, ISymbol symbol)
+    {
+        var names = row["policy"]!.AsArray().Select(n => (string)n!).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Require(names.SequenceEqual(new[] { "RequiresDynamicCode", "RequiresUnreferencedCode" }) &&
+            names.SequenceEqual(WarningPolicy(symbol)), "policy", (string)row["consumerCase"]!);
+    }
+
+    private static void CheckCoverage(JsonArray rows, JsonNode[] expected)
+    {
+        var names = rows.Select(r => (string)r!["consumerCase"]!).OrderBy(n => n, StringComparer.Ordinal);
+        Require(names.SequenceEqual(expected.Select(e => (string)e["case"]!).OrderBy(n => n, StringComparer.Ordinal)),
+            "coverage", "missing, duplicate or unknown case");
+    }
+
+    private static MethodDeclarationSyntax ConsumerAtLine(SyntaxNode root, JsonNode expected)
+    {
+        int line = (int)expected["line"]! - 1;
+        var methods = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Where(m => m.GetLocation().GetLineSpan().StartLinePosition.Line == line).ToArray();
+        Require(methods.Length == 1, "identity", "expected line does not locate one consumer method");
+        return methods[0];
+    }
+
+    private static void AssertInventory(JsonNode policy, JsonNode expected, SyntaxNode root,
+        SemanticModel model, INamedTypeSymbol serializer, INamedTypeSymbol reflection, RouteSource source, SyntaxNode resolverRoot)
+    {
+        Require((int)policy["schemaVersion"]! == 2, "schema", "unsupported route inventory schema");
+        // Partition the independent 48 line records, not a route-number/name convention.
+        var records = expected["current"]!.AsArray().Select(n => n!).ToArray();
+        var serializerRecords = records.Where(n => n["signature"] is not null).ToArray();
+        var reflectionRecords = records.Where(n => n["signature"] is null).ToArray();
+        Require(serializerRecords.Length == 42 && reflectionRecords.Length == 6, "coverage", "expected partition");
+        var routes = policy["serializerRoutes"]!.AsArray();
+        var acquisitions = policy["reflectionAcquisitions"]!.AsArray();
+        CheckCoverage(routes, serializerRecords);
+        CheckCoverage(acquisitions, reflectionRecords);
+        foreach (var rowNode in routes)
+        {
+            var row = rowNode!;
+            var record = serializerRecords.Single(e => (string)e["case"]! == (string)row["consumerCase"]!);
+            Require((string)row["signature"]! == (string)record["signature"]!, "signature", (string)row["consumerCase"]!);
+            var parsed = SyntaxFactory.ParseMemberDeclaration((string)row["signature"]! + ";") as MethodDeclarationSyntax;
+            Require(parsed is not null && !parsed.ContainsDiagnostics, "signature", "invalid declaration");
+            var matches = source.Methods.Where(m => Header(m) == Header(parsed!)).ToArray();
+            Require(matches.Length == 1, "signature", "signature does not select one source declaration");
+            var declaration = matches[0];
+            Require((string)row["entry"]! == "src/System.Text.Xml/XmlSerializer.cs:" + SpacedKey(declaration),
+                "entry", (string)row["consumerCase"]!);
+            var consumer = ConsumerAtLine(root, record);
+            var calls = consumer.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(n => n.GetLocation().GetLineSpan().StartLinePosition.Line == (int)record["line"]! - 1)
+                .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
+                .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer)).ToArray();
+            var sourceSymbol = source.Model.GetDeclaredSymbol(declaration);
+            Require(calls.Length == 1 && sourceSymbol is not null &&
+                calls[0].OriginalDefinition.GetDocumentationCommentId() == sourceSymbol.OriginalDefinition.GetDocumentationCommentId(),
+                "identity", (string)row["consumerCase"]!);
+            CheckPolicy(row, calls[0]);
+            Require(JsonNode.DeepEquals(row["chain"], source.Chain(declaration)), "chain", (string)row["consumerCase"]!);
+        }
+        var getTypeInfo = resolverRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => MethodKey(m) == "GetTypeInfo(Type)");
+        var coreCall = getTypeInfo.ExpressionBody?.Expression as InvocationExpressionSyntax;
+        Require(coreCall is not null && Tokens(coreCall) == "GetTypeInfoCore(type)" &&
+            resolverRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Any(m => MethodKey(m) == "GetTypeInfoCore(Type)"),
+            "chain", "reflection GetTypeInfo does not forward to its local core");
+        var resolverInterface = model.Compilation.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver");
+        var composer = model.Compilation.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver");
+        foreach (var rowNode in acquisitions)
+        {
+            var row = rowNode!;
+            var record = reflectionRecords.Single(e => (string)e["case"]! == (string)row["consumerCase"]!);
+            var consumer = ConsumerAtLine(root, record);
+            var acquisitionsAtLine = consumer.DescendantNodes()
+                .Where(n => n.GetLocation().GetLineSpan().StartLinePosition.Line == (int)record["line"]! - 1).Select(n => n switch
+            {
+                ObjectCreationExpressionSyntax c => model.GetSymbolInfo(c).Symbol,
+                MemberAccessExpressionSyntax a => model.GetSymbolInfo(a).Symbol,
+                _ => null
+            }).Where(s => s is not null && SymbolEqualityComparer.Default.Equals(s.ContainingType, reflection) &&
+                (s is IMethodSymbol { MethodKind: MethodKind.Constructor } || s is IPropertySymbol { Name: "Instance" })).ToArray();
+            Require(acquisitionsAtLine.Length == 1, "identity", "expected one genuine reflection acquisition");
+            var acquisition = acquisitionsAtLine[0]!;
+            var getterOrConstructor = acquisition is IPropertySymbol property ? property.GetMethod! : acquisition;
+            CheckPolicy(row, getterOrConstructor);
+            var singleton = acquisition is IPropertySymbol;
+            Require((string)row["entry"]! == "src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs:" +
+                (singleton ? "Instance" : "ReflectionXmlTypeInfoResolver()") + " + GetTypeInfo(Type)", "entry", "reflection acquisition");
+            Require(singleton
+                ? resolverRoot.DescendantNodes().OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == "Instance" &&
+                    p.AccessorList!.Accessors.Any(a => a.IsKind(SyntaxKind.GetAccessorDeclaration)))
+                : resolverRoot.DescendantNodes().OfType<ConstructorDeclarationSyntax>().Any(c =>
+                    c.Identifier.ValueText == reflection.Name && c.ParameterList.Parameters.Count == 0),
+                "entry", "reflection declaration");
+            var invocation = consumer.Body!.Statements.OfType<ExpressionStatementSyntax>().Single().Expression;
+            var pattern = SyntaxFactory.ParseExpression(((string)row["pattern"]!).Replace("...", "_"));
+            Require(!pattern.ContainsDiagnostics && Tokens(new PatternShape().Visit(invocation)!) == Tokens(pattern),
+                "pattern", (string)row["consumerCase"]!);
+            var composition = new List<string>();
+            foreach (var call in consumer.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var symbol = model.GetSymbolInfo(call).Symbol as IMethodSymbol;
+                Require(symbol is not null, "pattern", "unbound reflection/composition call");
+                var owner = (symbol!.ReducedFrom ?? symbol).ContainingType;
+                Require(SymbolEqualityComparer.Default.Equals(owner, reflection) ||
+                    SymbolEqualityComparer.Default.Equals(owner, resolverInterface) ||
+                    SymbolEqualityComparer.Default.Equals(owner, composer), "pattern", "lookalike dispatch");
+                if (symbol.Name == "Combine") composition.Insert(0, "XmlTypeInfoResolver.Combine(...)");
+                if (symbol.Name == "WithAddedModifier") composition.Add("WithAddedModifier(...)");
+            }
+            if (composition.Count == 0 && singleton) composition.Add("Instance");
+            composition.Add("GetTypeInfo(type)");
+            composition.Add(coreCall!.ToString());
+            Require(row["chain"]!.AsArray().Select(n => (string)n!).SequenceEqual(composition), "chain", "reflection chain");
+        }
+    }
+
+    private static string SpacedKey(MethodDeclarationSyntax method) =>
+        method.Identifier.ValueText + method.TypeParameterList?.ToString() +
+        "(" + string.Join(", ", method.ParameterList.Parameters.Select(p => p.Type!.ToString())) + ")";
+
+    private sealed class PatternShape : CSharpSyntaxRewriter
+    {
+        public override SyntaxNode? VisitTypeOfExpression(TypeOfExpressionSyntax node) => SyntaxFactory.IdentifierName("type");
+        public override SyntaxNode? VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node) => SyntaxFactory.IdentifierName("_");
+    }
+
+    private sealed class RouteSource
+    {
+        internal readonly SemanticModel Model;
+        internal readonly MethodDeclarationSyntax[] Methods;
+
+        internal RouteSource(CSharpCompilation consumerCompilation, SyntaxTree tree)
+        {
+            var globals = CSharpSyntaxTree.ParseText(
+                "global using System; global using System.IO; global using System.Linq; " +
+                "global using System.Collections.Generic; global using System.Threading; global using System.Threading.Tasks;",
+                (CSharpParseOptions)tree.Options);
+            var compilation = consumerCompilation.AddSyntaxTrees(tree, globals);
+            Model = compilation.GetSemanticModel(tree);
+            Methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(m => m.Modifiers.Any(SyntaxKind.PublicKeyword) && m.Modifiers.Any(SyntaxKind.StaticKeyword)).ToArray();
+            // This is a source identity/forward-binding overlay, not a runtime compilation acceptance gate.
+            // Internal implementation dependencies can be inaccessible through the referenced assembly.
+        }
+
+        internal JsonArray Chain(MethodDeclarationSyntax entry)
+        {
+            var chain = new JsonArray();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            MethodDeclarationSyntax? current = entry;
+            while (current is not null)
+            {
+                Require(seen.Add(MethodKey(current)), "chain", "forwarding cycle");
+                var body = (SyntaxNode?)current.Body ?? current.ExpressionBody!;
+                var anchors = new List<SyntaxNode>();
+                MethodDeclarationSyntax? next = null;
+                foreach (var call in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+                    .Where(c => c.Expression is SimpleNameSyntax))
+                {
+                    var symbol = Model.GetSymbolInfo(call).Symbol as IMethodSymbol;
+                    Require(symbol is not null && symbol.ContainingType.ToDisplayString() == "System.Text.Xml.XmlSerializer",
+                        "chain", "unbound local call: " + call);
+                    anchors.Add(call);
+                    if (symbol!.DeclaredAccessibility != Accessibility.Public) continue;
+                    var targets = Methods.Where(m => Model.GetDeclaredSymbol(m)!.OriginalDefinition.GetDocumentationCommentId() ==
+                        symbol.OriginalDefinition.GetDocumentationCommentId()).ToArray();
+                    Require(targets.Length == 1 && next is null, "chain", "ambiguous forwarding target");
+                    next = targets[0];
+                }
+                foreach (var property in body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
+                    .Where(p => p.Expression is IdentifierNameSyntax { Identifier.ValueText: "context" } && p.Name.Identifier.ValueText == "Options"))
+                {
+                    Require(Model.GetSymbolInfo(property).Symbol is IPropertySymbol p &&
+                        p.ContainingType.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext",
+                        "chain", "unbound context options");
+                    anchors.Add(property);
+                }
+                foreach (var creation in body.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>()
+                    .Where(c => c.Type.ToString() == "MemoryStream"))
+                {
+                    Require(Model.GetSymbolInfo(creation).Symbol is IMethodSymbol c &&
+                        c.ContainingType.ToDisplayString() == "System.IO.MemoryStream", "chain", "unbound stream acquisition");
+                    anchors.Add(creation);
+                }
+                chain.Add(new JsonObject
+                {
+                    ["entry"] = MethodKey(current),
+                    ["anchors"] = new JsonArray(anchors.OrderBy(n => n.SpanStart).Select(n => (JsonNode?)JsonValue.Create(Tokens(n))).ToArray()),
+                    ["forward"] = next is null ? null : MethodKey(next)
+                });
+                Require(next is not null || anchors.OfType<InvocationExpressionSyntax>().Any(c =>
+                    Model.GetSymbolInfo(c).Symbol is IMethodSymbol { Name: "ReadRoot" or "WriteRoot" }),
+                    "chain", "route does not reach a reader/writer engine");
+                current = next;
+            }
+            return chain;
+        }
+    }
+
+    private static string ReadResource(string name)
+    {
+        using var stream = typeof(WarningConsumerBindingTests).Assembly.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    private static SyntaxTree ParseResource(string name)
+    {
+        var tree = CSharpSyntaxTree.ParseText(ReadResource(name), new CSharpParseOptions(LanguageVersion.CSharp14));
+        Require(!tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error), "source", name);
+        return tree;
     }
 }
