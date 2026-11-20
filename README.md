@@ -611,13 +611,25 @@ or collection items. Bare `[XmlIgnore]` still excludes the whole property (`Alwa
 Global defaults still accept only 0/2/3, not Always or directional read/write conditions.
 
 Manual metadata has immutable nullable `IgnoreCondition`: null inherits actual options;
-explicit 0/2/3 overrides them. The additive required-argument constructor12/factory9 preserve
-old constructor7/8/9/11 and factory8 call sites. Metadata Always is rejected: omit the property
-from its owner instead. Conditional Text omission and WhenNull on nonnullable values are
-rejected. Getter/predicate/required/NRT/converter phases remain separate; true predicates do
-not force inclusion. See the [bounded contract](docs/evidence/member-ignore-conditions-summary.json)
+explicit local conditions override them. The additive required-argument constructor12/factory9
+preserve old constructor7/8/9/11 and factory8 call sites. Metadata Always is rejected: omit the
+property from its owner instead. Conditional Text omission and WhenNull on nonnullable values
+are rejected. Getter/predicate/required/NRT/converter phases remain separate; true predicates
+do not force inclusion. See the [bounded contract](docs/evidence/member-ignore-conditions-summary.json)
 and [runnable package/old-PE fixture](tests/System.Text.Xml.MemberIgnoreConditionDeployment/README.md);
 a fixture declaration is not an execution or general AOT guarantee.
+
+Property-only `WhenWriting = 4` omits optional Element/Attribute members after one getter and
+predicate, before member conversion or child effects. Whole-required members bypass that omission;
+a false required predicate and existing nullable/representation errors still fail. Reads are unchanged.
+`WhenReading = 5` consumes known Element/Attribute input without member conversion, assignment or
+child creation, while retaining duplicate, strict-unknown and guarded XML/depth/quota checks. It writes
+like local Never against global/legacy omission, not against predicates, NRT or XML representation.
+Directional Text and WhenReading on required or any creator-associated argument/INIT/required-SET
+slot are rejected. Selected explicit/replacement metadata and actual operation options remain
+authoritative. Global defaults still reject 4/5. See [the six-unit scope](https://github.com/ChaseDRedmon/System.Text.Xml/issues/99)
+and [grouped source/PE checks](tests/System.Text.Xml.Tests/DirectionalIgnoreGenerationTests.cs).
+No new directional trim/AOT, parser, async or performance guarantee is implied.
 
 ## Global write omission (D0)
 
@@ -696,7 +708,7 @@ keep their existing phases. See [mapping](docs/evidence/opaque-collection-items-
 Struct/collection roots, generic/nested owners, Attribute/Text and non-scalar
 argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
-Per-member conditions, other enum fields and broader struct profiles remain open in #6/#3.
+Broader member/struct profiles and global directional behavior remain open in #6/#3.
 
 ## Current boundaries
 

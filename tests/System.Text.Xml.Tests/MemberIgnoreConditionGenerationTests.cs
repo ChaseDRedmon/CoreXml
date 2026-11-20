@@ -90,8 +90,6 @@ public sealed class MemberIgnoreConditionGenerationTests
         string[] bodies = [
             "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)99)]public int Value{get;set;}}",
             "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)(-1))]public string? Value{get;set;}}",
-            "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)4)]public string? Value{get;set;}}",
-            "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)5)]public string? Value{get;set;}}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull)]public int Value{get;set;}}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault),XmlText]public string? Value{get;set;}}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull),XmlText]public string? Value{get;set;}}",

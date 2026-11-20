@@ -65,7 +65,7 @@ public sealed class XmlPropertyInfo
         IsSetNullable = isSetNullable;
     }
 
-    /// <summary>Constructs an immutable member with an optional local write condition, independent of read behavior.</summary>
+    /// <summary>Constructs an immutable member with an optional local ignore condition.</summary>
     public XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
         Func<object, object?> get, Action<object, object?>? set,
@@ -73,10 +73,14 @@ public sealed class XmlPropertyInfo
         bool isGetNullable, bool isSetNullable, XmlIgnoreCondition? ignoreCondition)
         : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, isGetNullable, isSetNullable)
     {
-        if (ignoreCondition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull))
+        if (ignoreCondition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWriting or XmlIgnoreCondition.WhenReading))
             throw new ArgumentOutOfRangeException(nameof(ignoreCondition));
         if (kind == XmlMemberKind.Text && ignoreCondition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull)
             throw new NotSupportedException("Text members do not support conditional default or null omission.");
+        if (kind == XmlMemberKind.Text && ignoreCondition is XmlIgnoreCondition.WhenWriting or XmlIgnoreCondition.WhenReading)
+            throw new NotSupportedException("Text members do not support directional omission.");
+        if (ignoreCondition == XmlIgnoreCondition.WhenReading && isRequired)
+            throw new InvalidOperationException("Required members cannot ignore input.");
         if (ignoreCondition == XmlIgnoreCondition.WhenWritingNull && propertyType.IsValueType && Nullable.GetUnderlyingType(propertyType) is null)
             throw new ArgumentException("WhenWritingNull requires a reference or nullable value type.", nameof(ignoreCondition));
         IgnoreCondition = ignoreCondition;
@@ -102,7 +106,7 @@ public sealed class XmlPropertyInfo
         int order = 0, Func<object, T, bool>? shouldSerialize = null) where T : struct =>
         Create(name, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, null);
 
-    /// <summary>Creates immutable typed metadata with a local write condition and the same declared default-comparison plan.</summary>
+    /// <summary>Creates immutable typed metadata with a local ignore condition and the same declared default-comparison plan.</summary>
     public static XmlPropertyInfo Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(
         string name, Func<object, T> get, Action<object, T>? set,
         XmlMemberKind kind, string namespaceUri, bool isRequired, int order,
@@ -114,8 +118,9 @@ public sealed class XmlPropertyInfo
             static value => EqualityComparer<T>.Default.Equals(default, (T)value), ignoreCondition);
     }
 
-    /// <summary>Null inherits actual global/legacy write omission; explicit Never/WhenWritingDefault/WhenWritingNull overrides it.</summary>
-    /// <remarks>Does not change reads, required output, predicate authority or XML representation. Whole-property exclusion is owner membership, not this slot.</remarks>
+    /// <summary>Null inherits actual global/legacy write omission; explicit conditions override it.</summary>
+    /// <remarks>WhenReading writes like Never and skips known input without member effects. WhenWriting leaves reads unchanged.
+    /// Required output, predicate authority and XML representation retain their rules. Whole-property exclusion is owner membership, not this slot.</remarks>
     public XmlIgnoreCondition? IgnoreCondition { get; }
 
     /// <summary>Whether a non-omitted getter result may be null when RespectNullableAnnotations is enabled.</summary>
@@ -245,6 +250,8 @@ public class XmlTypeInfo
         {
             if (parameters[i] is null || !members.TryGetValue(parameters[i], out indices[i]) || !seen.Add(indices[i]))
                 throw new ArgumentException("Constructor parameters must be distinct member instances from this definition.", nameof(constructorParameters));
+            if (parameters[i].IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                throw new NotSupportedException("Creator-associated members cannot ignore input.");
             var parameterType = parameters[i].PropertyType;
             var nullable = Nullable.GetUnderlyingType(parameterType);
             if (defaults[i] is null ? parameterType.IsValueType && nullable is null : !(nullable ?? parameterType).IsInstanceOfType(defaults[i]))
