@@ -8,10 +8,15 @@ Implemented foundation: string/UTF-8/stream serialization, XML scalar values, pu
 contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/linked-lists/sets/queues/stacks/concurrent-queues/concurrent-stacks/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
-`WriteIndented` adds platform-newline/two-space layout only inside serializer-known element-only
-content. It respects effective `xml:space="preserve"` and does not format inside converters,
-scalar/nil or Text hosts. Converters receive the real native writer with `Settings.Indent=false`;
-`options.WriteIndented` controls serializer layout. This is not arbitrary mixed-content pretty-printing.
+`WriteIndented` adds layout only inside serializer-known element-only content. `IndentCharacter`
+accepts space/tab, `IndentSize` accepts 0–127, and `NewLine` accepts LF/CRLF (not null); defaults are
+space, 2 and `Environment.NewLine`. Width zero still adds newlines. Runtime setters validate even
+in compact mode, with frozen-options rejection first. Generated defaults support the same controls;
+omitted settings emit nothing, and explicit invalid/null constants report STXG005.
+Layout respects effective `xml:space="preserve"` and does not format inside converters, scalar/nil
+or Text hosts. Converters receive the real native writer with `Settings.Indent=false`; actual
+operation options control layout. Caller-data escaping is unchanged. This is not arbitrary
+mixed-content pretty-printing.
 
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
 **1,390 passes, 319 mismatches, 867 not-run cases, 9 catalog-path errors** in the raw catalog.
