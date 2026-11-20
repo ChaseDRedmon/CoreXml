@@ -524,7 +524,7 @@ public static class XmlSerializer
         {
             ValidateRootContract(options, rootInfo);
             var name = RootName(type, options, rootInfo);
-            WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo);
+            WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo, false);
         }
         catch
         {
@@ -562,9 +562,10 @@ public static class XmlSerializer
     }
 
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
-        XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo)
+        XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
+        if (layoutBefore) WriteLayout(writer, depth);
         writer.WriteStartElement(name, ns);
         if (value is null)
         {
@@ -576,6 +577,7 @@ public static class XmlSerializer
         }
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");
+        bool layoutContent = false, wroteChild = false;
         var converter = options.FindConverter(type);
         if (converter is not null) converter.WriteCore(writer, value, options);
         else if (Scalar.IsSupported(type)) writer.WriteString(Scalar.Format(value, type));
@@ -587,6 +589,7 @@ public static class XmlSerializer
                 var shape = options.GetCollection(type);
                 if (shape.ItemType is not null)
                 {
+                    layoutContent = options.WriteIndented;
                     if (shape.IsConcurrentQueue && value.GetType() != type)
                         throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
                     if (shape.IsConcurrentStack && value.GetType() != type)
@@ -606,10 +609,13 @@ public static class XmlSerializer
                                 key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
                                 if (!keys!.Add(key)) throw new XmlException($"Dictionary key naming policy produced duplicate key '{key}'.");
                             }
+                            if (layoutContent) WriteLayout(writer, depth + 1);
                             writer.WriteStartElement("Entry", "");
                             writer.WriteAttributeString("key", keyPolicy is null ? (string)item.Key : key);
-                            WriteElement(writer, "Value", "", item.Value, shape.ItemType!, options, active, depth + 2, rootInfo);
+                            WriteElement(writer, "Value", "", item.Value, shape.ItemType!, options, active, depth + 2, rootInfo, layoutContent);
+                            if (layoutContent) WriteLayout(writer, depth + 1);
                             writer.WriteEndElement();
+                            wroteChild = true;
                         }
                         if (value is IDictionary dictionary)
                             foreach (DictionaryEntry item in dictionary) WriteEntry(item);
@@ -617,12 +623,16 @@ public static class XmlSerializer
                             foreach (var item in DictionaryEntries(value, shape.ItemType!)) WriteEntry(item);
                     }
                     else foreach (var item in (IEnumerable)value)
-                        WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1, rootInfo);
+                    {
+                        WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                        wroteChild = true;
+                    }
                 }
                 else
                 {
                     if (value.GetType() != type) throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
                     var info = ResolveTypeInfo(type, options, rootInfo);
+                    layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
                     // Attributes must precede content regardless of CLR declaration order.
                     foreach (var p in info.Properties)
@@ -657,7 +667,8 @@ public static class XmlSerializer
                         else
                         {
                             if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo);
+                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent);
+                            wroteChild = true;
                         }
                     }
                     info.OnSerialized?.Invoke(value);
@@ -665,7 +676,20 @@ public static class XmlSerializer
             }
             finally { active.Remove(value); }
         }
+        if (layoutContent && wroteChild) WriteLayout(writer, depth);
         writer.WriteEndElement();
+    }
+
+    private static void WriteLayout(XmlWriter writer, int depth)
+    {
+        // Consult the effective parent scope, after its attributes and before opening a child.
+        if (writer.XmlSpace == XmlSpace.Preserve) return;
+        // Only internally constructed XML S is raw; Entitize must not escape the layout's CRLF.
+        writer.WriteRaw(string.Create(Environment.NewLine.Length + depth * 2, Environment.NewLine, static (span, newline) =>
+        {
+            newline.AsSpan().CopyTo(span);
+            span[newline.Length..].Fill(' ');
+        }));
     }
 
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
