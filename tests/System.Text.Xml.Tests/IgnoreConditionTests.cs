@@ -24,8 +24,8 @@ public sealed class IgnoreConditionTests
     [Fact]
     public void Exact_enum_defaults_copy_reciprocal_conflicts_and_frozen_precedence_are_atomic()
     {
-        Assert.Equal(new[] { "Never", "WhenWritingDefault", "WhenWritingNull" }, Enum.GetNames<XmlIgnoreCondition>());
-        Assert.Equal(new[] { 0, 2, 3 }, Enum.GetValues<XmlIgnoreCondition>().Select(v => (int)v));
+        Assert.Equal(new[] { "Never", "Always", "WhenWritingDefault", "WhenWritingNull" }, Enum.GetNames<XmlIgnoreCondition>());
+        Assert.Equal(new[] { 0, 1, 2, 3 }, Enum.GetValues<XmlIgnoreCondition>().Select(v => (int)v));
         Assert.Null(Attribute.GetCustomAttribute(typeof(XmlIgnoreCondition), typeof(FlagsAttribute)));
         Assert.Equal(XmlIgnoreCondition.Never, new XmlSourceGenerationOptionsAttribute().DefaultIgnoreCondition);
         Assert.Equal(XmlIgnoreCondition.Never, XmlSerializerOptions.Default.DefaultIgnoreCondition);

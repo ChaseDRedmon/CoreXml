@@ -15,7 +15,7 @@ public sealed class ShouldSerializeTests
     [Fact]
     public void Predicate_is_an_immutable_nullable_definition_with_required_constructor_arguments()
     {
-        var constructors = typeof(XmlPropertyInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 7, 8, 9, 11 }, constructors.Select(c => c.GetParameters().Length));
+        var constructors = typeof(XmlPropertyInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 7, 8, 9, 11, 12 }, constructors.Select(c => c.GetParameters().Length));
         Assert.All(constructors[2].GetParameters(), p => Assert.False(p.IsOptional));
         var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.ShouldSerialize))!; Assert.False(property.CanWrite);
         var nullable = new NullabilityInfoContext().Create(property); Assert.Equal(NullabilityState.Nullable, nullable.ReadState); Assert.Equal(NullabilityState.NotNull, nullable.GenericTypeArguments[0].ReadState); Assert.Equal(NullabilityState.Nullable, nullable.GenericTypeArguments[1].ReadState);
