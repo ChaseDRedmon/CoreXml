@@ -8,6 +8,11 @@ Implemented foundation: string/UTF-8/stream serialization, XML scalar values, pu
 contracts, namespace-aware elements/attributes, text-only contracts, arrays/lists/linked-lists/sets/queues/stacks/concurrent-queues/concurrent-stacks/string-key
 dictionaries, custom element converters, cached frozen options and generated object metadata.
 
+`WriteIndented` adds platform-newline/two-space layout only inside serializer-known element-only
+content. It respects effective `xml:space="preserve"` and does not format inside converters,
+scalar/nil or Text hosts. Converters receive the real native writer with `Settings.Indent=false`;
+`options.WriteIndented` controls serializer layout. This is not arbitrary mixed-content pretty-printing.
+
 The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
 **1,390 passes, 319 mismatches, 867 not-run cases, 9 catalog-path errors** in the raw catalog.
 An explicit path overlay makes all nine missing cases runnable: **1,398 passes, 320 mismatches,
