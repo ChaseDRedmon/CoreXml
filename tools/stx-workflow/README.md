@@ -36,6 +36,7 @@ This is a tooling dependency fix, not a reproduced library RCE or full filesyste
 | Command | Purpose |
 |---|---|
 | `verify-packages NEW_DIR [--configuration Release\|Debug] [--consumer-configuration Release\|Debug]` | Validate runtime/analyzer packages and local-only consumer restore/build/run, including both negative controls. |
+| `verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180]` | Once-only offline W1 compiler/SARIF gate over the unchanged warning fixtures; no target execution. |
 | `fetch-conformance [--self-test]` | Download the pinned W3C corpus using installed `curl`, verify SHA-256 and validate/extract locally; never overwrite a corpus. |
 | `capture DIR LABEL TIMEOUT_SECONDS -- PROGRAM ARGS...` | Once-only subprocess capture, reusable for tests, builds and inspections. |
 | `check-trx FILE COUNT ABSOLUTE_CODE_BASE NEW.json` | Require exact all-passed counters, complete unique result/definition/entry links and validated method metadata; save identities exclusively. |
@@ -63,6 +64,59 @@ The archive commands operate on a trusted, stable local filesystem, not a race-p
 Cleanup leaves directories intact. A reserved `PENDING_NOT_COMPLETED` terminal is not success;
 inspect a partial attempt rather than replaying it. The ZIP guard checks the native central-directory
 count before the zip crate's deduplicated name index is trusted, including ZIP64 size-only promotion.
+
+## Offline warning-consumer gate (#94)
+
+With an already built tool and matching current Core/generator Release DLLs **and sibling PDBs**:
+
+```sh
+tools/stx-workflow/target/release/stx-workflow --root /absolute/checkout \
+  verify-warning-consumers /absolute/existing-parent/new-warning-evidence \
+  --dotnet-root /absolute/dotnet \
+  --illink-analyzer /absolute/cache/microsoft.net.illink.tasks/10.0.8/analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll \
+  --core /absolute/checkout/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll \
+  --generator /absolute/checkout/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll \
+  --jq /usr/bin/jq --timeout-seconds 180
+```
+
+Provision inputs locally before the gate. This command does not build inputs, restore, install,
+probe PATH for substitutes, download, retry, or wire hosted CI. The bounded Linux/Unix profile is
+SDK10.0.300 (csc5.6.0-2.26230.102), runtime10.0.8, all167 net10.0 reference DLLs from pack10.0.8,
+ILLink10.0.8 and C#14. SDK/runtime metadata, required files and actual compiler-version output are
+checked. Every compile uses `dotnet exec --fx-version 10.0.8 --roll-forward Disable .../csc.dll
+-noconfig @.../compile.rsp`. Flags are required, absolute and unique; the timeout is a positive
+integer in seconds. Unsafe response-file paths (control characters, quotes, backslashes, `@`, comma,
+semicolon or parent components) reject rather than escape. Spaces/Unicode are supported. NEW_DIR
+may be relative to the caller, but its parent must exist; NEW_DIR itself must not exist, including
+symlinks, and must be disjoint from pinned input trees. Pinned trees reject symlinks/special entries.
+
+The exclusive evidence directory owns mode0700 HOME/CLIHOME/TMP directories. Each compiler/jq
+invocation passes through `/usr/bin/env -i` with the recorded allowlist, not merely capture's
+inherited-environment `envs`. Capture still supplies owned-group termination, per-process timeout,
+raw stdout/stderr and argv/cwd/exit receipts. This clears the executed tools' environment, not the
+wrapper's startup environment, arbitrary analyzer permissions, OS-library dependencies or a sandbox.
+
+Once each: current negative must exit1/noDLL and pass the unchanged exact jq oracle (48IL2026 +
+48IL3050); positive uses the selected actual generator, must emit its context source and exit0/DLL;
+analysis-disabled compiles NegativeConsumer without analyzers and must exit0/DLL. All SARIFs use
+independently constructed source URIs. Five derivative malformed/line/ID/missing/duplicate controls
+must reject. Selected PE/PDB and fixture bytes are retained before compilation; full profile pins,
+response files, expectations, compiled PE/PDB/generated/SARIF bytes and pre-inspection manifests stay
+in NEW_DIR. All pinned inputs and compiler outputs are postchecked, including tree membership.
+These are local byte/mode-consistency checks, not authentication or automatic source-to-PE provenance.
+
+`summary.json` separates intended-negative passes, zero-exit compilations, process attempts/completions,
+artifacts and zero target/serialization executions. Failure preserves earlier/partial outputs and
+leaves dependent stages UNRUN; inspect the directory, never replay or clean it automatically. An I/O
+failure can leave incomplete receipts. Successful compilation is not serializer execution, AOT,
+trim-clean linking, package acceptance or full project completion. Phase1 source implementation is
+not execution evidence; independent production review precedes phase2 tests and authorized gates.
+
+Verification selection: W1 native compiler+jq and bounded failure controls; locked offline Rust
+argument/checker tests then a separate tool build after functional review. The coordinator selects
+V1 binding/annotation/regression tests and separate solution build at the final gate. D1/G1/P1/X1/B1
+are excluded absent a changed guarantee. See the [warning fixture recipe](../../tests/System.Text.Xml.WarningConsumers/README.md)
+and [shared matrix](../../docs/VERIFICATION.md#shared-verification-matrix-issue-92).
 
 ## Migration inventory and evidence
 
