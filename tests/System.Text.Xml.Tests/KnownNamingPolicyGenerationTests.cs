@@ -1,0 +1,288 @@
+using System.Buffers.Binary;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
+using Xunit;
+using S = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+public sealed class KnownNamingPolicyGenerationTests
+{
+    private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
+    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
+        .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private const string Globals = "global using System;global using System.Collections.Generic;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
+    private const string Models = "[XmlRoot(\"model\")]public class Model{[XmlAttribute(\"id\")]public int Id{get;set;}[XmlElement(\"MyMap\")]public Dictionary<string,int> Map{get;set;}=new();}";
+    private const string Healthy = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H:XmlSerializerContext{}";
+    private static readonly string[] Names = ["Unspecified", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper"];
+    private static readonly XmlNamingPolicy[] Policies = [XmlNamingPolicy.CamelCase, XmlNamingPolicy.SnakeCaseLower, XmlNamingPolicy.SnakeCaseUpper, XmlNamingPolicy.KebabCaseLower, XmlNamingPolicy.KebabCaseUpper];
+    private static string Registration(string mode, string? value) => "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + (value is null ? "" : ",DictionaryKeyPolicy=" + value) + ")][XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
+    private static CSharpCompilation Input(IEnumerable<string> sources, IEnumerable<MetadataReference>? refs = null, string globals = Globals) => CSharpCompilation.Create("KnownPolicy" + Guid.NewGuid().ToString("N"),
+        sources.Prepend(globals).Select((s, i) => CSharpSyntaxTree.ParseText(s, path: "input" + i + ".cs", encoding: Encoding.UTF8)), refs ?? Refs,
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+
+    // One coordinator-owned, exclusive epoch root; never silently reuse historical evidence directories.
+    private static string DirectoryFor(string name)
+    {
+        string root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root.");
+        string dir = Path.Combine(root, name + "-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); return dir;
+    }
+    private static void Sources(Compilation input, string dir)
+    {
+        foreach (var pair in input.SyntaxTrees.Select((tree, i) => (tree, i))) File.WriteAllText(Path.Combine(dir, "source-" + pair.i + ".cs"), pair.tree.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(dir, "references.txt"), string.Join("\n", input.References.Select(r => r.Display)));
+        File.WriteAllText(Path.Combine(dir, "options.txt"), "OptimizationLevel=Release; DebugInformationFormat=PortablePdb");
+    }
+    private static string Emit(Compilation compilation, bool success = true)
+    {
+        string dir = DirectoryFor(compilation.AssemblyName!); Sources(compilation, dir);
+        string path = Path.Combine(dir, compilation.AssemblyName + ".dll");
+        Microsoft.CodeAnalysis.Emit.EmitResult result;
+        using (var pe = new FileStream(path, FileMode.CreateNew))
+        using (var pdb = new FileStream(Path.ChangeExtension(path, ".pdb"), FileMode.CreateNew))
+            result = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+        File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
+        Assert.Equal(success, result.Success);
+        if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        return path; // Complete source, PE and portable PDB are closed on disk before reference creation/loading.
+    }
+    private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
+    {
+        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+        driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); var run = driver.GetRunResult();
+        foreach (var source in Assert.Single(run.Results).GeneratedSources) File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
+    }
+    private static Assembly Load(AssemblyLoadContext load, string path)
+    {
+        using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb);
+    }
+
+    [Fact]
+    public void Known_policy_API_has_native_numbers_default_zero_and_existing_attribute_ABI()
+    {
+        Assert.Equal(typeof(int), Enum.GetUnderlyingType(typeof(XmlKnownNamingPolicy)));
+        Assert.Equal(Names, Enum.GetNames<XmlKnownNamingPolicy>());
+        Assert.Equal(Enumerable.Range(0, 6), Enum.GetValues<XmlKnownNamingPolicy>().Select(v => (int)v));
+        Assert.Null(Attribute.GetCustomAttribute(typeof(XmlKnownNamingPolicy), typeof(FlagsAttribute)));
+        var attribute = new XmlSourceGenerationOptionsAttribute(); Assert.Equal(XmlKnownNamingPolicy.Unspecified, attribute.DictionaryKeyPolicy);
+        var property = typeof(XmlSourceGenerationOptionsAttribute).GetProperty("DictionaryKeyPolicy")!;
+        Assert.Equal(typeof(XmlKnownNamingPolicy), property.PropertyType); Assert.True(property.GetMethod!.IsPublic); Assert.True(property.SetMethod!.IsPublic);
+        attribute.DictionaryKeyPolicy = XmlKnownNamingPolicy.KebabCaseUpper; Assert.Equal(XmlKnownNamingPolicy.KebabCaseUpper, attribute.DictionaryKeyPolicy);
+        Assert.Empty(Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetConstructors()).GetParameters());
+        var usage = Assert.IsType<AttributeUsageAttribute>(Attribute.GetCustomAttribute(typeof(XmlSourceGenerationOptionsAttribute), typeof(AttributeUsageAttribute)));
+        Assert.Equal(AttributeTargets.Class, usage.ValidOn); Assert.False(usage.AllowMultiple); Assert.False(usage.Inherited);
+        Assert.Equal(XmlSourceGenerationMode.Default, attribute.GenerationMode); Assert.Equal(64, attribute.MaxDepth);
+        Assert.Equal(16L * 1024 * 1024, attribute.MaxCharactersInDocument); Assert.Equal(1024L * 1024, attribute.MaxCharactersFromEntities);
+        Assert.False(attribute.WriteIndented); Assert.False(attribute.IgnoreNullValues); Assert.False(attribute.AllowDtd);
+        Assert.False(attribute.PropertyNameCaseInsensitive); Assert.False(attribute.RespectNullableAnnotations); Assert.False(attribute.RespectRequiredConstructorParameters);
+        Assert.Equal(XmlIgnoreCondition.Never, attribute.DefaultIgnoreCondition); Assert.Equal(XmlUnmappedMemberHandling.Skip, attribute.UnmappedMemberHandling);
+    }
+
+    [Fact]
+    public void Omitted_and_explicit_zero_preserve_whole_generated_bytes_and_null_defaults_in_both_modes()
+    {
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            byte[]? baseline = null;
+            foreach (string? setting in new string?[] { null, "XmlKnownNamingPolicy.Unspecified", "(XmlKnownNamingPolicy)0" })
+            {
+                var (output, run) = Generate(Input([Models, Registration(mode, setting)])); Assert.Empty(run.Diagnostics);
+                string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+                var bytes = Encoding.UTF8.GetBytes(source); if (baseline is null) baseline = bytes; else Assert.Equal(baseline, bytes);
+                Assert.DoesNotContain("DictionaryKeyPolicy =", source); Assert.DoesNotContain("CreateGeneratedOptions", source);
+                string image = Emit(output); var load = new AssemblyLoadContext("zero-policy", true);
+                try { var a = Load(load, image); var context = (XmlSerializerContext)Activator.CreateInstance(a.GetType("C", true)!)!; Assert.Null(context.Options.DictionaryKeyPolicy); }
+                finally { load.Unload(); }
+            }
+        }
+    }
+
+    [Fact]
+    public void Five_singletons_execute_source_and_PE_metadata_in_both_modes_with_actual_options_and_independent_wire()
+    {
+        string models = Emit(Input([Models]));
+        // Expected strings are independent of ConvertName; root/member/attribute names stay untouched.
+        string[] keys = ["myKey", "my_key", "MY_KEY", "my-key", "MY-KEY"];
+        foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" }) for (int i = 0; i < Policies.Length; i++)
+        {
+            var (output, run) = Generate(Input(imported ? [Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])] : [Models, Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+            Assert.Empty(run.Diagnostics);
+            Assert.Contains("DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy." + Names[i + 1], Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+            string image = Emit(output); var load = new AssemblyLoadContext("named-policy", true);
+            try
+            {
+                Assembly? modelAssembly = imported ? Load(load, models) : null; var a = Load(load, image); modelAssembly ??= a;
+                var type = a.GetType("C", true)!; var model = modelAssembly.GetType("Model", true)!;
+                var context = (XmlSerializerContext)type.GetProperty("Default")!.GetValue(null)!;
+                Assert.Same(Policies[i], context.Options.DictionaryKeyPolicy); Assert.True(context.Options.IsReadOnly); Assert.Same(context, context.Options.TypeInfoResolver);
+                foreach (object?[] args in new object?[][] { [], [null] }) Assert.Same(Policies[i], ((XmlSerializerContext)Activator.CreateInstance(type, args)!).Options.DictionaryKeyPolicy);
+                object value = Activator.CreateInstance(model)!; model.GetProperty("Id")!.SetValue(value, 7);
+                model.GetProperty("Map")!.SetValue(value, new Dictionary<string, int> { ["MyKey"] = 17 });
+                string wire = "<model id=\"7\"><MyMap><Entry key=\"" + keys[i] + "\"><Value>17</Value></Entry></MyMap></model>";
+                Assert.Equal(wire, S.Serialize(value, model, context));
+                object read = S.Deserialize(wire, model, context)!;
+                Assert.Equal(17, ((Dictionary<string, int>)model.GetProperty("Map")!.GetValue(read)!)[keys[i]]);
+                var definition = context.GetTypeInfo(model)!; Assert.Equal(2, definition.Properties.Count);
+                foreach (XmlNamingPolicy? operationPolicy in new XmlNamingPolicy?[] { null, XmlNamingPolicy.CamelCase })
+                {
+                    var operation = new XmlSerializerOptions { DictionaryKeyPolicy = operationPolicy, TypeInfoResolver = context };
+                    string operationKey = operationPolicy is null ? "MyKey" : "myKey";
+                    Assert.Equal(wire.Replace(keys[i], operationKey, StringComparison.Ordinal), S.Serialize(value, operation, definition));
+                    Assert.Same(context, operation.TypeInfoResolver); Assert.Same(Policies[i], context.Options.DictionaryKeyPolicy);
+                    Assert.Equal(17, ((Dictionary<string, int>)model.GetProperty("Map")!.GetValue(S.Deserialize(wire, operation, definition))!)[keys[i]]);
+                }
+                foreach (XmlNamingPolicy? suppliedPolicy in new XmlNamingPolicy?[] { null, XmlNamingPolicy.CamelCase })
+                {
+                    var options = new XmlSerializerOptions { DictionaryKeyPolicy = suppliedPolicy }; var supplied = (XmlSerializerContext)Activator.CreateInstance(type, [options])!;
+                    Assert.Same(options, supplied.Options); Assert.True(options.IsReadOnly); Assert.Same(supplied, options.TypeInfoResolver); Assert.Same(suppliedPolicy, options.DictionaryKeyPolicy);
+                    Assert.Same(definition, supplied.GetTypeInfo(model));
+                    string actualKey = suppliedPolicy is null ? "MyKey" : "myKey";
+                    Assert.Equal(wire.Replace(keys[i], actualKey, StringComparison.Ordinal), S.Serialize(value, model, supplied));
+                    var copy = new XmlSerializerOptions(options); Assert.False(copy.IsReadOnly); Assert.Same(suppliedPolicy, copy.DictionaryKeyPolicy); Assert.Same(supplied, copy.TypeInfoResolver);
+                    copy.DictionaryKeyPolicy = XmlNamingPolicy.KebabCaseUpper;
+                    Assert.IsType<InvalidOperationException>(Assert.Throws<TargetInvocationException>(() => Activator.CreateInstance(type, [copy])).InnerException);
+                    Assert.False(copy.IsReadOnly); Assert.Same(supplied, copy.TypeInfoResolver);
+                    Assert.Same(definition, copy.GetTypeInfo(model)); Assert.Same(supplied, copy.TypeInfoResolver);
+                    Assert.Equal(wire.Replace(keys[i], "MY-KEY", StringComparison.Ordinal), S.Serialize(value, copy, definition));
+                    Assert.Same(suppliedPolicy, options.DictionaryKeyPolicy);
+                }
+                var probe = new ProbePolicy(); var probeOptions = new XmlSerializerOptions { DictionaryKeyPolicy = probe };
+                var probed = (XmlSerializerContext)Activator.CreateInstance(type, [probeOptions])!; _ = probed.GetTypeInfo(model); Assert.Equal(0, probe.Calls);
+                model.GetProperty("Map")!.SetValue(value, new Dictionary<string, int>());
+                Assert.Equal("<model id=\"7\"><MyMap /></model>", S.Serialize(value, model, probed)); Assert.Equal(0, probe.Calls);
+                var converter = new OpaqueDictionary(); var opaqueOptions = new XmlSerializerOptions { DictionaryKeyPolicy = probe }; opaqueOptions.Converters.Add(converter);
+                var opaque = (XmlSerializerContext)Activator.CreateInstance(type, [opaqueOptions])!;
+                Assert.Same(definition, opaque.GetTypeInfo(model)); Assert.Null(opaque.GetTypeInfo(typeof(Dictionary<string, int>))); Assert.Equal(0, converter.Writes); Assert.Equal(0, probe.Calls);
+                Assert.Equal("<Dictionary>opaque</Dictionary>", S.Serialize(new Dictionary<string, int> { ["MyKey"] = 17 }, opaque)); Assert.Equal(0, probe.Calls); Assert.Equal(1, converter.Writes);
+            }
+            finally { load.Unload(); }
+        }
+    }
+
+    [Fact]
+    public void Invalid_and_malformed_settings_archive_failed_emits_and_preserve_healthy_contexts()
+    {
+        foreach (string mode in new[] { "Default", "Metadata" }) foreach (string setting in new[] { "(XmlKnownNamingPolicy)99", "(XmlKnownNamingPolicy)(-1)", "null", "Missing", "typeof(string)" })
+        {
+            var (output, run) = Generate(Input([Models, Registration(mode, setting), Healthy]));
+            Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG005", d.Id));
+            Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
+            string healthyImage = Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => t.ToString() == Registration(mode, setting)).ToArray()));
+            var load = new AssemblyLoadContext("healthy-policy-sibling", true);
+            try
+            {
+                var a = Load(load, healthyImage); var h = (XmlSerializerContext)Activator.CreateInstance(a.GetType("H", true)!)!;
+                var model = a.GetType("HealthyModel", true)!; object value = Activator.CreateInstance(model)!; model.GetProperty("Value")!.SetValue(value, 7);
+                Assert.NotNull(h.GetTypeInfo(model)); Assert.Null(h.Options.DictionaryKeyPolicy);
+                Assert.Equal("<HealthyModel><Value>7</Value></HealthyModel>", S.Serialize(value, model, h));
+            }
+            finally { load.Unload(); }
+        }
+    }
+
+    // Compile-only mutation of the actual Core, not a lookalike assembly or arbitrary static code.
+    private static string MutatedCore(string variant)
+    {
+        byte[] bytes = File.ReadAllBytes(Core); using var pe = new PEReader(new MemoryStream(bytes)); var md = pe.GetMetadataReader();
+        if (variant == "enum")
+        {
+            var field = md.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(typeof(XmlKnownNamingPolicy).GetField("SnakeCaseLower")!.MetadataToken & 0xffffff));
+            var constant = md.GetConstant(field.GetDefaultValue()); int blob = pe.PEHeaders.MetadataStartOffset + md.GetHeapMetadataOffset(HeapIndex.Blob) + MetadataTokens.GetHeapOffset(constant.Value);
+            Assert.Equal(4, bytes[blob]); BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(blob + 1, 4), 99);
+        }
+        else
+        {
+            var method = variant == "setter" ? typeof(XmlSerializerOptions).GetProperty("DictionaryKeyPolicy")!.SetMethod! : typeof(XmlNamingPolicy).GetProperty(variant == "unused" ? "CamelCase" : "SnakeCaseLower")!.GetMethod!;
+            int offset = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + ((method.MetadataToken & 0xffffff) - 1) * md.GetTableRowSize(TableIndex.MethodDef) + 6;
+            ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(offset), (ushort)((flags & ~(int)MethodAttributes.MemberAccessMask) | (int)MethodAttributes.Private));
+        }
+        string dir = DirectoryFor("core-" + variant); File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), File.ReadAllBytes(Core));
+        File.WriteAllText(Path.Combine(dir, "mutation.txt"), variant + ": compile-only Core metadata mutation; original portable PDB retained; never load this Core.");
+        string path = Path.Combine(dir, Path.GetFileName(Core)); File.WriteAllBytes(path, bytes); File.WriteAllBytes(Path.ChangeExtension(path, ".pdb"), File.ReadAllBytes(Path.ChangeExtension(Core, ".pdb"))); return path;
+    }
+
+    [Fact]
+    public void Genuine_Core_binding_checks_selected_getter_enum_and_setter_but_not_unused_getter()
+    {
+        foreach (string variant in new[] { "selected", "unused", "setter", "enum" })
+        {
+            string core = MutatedCore(variant);
+            foreach (string mode in new[] { "Default", "Metadata" })
+            {
+                var refs = Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(core));
+                var (output, run) = Generate(Input([Models, Registration(mode, variant == "enum" ? "(XmlKnownNamingPolicy)2" : "XmlKnownNamingPolicy.SnakeCaseLower"), Healthy], refs));
+                if (variant == "unused") { Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length); Emit(output); }
+                else { Assert.Equal("STXG001", Assert.Single(run.Diagnostics).Id); Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false); }
+            }
+        }
+    }
+
+    [Fact]
+    public void Source_hiders_and_alias_only_Core_fail_closed_while_same_Core_extra_alias_executes()
+    {
+        foreach (string mode in new[] { "Default", "Metadata" }) foreach (string variant in new[] { "extraAlias", "policyShadow", "enumShadow", "aliasOnly" })
+        {
+            var core = MetadataReference.CreateFromFile(Core, MetadataReferenceProperties.Assembly.WithAliases(["core"]));
+            var refs = (variant == "aliasOnly" ? Refs.Where(r => r.Display != Core) : Refs).Append(core);
+            string registration = Registration(mode, "XmlKnownNamingPolicy.SnakeCaseLower");
+            string extra = variant == "policyShadow" ? "namespace System.Text.Xml{public abstract class XmlNamingPolicy{public static XmlNamingPolicy SnakeCaseLower=>throw new Exception();}}" :
+                variant == "enumShadow" ? "namespace System.Text.Xml.Serialization{public enum XmlKnownNamingPolicy{Unspecified,CamelCase,SnakeCaseLower,SnakeCaseUpper,KebabCaseLower,KebabCaseUpper}}" : "";
+            if (variant is "enumShadow" or "aliasOnly") registration = "extern alias core;" + registration.Replace("XmlKnownNamingPolicy.SnakeCaseLower", "core::System.Text.Xml.Serialization.XmlKnownNamingPolicy.SnakeCaseLower", StringComparison.Ordinal);
+            if (variant == "aliasOnly") registration = "extern alias core;[core::System.Text.Xml.Serialization.XmlSourceGenerationOptions(GenerationMode=core::System.Text.Xml.Serialization.XmlSourceGenerationMode." + mode + ",DictionaryKeyPolicy=core::System.Text.Xml.Serialization.XmlKnownNamingPolicy.SnakeCaseLower)][core::System.Text.Xml.Serialization.XmlSerializable(typeof(AliasModel))]public partial class C:core::System.Text.Xml.Serialization.XmlSerializerContext{}public class AliasModel{public int Value{get;set;}}";
+            var input = variant == "aliasOnly" ? Input([registration], refs, "global using System;") : Input([Models, registration, extra, Healthy], refs);
+            var (output, run) = Generate(input);
+            if (variant == "extraAlias")
+            {
+                Assert.Empty(run.Diagnostics); string image = Emit(output); var load = new AssemblyLoadContext("same-core-alias", true);
+                try { var a = Load(load, image); var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType("C", true)!)!; Assert.Same(XmlNamingPolicy.SnakeCaseLower, c.Options.DictionaryKeyPolicy); }
+                finally { load.Unload(); }
+            }
+            else
+            {
+                Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal(variant == "aliasOnly" ? "STXG002" : "STXG001", d.Id));
+                if (variant != "aliasOnly") Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+                else
+                {
+                    Assert.Equal("Type 'AliasModel' is unsupported: model metadata cannot be emitted with the expected globally bound identities", Assert.Single(run.Diagnostics).GetMessage());
+                    Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+                }
+                Emit(output, success: false);
+            }
+        }
+    }
+
+    [Fact]
+    public void Distinct_defining_Core_anchor_prevents_generation_instead_of_selecting_by_spelling()
+    {
+        string other = Emit(Input(["namespace System.Text.Xml{public class XmlSerializer{}}"]));
+        var refs = Refs.Append(MetadataReference.CreateFromFile(other, MetadataReferenceProperties.Assembly.WithAliases(["other"])));
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input([Models, Registration(mode, "XmlKnownNamingPolicy.SnakeCaseLower"), Healthy], refs));
+            Assert.Empty(run.Diagnostics); Assert.Empty(Assert.Single(run.Results).GeneratedSources); Emit(output, success: false);
+        }
+    }
+
+    private sealed class ProbePolicy : XmlNamingPolicy
+    { public int Calls; public override string ConvertName(string name) { Calls++; throw new InvalidOperationException("Unexpected policy probe"); } }
+    private sealed class OpaqueDictionary : XmlConverter<Dictionary<string, int>>
+    {
+        public override Dictionary<string, int> Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public int Writes;
+        public override void Write(System.Xml.XmlWriter writer, Dictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+    }
+}
