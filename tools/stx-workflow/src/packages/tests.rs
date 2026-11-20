@@ -106,7 +106,7 @@ fn runtime_policy_rejects_all_original_mismatch_shapes() {
 fn fixture_bytes_are_pinned() {
     assert_eq!(
         sha(CONSUMER.as_bytes()),
-        "485acbf81cde5200fedb5cc41fe40f651411d809be77d3aee1d7380fa622d37f"
+        "0fbca9dd09da5b5e12a86cebb7c973c1943afdb9acca48606d4a654b0218a834"
     );
     assert_eq!(
         sha(INVALID.as_bytes()),

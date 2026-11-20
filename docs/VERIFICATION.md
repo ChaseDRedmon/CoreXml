@@ -23,6 +23,23 @@ The warning-consumer negative compile is an intentional diagnostic PASS only whe
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 
+## Safe serializer-owned layout (#98)
+
+This functional slice selects V1/G1/P1/W1, including the locked offline Rust tool tests and a
+separate tool build. Its thirteen new grouped Facts specify literal wire/node values, all eighteen
+output routes, reflection/manual metadata, source/imported-PE models in both generator modes,
+opaque/preserve safety and effect/failure ownership. Actual outcomes belong to matching receipts;
+source review alone is not a pass. The first test-source review rejected a NEW one-flush assumption:
+one native writer disposal can flush a destination twice. Its whole source checkpoint is retained;
+strict phase-specific corrected assertions do not change production cleanup or old oracles.
+
+The real package probe retains all old assertions and three contexts, adds two layout contexts and
+one safety marker (five contexts/twenty-one markers), and must retain the three old whole generated
+files. CLI mock stubs are plumbing only. W1 retains the existing warning/route oracles. No new
+trim/AOT, parser adoption, benchmark or hosted-CI guarantee is claimed; D1/X1/B1 are not inferred
+from G1/P1. Native automatic indentation stays disabled; only controller-produced bounded XML
+whitespace uses the private raw primitive. This is not full #9/A3 or general mixed-content safety.
+
 ## 2026-11-17: aggregate integration of 19 PRs
 
 The user authorized integrating PRs #18–#20 and #22–#37 into main. All 19 original heads
