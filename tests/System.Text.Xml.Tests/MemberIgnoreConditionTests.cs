@@ -38,9 +38,9 @@ public sealed class MemberIgnoreConditionTests
         Assert.Null(new XmlPropertyInfo("v", typeof(int), _ => 1, null).IgnoreCondition);
         Assert.Null(XmlPropertyInfo.Create<int>("v", _ => 1, null).IgnoreCondition);
         int probes = 0;
-        foreach (var condition in new XmlIgnoreCondition?[] { null, XmlIgnoreCondition.Never, XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull })
+        foreach (var condition in new XmlIgnoreCondition?[] { null, XmlIgnoreCondition.Never, XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull, XmlIgnoreCondition.WhenWriting, XmlIgnoreCondition.WhenReading })
         { var p = Member(typeof(string), condition, get: _ => { probes++; throw new Exception(); }); Assert.Equal(condition, p.IgnoreCondition); }
-        foreach (int bad in new[] { -1, 1, 4, 5, 99, int.MinValue, int.MaxValue })
+        foreach (int bad in new[] { -1, 1, 99, int.MinValue, int.MaxValue })
             Assert.Equal("ignoreCondition", Assert.Throws<ArgumentOutOfRangeException>(() => Member(typeof(string), (XmlIgnoreCondition)bad)).ParamName);
         foreach (bool required in new[] { false, true })
         {

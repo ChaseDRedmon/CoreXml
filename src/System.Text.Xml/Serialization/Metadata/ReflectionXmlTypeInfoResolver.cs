@@ -113,7 +113,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
     private static XmlIgnoreCondition? GetIgnoreCondition(PropertyInfo property)
     {
         var condition = property.GetCustomAttribute<XmlIgnoreAttribute>()?.Condition;
-        if (condition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.Always or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull))
+        if (condition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.Always or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWriting or XmlIgnoreCondition.WhenReading))
             throw new InvalidOperationException($"Invalid XmlIgnore condition on property '{property.Name}'.");
         return condition;
     }

@@ -728,8 +728,9 @@ public static class XmlSerializer
             return false;
         }
         var condition = property.IgnoreCondition ?? options.DefaultIgnoreCondition;
+        if (!property.IsRequired && condition == XmlIgnoreCondition.WhenWriting) return false;
         if (!property.IsRequired && property.Kind is XmlMemberKind.Element or XmlMemberKind.Attribute &&
-            condition != XmlIgnoreCondition.Never)
+            condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull)
         {
             bool canBeNull = !property.PropertyType.IsValueType || Nullable.GetUnderlyingType(property.PropertyType) is not null;
             if (member is null && canBeNull) return false;
@@ -823,7 +824,15 @@ public static class XmlSerializer
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
-                    Assign(value, info.Properties[index], Scalar.Parse(reader.Value, info.Properties[index].PropertyType), reader, options, seen, index, gathered, assignmentOrder);
+                {
+                    var p = info.Properties[index];
+                    if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                    {
+                        if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
+                        seen[index] = true;
+                    }
+                    else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, seen, index, gathered, assignmentOrder);
+                }
                 else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
@@ -842,7 +851,14 @@ public static class XmlSerializer
                     {
                         if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
-                        Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, options, seen, index, gathered, assignmentOrder);
+                        if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                        {
+                            // Skip through the guarded reader, retaining lexical, depth and quota validation.
+                            reader.Skip();
+                            ((DepthLimitedXmlReader)reader).ThrowIfFailed();
+                            seen[index] = true;
+                        }
+                        else Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, options, seen, index, gathered, assignmentOrder);
                     }
                     else { Unknown(reader, unmapped); reader.Skip(); }
                 }
