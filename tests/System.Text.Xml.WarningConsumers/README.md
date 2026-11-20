@@ -12,6 +12,32 @@ The clean positive inventory check runs before focused mutation controls. Contro
 
 Warning-free metadata-only patterns and analyzer-disabled calibration are separate in the inventory and remain the existing controls. They do not invoke an annotated serializer and do not establish trim/AOT safety. The original 1,086-declaration-plus-forwarder inventory remains a metadata-only NotAssessed snapshot; this file does not revise its assessment.
 
+## Shared offline CLI (#94)
+
+The maintained entry is `stx-workflow [--root REPO] verify-warning-consumers NEW_DIR
+--dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH
+[--timeout-seconds 180]`. See the [complete invocation and provisioning rules](../../tools/stx-workflow/README.md#offline-warning-consumer-gate-94).
+All five input paths are absolute, supplied local inputs; no install/restore/build/download or fallback.
+Use SDK10.0.300/runtime10.0.8/refpack10.0.8/ILLink10.0.8, matching current Core/generator DLLs and
+sibling PDBs, and an installed jq. The selected generator actually compiles this fixture's
+GeneratedModel/GeneratedContext; no copied generated source or test-reference context is substituted.
+
+NEW_DIR must be absent under an existing parent. It retains private HOME/CLIHOME/TMP, the explicit
+`/usr/bin/env -i` allowlist, raw capture receipts, response files, independently expected source URIs,
+input pins/image snapshots and pre-inspection PE/PDB/generated/SARIF output pins. Inputs and compiler
+outputs are postchecked unchanged. Current exit1/noDLL is an intended-negative pass only after exact
+checker acceptance; positive and disabled are separate zero-exit/DLL outcomes. Malformed, wrong-line,
+wrong-ID, missing and duplicate controls must reject. Failure preserves evidence and marks dependent
+stages UNRUN, without retries, deletion or replay. Pins do not authenticate inputs or prove source-to-PE
+build provenance; environment clearing/group cleanup is not a sandbox.
+
+Select W1 plus coordinator-selected V1 binding/annotation/regression and separate final build;
+Rust argument/checker failure tests and a separate locked offline tool build follow production review.
+D1/G1/P1/X1/B1 remain excluded absent changed guarantees. Phase1 adds only production source/docs;
+these checks and native compiler outcomes remain UNRUN for that phase until separately authorized.
+The older standalone recipe below remains the source of the compiler/checker profile, not a producer
+to replay. No fixture, expected-location, globalconfig, route-policy or jq oracle changes are required.
+
 These are **compile-only consumers**, not executed serializers or trimming/AOT support tests.
 `NegativeConsumer.cs` extends the retained loop23 corrected47-site matrix by appending the
 required generic char-span/context overload: one call to each of 42 serializer overloads, plus
