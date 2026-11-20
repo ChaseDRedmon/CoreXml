@@ -32,6 +32,17 @@ public enum XmlSourceGenerationMode
     Serialization = 2
 }
 
+/// <summary>Built-in dictionary key naming policies; values match the corresponding serializer policy identifiers.</summary>
+public enum XmlKnownNamingPolicy
+{
+    Unspecified = 0,
+    CamelCase = 1,
+    SnakeCaseLower = 2,
+    SnakeCaseUpper = 3,
+    KebabCaseLower = 4,
+    KebabCaseUpper = 5
+}
+
 /// <summary>Controls registrations on this class; does not register types or create an empty context.</summary>
 /// <remarks>Explicit runtime settings configure lazy defaults for zero/null context construction, not non-null supplied options.
 /// Omitted settings retain General defaults; values are validated by the generator. Does not enable external XML resources.</remarks>
@@ -39,6 +50,7 @@ public enum XmlSourceGenerationMode
 public sealed class XmlSourceGenerationOptionsAttribute : Attribute
 {
     public XmlSourceGenerationMode GenerationMode { get; set; }
+    public XmlKnownNamingPolicy DictionaryKeyPolicy { get; set; }
     public bool WriteIndented { get; set; }
     public bool IgnoreNullValues { get; set; }
     public XmlIgnoreCondition DefaultIgnoreCondition { get; set; }
