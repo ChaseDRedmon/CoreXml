@@ -1,0 +1,398 @@
+using System.Buffers.Binary;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Emit;
+using Xunit;
+using S = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+public sealed class DirectionalIgnoreGenerationTests
+{
+    private static readonly string Core = typeof(XmlPropertyInfo).Assembly.Location;
+    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
+        .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private const string Globals = "global using System;global using System.Collections.Generic;global using System.IO;global using System.Linq;global using System.Threading;global using System.Threading.Tasks;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
+    private const string Healthy = "public class Healthy{public int Value{get;set;}}[XmlSerializable(typeof(Healthy))]public partial class H:XmlSerializerContext{}";
+    private static readonly string[] Names = ["Never", "Always", "WhenWritingDefault", "WhenWritingNull", "WhenWriting", "WhenReading"];
+    private static string Registration(string mode, string settings = "") =>
+        "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + settings + ")][XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
+
+    [Fact]
+    public void Exact_reclassified_original_inputs_execute_source_and_separate_PE_in_Default_and_Metadata()
+    {
+        // These are the two exact old STXG002 body strings, not rewritten equivalents.
+        string[] bodies = [
+            "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)4)]public string? Value{get;set;}}",
+            "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)5)]public string? Value{get;set;}}"
+        ];
+        for (int direction = 0; direction < bodies.Length; direction++)
+        {
+            string body = bodies[direction]; string modelImage = Emit(Input([body]));
+            foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
+            {
+                var references = imported ? Refs.Append(MetadataReference.CreateFromFile(modelImage)) : Refs;
+                var (output, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
+                Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+                AssertGenuineDomain(output, run);
+                var source = Assert.Single(Assert.Single(run.Results).GeneratedSources, s => s.SourceText.ToString().Contains("partial class C", StringComparison.Ordinal));
+                Assert.Contains("global::System.Text.Xml.Serialization.XmlIgnoreCondition." + (direction == 0 ? "WhenWriting" : "WhenReading"), source.SourceText.ToString());
+                AssertConditionalLiterals(output, source.SyntaxTree, direction == 0 ? "WhenWriting" : "WhenReading");
+                string image = Emit(output); var load = new AssemblyLoadContext("directional-original-inputs", true);
+                try
+                {
+                    Assembly? models = imported ? Load(load, modelImage) : null; var assembly = Load(load, image); models ??= assembly;
+                    Type model = models.GetType("Model", true)!; var value = Activator.CreateInstance(model)!; model.GetProperty("Value")!.SetValue(value, "wire");
+                    var options = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
+                    var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!, [options])!;
+                    var definition = context.GetTypeInfo(model)!;
+                    Assert.Equal(direction == 0 ? XmlIgnoreCondition.WhenWriting : XmlIgnoreCondition.WhenReading, Assert.Single(definition.Properties).IgnoreCondition);
+                    // Literal expected output and read-first input are independent; a roundtrip cannot hide paired defects.
+                    string expected = direction == 0 ? "<Model />" : "<Model><Value>wire</Value></Model>";
+                    WriterRoutes(model, value, options, definition, context, expected);
+                    var read = S.Deserialize("<Model><Value>read-first</Value></Model>", model, context)!;
+                    Assert.Equal(direction == 0 ? "read-first" : null, model.GetProperty("Value")!.GetValue(read));
+                    typeof(DirectionalIgnoreGenerationTests).GetMethod(nameof(CheckReadRoutes), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(model)
+                        .Invoke(null, [options, definition, context, direction == 0 ? "read-first" : null]);
+                    if (direction == 1) Assert.NotNull(S.Deserialize("<Model><Value><not-a-string/></Value></Model>", model, context));
+                }
+                finally { load.Unload(); }
+            }
+        }
+    }
+
+    [Fact]
+    public void Excluded_Text_required_all_creator_slots_and_old_admission_still_report_STXG002_with_healthy_siblings()
+    {
+        string[] bodies = [
+            "public class Model{[XmlText,XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public string? Value{get;set;}}",
+            "public class Model{[XmlText,XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public string? Value{get;set;}}",
+            "public class Model{[XmlRequired,XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;set;}}",
+            "public class Model(int value){[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;}=value;}",
+            "public class Model(int value=7){[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;}=value;}",
+            "public class Model(int id){public int Id{get;}=id;[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;init;}}",
+            "public class Model(int id=7){public int Id{get;}=id;[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;init;}}",
+            "public class Model(int id){public int Id{get;}=id;[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public required string? Value{get;init;}}",
+            "public class Model(int id){public int Id{get;}=id;[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public required string? Value{get;set;}}",
+            "public class Model{[XmlAttribute(\"v\"),XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public List<int> Value{get;set;}=[];}",
+            "public class Model{[XmlAttribute(\"v\"),XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public List<int> Value{get;set;}=[];}",
+            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public global::System.IO.Stream? Value{get;set;}}",
+            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public global::System.IO.Stream? Value{get;set;}}",
+            "public class Model{[XmlElement(\"v\"),XmlAttribute(\"v\"),XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;set;}}"
+        ];
+        foreach (string body in bodies)
+        {
+            string models = Emit(Input([body]));
+            foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
+            {
+                var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy],
+                    imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                AssertRejected(run, "STXG002");
+            }
+        }
+    }
+
+    [Fact]
+    public void Genuine_Core_six_field_binding_rejects_each_bad_value_visibility_static_const_and_type_without_poisoning_healthy_contexts()
+    {
+        const string body = "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)4)]public int Value{get;set;}}";
+        string models = Emit(Input([body]));
+        // Compile-only altered copies of the actual Core. No counterfeit enum-shadow is treated as a genuine domain.
+        foreach (string field in Names) foreach (string mutation in new[] { "value", "private", "instance", "nonconst" })
+        {
+            string altered = MutateCore(field, mutation);
+            foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
+            {
+                var references = Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(altered));
+                if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
+                var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
+                AssertRejected(run, "STXG002");
+            }
+        }
+        // Enum literal signatures share one blob; replacing its declared type changes all six, not just spelling/values.
+        string wrongType = MutateCore("WhenWriting", "type");
+        foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var references = Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(wrongType));
+            if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
+            var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
+            AssertRejected(run, "STXG002");
+        }
+    }
+
+    [Fact]
+    public void Genuine_all_six_identities_global_literals_and_unsupported_modes_keep_selected_binding_scope()
+    {
+        const string body = "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never)]public string? A{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int B{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull)]public string? C{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public int D{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public string? E{get;set;}[XmlIgnore]public object Hidden=>throw new Exception();}";
+        string models = Emit(Input([body]));
+        foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            foreach (string global in new[] { "Never", "WhenWritingDefault", "WhenWritingNull" })
+            {
+                var (output, run) = Generate(Input(imported ? [Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy] : [body, Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy],
+                    imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                Assert.Empty(run.Diagnostics); AssertGenuineDomain(output, run);
+                var source = Assert.Single(Assert.Single(run.Results).GeneratedSources, s => s.SourceText.ToString().Contains("partial class C", StringComparison.Ordinal));
+                AssertConditionalLiterals(output, source.SyntaxTree, "Never", "WhenWritingDefault", "WhenWritingNull", "WhenWriting", "WhenReading");
+                Assert.Contains("DefaultIgnoreCondition = global::System.Text.Xml.Serialization.XmlIgnoreCondition." + global, source.SourceText.ToString());
+                Assert.DoesNotContain("o).Hidden", source.SourceText.ToString()); Emit(output);
+            }
+            foreach (string global in new[] { "WhenWriting", "WhenReading" })
+            {
+                var (_, run) = Generate(Input(imported ? [Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy] : [body, Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy],
+                    imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                AssertRejected(run, "STXG005");
+            }
+        }
+        foreach (bool imported in new[] { false, true })
+        {
+            var (_, run) = Generate(Input(imported ? [Registration("Serialization"), Healthy] : [body, Registration("Serialization"), Healthy],
+                imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+            AssertRejected(run, "STXG004");
+        }
+    }
+
+    [Fact]
+    public void Source_and_PE_generated_effects_actual_options_read_first_and_required_suffix_distinction_execute_in_both_modes()
+    {
+        const string body = """
+            [XmlRoot("r")]public class Model:IXmlOnDeserializing,IXmlOnDeserialized{
+              [XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public int Drop{get;set;}=7;
+              [XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public string? Skip{get;set;}="seed";
+              public int Keep{get;set;}=8;
+              [XmlIgnore]public int Before{get;private set;}[XmlIgnore]public int After{get;private set;}
+              public void OnDeserializing(){Before++;}public void OnDeserialized(){After++;}
+            }
+            public class WritePlan(int id){
+              [XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public int Id{get;}=id;
+              [XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public int Init{get;init;}
+              [XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public required string? Value{get;set;}
+            }
+            public class Args{
+              [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Args(int id=7){Id=id;value="seed";}
+              public int Id{get;}private string? value;
+              [XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public required string? Value{get=>value;set{Sets++;this.value=value;}}
+              [XmlIgnore]public int Sets{get;private set;}
+            }
+            """;
+        // NoSets required-SET is source-only; the imported peer keeps Value whole-XML-required.
+        string importedBody = body.Replace("public required string? Value{get;set;}", "[XmlRequired]public string? Value{get;set;}", StringComparison.Ordinal);
+        string models = Emit(Input([importedBody]));
+        foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            string registration = Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault")
+                .Replace("[XmlSerializable(typeof(Model))]", "[XmlSerializable(typeof(Model))][XmlSerializable(typeof(Args))][XmlSerializable(typeof(WritePlan))]", StringComparison.Ordinal);
+            var (output, run) = Generate(Input(imported ? [registration] : [body, registration], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+            Assert.Empty(run.Diagnostics); string image = Emit(output); var load = new AssemblyLoadContext("directional-producers", true);
+            try
+            {
+                Assembly? modelAssembly = imported ? Load(load, models) : null; var assembly = Load(load, image); modelAssembly ??= assembly;
+                Type model = modelAssembly.GetType("Model", true)!;
+                var options = new XmlSerializerOptions { IgnoreNullValues = true, RespectNullableAnnotations = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
+                var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!, [options])!;
+                var definition = context.GetTypeInfo(model)!;
+                WriterRoutes(model, Activator.CreateInstance(model)!, options, definition, context, "<r><Skip>seed</Skip><Keep>8</Keep></r>");
+                var read = S.Deserialize("<r><Drop>9</Drop><Skip><unmapped/></Skip><Keep>11</Keep></r>", model, context)!;
+                Assert.Equal(9, model.GetProperty("Drop")!.GetValue(read)); Assert.Equal("seed", model.GetProperty("Skip")!.GetValue(read)); Assert.Equal(11, model.GetProperty("Keep")!.GetValue(read));
+                Assert.Equal(1, model.GetProperty("Before")!.GetValue(read)); Assert.Equal(1, model.GetProperty("After")!.GetValue(read));
+                Assert.Throws<System.Xml.XmlException>(() => S.Deserialize("<r><Skip/><Skip/></r>", model, context));
+                Assert.Throws<System.Xml.XmlException>(() => S.Deserialize("<r><Skip/><unknown/></r>", model, context));
+                Type plan = modelAssembly.GetType("WritePlan", true)!; var planInfo = context.GetTypeInfo(plan)!;
+                Assert.Equal(imported ? new[] { "Id", "Init" } : new[] { "Id", "Init", "Value" }, planInfo.ConstructorParameters.Select(p => p.Name));
+                Assert.Equal("Id", Assert.Single(planInfo.RequiredConstructorParameters).Name);
+                var written = S.Deserialize("<WritePlan><Id>9</Id><Init>5</Init><Value>kept</Value></WritePlan>", plan, context)!;
+                Assert.Equal(9, plan.GetProperty("Id")!.GetValue(written)); Assert.Equal(5, plan.GetProperty("Init")!.GetValue(written));
+                Assert.Equal("kept", plan.GetProperty("Value")!.GetValue(written));
+                Assert.Equal("<WritePlan><Value>kept</Value></WritePlan>", S.Serialize(written, plan, context));
+                Type args = modelAssembly.GetType("Args", true)!; var argumentInfo = context.GetTypeInfo(args)!;
+                Assert.Equal("Id", Assert.Single(argumentInfo.ConstructorParameters).Name);
+                var created = S.Deserialize("<Args><Value>ignored</Value></Args>", args, context)!;
+                Assert.Equal(7, args.GetProperty("Id")!.GetValue(created)); Assert.Equal("seed", args.GetProperty("Value")!.GetValue(created)); Assert.Equal(0, args.GetProperty("Sets")!.GetValue(created));
+            }
+            finally { load.Unload(); }
+        }
+    }
+
+    private static void CheckReadRoutes<T>(XmlSerializerOptions options, XmlTypeInfo definition, XmlSerializerContext context, object? expected) =>
+        DirectionalIgnoreTests.AssertReadRoutes("<Model><Value>read-first</Value></Model>", options, definition, context,
+            (T value) => Assert.Equal(expected, typeof(T).GetProperty("Value")!.GetValue(value)));
+
+    private static void AssertRejected(GeneratorDriverRunResult run, string id)
+    {
+        Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal(id, d.Id));
+        Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+    }
+    private static void AssertGenuineDomain(Compilation output, GeneratorDriverRunResult run)
+    {
+        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => r.Display == Core)));
+        var domain = core.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")!;
+        Assert.Equal(TypeKind.Enum, domain.TypeKind);
+        var input = output.SyntaxTrees.First(t => t.ToString().Contains("partial class C", StringComparison.Ordinal) && !run.GeneratedTrees.Contains(t));
+        int position = input.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == "C").OpenBraceToken.Span.End;
+        var semantic = output.GetSemanticModel(input);
+        for (int value = 0; value < Names.Length; value++)
+        {
+            var literal = SyntaxFactory.ParseExpression("global::System.Text.Xml.Serialization.XmlIgnoreCondition." + Names[value]);
+            var field = Assert.IsAssignableFrom<IFieldSymbol>(semantic.GetSpeculativeSymbolInfo(position, literal, SpeculativeBindingOption.BindAsExpression).Symbol);
+            Assert.True(SymbolEqualityComparer.Default.Equals(domain, field.ContainingType));
+            Assert.True(SymbolEqualityComparer.Default.Equals(domain, field.Type));
+            Assert.True(SymbolEqualityComparer.Default.Equals(core, field.ContainingAssembly));
+            Assert.Equal(Accessibility.Public, field.DeclaredAccessibility); Assert.True(field.IsStatic); Assert.True(field.IsConst); Assert.True(field.HasConstantValue);
+            Assert.Equal(value, Assert.IsType<int>(field.ConstantValue));
+            Assert.True(SymbolEqualityComparer.Default.Equals(Assert.Single(domain.GetMembers(Names[value])), field));
+        }
+    }
+    private static void AssertConditionalLiterals(Compilation output, SyntaxTree tree, params string[] names)
+    {
+        var semantic = output.GetSemanticModel(tree);
+        var literals = tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Where(n => n.Expression.ToString() == "global::System.Text.Xml.Serialization.XmlIgnoreCondition").ToArray();
+        foreach (string name in names)
+        {
+            var selected = literals.Where(n => n.Name.Identifier.ValueText == name).ToArray(); Assert.NotEmpty(selected);
+            foreach (var literal in selected)
+            {
+                var field = Assert.IsAssignableFrom<IFieldSymbol>(semantic.GetSymbolInfo(literal).Symbol);
+                Assert.Equal("System.Text.Xml", field.ContainingAssembly.Identity.Name);
+                Assert.Equal("System.Text.Xml.Serialization.XmlIgnoreCondition", field.ContainingType.ToDisplayString());
+                Assert.True(SymbolEqualityComparer.Default.Equals(field.Type, field.ContainingType));
+                Assert.Equal(Array.IndexOf(Names, name), Assert.IsType<int>(field.ConstantValue));
+            }
+        }
+        foreach (var node in tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
+            .Where(n => n.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo"))
+            Assert.Equal(12, Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(node).Symbol).Parameters.Length);
+    }
+    private static string MutateCore(string fieldName, string mutation)
+    {
+        string dir = DirectoryFor("core-" + fieldName + "-" + mutation); byte[] original = File.ReadAllBytes(Core); byte[] image = (byte[])original.Clone();
+        File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), original);
+        string originalPdb = Path.ChangeExtension(Core, ".pdb"); Assert.True(File.Exists(originalPdb)); File.Copy(originalPdb, Path.Combine(dir, "original-core.pdb"));
+        using (var pe = new PEReader(new MemoryStream(image)))
+        {
+            var md = pe.GetMetadataReader(); int start = pe.PEHeaders.MetadataStartOffset;
+            var type = Assert.Single(md.TypeDefinitions, h => md.GetString(md.GetTypeDefinition(h).Namespace) == "System.Text.Xml.Serialization" && md.GetString(md.GetTypeDefinition(h).Name) == "XmlIgnoreCondition");
+            var handle = Assert.Single(md.GetTypeDefinition(type).GetFields(), h => md.GetString(md.GetFieldDefinition(h).Name) == fieldName);
+            var field = md.GetFieldDefinition(handle);
+            if (mutation == "value")
+            {
+                var constant = md.GetConstant(field.GetDefaultValue()); Assert.Equal(ConstantTypeCode.Int32, constant.TypeCode);
+                var other = Assert.Single(md.GetTypeDefinition(type).GetFields(), h => md.GetString(md.GetFieldDefinition(h).Name) == (fieldName == "Never" ? "WhenReading" : "Never"));
+                int replacement = MetadataTokens.GetHeapOffset(md.GetConstant(md.GetFieldDefinition(other).GetDefaultValue()).Value);
+                int width = md.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
+                int offset = start + md.GetTableMetadataOffset(TableIndex.Constant) + MetadataTokens.GetRowNumber(field.GetDefaultValue()) * md.GetTableRowSize(TableIndex.Constant) - width;
+                // Redirect just this Constant row; mutating a shared zero blob would also corrupt mode/default enums.
+                if (width == 2) BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(offset), checked((ushort)replacement));
+                else BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset), replacement);
+            }
+            else if (mutation == "type")
+            {
+                int blob = start + md.GetHeapMetadataOffset(HeapIndex.Blob) + MetadataTokens.GetHeapOffset(field.Signature);
+                Assert.InRange(image[blob], (byte)3, (byte)127); Assert.Equal(0x06, image[blob + 1]); Assert.Equal(0x11, image[blob + 2]);
+                // A two-byte FIELD/I4 signature. The leftover old blob payload is unreachable, not consumed as signature.
+                image[blob] = 2; image[blob + 1] = 0x06; image[blob + 2] = 0x08;
+            }
+            else
+            {
+                int offset = start + md.GetTableMetadataOffset(TableIndex.Field) + (MetadataTokens.GetRowNumber(handle) - 1) * md.GetTableRowSize(TableIndex.Field);
+                var flags = (FieldAttributes)BinaryPrimitives.ReadUInt16LittleEndian(image.AsSpan(offset));
+                flags = mutation switch {
+                    "private" => (flags & ~FieldAttributes.FieldAccessMask) | FieldAttributes.Private,
+                    "instance" => flags & ~FieldAttributes.Static,
+                    "nonconst" => flags & ~FieldAttributes.Literal,
+                    _ => throw new ArgumentOutOfRangeException(nameof(mutation)) };
+                BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(offset), (ushort)flags);
+            }
+        }
+        string path = Path.Combine(dir, "altered-core.dll"); File.WriteAllBytes(path, image);
+        File.Copy(originalPdb, Path.ChangeExtension(path, ".pdb")); // Metadata-only mutation; retained original portable symbols, never target-loaded.
+        File.WriteAllText(Path.Combine(dir, "mutation.txt"), fieldName + ":" + mutation + "\noriginal=" + Hash(Core) + "\naltered=" + Hash(path));
+        return path; // All altered bytes and symbols precede MetadataReference creation.
+    }
+    private static void WriterRoutes(Type model, object value, XmlSerializerOptions options, XmlTypeInfo definition, XmlSerializerContext context, string expected) =>
+        typeof(SafeIndentedWritingTests).GetMethod(nameof(SafeIndentedWritingTests.AssertRoutes))!.MakeGenericMethod(model).Invoke(null, [value, options, definition, context, expected]);
+    private static CSharpCompilation Input(IEnumerable<string> sources, IEnumerable<MetadataReference>? references = null) => CSharpCompilation.Create("Directional" + Guid.NewGuid().ToString("N"),
+        sources.Prepend(Globals).Select((s, i) => CSharpSyntaxTree.ParseText(s, path: "input" + i + ".cs", encoding: Encoding.UTF8)), references ?? Refs,
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+    private static string DirectoryFor(string name)
+    {
+        string root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root.");
+        string dir = Path.Combine(root, name + "-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); return dir;
+    }
+    private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    private static void Sources(Compilation compilation, string dir)
+    {
+        foreach (var pair in compilation.SyntaxTrees.Select((tree, i) => (tree, i)))
+            File.WriteAllText(Path.Combine(dir, "source-" + pair.i + ".cs"), pair.tree.ToString(), new UTF8Encoding(false));
+        var options = (CSharpCompilationOptions)compilation.Options;
+        File.WriteAllText(Path.Combine(dir, "compiler-inputs.json"), JsonSerializer.Serialize(new {
+            compilation.AssemblyName, Language = "CSharp", Pdb = "PortablePdb",
+            Options = new { options.OutputKind, options.ModuleName, options.MainTypeName, options.ScriptClassName, Usings = options.Usings.ToArray(),
+                options.OptimizationLevel, options.CheckOverflow, options.AllowUnsafe, options.Platform, options.GeneralDiagnosticOption, options.WarningLevel,
+                options.ConcurrentBuild, options.Deterministic, options.ReportSuppressedDiagnostics, options.MetadataImportOptions, options.NullableContextOptions,
+                SpecificDiagnosticOptions = options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value),
+                options.CryptoKeyContainer, options.CryptoKeyFile, CryptoPublicKey = options.CryptoPublicKey.IsDefault ? Array.Empty<byte>() : options.CryptoPublicKey.ToArray(), options.DelaySign, options.PublicSign,
+                AssemblyIdentityComparer = options.AssemblyIdentityComparer.GetType().AssemblyQualifiedName,
+                MetadataReferenceResolver = options.MetadataReferenceResolver?.GetType().AssemblyQualifiedName,
+                SourceReferenceResolver = options.SourceReferenceResolver?.GetType().AssemblyQualifiedName,
+                XmlReferenceResolver = options.XmlReferenceResolver?.GetType().AssemblyQualifiedName,
+                StrongNameProvider = options.StrongNameProvider?.GetType().AssemblyQualifiedName },
+            References = compilation.References.Select(r => new { r.Display, Aliases = r.Properties.Aliases.ToArray(), r.Properties.EmbedInteropTypes,
+                Sha256 = r.Display is { } path && File.Exists(path) ? Hash(path) : throw new InvalidOperationException("Only retained file references are allowed.") }).ToArray(),
+            Producers = new[] { typeof(XmlPropertyInfo).Assembly.Location, typeof(XmlSerializerGenerator).Assembly.Location, typeof(CSharpCompilation).Assembly.Location, typeof(Compilation).Assembly.Location, typeof(DirectionalIgnoreGenerationTests).Assembly.Location, typeof(object).Assembly.Location }
+                .Select(p => new { Path = p, Sha256 = Hash(p) }).ToArray(),
+            ParseOptions = compilation.SyntaxTrees.Select(t => new { t.FilePath, Encoding = t.Encoding?.WebName,
+                LanguageVersion = ((CSharpParseOptions)t.Options).LanguageVersion.ToString(), t.Options.Kind, t.Options.DocumentationMode,
+                Symbols = ((CSharpParseOptions)t.Options).PreprocessorSymbolNames.ToArray() }).ToArray()
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(dir, "input-diagnostics.txt"), string.Join("\n", compilation.GetDiagnostics()));
+    }
+    private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
+    {
+        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+        try
+        {
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics); var run = driver.GetRunResult();
+            foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
+                File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
+            File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
+            File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
+        }
+        catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
+    }
+    private static string Emit(Compilation compilation)
+    {
+        string dir = DirectoryFor(compilation.AssemblyName! + "-emit"); Sources(compilation, dir);
+        string path = Path.Combine(dir, compilation.AssemblyName + ".dll");
+        try
+        {
+            EmitResult result;
+            using (var pe = new FileStream(path, FileMode.CreateNew))
+            using (var pdb = new FileStream(Path.ChangeExtension(path, ".pdb"), FileMode.CreateNew))
+                result = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
+            File.WriteAllText(Path.Combine(dir, "outputs.txt"), "PE=" + Hash(path) + "\nPDB=" + Hash(Path.ChangeExtension(path, ".pdb")));
+            Assert.True(result.Success, string.Join("\n", result.Diagnostics)); Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            return path;
+        }
+        catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
+    }
+    private static Assembly Load(AssemblyLoadContext load, string path)
+    { using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb); }
+}
