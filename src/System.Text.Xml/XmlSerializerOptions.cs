@@ -232,7 +232,7 @@ public sealed class XmlSerializerOptions
     {
         Encoding = new UTF8Encoding(false, true),
         OmitXmlDeclaration = true,
-        Indent = WriteIndented,
+        Indent = false, // The serializer owns layout only within known element-only content.
         CheckCharacters = true,
         CloseOutput = false,
         NewLineHandling = NewLineHandling.Entitize,
