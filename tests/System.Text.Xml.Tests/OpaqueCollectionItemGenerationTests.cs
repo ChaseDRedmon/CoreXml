@@ -1,0 +1,79 @@
+using System.Reflection;using System.Reflection.Metadata;using System.Reflection.Metadata.Ecma335;using System.Reflection.PortableExecutable;using System.Buffers.Binary;using System.Runtime.Loader;using System.Text.Xml;using System.Text.Xml.SourceGeneration;using Microsoft.CodeAnalysis;using Microsoft.CodeAnalysis.CSharp;using Microsoft.CodeAnalysis.CSharp.Syntax;using Xunit;
+namespace SystemTextXml.Tests;
+public sealed class OpaqueCollectionItemGenerationTests
+{
+ static readonly MetadataReference[] Refs=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct().Where(p=>p!=typeof(XmlSerializerOptions).Assembly.Location).Select(p=>MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
+ const string Globals="global using System;global using System.Collections.Generic;global using System.Linq;global using System.IO;global using System.Threading;global using System.Threading.Tasks;";
+ static CSharpCompilation Input(IEnumerable<string>s,IEnumerable<MetadataReference>?r=null)=>CSharpCompilation.Create("EnumerableOpaque"+Guid.NewGuid().ToString("N"),s.Prepend(Globals).Select(t=>CSharpSyntaxTree.ParseText(t)),r??Refs,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,optimizationLevel:OptimizationLevel.Release,nullableContextOptions:NullableContextOptions.Enable));
+ static byte[] Emit(Compilation c){using var m=new MemoryStream();var e=c.Emit(m);Assert.True(e.Success,string.Join("\n",e.Diagnostics));Assert.DoesNotContain(e.Diagnostics,d=>d.Severity>=DiagnosticSeverity.Warning);return m.ToArray();}
+ static(Compilation,GeneratorDriverRunResult)Generate(Compilation c){GeneratorDriver d=CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);d=d.RunGeneratorsAndUpdateCompilation(c,out var o,out _);var r=d.GetRunResult();Assert.Null(Assert.Single(r.Results).Exception);return(o,r);}
+ static string Fixture(string name){string? root=Environment.GetEnvironmentVariable("STX_XML_TEST_SOURCE_ROOT");if(root is null){var d=new DirectoryInfo(AppContext.BaseDirectory);while(d is not null&&!File.Exists(Path.Combine(d.FullName,"System.Text.Xml.slnx")))d=d.Parent;root=d?.FullName??throw new Exception("source root");}return File.ReadAllText(Path.Combine(root,"tests/System.Text.Xml.OpaqueCollectionItemDeployment",name));}
+ static string Registration(string root,string mode)=>"[global::System.Text.Xml.Serialization.XmlSourceGenerationOptions(GenerationMode=global::System.Text.Xml.Serialization.XmlSourceGenerationMode."+mode+")][global::System.Text.Xml.Serialization.XmlSerializable(typeof("+root+"))]public partial class C:global::System.Text.Xml.Serialization.XmlSerializerContext{}";
+ const string Healthy="public class Healthy{public int Value{get;set;}}[global::System.Text.Xml.Serialization.XmlSerializable(typeof(Healthy))]public partial class H:global::System.Text.Xml.Serialization.XmlSerializerContext{}";
+ [Fact]
+ public void Actual_generated_source_and_PE_item_contexts_execute_full_public_contract()
+ {
+  var imported=Emit(Input([Fixture("ImportedModels.cs")]));var models=Emit(Input([Fixture("Models.cs")]));foreach(bool pe in new[]{false,true})
+  {
+   var references=Refs.Append(MetadataReference.CreateFromImage(imported));if(pe)references=references.Append(MetadataReference.CreateFromImage(models));var(o,run)=Generate(Input(pe?[Fixture("Program.cs")]:[Fixture("Models.cs"),Fixture("Program.cs")],references));Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);
+   foreach(var s in Assert.Single(run.Results).GeneratedSources){var text=s.SourceText.ToString();Assert.Contains("global::System.Collections.Generic.List<global::Models.ListValue>",text);Assert.Contains("global::System.Collections.Generic.List<global::Models.Bag>",text);Assert.Contains("global::ImportedCollectionItem.Container<int>.Token<string>",text);Assert.DoesNotContain("XmlPropertyInfo.Create",text);Assert.DoesNotContain("XmlTypeInfo<global::Models.Plain",text);Assert.DoesNotContain("XmlTypeInfo<global::Models.Value<",text);Assert.DoesNotContain("XmlTypeInfo<global::Models.Argument>",text);foreach(var node in s.SyntaxTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Where(n=>n.Type.ToString()=="global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo")){var method=Assert.IsAssignableFrom<IMethodSymbol>(o.GetSemanticModel(s.SyntaxTree).GetSymbolInfo(node).Symbol);Assert.Equal(11,method.Parameters.Length);}}
+   var load=new AssemblyLoadContext("enumerable-opaque-contract",true);try{load.LoadFromStream(new MemoryStream(imported));if(pe)load.LoadFromStream(new MemoryStream(models));var a=load.LoadFromStream(new MemoryStream(Emit(o)));Assert.True((int)a.GetType("Witness",true)!.GetMethod("Run")!.Invoke(null,null)!>1000);}finally{load.Unload();}
+  }
+ }
+ [Fact]
+ public void Item_admission_preserves_excluded_profiles_roots_and_existing_families()
+ {
+  string[] rejected=["Attr","Text","Init","KeywordRequired","Ctor","GenericOwner<int>","OwnerContainer.Model","RefItems","BadMapping","ObsoleteMember","MultiArray","RefLike"];var models=Emit(Input([Fixture("Models.cs")]));
+  foreach(bool pe in new[]{false,true})foreach(string mode in new[]{"Default","Metadata"})
+  {
+   foreach(string name in rejected){var(_,run)=Generate(Input(pe?[Registration("global::Models."+name,mode),Healthy]:[Fixture("Models.cs"),Registration("global::Models."+name,mode),Healthy],pe?Refs.Append(MetadataReference.CreateFromImage(models)):Refs));Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Contains("partial class H",Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());}
+   foreach(int n in Enumerable.Range(0,31)){var(o,run)=Generate(Input(pe?[Registration("global::Models.Family"+n,mode),Healthy]:[Fixture("Models.cs"),Registration("global::Models.Family"+n,mode),Healthy],pe?Refs.Append(MetadataReference.CreateFromImage(models)):Refs));Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);Emit(o);}
+   foreach(string root in new[]{"global::Models.Plain","global::Models.Plain?","global::Models.Plain[]","global::System.Collections.Generic.List<global::Models.Plain>","global::System.Collections.Generic.Dictionary<string,global::Models.Plain>"}){var(_,run)=Generate(Input(pe?[Registration(root,mode)]:[Fixture("Models.cs"),Registration(root,mode)],pe?Refs.Append(MetadataReference.CreateFromImage(models)):Refs));Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal(root.EndsWith("[]",StringComparison.Ordinal)?"STXG001":"STXG002",d.Id));Assert.Empty(Assert.Single(run.Results).GeneratedSources);}
+  }
+ }
+ [Fact]
+ public void Imported_item_binding_and_known_collection_preflight_are_required()
+ {
+  var ar=MetadataReference.CreateFromImage(Emit(Input(["namespace Args{public class Arg{}} "])));const string types="[assembly:System.Runtime.CompilerServices.InternalsVisibleTo(\"FriendNested\")]namespace Opaque{public class Outer<T>{public class Mid<U>{public struct Token<V>:System.Collections.Generic.IEnumerable<V>{public System.Collections.Generic.IEnumerator<V> GetEnumerator()=>throw new System.Exception();System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator();}}}}";var bytes=Emit(Input([types]));var tr=MetadataReference.CreateFromImage(bytes);
+  foreach(bool nullable in new[]{false,true})foreach(string mode in new[]{"Default","Metadata"})
+  {
+   var owner=Emit(Input(["namespace Owners{public class Model{public global::System.Collections.Generic.List<Opaque.Outer<Args.Arg>.Mid<string>.Token<int>"+(nullable?"?":"")+"> Value=>default!;}}"],Refs.Append(ar).Append(tr)));foreach(string variant in new[]{"global","shadowouter","shadowarg","aliasouter","aliasarg","unused"})
+   {
+    var refs=Refs.Append(MetadataReference.CreateFromImage(owner)).Append(variant=="aliasouter"?tr.WithAliases(["a"]):tr).Append(variant=="aliasarg"?ar.WithAliases(["a"]):ar);string extra=variant switch{"shadowouter"=>types,"shadowarg"=>"namespace Args{public class Arg{}}",_=>"public class Unused{public struct Leaf{}}"};var c=Input([Registration("global::Owners.Model",mode),Healthy,extra],refs);var expected=Assert.Single(c.GetTypeByMetadataName("Owners.Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type;var tree=c.SyntaxTrees.First(t=>t.ToString().Contains("partial class C",StringComparison.Ordinal));var node=tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single(t=>t.Identifier.Text=="C");var bound=c.GetSemanticModel(tree).GetSpeculativeTypeInfo(node.Identifier.SpanStart,SyntaxFactory.ParseTypeName(expected.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),SpeculativeBindingOption.BindAsTypeOrNamespace).Type;var(o,run)=Generate(c);if(variant is "global"or"unused"){Assert.True(SymbolEqualityComparer.Default.Equals(expected,bound));Assert.Empty(run.Diagnostics);Emit(o);}else{Assert.False(SymbolEqualityComparer.Default.Equals(expected,bound));if(variant=="shadowarg")Assert.True(SymbolEqualityComparer.Default.Equals(expected.ContainingAssembly,bound!.ContainingAssembly));Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Contains("partial class H",Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());}
+   }
+   // Compile-only visibility-bit control: not source-to-PE provenance or executed hostile metadata.
+   var hidden=(byte[])bytes.Clone();using(var reader=new PEReader(new MemoryStream(bytes))){var m=reader.GetMetadataReader();var h=m.TypeDefinitions.Single(h=>m.GetString(m.GetTypeDefinition(h).Name)=="Outer`1");int offset=reader.PEHeaders.MetadataStartOffset+m.GetTableMetadataOffset(TableIndex.TypeDef)+(MetadataTokens.GetRowNumber(h)-1)*m.GetTableRowSize(TableIndex.TypeDef);uint flags=BinaryPrimitives.ReadUInt32LittleEndian(hidden.AsSpan(offset));BinaryPrimitives.WriteUInt32LittleEndian(hidden.AsSpan(offset),(flags&~(uint)TypeAttributes.VisibilityMask)|(uint)TypeAttributes.NotPublic);}
+   var friend=Input([Registration("global::Owners.Model",mode),Healthy],Refs.Append(MetadataReference.CreateFromImage(owner)).Append(ar).Append(MetadataReference.CreateFromImage(hidden))).WithAssemblyName("FriendNested");var property=Assert.Single(friend.GetTypeByMetadataName("Owners.Model")!.GetMembers("Value").OfType<IPropertySymbol>());var named=Assert.IsAssignableFrom<INamedTypeSymbol>(property.Type);var item=Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(named.TypeArguments));var leaf=nullable?Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(item.TypeArguments)):item;Assert.Equal(Accessibility.Public,leaf.DeclaredAccessibility);Assert.Equal(Accessibility.Internal,leaf.ContainingType!.ContainingType!.DeclaredAccessibility);var(_,blocked)=Generate(friend);Assert.NotEmpty(blocked.Diagnostics);Assert.All(blocked.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Contains("partial class H",Assert.Single(Assert.Single(blocked.Results).GeneratedSources).SourceText.ToString());
+  }
+  var duplicate=MetadataReference.CreateFromImage(Emit(Input(["namespace System.Collections.Immutable{public interface ImmutableArray<T>{}}"]))).WithAliases(["dup"]);
+  foreach(bool nullable in new[]{false,true})foreach(string mode in new[]{"Default","Metadata"})
+  {
+   var owner=MetadataReference.CreateFromImage(Emit(Input(["namespace KnownOwners{public struct Token{}public class Model{public global::System.Collections.Generic.List<global::System.Collections.Immutable.ImmutableArray<Token>"+(nullable?"?":"")+"> Value=>default!;}}"])));
+   foreach(string variant in new[]{"global","factory","concrete","duplicate"})
+   {
+    string extra=variant=="factory"?"namespace System.Collections.Immutable{public static class ImmutableArray{}}":variant=="concrete"?"namespace System.Collections.Generic{public class List<T>{}}":"";
+    var refs=Refs.Append(owner);if(variant=="duplicate")refs=refs.Append(duplicate);var(o,run)=Generate(Input([Registration("global::KnownOwners.Model",mode),Healthy,extra],refs));
+    if(variant=="global"){Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);Emit(o);}else{Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Contains("partial class H",Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());}
+   }
+  }
+
+  // Preserve irrelevant spelling shadows; poison the actual concrete target, not an assumed List for dictionaries.
+  foreach(string kind in new[]{"array","list","dictionary"})foreach(string mode in new[]{"Default","Metadata"})
+  {
+   string type=kind=="array"?"Token[]":kind=="list"?"global::System.Collections.Generic.List<Token>":"global::System.Collections.Generic.Dictionary<string,Token>";var owner=MetadataReference.CreateFromImage(Emit(Input(["namespace Exact{public struct Token{}public class Owner{public "+type+" Value=>default!;}}"])));
+   foreach(string variant in new[]{"global","leaf","list","dictionary"})
+   {
+    string extra=variant=="leaf"?"namespace Exact{public struct Token{}}":variant=="list"?"namespace System.Collections.Generic{public class List<T>{}}":variant=="dictionary"?"namespace System.Collections.Generic{public class Dictionary<K,V>{}}":"";
+    var(o,run)=Generate(Input([Registration("global::Exact.Owner",mode),Healthy,extra],Refs.Append(owner)));bool blocked=variant=="leaf"||variant=="list"&&kind=="list"||variant=="dictionary"&&kind=="dictionary";
+    if(blocked){Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));Assert.Contains("partial class H",Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());}else{Assert.Empty(run.Diagnostics);Emit(o);}
+   }
+  }
+  const string fake="namespace System{public struct Nullable<T>where T:struct{}}namespace Fake{public struct Token{}public class Owner{public global::System.Collections.Generic.List<global::System.Nullable<Token>> Value=>default!;}}";
+  var fc=Input([fake]);using var fm=new MemoryStream();var fe=fc.Emit(fm);Assert.True(fe.Success);Assert.All(fe.Diagnostics.Where(d=>d.Severity>=DiagnosticSeverity.Warning),d=>Assert.Equal("CS0436",d.Id));foreach(bool pe in new[]{false,true}){var(_,run)=Generate(Input(pe?[Registration("global::Fake.Owner","Default"),Healthy]:[fake,Registration("global::Fake.Owner","Default"),Healthy],pe?Refs.Append(MetadataReference.CreateFromImage(fm.ToArray())):Refs));Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));}
+ }
+ [Fact]
+ public void Unused_item_leaves_do_not_change_whole_healthy_generated_bytes()
+ {
+  foreach(string mode in new[]{"Default","Metadata"}){string root=Registration("Healthy",mode)+"public class Healthy{public int Value{get;set;}public global::System.Collections.Immutable.ImmutableArray<int> Known{get;set;}public global::System.Collections.Immutable.ImmutableArray<int>? Maybe{get;set;}}";var(a,ar)=Generate(Input([root]));var(b,br)=Generate(Input([root,"public class Outer<T>{public struct Value<U>:System.Collections.Generic.IEnumerable<U>{public System.Collections.Generic.IEnumerator<U> GetEnumerator()=>throw new System.Exception();System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator();}}public class Unused{public global::System.Collections.Generic.List<Outer<int>.Value<string>>[]? Value{get;set;}public global::System.Collections.Generic.Dictionary<string,Outer<int>.Value<string>?>? Maybe{get;set;}}"]));Assert.Empty(ar.Diagnostics);Assert.Empty(br.Diagnostics);Assert.Equal(Assert.Single(Assert.Single(ar.Results).GeneratedSources).SourceText.ToString(),Assert.Single(Assert.Single(br.Results).GeneratedSources).SourceText.ToString());Emit(a);Emit(b);}
+ }
+}
