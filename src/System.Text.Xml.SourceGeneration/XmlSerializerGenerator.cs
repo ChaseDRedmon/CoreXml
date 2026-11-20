@@ -322,11 +322,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (reason is null)
                 foreach (var property in Properties(model))
                 {
-                    if (Find(coreAssembly, property, Ignore) is not null)
+                    var condition = GetIgnoreCondition(coreAssembly, property);
+                    if (condition is not (null or 0 or 1 or 2 or 3))
+                    { reason = $"property '{property.Name}' has an invalid XmlIgnore condition"; break; }
+                    if (condition == 1)
                     {
                         if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
                         continue;
                     }
+                    if (GetKind(coreAssembly, property) == "Text" && condition is 2 or 3 ||
+                        condition == 3 && !property.Type.IsReferenceType && property.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                    { reason = $"property '{property.Name}' does not support this XmlIgnore write condition"; break; }
                     bool bound = ConstructorBound(parameterized, property);
                     if (!bound && parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
@@ -659,6 +665,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlPropertyInfo") ||
             properties.Length != 0 && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlMemberKind") ||
             UnmappedAttribute(model, coreAssembly) is not null && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling")) return false;
+        foreach (var property in properties.Where(p => GetIgnoreCondition(coreAssembly, p) is not null))
+            if (!CanEmitMemberCondition(coreAssembly, module, binding, model, property)) return false;
         if (!IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported)
             foreach (string name in new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" })
             {
@@ -667,6 +675,56 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     !CanEmitType(binding, contract)) return false;
             }
         return true;
+    }
+
+    private static bool CanEmitMemberCondition(IAssemblySymbol coreAssembly, IModuleSymbol module,
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IPropertySymbol property)
+    {
+        var compilation = binding.Model.Compilation;
+        var member = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+        var condition = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition");
+        var kind = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlMemberKind");
+        // Target-typed delegates and typeof do not spell framework names in the consumer.
+        INamedTypeSymbol? Framework(string name)
+        {
+            var definitions = coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols)
+                .Select(a => a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)).OfType<INamedTypeSymbol>()
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
+            return definitions.Length == 1 ? definitions[0] : null;
+        }
+        var type = Framework("System.Type");
+        var func2 = Framework("System.Func`2");
+        var func3 = Framework("System.Func`3");
+        var action2 = Framework("System.Action`2");
+        var nullable = compilation.GetSpecialType(SpecialType.System_Nullable_T);
+        if (member is null || condition?.TypeKind != TypeKind.Enum || kind?.TypeKind != TypeKind.Enum ||
+            type is null || func2 is null || func3 is null || action2 is null ||
+            !IsFrameworkType(module, type, "System.Type") || !IsFrameworkType(module, func2, "System.Func`2") ||
+            !IsFrameworkType(module, func3, "System.Func`3") || !IsFrameworkType(module, action2, "System.Action`2") ||
+            !IsFrameworkType(module, nullable, "System.Nullable`1") || !CanEmitType(binding, condition) ||
+            !CanEmitType(binding, nullable.Construct(condition))) return false;
+        var obj = compilation.GetSpecialType(SpecialType.System_Object);
+        var text = compilation.GetSpecialType(SpecialType.System_String);
+        var boolean = compilation.GetSpecialType(SpecialType.System_Boolean);
+        ITypeSymbol[] expected = [text, type, func2.Construct(obj, obj), action2.Construct(obj, obj), kind, text, boolean,
+            compilation.GetSpecialType(SpecialType.System_Int32), func3.Construct(obj, obj, boolean), boolean, boolean, nullable.Construct(condition)];
+        var constructors = member.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public &&
+            c.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
+            expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)).Take(2).ToArray();
+        if (constructors.Length != 1) return false;
+        var format = SymbolDisplayFormat.FullyQualifiedFormat;
+        var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+        var declaring = property.ContainingType.ToDisplayString(format);
+        var access = "((" + declaring + ")o)." + Escape(property.Name);
+        var constructor = ScalarConstructor(coreAssembly, module, model, out _);
+        string setter = !ConstructorBound(constructor, property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false }
+            ? "static (o,v) => " + access + " = (" + property.Type.ToDisplayString(castFormat) + ")v!" : "null";
+        var call = SyntaxFactory.ParseExpression("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
+            property.Type.ToDisplayString(format) + "), static o => " + access + ", " + setter +
+            ", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind." + GetKind(coreAssembly, property) +
+            ", \"\", false, 0, null, false, false, " + ConditionLiteral(GetIgnoreCondition(coreAssembly, property)!.Value) + ")");
+        return SymbolEqualityComparer.Default.Equals(constructors[0],
+            binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol);
     }
 
     private static bool CanEmitCoreType(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, string metadataName) =>
@@ -961,7 +1019,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append(!ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null || keywordRequired && p.IsRequired ? "true" : "false").Append(", ")
                 .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))
-                .Append(", null, ").Append(MemberNullable(p, p.Type, output: true) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false").AppendLine("),");
+                .Append(", null, ").Append(MemberNullable(p, p.Type, output: true) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false");
+            if (GetIgnoreCondition(coreAssembly, p) is { } condition) b.Append(", ").Append(ConditionLiteral(condition));
+            b.AppendLine("),");
         }
         if (constructor is not null)
             b.Append("}; return new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", null, __members, ");
@@ -1059,9 +1119,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return contract is null ? null : model.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract));
     }
 
+    private static int? GetIgnoreCondition(IAssemblySymbol coreAssembly, IPropertySymbol property)
+    {
+        var attribute = Find(coreAssembly, property, Ignore);
+        if (attribute is null) return null;
+        var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == "Condition");
+        if (argument.Key is null) return 1;
+        return argument.Value.Kind == TypedConstantKind.Enum && argument.Value.Value is int value &&
+            SymbolEqualityComparer.Default.Equals(argument.Value.Type,
+                coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) ? value : -1;
+    }
+
+    private static string ConditionLiteral(int condition) => "global::System.Text.Xml.Serialization.XmlIgnoreCondition." +
+        (condition == 0 ? "Never" : condition == 2 ? "WhenWritingDefault" : "WhenWritingNull");
+
     private static string? GetKind(IAssemblySymbol coreAssembly, IPropertySymbol p)
     {
-        if (Find(coreAssembly, p, Ignore) is not null) return null;
+        if (GetIgnoreCondition(coreAssembly, p) == 1) return null;
         if (Find(coreAssembly, p, Text) is not null) return "Text";
         if (Find(coreAssembly, p, Attribute) is not null) return "Attribute";
         return "Element";

@@ -65,14 +65,31 @@ public sealed class XmlPropertyInfo
         IsSetNullable = isSetNullable;
     }
 
+    /// <summary>Constructs an immutable member with an optional local write condition, independent of read behavior.</summary>
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize,
+        bool isGetNullable, bool isSetNullable, XmlIgnoreCondition? ignoreCondition)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, isGetNullable, isSetNullable)
+    {
+        if (ignoreCondition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull))
+            throw new ArgumentOutOfRangeException(nameof(ignoreCondition));
+        if (kind == XmlMemberKind.Text && ignoreCondition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull)
+            throw new NotSupportedException("Text members do not support conditional default or null omission.");
+        if (ignoreCondition == XmlIgnoreCondition.WhenWritingNull && propertyType.IsValueType && Nullable.GetUnderlyingType(propertyType) is null)
+            throw new ArgumentException("WhenWritingNull requires a reference or nullable value type.", nameof(ignoreCondition));
+        IgnoreCondition = ignoreCondition;
+    }
+
     internal readonly Func<object, bool>? DefaultValueTest;
 
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
         Func<object, object?> get, Action<object, object?>? set,
         XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize,
-        Func<object, bool> defaultValueTest)
-        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, false, false) =>
+        Func<object, bool> defaultValueTest, XmlIgnoreCondition? ignoreCondition)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, false, false, ignoreCondition) =>
         DefaultValueTest = defaultValueTest;
 
     /// <summary>Creates immutable typed member metadata with a declared default-comparison plan.</summary>
@@ -82,13 +99,24 @@ public sealed class XmlPropertyInfo
     public static XmlPropertyInfo Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(
         string name, Func<object, T> get, Action<object, T>? set,
         XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false,
-        int order = 0, Func<object, T, bool>? shouldSerialize = null) where T : struct
+        int order = 0, Func<object, T, bool>? shouldSerialize = null) where T : struct =>
+        Create(name, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, null);
+
+    /// <summary>Creates immutable typed metadata with a local write condition and the same declared default-comparison plan.</summary>
+    public static XmlPropertyInfo Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(
+        string name, Func<object, T> get, Action<object, T>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order,
+        Func<object, T, bool>? shouldSerialize, XmlIgnoreCondition? ignoreCondition) where T : struct
     {
         ArgumentNullException.ThrowIfNull(get);
         return new XmlPropertyInfo(name, typeof(T), o => get(o), set is null ? null : (o, v) => set(o, (T)v!),
             kind, namespaceUri, isRequired, order, shouldSerialize is null ? null : (o, v) => shouldSerialize(o, (T)v!),
-            static value => EqualityComparer<T>.Default.Equals(default, (T)value));
+            static value => EqualityComparer<T>.Default.Equals(default, (T)value), ignoreCondition);
     }
+
+    /// <summary>Null inherits actual global/legacy write omission; explicit Never/WhenWritingDefault/WhenWritingNull overrides it.</summary>
+    /// <remarks>Does not change reads, required output, predicate authority or XML representation. Whole-property exclusion is owner membership, not this slot.</remarks>
+    public XmlIgnoreCondition? IgnoreCondition { get; }
 
     /// <summary>Whether a non-omitted getter result may be null when RespectNullableAnnotations is enabled.</summary>
     public bool IsGetNullable { get; }
