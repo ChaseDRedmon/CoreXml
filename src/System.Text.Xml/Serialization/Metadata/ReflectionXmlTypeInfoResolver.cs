@@ -52,7 +52,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)) &&
                     (parameterized?.IsDefined(typeof(SetsRequiredMembersAttribute), inherit: false) != true ||
                      m is not PropertyInfo p || p.GetMethod?.IsPublic != true || p.SetMethod?.IsPublic != true ||
-                     p.GetIndexParameters().Length != 0 || p.IsDefined(typeof(XmlIgnoreAttribute)) || !Scalar.IsSupported(p.PropertyType))))
+                     p.GetIndexParameters().Length != 0 || GetIgnoreCondition(p) == XmlIgnoreCondition.Always || !Scalar.IsSupported(p.PropertyType))))
                 throw new NotSupportedException("C# required members need a supported scalar argument constructor with SetsRequiredMembers.");
         if (selected is not null && constructor is null && parameterized is null)
             throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
@@ -62,7 +62,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         foreach (var p in members)
         {
             if (p.GetMethod?.IsPublic != true || p.GetIndexParameters().Length != 0) continue;
-            bool ignored = p.IsDefined(typeof(XmlIgnoreAttribute)), required = p.IsDefined(typeof(XmlRequiredAttribute));
+            var ignoreCondition = GetIgnoreCondition(p);
+            bool ignored = ignoreCondition == XmlIgnoreCondition.Always, required = p.IsDefined(typeof(XmlRequiredAttribute));
             if (ignored && required) throw new InvalidOperationException($"Conflicting XmlIgnore and XmlRequired on property '{p.Name}'.");
             if (ignored) continue;
             var element = p.GetCustomAttribute<XmlElementAttribute>();
@@ -83,7 +84,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
-                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull));
+                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition));
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
         var info = new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
@@ -107,6 +108,14 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
+    }
+
+    private static XmlIgnoreCondition? GetIgnoreCondition(PropertyInfo property)
+    {
+        var condition = property.GetCustomAttribute<XmlIgnoreAttribute>()?.Condition;
+        if (condition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.Always or XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull))
+            throw new InvalidOperationException($"Invalid XmlIgnore condition on property '{property.Name}'.");
+        return condition;
     }
 
     private static object? ConstructorDefault(ParameterInfo parameter)
@@ -150,7 +159,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             (constructors[0].CallingConvention & CallingConventions.VarArgs) != 0) return null;
         var parameters = constructors[0].GetParameters();
         var properties = members.Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0 &&
-            !p.IsDefined(typeof(XmlIgnoreAttribute))).ToArray();
+            GetIgnoreCondition(p) != XmlIgnoreCondition.Always).ToArray();
         if (parameters.Length is < 1 or > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
             parameters.Any(p => p.IsOptional != p.HasDefaultValue || p.ParameterType.IsByRef ||

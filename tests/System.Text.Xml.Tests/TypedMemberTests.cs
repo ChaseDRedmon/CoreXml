@@ -25,13 +25,13 @@ public sealed class TypedMemberTests
     [Fact]
     public void Factory_is_additive_typed_constrained_annotated_and_immutable_without_creation_probes()
     {
-        var api = Assert.Single(typeof(XmlPropertyInfo).GetMethods(), m => m.Name == "Create");
+        var api = Assert.Single(typeof(XmlPropertyInfo).GetMethods(), m => m.Name == "Create" && m.GetParameters().Length == 8);
         Assert.True(api.IsStatic && api.IsGenericMethodDefinition); Assert.Equal(typeof(XmlPropertyInfo), api.ReturnType);
         var t = Assert.Single(api.GetGenericArguments()); Assert.True(t.GenericParameterAttributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint));
         Assert.Equal(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, t.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()!.MemberTypes);
         var args = api.GetParameters(); Assert.Equal(8, args.Length); Assert.All(args.Take(3), parameter => Assert.False(parameter.IsOptional)); Assert.All(args.Skip(3), parameter => Assert.True(parameter.IsOptional));
         Assert.Equal(new[] { "name", "get", "set", "kind", "namespaceUri", "isRequired", "order", "shouldSerialize" }, args.Select(parameter => parameter.Name));
-        Assert.Equal(new[] { 7, 8, 9, 11 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
+        Assert.Equal(new[] { 7, 8, 9, 11, 12 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
         Assert.True(typeof(XmlPropertyInfo).IsSealed); Assert.All(typeof(XmlPropertyInfo).GetProperties(), property => Assert.False(property.CanWrite));
         PlanEffects.Reset(); var p = XmlPropertyInfo.Create<PlanOdd>("wire", _ => throw PlanEffects.Fault, (_, _) => throw PlanEffects.Fault,
             namespaceUri: "urn:p", order: int.MinValue, shouldSerialize: (_, _) => throw PlanEffects.Fault);

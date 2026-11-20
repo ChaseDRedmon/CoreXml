@@ -656,7 +656,7 @@ public static class XmlSerializer
                         }
                         else
                         {
-                            if (member is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                            if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
                             WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo);
                         }
                     }
@@ -703,16 +703,17 @@ public static class XmlSerializer
             if (property.IsRequired) throw new XmlException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
             return false;
         }
+        var condition = property.IgnoreCondition ?? options.DefaultIgnoreCondition;
         if (!property.IsRequired && property.Kind is XmlMemberKind.Element or XmlMemberKind.Attribute &&
-            options.DefaultIgnoreCondition != XmlIgnoreCondition.Never)
+            condition != XmlIgnoreCondition.Never)
         {
             bool canBeNull = !property.PropertyType.IsValueType || Nullable.GetUnderlyingType(property.PropertyType) is not null;
             if (member is null && canBeNull) return false;
-            if (member is not null && !canBeNull && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault &&
+            if (member is not null && !canBeNull && condition == XmlIgnoreCondition.WhenWritingDefault &&
                 IsDefaultMemberValue(property, member, options)) return false;
         }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
-            (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && !options.IgnoreNullValues))
+            (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && (property.IgnoreCondition is not null || !options.IgnoreNullValues)))
             throw new XmlException($"Member '{property.Name}' does not allow a null getter result.");
         return true;
     }

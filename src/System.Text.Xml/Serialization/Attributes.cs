@@ -12,10 +12,12 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public XmlSourceGenerationMode GenerationMode { get; set; }
 }
 
-/// <summary>Global write suppression for optional ordinary element/attribute members, not required members, Text or reads.</summary>
+/// <summary>Member ignore conditions; global write defaults support only Never, WhenWritingDefault and WhenWritingNull.</summary>
 public enum XmlIgnoreCondition
 {
     Never = 0,
+    /// <summary>Excludes the entire property through XmlIgnoreAttribute; not a global or manual metadata write condition.</summary>
+    Always = 1,
     WhenWritingDefault = 2,
     WhenWritingNull = 3
 }
@@ -80,7 +82,11 @@ public sealed class XmlAttributeAttribute(string name) : Attribute
 public sealed class XmlTextAttribute : Attribute;
 
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class XmlIgnoreAttribute : Attribute;
+public sealed class XmlIgnoreAttribute : Attribute
+{
+    /// <summary>Always excludes the property; Never/WhenWritingDefault/WhenWritingNull retain its read contract.</summary>
+    public XmlIgnoreCondition Condition { get; set; } = XmlIgnoreCondition.Always;
+}
 
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlRequiredAttribute : Attribute;

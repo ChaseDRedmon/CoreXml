@@ -597,6 +597,23 @@ escape. Caller streams stay open; partial output and user effects are not rolled
 [writer failure scope](docs/evidence/writer-primary-failure-summary.json).
 Write converters are trusted and responsible for their own depth.
 
+## Per-property write conditions (D2-W)
+
+`[XmlIgnore(Condition = XmlIgnoreCondition.Never)]` retains a supported property despite
+actual global/legacy null omission. Local `WhenWritingDefault`/`WhenWritingNull` overrides
+the global write policy; it does not suppress reads, required output, constructor occurrence
+or collection items. Bare `[XmlIgnore]` still excludes the whole property (`Always = 1`).
+Global defaults still accept only 0/2/3, not Always or directional read/write conditions.
+
+Manual metadata has immutable nullable `IgnoreCondition`: null inherits actual options;
+explicit 0/2/3 overrides them. The additive required-argument constructor12/factory9 preserve
+old constructor7/8/9/11 and factory8 call sites. Metadata Always is rejected: omit the property
+from its owner instead. Conditional Text omission and WhenNull on nonnullable values are
+rejected. Getter/predicate/required/NRT/converter phases remain separate; true predicates do
+not force inclusion. See the [bounded contract](docs/evidence/member-ignore-conditions-summary.json)
+and [runnable package/old-PE fixture](tests/System.Text.Xml.MemberIgnoreConditionDeployment/README.md);
+a fixture declaration is not an execution or general AOT guarantee.
+
 ## Global write omission (D0)
 
 Set `DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault` or `WhenWritingNull`
@@ -620,7 +637,7 @@ See [converter comparison mapping](docs/evidence/converter-default-summary.json)
 
 Explicit owners can instead use `XmlPropertyInfo.Create<T>(name, get, set, ...)` (`T : struct`).
 It returns the same immutable member with typed accessors/predicate and a declared-T
-`EqualityComparer<T>.Default.Equals(default, value)` plan. Only actual WhenWritingDefault on
+`EqualityComparer<T>.Default.Equals(default, value)` plan. Only effective WhenWritingDefault on
 optional ordinary Element/Attribute invokes it, after getter/predicate and before converter work.
 User equality can throw, retain zero or omit nonzero values; true predicates do not force inclusion.
 Required/Text/reads and actual-options authority stay unchanged. Retained values still need their

@@ -1,0 +1,27 @@
+{
+  "slice": "D2-W",
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/6#issuecomment-7028865701",
+  "baseline": { "main": "8818b8c53bc31be3e0158e649ef08e4d787d71a7", "runtime": "10.0.8", "source": "b82454cad0aaaae3db2cf18fbf2cccc36e201ccc", "sdk": "10.0.300" },
+  "contract": {
+    "attribute": "Condition defaultsAlways1: whole-property exclusion; explicit0/2/3 participates in existing discovery and reads",
+    "metadata": "Immutable nullable IgnoreCondition; null inherits actual global-legacy policy; required12constructor and9factory are additive to old7-8-9-11/8",
+    "write": "getter once, predicate once, required/false rule, effective local-or-global omission, NRT and existing converter; true does not force inclusion",
+    "legacy": "IgnoreNullValues only inherited when member slot null; Never overrides global AND legacy omission",
+    "comparison": "Existing typed plan includingfalse, knownscalar, actual first exact declared converter; default-left BCL equality; no new probes/capture/cache",
+    "validation": "Metadata1-4-5-undefined reject; Text2-3 reject; CLR nonnullableWhenNull reject; global1-4-5-undefined still reject",
+    "generator": "Only conditional members use12; old unconditioned/bareAlways use11. Genuine Core enum-nullable-ctor-delegate/global identity checks precede emission",
+    "reads": "No suppression. Required occurrence, constructor-init association, NRT/converter/setter/completion/readonly rules retained"
+  },
+  "fixtures": {
+    "unit": [ "MemberIgnoreConditionTests.cs", "MemberIgnoreConditionGenerationTests.cs" ],
+    "consumer": "tests/System.Text.Xml.MemberIgnoreConditionDeployment",
+    "oldPE": { "file": "LegacyMetadata.dll", "sha256": "abf474d720c6b12c8377486d25bc0f8dda6e965358826084405433d621e83113", "baselineCoreSha256": "c55908a1e848578796e6ef7cd3edaad1d76ffc87a7ff455e7954904daccda4a5", "source": "LegacyMetadata.cs", "calls": "Old constructor11 and factory8, compiled against baseline, not rebuilt against changedCore" }
+  },
+  "limits": [
+    "This is a contract and runnable-fixture map, not an execution receipt or universal parity assessment",
+    "Measured suite/package/profile/oldPE execution evidence belongs to the implementation PR and immutable receipts; code or compilation alone is not behavioral acceptance",
+    "No manual metadataAlways/read filtering, directional conditions, fields/populate, broader roots/owners/constructor shapes, implicit nullable adapter, per-item omission, new dependency/cache/lock",
+    "No general AOT/clean linker/preservation necessity-sufficiency, hostile metadata authentication, arbitrary collaborator thread safety, rollback/disposal/conformance/own primitives/controlled performance claim",
+    "Original1086NotAssessed declarations plus forwarder remain unchanged; broad epics stay open"
+  ]
+}
