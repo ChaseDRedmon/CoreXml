@@ -664,7 +664,14 @@ the existing IList fallback can enumerate or construct/Add on reads; nonnullable
 still rejects before that fallback. There is no blanket no-converter success/failure promise.
 See [mapping](docs/evidence/enumerable-opaque-element-summary.json) and the
 [actual package consumer](tests/System.Text.Xml.EnumerableOpaqueElementDeployment/README.md).
-Struct roots, opaque collection members, generic/nested owners, Attribute/Text and non-scalar
+The collection-item extension admits eligible opaque struct Item/Value leaves inside existing
+member collection contracts, after full array/container/factory/concrete/item binding proof.
+Exact item converters retain every 0/7/9; property omission does not omit items. The existing optional
+nonnullable ImmutableArray property WhenWritingDefault comparison still fails before items without
+container comparison support. Nil, required-container occurrence, duplicates and readonly assignment
+keep their existing phases. See [mapping](docs/evidence/opaque-collection-items-summary.json) and the
+[actual package consumer](tests/System.Text.Xml.OpaqueCollectionItemDeployment/README.md).
+Struct/collection roots, generic/nested owners, Attribute/Text and non-scalar
 argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
 Per-member conditions, other enum fields and broader struct profiles remain open in #6/#3.
