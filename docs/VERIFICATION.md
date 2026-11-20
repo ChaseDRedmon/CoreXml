@@ -1,5 +1,23 @@
 # Verification checkpoint
 
+## Shared verification matrix (issue #92)
+
+Use this matrix to select affected checks and report fixture/command scope, raw outcomes, and skips. It is not a requirement to rerun every profile for every tooling-only change. An implementation or input change reruns its affected checks; preserve existing source/PE/tool pins and established negative outcomes. This warning-inventory slice selects **V1 and W1**. G1, D1, P1, X1, and B1 are not automatically selected absent a changed deployment/package/corpus/performance guarantee.
+
+| ID | Gate | Fixture / command references | Applicability and exclusions |
+|---|---|---|---|
+| V1 | Final regression, then separate Release solution build | `System.Text.Xml.slnx`; `tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj`; repository .NET verification cadence | Applicable at the final gate for a functional change. Tests precede the separate Release build. Debug is required only when existing project instructions or a changed configuration make it applicable. Do not run tests or builds during implementation or after individual edits. |
+| G1 | Source/PE and modes; packaged analyzer | `tests/System.Text.Xml.Tests/GeneratorBindingTests.cs` source/PE generator fixture; `tools/stx-workflow/README.md` `verify-packages` workflow and CI | Select when runtime/annotation/compiler inputs or packaged analyzer modes/bytes change. This tooling/documentation-only inventory does not change them; exclude. |
+| W1 | Warning census and bound consumer diagnostics | `tests/System.Text.Xml.WarningConsumers/route-policy.json`, `expected.json`, `NegativeConsumer.cs`, `PositiveConsumer.cs`, `consumer.globalconfig`, `check-consumer.jq`; `WarningConsumerBindingTests`; README recipe (`csc`, `jq`) | Selected here: 42 existing serializer routes + six reflection acquisition patterns, exact intended IL2026/IL3050 errors and warning-free/calibration controls. Existing outcomes, not newly implemented behaviors. |
+| D1 | Affected trim/AOT publish **and execute** | Existing deployment fixtures under `tests/`; fixture-specific README/commands and matching evidence registry | Only when a deployment guarantee or its inputs change. Compile diagnostics are not execution evidence; excluded for this inventory/tooling-only slice. |
+| P1 | Package consumer | Existing package-consumer fixtures and `docs/evidence/package-consumer-summary.json` | Select when package contents, consumer wiring, or deployment guarantee changes. No package contents or deployment guarantee changed; exclude. |
+| X1 | Parser corpus | `tests/System.Text.Xml.Tests/CorpusRepository.cs`, `ReaderConformanceTests.cs`, corpus opt-in configuration | Select when parser behavior or corpus inputs change. No parser/production changes here; exclude. |
+| B1 | Performance | `benchmarks/System.Text.Xml.Benchmarks/Program.cs`, `docs/PERFORMANCE.md` | Select only for performance-sensitive runtime changes. This slice changes no runtime code; exclude. |
+
+The #92 schema-2 route checker preserves the old exact 42-bound-DocID and three-constructor/three-Instance oracles. Added checks use independent expected lines, exact source-declaration/consumer OriginalDefinition DocID identity, route-local parsed/bound forwarding and complete preparation/validation/property/engine anchors, plus genuine reflection getter policy and composition. The clean inventory check precedes invariant-specific mutation controls (including real same-name call swaps and source forward/engine/preparation edits). This repair is source-only and unexecuted pending fresh independent review and coordinator-authorized V1/W1; source-overlay dependency diagnostics are not runtime acceptance.
+
+The warning-consumer negative compile is an intentional diagnostic PASS only when it exits nonzero, emits no DLL, and matches all independently expected SARIF locations, IDs, and severities. The positive metadata-only compile and analyzer-disabled calibration retain their existing distinct meanings. None is serializer execution or AOT safety evidence. Current native trim/AOT execution is not newly promised by this slice; cite matching existing evidence with its exact source head and scope if later needed, otherwise mark excluded. Preserve the original 1,086-declaration-plus-forwarder NotAssessed metadata snapshot.
+
 Environment: SDK 10.0.300 selected by global.json from the repository directory;
 runtime .NET10.0.8, Linux x64.
 

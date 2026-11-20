@@ -13,6 +13,10 @@
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
     <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/NegativeConsumer.cs" LogicalName="WarningConsumers.Negative.cs" />
+    <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/expected.json" LogicalName="WarningConsumers.expected.json" />
+    <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/route-policy.json" LogicalName="WarningConsumers.route-policy.json" />
+    <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.cs" LogicalName="WarningConsumers.XmlSerializer.cs" />
+    <EmbeddedResource Include="../../src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs" LogicalName="WarningConsumers.ReflectionXmlTypeInfoResolver.cs" />
     <EmbeddedResource Include="../System.Text.Xml.EntryIdentityConsumers/Consumer.cs" Link="EntryIdentity.Consumer.cs" LogicalName="EntryIdentity.Consumer.cs" />
     <EmbeddedResource Include="../System.Text.Xml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />
     <EmbeddedResource Include="../System.Text.Xml.EntryIdentityConsumers/expected.json" Link="EntryIdentity.expected.json" LogicalName="EntryIdentity.expected.json" />
