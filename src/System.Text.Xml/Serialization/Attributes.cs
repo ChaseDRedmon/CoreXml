@@ -19,7 +19,11 @@ public enum XmlIgnoreCondition
     /// <summary>Excludes the entire property through XmlIgnoreAttribute; not a global or manual metadata write condition.</summary>
     Always = 1,
     WhenWritingDefault = 2,
-    WhenWritingNull = 3
+    WhenWritingNull = 3,
+    /// <summary>Omits optional element/attribute output after the getter and write predicate; reads are unchanged.</summary>
+    WhenWriting = 4,
+    /// <summary>Consumes element/attribute input without binding it; required and creator-associated members are unsupported.</summary>
+    WhenReading = 5
 }
 
 /// <summary>Compile-time generation requests. Default currently emits metadata; no optimized writer is implemented.</summary>
@@ -96,7 +100,7 @@ public sealed class XmlTextAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlIgnoreAttribute : Attribute
 {
-    /// <summary>Always excludes the property; Never/WhenWritingDefault/WhenWritingNull retain its read contract.</summary>
+    /// <summary>Always excludes the property; other conditions retain membership and control only their specified direction.</summary>
     public XmlIgnoreCondition Condition { get; set; } = XmlIgnoreCondition.Always;
 }
 

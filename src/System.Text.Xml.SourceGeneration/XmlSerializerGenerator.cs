@@ -333,17 +333,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 foreach (var property in Properties(model))
                 {
                     var condition = GetIgnoreCondition(coreAssembly, property);
-                    if (condition is not (null or 0 or 1 or 2 or 3))
+                    if (condition is not (null or 0 or 1 or 2 or 3 or 4 or 5))
                     { reason = $"property '{property.Name}' has an invalid XmlIgnore condition"; break; }
                     if (condition == 1)
                     {
                         if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
                         continue;
                     }
-                    if (GetKind(coreAssembly, property) == "Text" && condition is 2 or 3 ||
+                    if (GetKind(coreAssembly, property) == "Text" && condition is 2 or 3 or 4 or 5 ||
                         condition == 3 && !property.Type.IsReferenceType && property.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
                     { reason = $"property '{property.Name}' does not support this XmlIgnore write condition"; break; }
                     bool bound = ConstructorBound(parameterized, property);
+                    if (condition == 5 && (Find(coreAssembly, property, Required) is not null || bound ||
+                        parameterized is not null && Initializers(coreAssembly, model, parameterized).Contains(property, SymbolEqualityComparer.Default)))
+                    { reason = $"property '{property.Name}' cannot ignore required or creator-associated input"; break; }
                     if (!bound && parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
                         !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
@@ -713,6 +716,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             !IsFrameworkType(module, func3, "System.Func`3") || !IsFrameworkType(module, action2, "System.Action`2") ||
             !IsFrameworkType(module, nullable, "System.Nullable`1") || !CanEmitType(binding, condition) ||
             !CanEmitType(binding, nullable.Construct(condition))) return false;
+        // Only selected conditional metadata needs these literals; unrelated contexts keep their existing binding scope.
+        for (int i = 0; i < 6; i++)
+        {
+            var literal = SyntaxFactory.ParseExpression(ConditionLiteral(i));
+            var field = binding.Model.GetSpeculativeSymbolInfo(binding.Position, literal, SpeculativeBindingOption.BindAsExpression).Symbol as IFieldSymbol;
+            if (field is not { IsStatic: true, IsConst: true, DeclaredAccessibility: Accessibility.Public, HasConstantValue: true } ||
+                !SymbolEqualityComparer.Default.Equals(field.ContainingType, condition) ||
+                !SymbolEqualityComparer.Default.Equals(field.Type, condition) || field.ConstantValue is not int value || value != i) return false;
+        }
         var obj = compilation.GetSpecialType(SpecialType.System_Object);
         var text = compilation.GetSpecialType(SpecialType.System_String);
         var boolean = compilation.GetSpecialType(SpecialType.System_Boolean);
@@ -1173,8 +1185,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) ? value : -1;
     }
 
-    private static string ConditionLiteral(int condition) => "global::System.Text.Xml.Serialization.XmlIgnoreCondition." +
-        (condition == 0 ? "Never" : condition == 2 ? "WhenWritingDefault" : "WhenWritingNull");
+    private static string ConditionLiteral(int condition) => "global::System.Text.Xml.Serialization.XmlIgnoreCondition." + (condition switch
+    {
+        0 => "Never",
+        1 => "Always",
+        2 => "WhenWritingDefault",
+        3 => "WhenWritingNull",
+        4 => "WhenWriting",
+        5 => "WhenReading",
+        _ => throw new ArgumentOutOfRangeException(nameof(condition))
+    });
 
     private static string? GetKind(IAssemblySymbol coreAssembly, IPropertySymbol p)
     {
