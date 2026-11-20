@@ -565,7 +565,7 @@ public static class XmlSerializer
         XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
-        if (layoutBefore) WriteLayout(writer, depth);
+        if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
         if (value is null)
         {
@@ -609,11 +609,11 @@ public static class XmlSerializer
                                 key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
                                 if (!keys!.Add(key)) throw new XmlException($"Dictionary key naming policy produced duplicate key '{key}'.");
                             }
-                            if (layoutContent) WriteLayout(writer, depth + 1);
+                            if (layoutContent) WriteLayout(writer, depth + 1, options);
                             writer.WriteStartElement("Entry", "");
                             writer.WriteAttributeString("key", keyPolicy is null ? (string)item.Key : key);
                             WriteElement(writer, "Value", "", item.Value, shape.ItemType!, options, active, depth + 2, rootInfo, layoutContent);
-                            if (layoutContent) WriteLayout(writer, depth + 1);
+                            if (layoutContent) WriteLayout(writer, depth + 1, options);
                             writer.WriteEndElement();
                             wroteChild = true;
                         }
@@ -676,19 +676,22 @@ public static class XmlSerializer
             }
             finally { active.Remove(value); }
         }
-        if (layoutContent && wroteChild) WriteLayout(writer, depth);
+        if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
         writer.WriteEndElement();
     }
 
-    private static void WriteLayout(XmlWriter writer, int depth)
+    private static void WriteLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
     {
         // Consult the effective parent scope, after its attributes and before opening a child.
         if (writer.XmlSpace == XmlSpace.Preserve) return;
+        if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+        // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.
         // Only internally constructed XML S is raw; Entitize must not escape the layout's CRLF.
-        writer.WriteRaw(string.Create(Environment.NewLine.Length + depth * 2, Environment.NewLine, static (span, newline) =>
+        writer.WriteRaw(string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
+            (options.NewLine, options.IndentCharacter), static (span, settings) =>
         {
-            newline.AsSpan().CopyTo(span);
-            span[newline.Length..].Fill(' ');
+            settings.NewLine.AsSpan().CopyTo(span);
+            span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
         }));
     }
 
