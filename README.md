@@ -655,6 +655,15 @@ framework Nullable; the counterfeit System.Nullable arity-one exclusion applies 
 The leaf remains boxable and converter-owned, with no structural argument/container metadata.
 See [mapping](docs/evidence/nested-opaque-element-summary.json) and the
 [actual analyzer consumer](tests/System.Text.Xml.NestedOpaqueElementDeployment/README.md).
+The enumerable extension admits otherwise eligible unrecognized enumerable **struct Element leaves**,
+including generic/nested/nullable and ICollection/IList implementations. Top-level enumerable
+ImmutableArray arity-one remains in the existing full collection preflight even when identity lookup
+fails; no structural collection/root/item admission follows. Exact declared converters run before
+collection inspection, with no enumeration/Count/Add/user-constructor probes. Without a converter,
+the existing IList fallback can enumerate or construct/Add on reads; nonnullable WhenWritingDefault
+still rejects before that fallback. There is no blanket no-converter success/failure promise.
+See [mapping](docs/evidence/enumerable-opaque-element-summary.json) and the
+[actual package consumer](tests/System.Text.Xml.EnumerableOpaqueElementDeployment/README.md).
 Struct roots, opaque collection members, generic/nested owners, Attribute/Text and non-scalar
 argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).

@@ -338,7 +338,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
                         !IsScalar(coreAssembly, opaque) &&
                         !(opaque.ContainingType is null && opaque.MetadataName == "Nullable`1" && opaque.ContainingNamespace.ToDisplayString() == "System") &&
-                        !opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) &&
+                        (!opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+                         opaque.ContainingType is not null || opaque.MetadataName != "ImmutableArray`1" ||
+                         opaque.ContainingNamespace.ToDisplayString() != "System.Collections.Immutable") &&
                         IsPubliclyVisible(opaque) && CanEmitType(binding, property.Type)) continue;
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
