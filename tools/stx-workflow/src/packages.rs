@@ -237,7 +237,44 @@ fn success_markers(log: &str) -> bool {
         .collect();
     actual.sort_unstable();
     expected.sort_unstable();
-    expected.len() == 19 && actual == expected
+    expected.len() == 20
+        && expected
+            .iter()
+            .any(|s| s == "PACKAGE_GENERATED_NAMED_KEY_POLICY_OK")
+        && actual == expected
+}
+
+fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
+    if generated.len() != 3 {
+        return Ok(false);
+    }
+    for name in [
+        "PackageContext",
+        "PackageNamedDefaultContext",
+        "PackageNamedMetadataContext",
+    ] {
+        // Match the generator's SafeHint: uppercase four-digit UTF-16 hex.
+        let hint: String = name.encode_utf16().map(|c| format!("{c:04X}")).collect();
+        let filename = format!("{hint}.XmlSerializer.g.cs");
+        let matches: Vec<_> = generated
+            .iter()
+            .filter(|p| p.file_name().is_some_and(|f| f == filename.as_str()))
+            .collect();
+        if matches.len() != 1 {
+            return Ok(false);
+        }
+        let source = text(matches[0])?;
+        if !source.contains(&format!("partial class {name} {{"))
+            || if name == "PackageContext" {
+                !source.contains("RecordInfo")
+            } else {
+                !source.contains("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };")
+            }
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
@@ -507,8 +544,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             runtime_policy(&runtime)?;
             let generated = walk(&dir.join("obj/generated"), ".XmlSerializer.g.cs")?;
             require(
-                generated.len() == 1 && text(&generated[0])?.contains("RecordInfo"),
-                "Missing generated context",
+                generated_contexts(&generated)?,
+                "Generated context filenames, identities or policies differ",
             )?;
             require(
                 !binary.join(format!("{GENERATOR}.dll")).exists(),
@@ -613,4 +650,91 @@ fn command(
         ),
     )?;
     Ok(rendered)
+}
+
+#[test]
+fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_content() {
+    let root = crate::tests::dir("generated-fixture-census");
+    let mut paths = Vec::new();
+    let mut sources = Vec::new();
+    for name in [
+        "PackageContext",
+        "PackageNamedDefaultContext",
+        "PackageNamedMetadataContext",
+    ] {
+        let hex: String = name.bytes().map(|b| format!("{b:04X}")).collect();
+        let path = root.join(format!("{hex}.XmlSerializer.g.cs"));
+        let body = if name == "PackageContext" {
+            "RecordInfo"
+        } else {
+            "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };"
+        };
+        let source = format!("partial class {name} {{\n{body}\n}}");
+        fs::write(&path, &source).unwrap();
+        paths.push(path);
+        sources.push(source);
+    }
+    assert!(generated_contexts(&paths).unwrap());
+    let mut reordered = paths.clone();
+    reordered.reverse();
+    assert!(generated_contexts(&reordered).unwrap());
+    let mut extra = paths.clone();
+    extra.push(root.join("Unexpected.XmlSerializer.g.cs"));
+    assert!(!generated_contexts(&extra).unwrap());
+    for i in 0..3 {
+        let mut missing = paths.clone();
+        missing.remove(i);
+        assert!(!generated_contexts(&missing).unwrap());
+        let mut duplicate = paths.clone();
+        duplicate[i] = paths[(i + 1) % 3].clone();
+        assert!(!generated_contexts(&duplicate).unwrap());
+        let mut unexpected = paths.clone();
+        unexpected[i] = root.join("Unexpected.XmlSerializer.g.cs");
+        assert!(!generated_contexts(&unexpected).unwrap());
+        for bad in [
+            sources[i].replace("partial class Package", "partial class Wrong"),
+            if i == 0 {
+                sources[i].replace("RecordInfo", "WrongInfo")
+            } else {
+                sources[i].replace("SnakeCaseLower", "CamelCase")
+            },
+            if i == 0 {
+                String::new()
+            } else {
+                sources[i].replace("DictionaryKeyPolicy =", "OtherPolicy =")
+            },
+        ] {
+            fs::write(&paths[i], bad).unwrap();
+            assert!(!generated_contexts(&paths).unwrap());
+        }
+        fs::write(&paths[i], &sources[i]).unwrap();
+    }
+    assert!(generated_contexts(&paths).unwrap());
+}
+
+#[test]
+fn named_fixture_marker_is_required_exactly_once_alongside_all_old_markers() {
+    let markers: Vec<_> = CONSUMER
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Console.WriteLine(\"PACKAGE_"))
+        .map(|tail| {
+            format!(
+                "PACKAGE_{}",
+                &tail[..tail.find([' ', '"']).unwrap_or(tail.len())]
+            )
+        })
+        .collect();
+    assert_eq!(markers.len(), 20);
+    let named = "PACKAGE_GENERATED_NAMED_KEY_POLICY_OK";
+    assert_eq!(markers.iter().filter(|s| s.as_str() == named).count(), 1);
+    let valid = markers.join("\n");
+    assert!(success_markers(&valid));
+    for marker in &markers {
+        assert!(!success_markers(&valid.replace(marker, "")));
+        assert!(!success_markers(&format!("{valid}\n{marker}")));
+    }
+    assert!(!success_markers(&format!("{valid}\nPACKAGE_UNEXPECTED_OK")));
+    assert!(!success_markers(
+        &valid.replace(named, "PACKAGE_WRONG_KEY_POLICY_OK")
+    ));
 }

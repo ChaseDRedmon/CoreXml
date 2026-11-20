@@ -242,7 +242,45 @@ public static class Program
             catch (ArgumentNullException error) { Check(error.ParamName == "name", "separator null parameter"); }
         }
         Console.WriteLine("PACKAGE_SEPARATOR_CASE_POLICIES_OK");
+        NamedPolicyDefaults();
         Console.WriteLine("PACKAGE_CONSUMER_OK");
+    }
+    private static void NamedPolicyDefaults()
+    {
+        const string expected = "<named id=\"7\"><MyMap><Entry key=\"my_key\"><Value>17</Value></Entry></MyMap></named>";
+        var value = new NamedPolicyRecord { Id = 7, Map = new() { ["MyKey"] = 17 } };
+        Func<XmlSerializerOptions?, XmlSerializerContext>[] factories = [
+            options => new PackageNamedDefaultContext(options),
+            options => new PackageNamedMetadataContext(options)
+        ];
+        foreach (var create in factories)
+        {
+            var generated = create(null);
+            Check(ReferenceEquals(XmlNamingPolicy.SnakeCaseLower, generated.Options.DictionaryKeyPolicy) &&
+                  generated.Options.IsReadOnly && ReferenceEquals(generated, generated.Options.TypeInfoResolver), "named generated singleton/binding");
+            var info = generated.GetTypeInfo(typeof(NamedPolicyRecord))!;
+            Check(Serializer.Serialize(value, generated) == expected, "named independent exact wire/member names");
+            Check(Serializer.Deserialize<NamedPolicyRecord>(expected, generated)!.Map["my_key"] == 17, "named literal key read");
+            foreach (var policy in new XmlNamingPolicy?[] { null, XmlNamingPolicy.CamelCase })
+            {
+                var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
+                var supplied = create(options);
+                Check(ReferenceEquals(options, supplied.Options) && options.IsReadOnly &&
+                      ReferenceEquals(supplied, options.TypeInfoResolver) && ReferenceEquals(policy, options.DictionaryKeyPolicy), "named supplied authority");
+                Check(ReferenceEquals(info, supplied.GetTypeInfo(typeof(NamedPolicyRecord))), "named shared definitions");
+                string key = policy is null ? "MyKey" : "myKey";
+                Check(Serializer.Serialize(value, supplied) == expected.Replace("my_key", key, StringComparison.Ordinal), "named supplied wire");
+                var operation = new XmlSerializerOptions(options);
+                Check(!operation.IsReadOnly && ReferenceEquals(policy, operation.DictionaryKeyPolicy) &&
+                      ReferenceEquals(supplied, operation.TypeInfoResolver), "named mutable copy/resolver");
+                operation.DictionaryKeyPolicy = XmlNamingPolicy.KebabCaseUpper;
+                Check(Serializer.Serialize(value, operation, info) == expected.Replace("my_key", "MY-KEY", StringComparison.Ordinal) &&
+                      ReferenceEquals(policy, options.DictionaryKeyPolicy), "named operation authority without definition overlay");
+            }
+        }
+        Check(ReferenceEquals(XmlNamingPolicy.SnakeCaseLower, PackageNamedDefaultContext.Default.Options.DictionaryKeyPolicy) &&
+              ReferenceEquals(XmlNamingPolicy.SnakeCaseLower, PackageNamedMetadataContext.Default.Options.DictionaryKeyPolicy), "named static defaults both modes");
+        Console.WriteLine("PACKAGE_GENERATED_NAMED_KEY_POLICY_OK modes=2");
     }
     private sealed class PackageKeyPolicy : XmlNamingPolicy
     { public int Calls; public override string ConvertName(string name) { Calls++; return "key:" + name; } }
@@ -278,3 +316,16 @@ public class Record : IXmlOnSerializing, IXmlOnSerialized, IXmlOnDeserializing, 
 [XmlSourceGenerationOptions(MaxDepth = 8, PropertyNameCaseInsensitive = true)]
 [XmlSerializable(typeof(Record), TypeInfoPropertyName = "RecordInfo")]
 public partial class PackageContext : XmlSerializerContext;
+
+[XmlRoot("named")]
+public class NamedPolicyRecord
+{
+    [XmlAttribute("id")] public int Id { get; set; }
+    [XmlElement("MyMap")] public Dictionary<string, int> Map { get; set; } = new();
+}
+[XmlSourceGenerationOptions(DictionaryKeyPolicy = XmlKnownNamingPolicy.SnakeCaseLower)]
+[XmlSerializable(typeof(NamedPolicyRecord))]
+public partial class PackageNamedDefaultContext : XmlSerializerContext;
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata, DictionaryKeyPolicy = XmlKnownNamingPolicy.SnakeCaseLower)]
+[XmlSerializable(typeof(NamedPolicyRecord))]
+public partial class PackageNamedMetadataContext : XmlSerializerContext;
