@@ -332,16 +332,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
                         !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
-                    var leaf = property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
-                        IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : property.Type;
-                    if (GetKind(coreAssembly, property) == "Element" && leaf is INamedTypeSymbol
-                        { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
-                        !IsScalar(coreAssembly, opaque) &&
-                        !(opaque.ContainingType is null && opaque.MetadataName == "Nullable`1" && opaque.ContainingNamespace.ToDisplayString() == "System") &&
-                        (!opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
-                         opaque.ContainingType is not null || opaque.MetadataName != "ImmutableArray`1" ||
-                         opaque.ContainingNamespace.ToDisplayString() != "System.Collections.Immutable") &&
-                        IsPubliclyVisible(opaque) && CanEmitType(binding, property.Type)) continue;
+                    if (GetKind(coreAssembly, property) == "Element" && CanEmitOpaqueElement(coreAssembly, module, binding, property.Type)) continue;
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
             if (reason is null) reason = ValidateMappings(coreAssembly, model);
@@ -356,6 +347,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (reason is null) return true;
         context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
         return false;
+    }
+
+    private static bool CanEmitOpaqueElement(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type)
+    {
+        var leaf = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
+                        IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : type;
+        return leaf is INamedTypeSymbol
+                        { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
+                        !IsScalar(coreAssembly, opaque) &&
+                        !(opaque.ContainingType is null && opaque.MetadataName == "Nullable`1" && opaque.ContainingNamespace.ToDisplayString() == "System") &&
+                        (!opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+                         opaque.ContainingType is not null || opaque.MetadataName != "ImmutableArray`1" ||
+                         opaque.ContainingNamespace.ToDisplayString() != "System.Collections.Immutable") &&
+                        IsPubliclyVisible(opaque) && CanEmitType(binding, type);
     }
 
     private static bool IsPubliclyVisible(INamedTypeSymbol type)
@@ -404,12 +409,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (type is IArrayTypeSymbol array)
         {
             if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
+            if (CanEmitOpaqueElement(coreAssembly, module, binding, array.ElementType)) return true;
             return ValidateType(coreAssembly, module, binding, array.ElementType, context, validated, out reason);
         }
         if (TryCollection(module, type, out var item, out var unsupported))
         {
             if (!CanEmitCollection(binding, (INamedTypeSymbol)type, item!))
             { reason = $"collection type '{type}' or its preservation target cannot be emitted with the expected globally bound identity"; return false; }
+            if (CanEmitOpaqueElement(coreAssembly, module, binding, item!)) return true;
             return ValidateType(coreAssembly, module, binding, item!, context, validated, out reason);
         }
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }

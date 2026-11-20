@@ -1,0 +1,17 @@
+{
+  "profile": "D1-A-G-C opaque struct Item/Value generation in existing member collection contracts",
+  "issue": 3,
+  "related": [
+    6,
+    1,
+    14
+  ],
+  "criterion": "https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-7027511233",
+  "mapping": "Extract exact D1-A-G-I direct Element predicate; reuse after SZ-array rank/full recognized CanEmitCollection proof. Preserve constructed/enclosing/argument/container/factory/concrete binding and top-level enumerable ImmutableArray classifier-denial pipeline. No general struct/root/classifier/graph/emitter/runtime/API change. Old11/no plan/no leaf-or-argument TypeInfo.",
+  "consumer": "tests/System.Text.Xml.OpaqueCollectionItemDeployment: actual changed packaged analyzer, Default/Metadata contexts, tracked Models/Program and independently compiled ImportedModels PE. All source Models additionally execute as imported PE in four new xUnit Facts; explicit standalone GlobalUsings. No copied research g.cs/context PE.",
+  "verification": "Fresh explicit Release full3974 prior IDs+4/separate build/committed packages7+2/unchanged559/15literalhashes/twoWHOLEPR89externalgens/no normalization/finite actual JIT-fulltrim-AOT publish AND execute REQUIRED. Exact task31 receipts authoritative; this map never claims unrun gates.",
+  "semantics": "Exact T/T? item converter/nil first/no implicit underlying adapter;0/7/9 retained (not member default omission). Optional nonnullable ImmutableArray PROPERTY WhenDefault still NotSupported before items without container comparison support; nullable wrapper differs. Required-container presence, duplicate member/key barriers, readonly complete-before-Assign, faults/hooks/borrowed streams/security/independent atomic values remain. Existing comparer/mutator/no-converter fallback behavior retained; nested legacy IList item can enumerate/write and ctor42/Add/read under ALL property policies because no item comparison occurs.",
+  "compatibility": "5 precise published spans/Facts/fixtures; original16+14+13+13+13=69 entries/names/headers/Token/Models data/unaffected assertions/reverseWHOLE preserved;0API-census/retired IDs. Roots/unsupported profiles/whole healthy bytes retained.",
+  "upstream": "dotnet/runtime10.0.8 b82454cad0aaaae3db2cf18fbf2cccc36e201ccc; reuse16wholebodies/twoW3C/25IDs. JSON collection/element metadata and underlying nullable adaptation differ intentionally; XML Item/Entry/Value/nil/required/duplicates are library conventions, not W3C/XSD/C14N mandates.",
+  "limits": "31 additional family declarations are metadata/emission coverage, not executed runtime/AOT breadth. Held structural struct/collection roots, generic/nested owners, ref-like boxing, nonpublic chains, nonscalar Attribute/Text/ctor-init-required extensions, per-item omission, nullable adapter/newHandleNull, D2. Raw IL warnings retained; finite only/not universalAOT-cleanlinker-preservation-conformance-performance-authentication-sandbox-arbitrarythreadsafety-adoption-publication."
+}
