@@ -1,5 +1,24 @@
 # Verification checkpoint
 
+## Cause-exclusive package-negative gate (#104)
+
+This tooling slice selects **V1/P1/W1**, changed locked-offline Rust tests and a **separate** tool
+build. Production and test-source reviews are not execution results: the source census is34 old
+plus7 new Rust identities, with zero retirements; all actual gates remain pending matching receipts.
+P1 retains the nine-command/seven-success/two-exact-negative profile, seven generated contexts and
+22 whole marker lines, unchanged559 external checks and whole old generated-source comparisons.
+Both negatives require every independently pinned cause/owner/location/message, exact exit1,
+complete separate raw streams and selected consumer-configuration DLL absence including obj/ref
+and refint; the opposite-configuration control is preserved. Required inputs, retained bytes,
+manifests/index, case membership and intended owned writes are checked before use and terminally.
+
+The coordinator must retain full selected SDK/MSBuild/runtime/ref/cache and Rust/locked-source/
+archive/config/OS-helper input fences, cleared allowlist/private HOME/CLIHOME/TMP, raw failed/partial
+receipts and pre-use generated/PE/PDB bytes. Package capture's envs is not env_clear. Mock transcripts
+are not compiler/P1 evidence; filesystem consistency is not authentication or atomic/race/crash safety.
+G1/D1/X1/B1 are excluded absent a changed generator/deployment/parser/performance guarantee. The
+underlying serializer still uses System.Xml; this change is not backend replacement or API parity.
+
 ## Shared verification matrix (issue #92)
 
 Use this matrix to select affected checks and report fixture/command scope, raw outcomes, and skips. It is not a requirement to rerun every profile for every tooling-only change. An implementation or input change reruns its affected checks; preserve existing source/PE/tool pins and established negative outcomes. This warning-inventory slice selects **V1 and W1**. G1, D1, P1, X1, and B1 are not automatically selected absent a changed deployment/package/corpus/performance guarantee.
