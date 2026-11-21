@@ -40,6 +40,32 @@ trim/AOT, parser adoption, benchmark or hosted-CI guarantee is claimed; D1/X1/B1
 from G1/P1. Native automatic indentation stays disabled; only controller-produced bounded XML
 whitespace uses the private raw primitive. This is not full #9/A3 or general mixed-content safety.
 
+## Controlled formatting settings (#100)
+
+This bounded extension selects V1/G1/P1/W1 and actual packaged F7, retaining #98 safety and #99
+phase/authority checks. The runtime/DTO API, domain/freeze/copy rules, literal layout/value projections,
+all18 output routes, source/imported-PE modes, genuine represented-only property bindings and
+malformed-declaration healthy-sibling case require executable acceptance. Static/source reviews do
+not establish compilation or behavior. Preserve all prior identities,15 literal generated hashes,
+the canonical Check span and whole old generated files; only the prepublished DTO-name and frozen
+setter censuses expand13→16.
+
+The maintained package fixture adds two Default/Metadata formatting contexts and one grouped marker
+to #98's five-context/21-marker baseline: seven contexts/22 markers, preserving every old declaration,
+assertion, negative/configuration control and all five whole old generated files. The actual final
+fixture hash must be measured/published before execution; fake generated text is plumbing only.
+Preserve the unchanged559 consumer and its two whole legacy generated files. Independently validate
+every actual negative diagnostic's expected cause/source/project/location; native package substring
+checks alone are not cause-exclusive (#104 is separate dependent hardening). Keep the permitted
+opposite-consumer-configuration DLL control distinct from selected-configuration DLL absence.
+
+Native indentation remains false. Only validated LF/CRLF plus space/tab enters the private raw-layout
+primitive, bounded at2+127*1023=129923 UTF16 characters per temporary chunk; width zero still emits
+newlines. No document buffer, caller raw API, opaque/preserve normalization, extra probes or cleanup
+layout is permitted. D1/X1/B1 remain excluded as new deployment/parser/performance promises; G1/P1
+compilation and JIT execution are not NativeAOT or general conformance evidence. Actual gate results,
+failures, source/image pins and valid narrow reuse belong to the matching delivery receipts.
+
 ## 2026-11-17: aggregate integration of 19 PRs
 
 The user authorized integrating PRs #18–#20 and #22–#37 into main. All 19 original heads
