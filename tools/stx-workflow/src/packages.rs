@@ -237,18 +237,21 @@ fn success_markers(log: &str) -> bool {
         .collect();
     actual.sort_unstable();
     expected.sort_unstable();
-    expected.len() == 21
+    expected.len() == 22
         && expected
             .iter()
             .any(|s| s == "PACKAGE_GENERATED_NAMED_KEY_POLICY_OK")
         && expected
             .iter()
             .any(|s| s == "PACKAGE_SAFE_INDENTED_CONTENT_OK")
+        && expected
+            .iter()
+            .any(|s| s == "PACKAGE_CONTROLLED_FORMATTING_OK")
         && actual == expected
 }
 
 fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
-    if generated.len() != 5 {
+    if generated.len() != 7 {
         return Ok(false);
     }
     for name in [
@@ -257,6 +260,8 @@ fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
         "PackageNamedMetadataContext",
         "PackageLayoutDefaultContext",
         "PackageLayoutMetadataContext",
+        "PackageFormatDefaultContext",
+        "PackageFormatMetadataContext",
     ] {
         // Match the generator's SafeHint: uppercase four-digit UTF-16 hex.
         let hint: String = name.encode_utf16().map(|c| format!("{c:04X}")).collect();
@@ -274,6 +279,10 @@ fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
                 !source.contains("RecordInfo")
             } else if name == "PackageLayoutDefaultContext" || name == "PackageLayoutMetadataContext" {
                 !source.contains("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };")
+                    || !source.contains("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {")
+                    || !source.contains("public global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;")
+            } else if name == "PackageFormatDefaultContext" || name == "PackageFormatMetadataContext" {
+                !source.contains("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };")
                     || !source.contains("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {")
                     || !source.contains("public global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;")
             } else {
@@ -672,6 +681,8 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
         "PackageNamedMetadataContext",
         "PackageLayoutDefaultContext",
         "PackageLayoutMetadataContext",
+        "PackageFormatDefaultContext",
+        "PackageFormatMetadataContext",
     ] {
         let hex: String = name.bytes().map(|b| format!("{b:04X}")).collect();
         let path = root.join(format!("{hex}.XmlSerializer.g.cs"));
@@ -679,6 +690,8 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
             "RecordInfo"
         } else if name == "PackageLayoutDefaultContext" || name == "PackageLayoutMetadataContext" {
             "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;"
+        } else if name == "PackageFormatDefaultContext" || name == "PackageFormatMetadataContext" {
+            "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;"
         } else {
             "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };"
         };
@@ -694,12 +707,12 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
     let mut extra = paths.clone();
     extra.push(root.join("Unexpected.XmlSerializer.g.cs"));
     assert!(!generated_contexts(&extra).unwrap());
-    for i in 0..5 {
+    for i in 0..7 {
         let mut missing = paths.clone();
         missing.remove(i);
         assert!(!generated_contexts(&missing).unwrap());
         let mut duplicate = paths.clone();
-        duplicate[i] = paths[(i + 1) % 5].clone();
+        duplicate[i] = paths[(i + 1) % 7].clone();
         assert!(!generated_contexts(&duplicate).unwrap());
         let mut unexpected = paths.clone();
         unexpected[i] = root.join("Unexpected.XmlSerializer.g.cs");
@@ -734,6 +747,21 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
                 ),
             ]);
         }
+        if i >= 5 {
+            bad_sources.extend([
+                sources[i].replace("IndentCharacter = '\\t'", "IndentCharacter = ' '"),
+                sources[i].replace("IndentCharacter = '\\t', ", ""),
+                sources[i].replace("IndentCharacter =", "OtherCharacter ="),
+                sources[i].replace("IndentSize = 1", "IndentSize = 2"),
+                sources[i].replace("IndentSize = 1, ", ""),
+                sources[i].replace("IndentSize =", "OtherSize ="),
+                sources[i].replace("NewLine = \"\\r\\n\"", "NewLine = \"\\n\""),
+                sources[i].replace(", NewLine = \"\\r\\n\"", ""),
+                sources[i].replace("NewLine =", "OtherNewLine ="),
+                sources[i].replace("IndentCharacter = '\\t', IndentSize = 1", "IndentSize = 1, IndentCharacter = '\\t'"),
+                sources[i].replace("IndentSize = 1, NewLine = \"\\r\\n\"", "NewLine = \"\\r\\n\", IndentSize = 1"),
+            ]);
+        }
         for bad in bad_sources {
             assert_ne!(bad, sources[i]);
             fs::write(&paths[i], bad).unwrap();
@@ -756,11 +784,13 @@ fn named_fixture_marker_is_required_exactly_once_alongside_all_old_markers() {
             )
         })
         .collect();
-    assert_eq!(markers.len(), 21);
+    assert_eq!(markers.len(), 22);
     let named = "PACKAGE_GENERATED_NAMED_KEY_POLICY_OK";
     assert_eq!(markers.iter().filter(|s| s.as_str() == named).count(), 1);
     let layout = "PACKAGE_SAFE_INDENTED_CONTENT_OK";
     assert_eq!(markers.iter().filter(|s| s.as_str() == layout).count(), 1);
+    let format = "PACKAGE_CONTROLLED_FORMATTING_OK";
+    assert_eq!(markers.iter().filter(|s| s.as_str() == format).count(), 1);
     let valid = markers.join("\n");
     assert!(success_markers(&valid));
     for marker in &markers {
@@ -773,5 +803,8 @@ fn named_fixture_marker_is_required_exactly_once_alongside_all_old_markers() {
     ));
     assert!(!success_markers(
         &valid.replace(layout, "PACKAGE_WRONG_INDENTED_CONTENT_OK")
+    ));
+    assert!(!success_markers(
+        &valid.replace(format, "PACKAGE_WRONG_FORMATTING_OK")
     ));
 }

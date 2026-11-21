@@ -56,6 +56,9 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public XmlSourceGenerationMode GenerationMode { get; set; }
     public XmlKnownNamingPolicy DictionaryKeyPolicy { get; set; }
     public bool WriteIndented { get; set; }
+    public char IndentCharacter { get; set; } = ' ';
+    public int IndentSize { get; set; } = 2;
+    public string? NewLine { get; set; } = Environment.NewLine;
     public bool IgnoreNullValues { get; set; }
     public XmlIgnoreCondition DefaultIgnoreCondition { get; set; }
     public bool AllowDtd { get; set; }

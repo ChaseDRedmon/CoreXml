@@ -15,6 +15,9 @@ public sealed class XmlSerializerOptions
     private volatile bool _isReadOnly;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
+    private char _indentCharacter = ' ';
+    private int _indentSize = 2;
+    private string _newLine = Environment.NewLine;
     private long _maxCharactersInDocument = 16 * 1024 * 1024, _maxCharactersFromEntities = 1024 * 1024;
     private XmlUnmappedMemberHandling _unmapped;
     private XmlIgnoreCondition _defaultIgnoreCondition;
@@ -34,6 +37,9 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(options);
         _writeIndented = options._writeIndented;
+        _indentCharacter = options._indentCharacter;
+        _indentSize = options._indentSize;
+        _newLine = options._newLine;
         _ignoreNullValues = options._ignoreNullValues;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
@@ -60,6 +66,27 @@ public sealed class XmlSerializerOptions
 
     public bool IsReadOnly => _isReadOnly;
     public bool WriteIndented { get => _writeIndented; set { VerifyMutable(); _writeIndented = value; } }
+    public char IndentCharacter
+    {
+        get => _indentCharacter;
+        set { VerifyMutable(); if (value is not (' ' or '\t')) throw new ArgumentOutOfRangeException(nameof(value)); _indentCharacter = value; }
+    }
+    public int IndentSize
+    {
+        get => _indentSize;
+        set { VerifyMutable(); if (value is < 0 or > 127) throw new ArgumentOutOfRangeException(nameof(value)); _indentSize = value; }
+    }
+    public string NewLine
+    {
+        get => _newLine;
+        set
+        {
+            VerifyMutable();
+            ArgumentNullException.ThrowIfNull(value);
+            if (value is not ("\n" or "\r\n")) throw new ArgumentOutOfRangeException(nameof(value));
+            _newLine = value;
+        }
+    }
     public bool IgnoreNullValues
     {
         get => _ignoreNullValues;

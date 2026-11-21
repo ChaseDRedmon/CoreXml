@@ -244,6 +244,7 @@ public static class Program
         Console.WriteLine("PACKAGE_SEPARATOR_CASE_POLICIES_OK");
         NamedPolicyDefaults();
         SafetyProbe();
+        FormattingProbe();
         Console.WriteLine("PACKAGE_CONSUMER_OK");
     }
     private static void NamedPolicyDefaults()
@@ -393,6 +394,140 @@ public static class Program
               "layout static generated true defaults both modes");
         Console.WriteLine("PACKAGE_SAFE_INDENTED_CONTENT_OK");
     }
+    private static void FormattingProbe()
+    {
+        const string compact = "<layout><payload><value>leaf</value></payload><after>done</after></layout>";
+        const string defaults = "<layout>\r\n\t<payload>\r\n\t\t<value>leaf</value>\r\n\t</payload>\r\n\t<after>done</after>\r\n</layout>";
+        string Known(bool indent, string n, string pad) => indent
+            ? "<layout>" + n + pad + "<payload>" + n + pad + pad + "<value>leaf</value>" + n + pad +
+                "</payload>" + n + pad + "<after>done</after>" + n + "</layout>"
+            : compact;
+        Func<XmlSerializerOptions?, XmlSerializerContext>[] factories = [
+            options => new PackageFormatDefaultContext(options),
+            options => new PackageFormatMetadataContext(options)
+        ];
+        XmlSerializerContext[][] contexts = [
+            [new PackageFormatDefaultContext(), new PackageFormatDefaultContext(null), PackageFormatDefaultContext.Default],
+            [new PackageFormatMetadataContext(), new PackageFormatMetadataContext(null), PackageFormatMetadataContext.Default]
+        ];
+        var lazyOptions = typeof(XmlSerializerContext).GetField("_options", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        for (int mode = 0; mode < factories.Length; mode++)
+        {
+            var create = factories[mode];
+            var info = contexts[mode][0].GetTypeInfo(typeof(PackageLayoutRecord))!;
+            foreach (var generated in contexts[mode])
+            {
+                Check(ReferenceEquals(info, generated.GetTypeInfo(typeof(PackageLayoutRecord))) &&
+                      lazyOptions.GetValue(generated) is null, "format metadata before lazy options");
+                var options = generated.Options;
+                Check(options.WriteIndented && options.IndentCharacter == '\t' && options.IndentSize == 1 &&
+                      options.NewLine == "\r\n" && options.IsReadOnly && ReferenceEquals(options, generated.Options) &&
+                      ReferenceEquals(generated, options.TypeInfoResolver), "format zero/null/static defaults identity/freeze");
+                LayoutWire(new PackageLayoutRecord(), generated, defaults);
+            }
+            Check(!ReferenceEquals(contexts[mode][0].Options, contexts[mode][1].Options) &&
+                  !ReferenceEquals(contexts[mode][1].Options, contexts[mode][2].Options), "format fresh lazy defaults");
+            var generalOptions = new XmlSerializerOptions();
+            var general = create(generalOptions);
+            Check(ReferenceEquals(generalOptions, general.Options) && !generalOptions.WriteIndented &&
+                  generalOptions.IndentCharacter == ' ' && generalOptions.IndentSize == 2 &&
+                  generalOptions.NewLine == Environment.NewLine && generalOptions.IsReadOnly &&
+                  ReferenceEquals(general, generalOptions.TypeInfoResolver) &&
+                  ReferenceEquals(info, general.GetTypeInfo(typeof(PackageLayoutRecord))), "format supplied General bypass without merging");
+            LayoutWire(new PackageLayoutRecord(), general, compact);
+            foreach (var setting in new[] { (Indent: false, Character: '\t', Size: 1, NewLine: "\r\n"),
+                         (Indent: true, Character: '\t', Size: 127, NewLine: "\r\n"),
+                         (Indent: true, Character: ' ', Size: 0, NewLine: "\n") })
+            {
+                bool indent = setting.Indent;
+                string n = setting.NewLine, pad = new(setting.Character, setting.Size);
+                var options = new XmlSerializerOptions { WriteIndented = indent, IndentCharacter = setting.Character,
+                    IndentSize = setting.Size, NewLine = n };
+                var ordinary = create(options);
+                Check(ReferenceEquals(options, ordinary.Options) && options.IsReadOnly &&
+                      ReferenceEquals(ordinary, options.TypeInfoResolver) && ReferenceEquals(info, ordinary.GetTypeInfo(typeof(PackageLayoutRecord))) &&
+                      options.WriteIndented == indent && options.IndentCharacter == setting.Character && options.IndentSize == setting.Size &&
+                      options.NewLine == n, "format supplied nondefault authority");
+                LayoutWire(new PackageLayoutRecord(), ordinary, Known(indent, n, pad));
+                var external = new XmlSerializerOptions { TypeInfoResolver = ordinary, WriteIndented = !indent,
+                    IndentCharacter = ' ', IndentSize = 1, NewLine = "\n" };
+                Check(Serializer.Serialize(new PackageLayoutRecord(), external, info) == Known(!indent, "\n", " ") &&
+                      ReferenceEquals(info, external.GetTypeInfo(typeof(PackageLayoutRecord))) && options.WriteIndented == indent &&
+                      options.IndentSize == setting.Size && options.NewLine == n, "format actual external operation options same metadata");
+                (string? Root, string? Child, string Wire)[] scopes = [
+                    ("preserve", null, "<layout xml:space=\"preserve\"><payload><value>leaf</value></payload><after>done</after></layout>"),
+                    ("preserve", "default", "<layout xml:space=\"preserve\"><payload xml:space=\"default\">" + (indent ? n + pad + pad : "") + "<value>leaf</value>" + (indent ? n + pad : "") + "</payload><after>done</after></layout>"),
+                    (null, "preserve", "<layout>" + (indent ? n + pad : "") + "<payload xml:space=\"preserve\"><value>leaf</value></payload>" + (indent ? n + pad : "") + "<after>done</after>" + (indent ? n : "") + "</layout>"),
+                    ("default", null, Known(indent, n, pad).Replace("<layout>", "<layout xml:space=\"default\">", StringComparison.Ordinal))
+                ];
+                foreach (var scope in scopes)
+                {
+                    var value = new PackageLayoutRecord { Space = scope.Root, Payload = new() { Space = scope.Child } };
+                    var root = LayoutDocument(LayoutWire(value, ordinary, scope.Wire)).DocumentElement!;
+                    Check(root["payload"]!["value"]!.InnerText == "leaf" && root["after"]!.InnerText == "done", "format preserve/reset/sibling values");
+                    if (scope.Root == "preserve")
+                        Check(root.ChildNodes.Cast<XmlNode>().Select(node => node.Name).SequenceEqual(new[] { "payload", "after" }), "format no added preserve nodes");
+                    if (scope.Child == "preserve" || (scope.Root == "preserve" && scope.Child is null))
+                        Check(LayoutNodes(root["payload"]!).SequenceEqual(new[] { "Element:value:", "Text:#text:leaf" }), "format preserve payload exact nodes");
+                }
+                var opaqueOptions = new XmlSerializerOptions { WriteIndented = indent, IndentCharacter = setting.Character, IndentSize = setting.Size, NewLine = n };
+                opaqueOptions.Converters.Add(new LayoutPayloadConverter(opaqueOptions));
+                var opaque = create(opaqueOptions);
+                var operation = new XmlSerializerOptions(external);
+                operation.Converters.Add(new LayoutPayloadConverter(operation));
+                (string Kind, string Wire, string[] Nodes)[] cases = [
+                    ("child", "<child />tail", ["Element:child:", "Text:#text:tail"]),
+                    ("text", "head<child />", ["Text:#text:head", "Element:child:"]),
+                    ("space", " \t", ["Whitespace:#whitespace: \t"]),
+                    ("cdata", "<![CDATA[<&😀]]>", ["CDATA:#cdata-section:<&😀"]),
+                    ("misc", "<!--note--><?probe value?><child />", ["Comment:#comment:note", "ProcessingInstruction:probe:value", "Element:child:"]),
+                    ("raw", "<raw xml:space=\"default\"><leaf /></raw>tail", ["Element:raw:", "Element:leaf:", "Text:#text:tail"])
+                ];
+                foreach (var item in cases)
+                {
+                    var value = new PackageLayoutRecord { Payload = new() { Value = item.Kind } };
+                    string expected = "<layout>" + (indent ? n + pad : "") + "<payload>" + item.Wire + "</payload>" +
+                        (indent ? n + pad : "") + "<after>done</after>" + (indent ? n : "") + "</layout>";
+                    string actual = LayoutWire(value, opaque, expected);
+                    Check(LayoutNodes(LayoutDocument(actual).DocumentElement!["payload"]!).SequenceEqual(item.Nodes), "format opaque exact nodes");
+                    string rootWire = Serializer.Serialize(value.Payload, opaqueOptions, opaque.GetTypeInfo(typeof(PackageLayoutPayload))!);
+                    Check(rootWire == "<payload>" + item.Wire + "</payload>" &&
+                          LayoutNodes(LayoutDocument(rootWire).DocumentElement!).SequenceEqual(item.Nodes), "format opaque root exact wire/nodes");
+                    string externalWire = "<layout>" + (!indent ? "\n " : "") + "<payload>" + item.Wire + "</payload>" +
+                        (!indent ? "\n " : "") + "<after>done</after>" + (!indent ? "\n" : "") + "</layout>";
+                    Check(Serializer.Serialize(value, operation, info) == externalWire, "format opaque actual external options");
+                    value.Space = "preserve"; value.Payload.Space = "default";
+                    string preserved = "<layout xml:space=\"preserve\"><payload xml:space=\"default\">" + item.Wire + "</payload><after>done</after></layout>";
+                    actual = LayoutWire(value, opaque, preserved);
+                    var root = LayoutDocument(actual).DocumentElement!;
+                    Check(root.ChildNodes.Cast<XmlNode>().Select(node => node.Name).SequenceEqual(new[] { "payload", "after" }) &&
+                          LayoutNodes(root["payload"]!).SequenceEqual(item.Nodes) && Serializer.Serialize(value, operation, info) == preserved,
+                          "format opaque preserve/default cannot add nodes");
+                }
+                const string logical = "A\rB\nC\r\n\t<&\"😀";
+                const string attribute = "A&#xD;B&#xA;C&#xD;&#xA;&#x9;&lt;&amp;&quot;😀";
+                const string text = "A&#xD;B\nC&#xD;\n\t&lt;&amp;\"😀";
+                var escaped = new PackageLayoutRecord { Stamp = logical, After = logical };
+                string escapedWire = "<layout stamp=\"" + attribute + "\">" + (indent ? n + pad : "") + "<payload>" +
+                    (indent ? n + pad + pad : "") + "<value>leaf</value>" + (indent ? n + pad : "") + "</payload>" +
+                    (indent ? n + pad : "") + "<after>" + text + "</after>" + (indent ? n : "") + "</layout>";
+                var parsed = LayoutDocument(LayoutWire(escaped, ordinary, escapedWire)).DocumentElement!;
+                Check(parsed.GetAttribute("stamp") == logical && parsed["after"]!.InnerText == logical, "format literal/parsed attribute and element values");
+                string scalar = Serializer.Serialize(logical, ordinary);
+                Check(scalar == "<String>" + text + "</String>" && LayoutDocument(scalar).DocumentElement!.InnerText == logical, "format scalar literal/parsed value");
+                var textInfo = new XmlTypeInfo<PackageLayoutPayload>("payload", null, [
+                    new XmlPropertyInfo("Value", typeof(string), o => ((PackageLayoutPayload)o).Value, null, XmlMemberKind.Text)]);
+                string textHost = Serializer.Serialize(new PackageLayoutPayload { Value = logical }, options, textInfo);
+                Check(textHost == "<payload>" + text + "</payload>" && LayoutDocument(textHost).DocumentElement!.InnerText == logical, "format selected Text literal/parsed value");
+                string map = Serializer.Serialize(new Dictionary<string, string> { [logical] = logical }, ordinary);
+                string mapWire = "<Dictionary>" + (indent ? n + pad : "") + "<Entry key=\"" + attribute + "\">" +
+                    (indent ? n + pad + pad : "") + "<Value>" + text + "</Value>" + (indent ? n + pad : "") + "</Entry>" + (indent ? n : "") + "</Dictionary>";
+                var entry = LayoutDocument(map).DocumentElement!["Entry"]!;
+                Check(map == mapWire && entry.GetAttribute("key") == logical && entry["Value"]!.InnerText == logical, "format dictionary literal/parsed key/value");
+            }
+        }
+        Console.WriteLine("PACKAGE_CONTROLLED_FORMATTING_OK");
+    }
     private static string LayoutWire(PackageLayoutRecord value, XmlSerializerContext context, string expected)
     {
         string actual = Serializer.Serialize(value, context);
@@ -506,3 +641,10 @@ public partial class PackageLayoutDefaultContext : XmlSerializerContext;
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata, WriteIndented = true)]
 [XmlSerializable(typeof(PackageLayoutRecord))]
 public partial class PackageLayoutMetadataContext : XmlSerializerContext;
+
+[XmlSourceGenerationOptions(WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\r\n")]
+[XmlSerializable(typeof(PackageLayoutRecord))]
+public partial class PackageFormatDefaultContext : XmlSerializerContext;
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata, WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\r\n")]
+[XmlSerializable(typeof(PackageLayoutRecord))]
+public partial class PackageFormatMetadataContext : XmlSerializerContext;

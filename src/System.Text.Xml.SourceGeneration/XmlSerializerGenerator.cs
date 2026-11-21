@@ -62,6 +62,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var registrations = attributes.Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, registrationContract)).ToArray();
             var settings = attributes.Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, settingsContract)).ToArray();
             var modes = GenerationModes(settings, registrations, context);
+            var declaration = type.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).OfType<ClassDeclarationSyntax>().First();
+            var binding = (Model: compilation.GetSemanticModel(declaration.SyntaxTree), Position: declaration.Identifier.SpanStart);
+            if (!CanEmitFormattingSettings(coreAssembly, binding, settings))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(),
+                    $"Context '{type}' cannot emit formatting settings with the expected globally bound Core properties."));
+                continue;
+            }
             var defaults = RuntimeSettings(settings, context);
             if (modes is null || defaults is null || registrations.Length == 0) continue;
             if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
@@ -104,8 +112,6 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var models = new List<INamedTypeSymbol>();
             var collections = new Dictionary<INamedTypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
             foreach (var model in roots) AddModel(coreAssembly, module, model, models, collections);
-            var declaration = (ClassDeclarationSyntax)type.DeclaringSyntaxReferences[0].GetSyntax();
-            var binding = (Model: compilation.GetSemanticModel(declaration.SyntaxTree), Position: declaration.Identifier.SpanStart);
             var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var model in models)
             {
@@ -192,7 +198,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "IndentCharacter", "IndentSize", "NewLine" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
                 if (argument.Key is null) continue;
@@ -200,6 +206,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 string? literal = name switch
                 {
                     "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" => value is bool flag ? flag ? "true" : "false" : null,
+                    "IndentCharacter" => argument.Value.Kind == TypedConstantKind.Primitive && value is char character && character is ' ' or '\t' ? SymbolDisplay.FormatLiteral(character, true) : null,
+                    "IndentSize" => argument.Value.Kind == TypedConstantKind.Primitive && value is int size && size is >= 0 and <= 127 ? size.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+                    "NewLine" => argument.Value.Kind == TypedConstantKind.Primitive && value is string newline && newline is "\n" or "\r\n" ? Literal(newline) : null,
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
@@ -218,6 +227,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 string expected = name switch
                 {
                     "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" => "a Boolean constant",
+                    "IndentCharacter" => "a space or horizontal tab character constant",
+                    "IndentSize" => "an integer constant from 0 through 127",
+                    "NewLine" => "a non-null LF or CRLF string constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     "DefaultIgnoreCondition" => "Never (0), WhenWritingDefault (2) or WhenWritingNull (3)",
@@ -747,6 +759,46 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             ", \"\", false, 0, null, false, false, " + ConditionLiteral(GetIgnoreCondition(coreAssembly, property)!.Value) + ")");
         return SymbolEqualityComparer.Default.Equals(constructors[0],
             binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol);
+    }
+
+    private static bool CanEmitFormattingSettings(IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding, AttributeData[] settings)
+    {
+        foreach (var argument in settings.SelectMany(attribute => attribute.NamedArguments))
+        {
+            var specialType = argument.Key switch
+            {
+                "IndentCharacter" => SpecialType.System_Char,
+                "IndentSize" => SpecialType.System_Int32,
+                "NewLine" => SpecialType.System_String,
+                _ => SpecialType.None
+            };
+            if (specialType == SpecialType.None) continue;
+            var expected = binding.Model.Compilation.GetSpecialType(specialType);
+            foreach (string name in new[] { GenerationOptions, "System.Text.Xml.XmlSerializerOptions" })
+            {
+                var owner = coreAssembly.GetTypeByMetadataName(name);
+                if (owner is not { DeclaredAccessibility: Accessibility.Public } || !CanEmitType(binding, owner)) return false;
+                var members = owner.GetMembers(argument.Key);
+                if (members.Length != 1 || members[0] is not IPropertySymbol
+                    { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false,
+                      ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 0,
+                      GetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, Parameters.Length: 0 } getter,
+                      SetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsInitOnly: false,
+                          ReturnsVoid: true, Parameters.Length: 1 } setter } property ||
+                    !SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) ||
+                    !SymbolEqualityComparer.Default.Equals(property.Type, expected) ||
+                    !SymbolEqualityComparer.Default.Equals(getter.ContainingType, owner) ||
+                    !SymbolEqualityComparer.Default.Equals(getter.ReturnType, expected) ||
+                    !SymbolEqualityComparer.Default.Equals(setter.ContainingType, owner) ||
+                    setter.Parameters[0].RefKind != RefKind.None ||
+                    !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, expected)) return false;
+                var access = SyntaxFactory.ParseExpression("default(global::" + name + ")!." + argument.Key);
+                if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
+                    binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+            }
+        }
+        return true;
     }
 
     private static bool CanEmitDictionaryKeyPolicy(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, int selectedPolicy)
