@@ -20,6 +20,31 @@ compiled from this crate's location. Use `--root PATH` before the subcommand for
 Package verification deliberately retains its external temporary consumer/cache directories.
 It does not rebuild missing package DLLs or fall back to the opposite configuration.
 
+## Cause-exclusive package negatives (#104)
+
+`verify-packages` requires the repository SDK/build inputs and already-built selected net10.0
+runtime/analyzer DLLs **and sibling PDBs**. It never rebuilds missing inputs or uses the other
+package configuration. Run it with the coordinator's cleared allowlist and private HOME/CLIHOME/TMP;
+package capture supplies environment overrides, not `env_clear` or a sandbox.
+
+Each intended negative must exit **1** with complete, separately parsed UTF-8 LF streams. The
+missing-analyzer fixture requires all seven exact CS0534 context causes; invalid-setting requires
+both the MaxDepth STXG005 and BadContext CS0534 causes. Every error record must match the pinned
+fixture's complete message, source, project, line and column. ID tokens, arbitrary nonzero exits,
+missing/extra/codeless/unparsed errors and duplicate originals reject. One byte-identical MSBuild
+failure-summary copy is allowed. This is a bounded SDK10.0.300/C.UTF-8 diagnostic grammar.
+
+No `Consumer.dll` may occur under the selected **consumer** configuration's bin or obj tree,
+including ref/refint/intermediates. A preexisting opposite-configuration DLL remains permitted.
+Source, package and output bytes/modes/membership are retained before use and rechecked around
+stages and terminal acceptance. Retained blobs, manifests, expectations and the command index
+cannot be silently replaced or rebaselined; unexpected output members reject. Failed/partial
+receipts remain, with no automatic retry or cleanup. These are trusted-filesystem consistency
+checks, not authentication, source-to-PE proof, atomic/crash-safe storage or race-proof isolation.
+
+The new 41-test source census is not execution evidence; matching Rust/native package and warning
+receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plumbing controls only.
+
 ## ZIP security pin
 
 The tool pins `zip =9.0.5` with default features disabled and only `deflate` enabled,
