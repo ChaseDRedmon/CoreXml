@@ -799,6 +799,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             None,
             &env,
             180,
+            None,
         )?;
         check_package_pins(&pins)?;
         let nupkg = feed.join(format!("{name}.{VERSION}.nupkg"));
@@ -931,6 +932,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             None,
             &env,
             180,
+            None,
         )?;
         check_package_pins(&pins)?;
         let restored = evidence.retain(&dir, false)?;
@@ -983,8 +985,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         ];
         build.extend(props.iter().map(|x| x.to_string()));
         check_package_pins(&pins)?;
-        evidence.save(&format!("{name}-pre-build-membership.json"),
-            &package_snapshot(&dir, false)?)?;
+        evidence.save(&format!("{name}-pre-build-membership.json"), &restored)?;
         command_with_evidence(
             root,
             &output,
@@ -995,6 +996,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             diag,
             &env,
             180,
+            Some((&dir, &restored)),
         )?;
         check_package_pins(&pins)?;
         // Freeze full case membership immediately, before inspecting or executing any outputs.
@@ -1026,6 +1028,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
                 None,
                 &env,
                 180,
+                None,
             )?;
             check_package_pins(&pins)?;
             require(success_markers(&log), "Consumer success markers differ")?;
@@ -1090,7 +1093,7 @@ fn command(
     timeout_secs: u64,
 ) -> Result<String, Box<dyn Error>> {
     let mut evidence = PackageEvidence::new(out)?;
-    command_with_evidence(root, out, &mut evidence, commands, name, args, diagnostic, env, timeout_secs)
+    command_with_evidence(root, out, &mut evidence, commands, name, args, diagnostic, env, timeout_secs, None)
 }
 
 fn command_with_evidence(
@@ -1103,6 +1106,7 @@ fn command_with_evidence(
     diagnostic: Option<&str>,
     env: &[(String, String)],
     timeout_secs: u64,
+    pre_use_case: Option<(&Path, &Value)>,
 ) -> Result<String, Box<dyn Error>> {
     evidence.check()?;
     check_command_index(out, commands)?;
@@ -1139,6 +1143,10 @@ fn command_with_evidence(
     evidence.save("commands.json", &json!(commands))?;
     check_command_index(out, commands)?;
     evidence.before_capture(name)?;
+    if let Some((case, expected)) = pre_use_case {
+        require(package_snapshot(case, false)? == *expected,
+            format!("Restored consumer pre-build state changed: {}", case.display()))?;
+    }
     let captured = crate::process::capture_with_env(root, out, name, &argv, timeout_secs, env);
     evidence.after_capture(name)?;
     check_command_index(out, commands)?;
