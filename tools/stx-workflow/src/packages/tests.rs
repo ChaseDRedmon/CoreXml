@@ -473,7 +473,7 @@ impl NegativeCommand {
     fn run(&mut self, name: &str, negative: bool, timeout: u64) -> Result<String, Box<dyn Error>> {
         command_with_evidence(&self.root, &self.out, &mut self.evidence, &mut self.commands,
             name, vec!["build".into(), self.project.display().to_string(), "--no-restore".into()],
-            if negative { Some("owned literal diagnostic") } else { None }, &self.env, timeout)
+            if negative { Some("owned literal diagnostic") } else { None }, &self.env, timeout, None)
     }
 }
 
@@ -843,6 +843,76 @@ fn package_capture_freezes_expected_index_and_prior_receipts() {
             assert!(f.out.join(format!("{name}-attempt.json")).is_file());
             assert_eq!(f.commands.len(), 2);
             assert!(!f.out.join("result.json").exists());
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn restored_consumer_state_is_checked_before_every_build() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    for role in ["consumer-build", "missing-analyzer-build", "invalid-setting-build"] {
+        for mutation in ["unchanged", "bytes", "member", "mode", "delete", "link", "special"] {
+            let negative = role != "consumer-build";
+            let mut f = NegativeCommand::new(if role == "missing-analyzer-build" {
+                "missing-analyzer-build"
+            } else { "invalid-setting-build" });
+            let dir = f.project.parent().unwrap().to_path_buf();
+            let props = dir.join("obj/Consumer.csproj.nuget.g.props");
+            fs::create_dir_all(props.parent().unwrap()).unwrap();
+            fs::write(&props, b"<Project />").unwrap();
+            fs::set_permissions(&props, fs::Permissions::from_mode(0o644)).unwrap();
+            let restored = f.evidence.retain(&dir, false).unwrap();
+            f.evidence.save("owned-post-restore-membership.json", &restored).unwrap();
+            let marker = f.root.join("BUILD_STARTED");
+            f.env.push(("MARKER".into(), marker.display().to_string()));
+            f.script(if negative {
+                "printf started > \"$MARKER\"; /bin/cat \"$INPUT\"; exit 1"
+            } else { "printf started > \"$MARKER\"; printf healthy; exit 0" });
+            match mutation {
+                "unchanged" => (),
+                "bytes" => fs::write(&props, b"<Project Changed='true' />").unwrap(),
+                "member" => fs::write(dir.join("obj/Consumer.csproj.injected.props"), b"injected").unwrap(),
+                "mode" => fs::set_permissions(&props, fs::Permissions::from_mode(0o600)).unwrap(),
+                "delete" => fs::remove_file(&props).unwrap(),
+                "link" => {
+                    fs::remove_file(&props).unwrap();
+                    symlink(f.root.join("transcript"), &props).unwrap();
+                }
+                "special" => {
+                    use std::ffi::CString;
+                    use std::os::unix::ffi::OsStrExt;
+                    fs::remove_file(&props).unwrap();
+                    let name = CString::new(props.as_os_str().as_bytes()).unwrap();
+                    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+                }
+                _ => unreachable!(),
+            }
+            let result = command_with_evidence(&f.root, &f.out, &mut f.evidence, &mut f.commands,
+                role, vec!["build".into(), f.project.display().to_string(), "--no-restore".into()],
+                if negative { Some("owned literal diagnostic") } else { None }, &f.env, 5,
+                Some((&dir, &restored)));
+            assert_eq!(read_json(&f.out.join("owned-post-restore-membership.json")), restored);
+            if mutation == "unchanged" {
+                assert_eq!(result.unwrap(), if negative { f.transcript.clone() } else { "healthy".into() });
+                assert_eq!(fs::read(&marker).unwrap(), b"started");
+                assert!(f.out.join(format!("{role}-attempt.json")).is_file());
+                assert_eq!(f.commands[0]["exit_code"], if negative { 1 } else { 0 });
+            } else {
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains(if matches!(mutation, "link" | "special") {
+                    "package fence"
+                } else { "Restored consumer pre-build state changed" }), "{role}/{mutation}: {error}");
+                assert!(!marker.exists(), "{role}/{mutation}");
+                for suffix in ["attempt.json", "group.json", "exit.json", "stdout.bin", "stderr.bin", "negative-accepted.json"] {
+                    assert!(!f.out.join(format!("{role}-{suffix}")).exists(), "{role}/{mutation}/{suffix}");
+                }
+                assert_eq!(f.commands.len(), 1);
+                assert!(f.commands[0]["exit_code"].is_null());
+                assert_eq!(read_json(&f.out.join("commands.json")), json!(f.commands));
+                assert!(!f.out.join("result.json").exists());
+            }
+            f.evidence.check().unwrap();
         }
     }
 }
