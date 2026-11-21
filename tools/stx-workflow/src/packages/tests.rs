@@ -292,6 +292,10 @@ fn negative_records_are_cause_exclusive_and_summary_bounded() {
         let copied = parse(&summary, "").unwrap();
         assert_eq!(copied["summary_copies"], expected.len());
         assert_eq!(copied["records"].as_array().unwrap().iter().filter(|r| r["disposition"] == "summary-copy").count(), expected.len());
+        let footer = format!("    {} Error(s)\n", expected.len());
+        assert!(parse(&format!("{full}{footer}"), "").is_ok());
+        assert!(parse(&format!("{full}\t{} Error(s)\t\n", expected.len()), "").is_ok());
+        assert!(parse(&lines[..1].concat(), &format!("{}{footer}", lines[1..].concat())).is_ok());
         let relative = literal_records(name,
             source.strip_prefix(&root).unwrap().to_str().unwrap(),
             project.strip_prefix(&root).unwrap().to_str().unwrap()).concat();
@@ -300,6 +304,21 @@ fn negative_records_are_cause_exclusive_and_summary_bounded() {
             assert_ne!((&bad, err), (&full, ""));
             assert!(parse(&bad, err).is_err(), "accepted {name}: {bad:?} stderr={err:?}");
         };
+        for malformed in [
+            format!("{full}Build FAILED.\n"),
+            format!("{full}Build FAILED.\n{footer}"),
+            format!("{full}Build FAILED.\n{}", lines[..1].concat()),
+            format!("{full}Build FAILED.\n{}{footer}", lines[..1].concat()),
+            format!("{full}Build FAILED.\n{full}"),
+            format!("{full}Build FAILED.\n{full}    0 Error(s)\n"),
+            format!("{full}Build FAILED.\n{full}    999 Error(s)\n"),
+            format!("{full}Build FAILED.\n{full}    {}0 Error(s)\n", usize::MAX),
+            format!("{summary}{footer}"),
+            format!("{full}{footer}{footer}"),
+            format!("{full}{footer}Build FAILED.\n{full}{footer}"),
+        ] { reject(malformed, ""); }
+        reject(format!("{full}Build FAILED.\n{full}"), &footer);
+        reject(format!("{full}{footer}"), &footer);
         for (i, line) in lines.iter().enumerate() {
             let mut missing = lines.clone();
             missing.remove(i);

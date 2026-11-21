@@ -612,6 +612,8 @@ fn negative_records(
     let mut summaries = BTreeMap::<usize, String>::new();
     let mut records = Vec::new();
     let mut summary_headers = 0;
+    let mut footer = None;
+    let mut footer_in_summary = false;
     for (stream, raw) in [("stdout", stdout), ("stderr", stderr)] {
         require(raw.is_empty() || raw.ends_with('\n'), "Incomplete negative diagnostic stream")?;
         let mut summary = false;
@@ -625,8 +627,12 @@ fn negative_records(
                 continue;
             }
             if !line.to_ascii_lowercase().contains("error") { continue; }
-            if let Some(count) = line.trim().strip_suffix(" Error(s)") {
-                if summary && !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()) {
+            if let Some(count) = line.trim_matches([' ', '\t']).strip_suffix(" Error(s)") {
+                if !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()) {
+                    let count: usize = count.parse()?;
+                    require(footer.replace(count).is_none() && count == expected.len(),
+                        "Wrong or repeated numeric error footer")?;
+                    footer_in_summary = summary;
                     continue;
                 }
             }
@@ -655,6 +661,8 @@ fn negative_records(
     for (index, copy) in &summaries {
         require(originals.get(index) == Some(copy), "Nonidentical failure-summary error")?;
     }
+    require(summary_headers == 0 || (summaries.len() == expected.len() && footer_in_summary),
+        "Incomplete failure summary or missing summary footer")?;
     Ok(json!({"records":records,"originals":originals.len(),"summary_copies":summaries.len()}))
 }
 
