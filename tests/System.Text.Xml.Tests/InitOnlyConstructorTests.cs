@@ -76,7 +76,7 @@ public sealed class InitOnlyConstructorTests
     [Fact]
     public void Init_extension_does_not_admit_zero_required_private_readonly_collection_generic_or_nested_contracts()
     {
-        foreach (var t in new[] { typeof(InitOnlyZero), typeof(InitOnlyMarkedZero), typeof(InitOnlyPrivateRejected), typeof(InitOnlyCSharpRequired), typeof(RemainingReadonly), typeof(RemainingCollection), typeof(InheritedGenericRejected) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + t.Name + "/>", t));
+        foreach (var t in new[] { typeof(InitOnlyZeroPrivate), typeof(InitOnlyMarkedZero), typeof(InitOnlyPrivateRejected), typeof(InitOnlyCSharpRequired), typeof(RemainingReadonly), typeof(RemainingCollection), typeof(InheritedGenericRejected) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + t.Name + "/>", t));
         int before = InitOnlyBase.Created; Assert.Throws<NotSupportedException>(() => S.Deserialize<InitOnlyParent>("<InitOnlyParent><Child/></InitOnlyParent>")); Assert.Equal(before, InitOnlyBase.Created);
         var manual = new XmlTypeInfo<InitOnlyZero>("manual", () => new() { Value = 9 }, []); Assert.Equal(9, S.Deserialize<InitOnlyZero>("<manual/>", new(), manual)!.Value);
     }
@@ -118,6 +118,7 @@ public sealed class InitOnlyText(int id = 7) { [XmlAttribute("id")] public int I
 public sealed class InitOnlyRequired(int id = 7) { public static int Created; private readonly int id = Create(id); private static int Create(int id) { Created++; return id; } public int Id => id; [XmlRequired] public string? Value { get; init; } = "seed"; }
 public sealed class InitOnlyPrivateRejected(int id) { public int Id { get; } = id; public int Extra { get; private init; } }
 public sealed class InitOnlyZero { public int Value { get; init; } }
+public sealed class InitOnlyZeroPrivate { public int Value { get; private init; } }
 public sealed class InitOnlyMarkedZero { [XmlConstructor] public InitOnlyMarkedZero() { } public int Value { get; init; } }
 public sealed class InitOnlyCSharpRequired(int id) { public int Id { get; } = id; public required int Value { get; init; } }
 public sealed class InitOnlyParent { public InitOnlyPacket? Child { get; set; } }
