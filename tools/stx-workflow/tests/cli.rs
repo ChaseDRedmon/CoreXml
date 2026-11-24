@@ -1,4 +1,5 @@
 #![cfg(unix)]
+mod common;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -50,7 +51,7 @@ fn package(root: &Path, name: &str, configuration: &str) {
 }
 fn setup(pc: &str) -> PathBuf {
     let root = dir();
-    fs::write(root.join("README.md"), b"fixture readme").unwrap();
+    common::package_inputs(&root, pc);
     package(&root, RUNTIME, pc);
     package(&root, GENERATOR, pc);
     fs::write(root.join("runtime.json"),serde_json::to_vec(&json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable"}})).unwrap()).unwrap();
@@ -126,7 +127,16 @@ case "$1" in
    *missing-analyzer|*invalid-setting)
     if [ "$MOCK_LEAK" = selected ]; then case "$directory" in *"$MOCK_LEAK_TARGET") printf leak > "$binary/Consumer.dll";; esac; fi
     if [ "$MOCK_LEAK" = opposite ]; then case "$configuration" in Release) other=Debug;; *) other=Release;; esac; /bin/mkdir -p "$directory/bin/$other/net10.0"; printf control > "$directory/bin/$other/net10.0/Consumer.dll"; fi
-    case "$directory" in *missing-analyzer) printf 'error CS0534: expected rejection\n';; *) printf 'error STXG005: expected rejection\n';; esac
+    case "$directory" in
+     *missing-analyzer)
+      for entry in '609 PackageContext' '619 PackageNamedDefaultContext' '622 PackageNamedMetadataContext' '640 PackageLayoutDefaultContext' '643 PackageLayoutMetadataContext' '647 PackageFormatDefaultContext' '650 PackageFormatMetadataContext'; do
+       set -- $entry
+       printf "%s/Program.cs(%s,22): error CS0534: '%s' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)' [%s/Consumer.csproj]\n" "$directory" "$1" "$2" "$directory"
+      done;;
+     *)
+      printf "%s/Program.cs(5,29): error STXG005: 'MaxDepth' must be an integer constant from 1 through 1024. [%s/Consumer.csproj]\n" "$directory" "$directory"
+      printf "%s/Program.cs(7,22): error CS0534: 'BadContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)' [%s/Consumer.csproj]\n" "$directory" "$directory";;
+    esac
     exit 1;;
    *) printf fake > "$binary/Consumer.dll"; /bin/cp "$MOCK_ROOT/runtime.json" "$binary/Consumer.runtimeconfig.json"; if [ "$MOCK_NO_GENERATED" != 1 ]; then /bin/mkdir -p "$directory/obj/generated"; /bin/cp "$MOCK_ROOT/generated/"*.XmlSerializer.g.cs "$directory/obj/generated/"; fi;;
   esac;;

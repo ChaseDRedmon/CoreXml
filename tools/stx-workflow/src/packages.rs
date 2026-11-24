@@ -5,7 +5,7 @@ use std::{
     collections::BTreeMap,
     error::Error,
     fs,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 use zip::ZipArchive;
@@ -24,10 +24,6 @@ fn require(ok: bool, message: impl Into<String>) -> Result<(), Box<dyn Error>> {
     } else {
         Err(message.into().into())
     }
-}
-fn save(path: &Path, value: &Value) -> Result<(), Box<dyn Error>> {
-    fs::write(path, serde_json::to_vec_pretty(value)?)?;
-    Ok(())
 }
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -295,6 +291,381 @@ fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
     Ok(true)
 }
 
+// Package-local byte/membership fences; these assume a stable trusted filesystem.
+// Snapshots are read-only; only the evidence ledger performs bounded archival writes.
+fn package_snapshot(
+    path: &Path,
+    inputs_only: bool,
+) -> Result<Value, Box<dyn Error>> {
+    fn visit(
+        path: &Path,
+        relative: &Path,
+        inputs_only: bool,
+        entries: &mut BTreeMap<String, Value>,
+    ) -> Result<(), Box<dyn Error>> {
+        let metadata = match fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && relative.as_os_str().is_empty() => {
+                entries.insert(String::new(), json!({"kind":"absent"}));
+                return Ok(());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        require(!metadata.file_type().is_symlink(), "Symlink in package fence")?;
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o7777
+        };
+        #[cfg(not(unix))]
+        let mode = 0;
+        let key = relative.to_str().ok_or("Non-UTF8 package member")?.to_string();
+        if metadata.is_dir() {
+            entries.insert(key, json!({"kind":"directory","mode":mode}));
+            for child in fs::read_dir(path)? {
+                let child = child?;
+                if inputs_only && relative.as_os_str().is_empty()
+                    && (child.file_name() == "bin" || child.file_name() == "obj") {
+                    continue;
+                }
+                visit(&child.path(), &relative.join(child.file_name()), inputs_only, entries)?;
+            }
+        } else {
+            require(metadata.is_file(), "Special file in package fence")?;
+            let bytes = fs::read(path)?;
+            let hash = sha(&bytes);
+            entries.insert(key, json!({"kind":"file","mode":mode,"bytes":bytes.len(),"sha256":hash}));
+        }
+        Ok(())
+    }
+    let mut entries = BTreeMap::new();
+    visit(path, Path::new(""), inputs_only, &mut entries)?;
+    Ok(json!(entries))
+}
+
+// Expected evidence lives only in memory: no saved manifest hashes itself.
+// ponytail: rehash bounded evidence per owned write; optimize only after measured cost.
+// Feed contents are producer outputs until complete-feed is pinned separately.
+struct PackageEvidence {
+    output: PathBuf,
+    members: Value,
+}
+impl PackageEvidence {
+    fn owned_mode(mode: u32) -> u32 {
+        #[cfg(unix)]
+        { mode }
+        #[cfg(not(unix))]
+        { let _ = mode; 0 }
+    }
+    fn file_member(bytes: &[u8], mode: u32) -> Value {
+        json!({"kind":"file","mode":mode,"bytes":bytes.len(),"sha256":sha(bytes)})
+    }
+    fn create_file(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path)?.write_all(bytes)?;
+        Ok(())
+    }
+    fn new(output: &Path) -> Result<Self, Box<dyn Error>> {
+        let initial = package_snapshot(output, false)?;
+        require(initial.as_object().is_some_and(|m| m.len() == 1)
+            && initial[""]["kind"] == "directory", "Package evidence directory must be empty")?;
+        let mut expected = initial.clone();
+        for directory in ["retained-by-sha256", "feed"] {
+            let mut builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(output.join(directory))?;
+            expected.as_object_mut().ok_or("Invalid evidence membership")?
+                .insert(directory.into(), json!({"kind":"directory","mode":Self::owned_mode(0o700)}));
+        }
+        require(package_snapshot(output, false)? == expected, "Unexpected initial evidence members")?;
+        let mut evidence = Self { output: output.to_path_buf(), members: initial };
+        evidence.accept(expected)?;
+        Ok(evidence)
+    }
+    fn snapshot(&self) -> Result<Value, Box<dyn Error>> {
+        let mut snapshot = package_snapshot(&self.output, false)?;
+        // Only feed descendants are stage-produced; its root and all other names stay fenced.
+        snapshot.as_object_mut().ok_or("Invalid evidence membership")?
+            .retain(|path, _| !path.starts_with("feed/"));
+        Ok(snapshot)
+    }
+    fn check(&self) -> Result<(), Box<dyn Error>> {
+        require(self.snapshot()? == self.members, "Retained package evidence changed")
+    }
+    fn accept(&mut self, expected: Value) -> Result<(), Box<dyn Error>> {
+        require(self.snapshot()? == expected, "Package evidence differs from intended write")?;
+        self.members = expected;
+        Ok(())
+    }
+    fn write(&mut self, file: &str, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+        self.check()?;
+        require(!file.is_empty() && file != "." && file != ".."
+            && !file.contains(['/', '\\']), "Invalid owned evidence path")?;
+        let path = self.output.join(file);
+        let mut expected = self.members.clone();
+        let member = if let Some(previous) = self.members.get(file) {
+            require(file == "commands.json" && previous["kind"] == "file",
+                "Package evidence already exists")?;
+            let mut member = previous.clone();
+            member["bytes"] = json!(bytes.len());
+            member["sha256"] = json!(sha(bytes));
+            // This is the sole authorized rewrite; retain the trusted old kind and mode.
+            fs::OpenOptions::new().write(true).truncate(true).open(&path)?.write_all(bytes)?;
+            member
+        } else {
+            Self::create_file(&path, bytes)?;
+            Self::file_member(bytes, Self::owned_mode(0o600))
+        };
+        expected.as_object_mut().ok_or("Invalid evidence membership")?
+            .insert(file.to_string(), member);
+        require(fs::read(&path)? == bytes, "Owned package evidence bytes differ from intended write")?;
+        self.accept(expected)
+    }
+    fn save(&mut self, file: &str, value: &Value) -> Result<(), Box<dyn Error>> {
+        self.write(file, &serde_json::to_vec_pretty(value)?)
+    }
+    fn retain(&mut self, path: &Path, inputs_only: bool) -> Result<Value, Box<dyn Error>> {
+        self.check()?;
+        let snapshot = package_snapshot(path, inputs_only)?;
+        let mut expected = self.members.clone();
+        for (relative, source) in snapshot.as_object().ok_or("Invalid source membership")? {
+            if source["kind"] != "file" { continue; }
+            let source_path = if relative.is_empty() { path.to_path_buf() } else { path.join(relative) };
+            let bytes = fs::read(source_path)?;
+            require(source["bytes"] == json!(bytes.len()) && source["sha256"] == json!(sha(&bytes)),
+                "Package source changed before retention")?;
+            let file = format!("retained-by-sha256/{}", sha(&bytes));
+            let member = Self::file_member(&bytes, Self::owned_mode(0o600));
+            if let Some(previous) = expected.get(&file) {
+                require(*previous == member, "Retained package blob differs from intended bytes/mode")?;
+            } else {
+                Self::create_file(&self.output.join(&file), &bytes)?;
+                expected.as_object_mut().ok_or("Invalid evidence membership")?.insert(file.clone(), member);
+            }
+            let retained = fs::read(self.output.join(&file))?;
+            require(retained == bytes && file == format!("retained-by-sha256/{}", sha(&retained)),
+                "Retained package blob readback differs from intended hash/bytes")?;
+        }
+        require(package_snapshot(path, inputs_only)? == snapshot, "Package source changed during retention")?;
+        // Compare every old member and only the intended new content-addressed blobs.
+        self.accept(expected)?;
+        Ok(snapshot)
+    }
+    fn before_capture(&self, name: &str) -> Result<(), Box<dyn Error>> {
+        self.check()?;
+        for suffix in ["attempt.json", "group.json", "exit.json", "stdout.bin", "stderr.bin"] {
+            require(!self.output.join(format!("{name}-{suffix}")).try_exists()?,
+                "Capture evidence already exists")?;
+        }
+        Ok(())
+    }
+    fn after_capture(&mut self, name: &str) -> Result<(), Box<dyn Error>> {
+        let actual = self.snapshot()?;
+        let mut previous = actual.clone();
+        for suffix in ["attempt.json", "group.json", "exit.json", "stdout.bin", "stderr.bin"] {
+            if let Some(member) = previous.as_object_mut().ok_or("Invalid capture membership")?
+                .remove(&format!("{name}-{suffix}")) {
+                require(member["kind"] == "file", "Invalid capture evidence kind")?;
+            }
+        }
+        // Preserve only the current EMPTY log-directory failure artifact. It remains
+        // fenced while the terminal is indexed, then the exclusive owned log write fails.
+        let log = format!("{name}.log");
+        if self.members.get(&log).is_none()
+            && previous.get(&log).is_some_and(|member| member["kind"] == "directory")
+            && !previous.as_object().ok_or("Invalid capture membership")?.keys()
+                .any(|path| path.starts_with(&format!("{log}/"))) {
+            previous.as_object_mut().ok_or("Invalid capture membership")?.remove(&log);
+        }
+        require(previous == self.members, "Package evidence changed during invocation")?;
+        // Only the bounded capture delta (or failure artifact) is newly observed here.
+        // All owned writes instead advance exclusively from intended in-memory bytes.
+        self.members = actual;
+        Ok(())
+    }
+}
+
+fn required_package_input(path: &Path, directory: bool) -> Result<(), Box<dyn Error>> {
+    let mut ancestor = PathBuf::new();
+    for component in path.components() {
+        require(matches!(component, std::path::Component::RootDir | std::path::Component::Normal(_)),
+            "Unsupported required package input path")?;
+        ancestor.push(component.as_os_str());
+        require(!fs::symlink_metadata(&ancestor)?.file_type().is_symlink(),
+            "Symlink in required package input path")?;
+    }
+    let metadata = fs::symlink_metadata(path)?;
+    require(if directory { metadata.is_dir() } else { metadata.is_file() },
+        format!("Wrong required package input kind: {}", path.display()))?;
+    if directory {
+        require(fs::read_dir(path)?.next().transpose()?.is_some(),
+            format!("Empty required package input: {}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn check_command_index(out: &Path, commands: &[Value]) -> Result<(), Box<dyn Error>> {
+    let path = out.join("commands.json");
+    if commands.is_empty() && !path.try_exists()? { return Ok(()); }
+    required_package_input(&path, false)?;
+    require(fs::read(path)? == serde_json::to_vec_pretty(commands)?,
+        "Package command index differs from in-memory ordered entries")
+}
+
+fn pin_package_path(
+    path: &Path,
+    inputs_only: bool,
+    evidence: &mut PackageEvidence,
+    label: &str,
+    pins: &mut Vec<(PathBuf, bool, Value)>,
+) -> Result<(), Box<dyn Error>> {
+    check_package_pins(pins)?;
+    require(fs::symlink_metadata(path).is_ok(), "Missing required package pin")?;
+    let snapshot = evidence.retain(path, inputs_only)?;
+    evidence.save(&format!("{label}-pins.json"),
+        &json!({"path":path,"inputs_only":inputs_only,"members":snapshot}))?;
+    pins.push((path.to_path_buf(), inputs_only, snapshot));
+    Ok(())
+}
+
+fn check_package_pins(pins: &[(PathBuf, bool, Value)]) -> Result<(), Box<dyn Error>> {
+    for (path, inputs_only, expected) in pins {
+        require(package_snapshot(path, *inputs_only)? == *expected,
+            format!("Package input/output membership or bytes changed: {}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn negative_dll_absent(dir: &Path, configuration: &str, name: &str) -> Result<(), Box<dyn Error>> {
+    for tree in ["bin", "obj"] {
+        let members = package_snapshot(&dir.join(tree).join(configuration), false)?;
+        require(!members.as_object().ok_or("Invalid package membership")?.keys().any(|p| {
+            Path::new(p).file_name().is_some_and(|n| n == "Consumer.dll")
+        }), format!("Rejected consumer produced a DLL: {name}"))?;
+    }
+    Ok(())
+}
+
+// Independently specified against the whole pinned fixtures, not compiler output.
+fn negative_causes(name: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut causes = Vec::new();
+    let contexts: Vec<(&str, usize)> = match name {
+        "missing-analyzer-build" => vec![
+            ("PackageContext", 609), ("PackageNamedDefaultContext", 619),
+            ("PackageNamedMetadataContext", 622), ("PackageLayoutDefaultContext", 640),
+            ("PackageLayoutMetadataContext", 643), ("PackageFormatDefaultContext", 647),
+            ("PackageFormatMetadataContext", 650),
+        ],
+        "invalid-setting-build" => {
+            causes.push(json!({"id":"STXG005","line":5,"column":29,
+                "message":"'MaxDepth' must be an integer constant from 1 through 1024."}));
+            vec![("BadContext", 7)]
+        }
+        _ => return Err("Unknown package negative case".into()),
+    };
+    for (class, line) in contexts {
+        causes.push(json!({"id":"CS0534","line":line,"column":22,
+            "message":format!("'{class}' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'")}));
+    }
+    Ok(causes)
+}
+
+fn diagnostic_path(cwd: &Path, printed: &str) -> Result<PathBuf, Box<dyn Error>> {
+    use std::path::Component;
+    require(!printed.is_empty() && !printed.chars().any(char::is_control)
+        && !printed.contains('\\') && !printed.contains("//")
+        && !printed.ends_with('/')
+        && !printed.split('/').any(|part| part == "." || part == ".."),
+        "Unsupported diagnostic path")?;
+    let joined = cwd.join(printed);
+    require(cwd.is_absolute() && joined.is_absolute(), "Diagnostic cwd must be absolute")?;
+    let mut owner = PathBuf::new();
+    for component in joined.components() {
+        require(matches!(component, Component::RootDir | Component::Normal(_)),
+            "Unsupported diagnostic path component")?;
+        owner.push(component.as_os_str());
+        require(!fs::symlink_metadata(&owner)?.file_type().is_symlink(),
+            "Symlink in diagnostic owner path")?;
+    }
+    Ok(owner)
+}
+
+fn negative_records(
+    stdout: &str,
+    stderr: &str,
+    cwd: &Path,
+    project: &Path,
+    expected: &[Value],
+) -> Result<Value, Box<dyn Error>> {
+    let source = project.parent().ok_or("Missing negative case directory")?.join("Program.cs");
+    let mut originals = BTreeMap::<usize, String>::new();
+    let mut summaries = BTreeMap::<usize, String>::new();
+    let mut records = Vec::new();
+    let mut summary_headers = 0;
+    let mut footer = None;
+    let mut footer_in_summary = false;
+    for (stream, raw) in [("stdout", stdout), ("stderr", stderr)] {
+        require(raw.is_empty() || raw.ends_with('\n'), "Incomplete negative diagnostic stream")?;
+        let mut summary = false;
+        for (index, line) in raw.split_terminator('\n').enumerate() {
+            // Bounded SDK10.0.300/C.UTF8 LF rendering. Never stitch streams/records.
+            require(!line.chars().any(|c| c.is_control() && c != '\t'), "Unsupported diagnostic rendering")?;
+            if line == "Build FAILED." {
+                summary_headers += 1;
+                require(summary_headers == 1, "Repeated failure summary header")?;
+                summary = true;
+                continue;
+            }
+            if !line.to_ascii_lowercase().contains("error") { continue; }
+            if let Some(count) = line.trim_matches([' ', '\t']).strip_suffix(" Error(s)") {
+                if !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()) {
+                    let count: usize = count.parse()?;
+                    require(footer.replace(count).is_none() && count == expected.len(),
+                        "Wrong or repeated numeric error footer")?;
+                    footer_in_summary = summary;
+                    continue;
+                }
+            }
+            let (location, tail) = line.split_once("): error ").ok_or("Unparsed package error")?;
+            let (printed_source, position) = location.rsplit_once('(').ok_or("Missing error location")?;
+            let (row, column) = position.split_once(',').ok_or("Missing error column")?;
+            require(!row.is_empty() && !column.is_empty()
+                && row.bytes().chain(column.bytes()).all(|b| b.is_ascii_digit()), "Invalid error location")?;
+            let row: usize = row.parse()?;
+            let column: usize = column.parse()?;
+            let (id, tail) = tail.split_once(": ").ok_or("Missing error ID/message")?;
+            let (message, printed_project) = tail.rsplit_once(" [").ok_or("Missing error project")?;
+            let printed_project = printed_project.strip_suffix(']').ok_or("Malformed error project")?;
+            require(diagnostic_path(cwd, printed_source)? == source
+                && diagnostic_path(cwd, printed_project)? == project, "Wrong package error owner")?;
+            let cause = json!({"id":id,"line":row,"column":column,"message":message});
+            let cause_index = expected.iter().position(|e| *e == cause).ok_or("Unexpected package error cause")?;
+            let seen = if summary { &mut summaries } else { &mut originals };
+            require(seen.insert(cause_index, line.to_string()).is_none(), "Duplicate original or summary error")?;
+            records.push(json!({"stream":stream,"stream_line":index+1,"cause":cause,
+                "source":source,"project":project,"severity":"error","raw":line,
+                "disposition":if summary {"summary-copy"} else {"original"}}));
+        }
+    }
+    require(originals.len() == expected.len(), "Missing original package error cause")?;
+    for (index, copy) in &summaries {
+        require(originals.get(index) == Some(copy), "Nonidentical failure-summary error")?;
+    }
+    require(summary_headers == 0 || (summaries.len() == expected.len() && footer_in_summary),
+        "Incomplete failure summary or missing summary footer")?;
+    Ok(json!({"records":records,"originals":originals.len(),"summary_copies":summaries.len()}))
+}
+
 pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     let (pc, cc) = configurations(args)?;
     let out_arg = PathBuf::from(&args[0]);
@@ -310,12 +681,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     fs::create_dir(&output)?;
     let output = output.canonicalize()?;
     let work = unique_work(root)?;
-    fs::write(
-        output.join("work-directory.txt"),
-        format!("{}\n", work.display()),
-    )?;
+    let mut evidence = PackageEvidence::new(&output)?;
+    evidence.write("work-directory.txt", format!("{}\n", work.display()).as_bytes())?;
     let feed = output.join("feed");
-    fs::create_dir(&feed)?;
     let env = vec![
         (
             "NUGET_PACKAGES".into(),
@@ -332,6 +700,64 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             "true".into(),
         ),
     ];
+    let parent_environment = ["HOME", "DOTNET_CLI_HOME", "TMPDIR", "LANG", "LC_ALL"]
+        .map(|key| (key, std::env::var(key).ok()));
+    evidence.save("stage-plan.json", &json!({
+        "ordered_stages":["pack-System.Text.Xml","pack-System.Text.Xml.SourceGeneration",
+            "consumer-restore","consumer-build","consumer-run","missing-analyzer-restore",
+            "missing-analyzer-build","invalid-setting-restore","invalid-setting-build"],
+        "unrun":"Any stage absent from commands.json was not attempted; no automatic retry",
+        "environment":"capture.envs supplies overrides, NOT env_clear; parent owns cleared allowlist/private HOME/CLIHOME/TMP launch",
+        "overrides":env,
+        "parent_environment":parent_environment,
+        "retained_bytes":"retained-by-sha256/<sha256>; manifests preserve paths/modes/membership",
+        "boundary":"Trusted local filesystem byte consistency, not authentication, sandboxing or crash atomicity"
+    }))?;
+    let mut pins = Vec::new();
+    let tool = std::env::current_exe()?;
+    required_package_input(&tool, false)?;
+    require(fs::read(&tool)?.starts_with(b"\x7fELF"), "Package tool must be an ELF executable")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        require(fs::metadata(&tool)?.permissions().mode() & 0o111 != 0,
+            "Package tool is not executable")?;
+    }
+    pin_package_path(&tool, false, &mut evidence, "tool", &mut pins)?;
+    for (label, path, inputs_only, directory) in [
+        ("readme", root.join("README.md"), false, false),
+        ("sdk-selection", root.join("global.json"), false, false),
+        ("build-props", root.join("Directory.Build.props"), false, false),
+        ("tool-source", root.join("tools/stx-workflow/src"), false, true),
+        ("tool-fixtures", root.join("tools/stx-workflow/fixtures"), false, true),
+        ("tool-project", root.join("tools/stx-workflow/Cargo.toml"), false, false),
+        ("tool-dependencies", root.join("tools/stx-workflow/Cargo.lock"), false, false),
+        ("runtime-source", root.join("src").join(RUNTIME), true, true),
+        ("generator-source", root.join("src").join(GENERATOR), true, true),
+    ] {
+        required_package_input(&path, directory)?;
+        pin_package_path(&path, inputs_only, &mut evidence, label, &mut pins)?;
+    }
+    for relative in [
+        "tools/stx-workflow/src/main.rs", "tools/stx-workflow/src/packages.rs",
+        "tools/stx-workflow/src/process.rs", "tools/stx-workflow/fixtures/consumer.cs",
+        "tools/stx-workflow/fixtures/invalid.cs", "src/System.Text.Xml/System.Text.Xml.csproj",
+        "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
+        "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
+        "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
+        "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+    ] {
+        required_package_input(&root.join(relative), false)?;
+    }
+    for name in [RUNTIME, GENERATOR] {
+        let selected = root.join("src").join(name).join("bin").join(&pc);
+        required_package_input(&selected, true)?;
+        for extension in ["dll", "pdb"] {
+            required_package_input(&selected.join("net10.0").join(format!("{name}.{extension}")), false)?;
+        }
+        pin_package_path(&selected, false, &mut evidence,
+            &format!("{name}-selected-PE-PDB"), &mut pins)?;
+    }
     let mut commands = Vec::new();
     let mut packages = Vec::new();
     for name in [RUNTIME, GENERATOR] {
@@ -362,17 +788,22 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             feed.display().to_string(),
             format!("-p:PackageVersion={VERSION}"),
         ];
-        command(
+        check_package_pins(&pins)?;
+        command_with_evidence(
             root,
             &output,
+            &mut evidence,
             &mut commands,
             &format!("pack-{name}"),
             a.drain(..).collect(),
             None,
             &env,
             180,
+            None,
         )?;
+        check_package_pins(&pins)?;
         let nupkg = feed.join(format!("{name}.{VERSION}.nupkg"));
+        pin_package_path(&nupkg, false, &mut evidence, &format!("{name}-package"), &mut pins)?;
         let package_bytes = fs::read(&nupkg)?;
         let mut zip = ZipArchive::new(std::io::Cursor::new(&package_bytes))?;
         crate::zip_guard::unique(&package_bytes, &mut zip)?;
@@ -434,6 +865,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             xml_escape(&feed.display().to_string())
         ),
     )?;
+    pin_package_path(&feed, false, &mut evidence, "complete-feed", &mut pins)?;
+    pin_package_path(&config_path, false, &mut evidence, "nuget-config", &mut pins)?;
     let props = [
         "-p:NuGetAudit=false",
         "-p:UseSharedCompilation=false",
@@ -478,6 +911,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         project.push_str("</ItemGroup></Project>");
         fs::write(dir.join("Consumer.csproj"), project)?;
         let proj = dir.join("Consumer.csproj");
+        pin_package_path(&dir, true, &mut evidence, &format!("{name}-pre-use-inputs"), &mut pins)?;
+        evidence.save(&format!("{name}-pre-restore-membership.json"),
+            &package_snapshot(&dir, false)?)?;
         let mut restore = vec![
             "restore".into(),
             proj.display().to_string(),
@@ -485,16 +921,24 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             config_path.display().to_string(),
         ];
         restore.extend(props.iter().map(|x| x.to_string()));
-        command(
+        check_package_pins(&pins)?;
+        command_with_evidence(
             root,
             &output,
+            &mut evidence,
             &mut commands,
             &format!("{name}-restore"),
             restore,
             None,
             &env,
             180,
+            None,
         )?;
+        check_package_pins(&pins)?;
+        let restored = evidence.retain(&dir, false)?;
+        evidence.save(&format!("{name}-post-restore-membership.json"), &restored)?;
+        pin_package_path(&dir.join("obj/project.assets.json"), false, &mut evidence,
+            &format!("{name}-assets"), &mut pins)?;
         let assets: Value =
             serde_json::from_slice(&fs::read(dir.join("obj/project.assets.json"))?)?;
         let expected = if analyzer {
@@ -540,22 +984,26 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             "--no-restore".into(),
         ];
         build.extend(props.iter().map(|x| x.to_string()));
-        command(
+        check_package_pins(&pins)?;
+        evidence.save(&format!("{name}-pre-build-membership.json"), &restored)?;
+        command_with_evidence(
             root,
             &output,
+            &mut evidence,
             &mut commands,
             &format!("{name}-build"),
             build,
             diag,
             &env,
             180,
+            Some((&dir, &restored)),
         )?;
+        check_package_pins(&pins)?;
+        // Freeze full case membership immediately, before inspecting or executing any outputs.
+        pin_package_path(&dir, false, &mut evidence, &format!("{name}-post-build-outputs"), &mut pins)?;
         let binary = dir.join("bin").join(&cc).join("net10.0");
         if diag.is_some() {
-            require(
-                !binary.join("Consumer.dll").exists(),
-                format!("Rejected consumer produced a DLL: {name}"),
-            )?;
+            negative_dll_absent(&dir, &cc, name)?;
         } else {
             let runtime: Value =
                 serde_json::from_slice(&fs::read(binary.join("Consumer.runtimeconfig.json"))?)?;
@@ -569,23 +1017,45 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
                 !binary.join(format!("{GENERATOR}.dll")).exists(),
                 "Analyzer leaked to runtime output",
             )?;
-            let log = command(
+            check_package_pins(&pins)?;
+            let log = command_with_evidence(
                 root,
                 &output,
+                &mut evidence,
                 &mut commands,
                 "consumer-run",
                 vec![binary.join("Consumer.dll").display().to_string()],
                 None,
                 &env,
                 180,
+                None,
             )?;
+            check_package_pins(&pins)?;
             require(success_markers(&log), "Consumer success markers differ")?;
         }
     }
-    save(
-        &output.join("result.json"),
+    check_package_pins(&pins)?;
+    for entry in &commands {
+        for (file, expected) in entry["retained_evidence"].as_object().ok_or("Missing command evidence pins")? {
+            require(package_snapshot(&output.join(file), false)? == *expected,
+                format!("Command evidence changed: {file}"))?;
+        }
+    }
+    for name in ["missing-analyzer", "invalid-setting"] {
+        negative_dll_absent(&work.join(name), &cc, name)?;
+    }
+    evidence.check()?;
+    check_command_index(&output, &commands)?;
+    evidence.save("terminal-integrity.json", &json!({"unchanged":true,
+        "pinned_paths":pins.iter().map(|(path, _, _)| path).collect::<Vec<_>>(),
+        "selected_consumer_configuration":cc,"negative_dll_absent":true}))?;
+    evidence.save(
+        "result.json",
         &json!({"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","STXG005"],"scope":"Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
     )?;
+    check_package_pins(&pins)?;
+    evidence.check()?;
+    check_command_index(&output, &commands)?;
     println!(
         "Package verification passed; retained evidence: {}; external consumer/cache: {}",
         output.display(),
@@ -622,13 +1092,64 @@ fn command(
     env: &[(String, String)],
     timeout_secs: u64,
 ) -> Result<String, Box<dyn Error>> {
+    let mut evidence = PackageEvidence::new(out)?;
+    command_with_evidence(root, out, &mut evidence, commands, name, args, diagnostic, env, timeout_secs, None)
+}
+
+fn command_with_evidence(
+    root: &Path,
+    out: &Path,
+    evidence: &mut PackageEvidence,
+    commands: &mut Vec<Value>,
+    name: &str,
+    args: Vec<String>,
+    diagnostic: Option<&str>,
+    env: &[(String, String)],
+    timeout_secs: u64,
+    pre_use_case: Option<(&Path, &Value)>,
+) -> Result<String, Box<dyn Error>> {
+    evidence.check()?;
+    check_command_index(out, commands)?;
     let argv = std::iter::once("dotnet".to_string())
         .chain(args.iter().cloned())
         .collect::<Vec<_>>();
-    let mut entry = json!({"name":name,"arguments":args,"command":argv,"cwd":root.display().to_string(),"timeout_seconds":timeout_secs,"expected_diagnostic":diagnostic,"exit_code":null,"timed_out":false,"duration_seconds":null});
+    let negative = if diagnostic.is_some() {
+        let expected = negative_causes(name)?;
+        let project = diagnostic_path(root, args.get(1).ok_or("Missing negative project argument")?)?;
+        require(project.file_name().is_some_and(|n| n == "Consumer.csproj"), "Wrong negative project")?;
+        let dir = project.parent().ok_or("Missing negative directory")?;
+        let (fixture, expected_hash) = if name == "missing-analyzer-build" {
+            (CONSUMER, "dd5fae289b57d3d70830df97273a836ba47ce7cefde8cc1d620d1de1e9500a5a")
+        } else {
+            (INVALID, "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8")
+        };
+        require(sha(fixture.as_bytes()) == expected_hash
+            && fs::read(dir.join("Program.cs"))? == fixture.as_bytes(), "Negative source pin differs")?;
+        let inputs = package_snapshot(dir, true)?;
+        evidence.save(&format!("{name}-negative-expected.json"), &json!({
+            "causes":expected,"source":dir.join("Program.cs"),"project":project,"cwd":root,
+            "source_sha256":expected_hash,"pre_use_inputs":inputs,"exit_code":1,
+            "duplicates":"Each original exactly once; at most one byte-identical Build FAILED summary copy",
+            "streams":"Strict UTF8, separately parsed complete LF records"
+        }))?;
+        evidence.retain(&out.join(format!("{name}-negative-expected.json")), false)?;
+        Some((project, expected, inputs))
+    } else {
+        None
+    };
+    let mut entry = json!({"name":name,"arguments":args,"command":argv,"cwd":root.display().to_string(),"environment_overrides":env,"timeout_seconds":timeout_secs,"expected_diagnostic":diagnostic,"exit_code":null,"timed_out":false,"duration_seconds":null});
+    check_command_index(out, commands)?;
     commands.push(entry.clone());
-    save(&out.join("commands.json"), &json!(commands))?;
+    evidence.save("commands.json", &json!(commands))?;
+    check_command_index(out, commands)?;
+    evidence.before_capture(name)?;
+    if let Some((case, expected)) = pre_use_case {
+        require(package_snapshot(case, false)? == *expected,
+            format!("Restored consumer pre-build state changed: {}", case.display()))?;
+    }
     let captured = crate::process::capture_with_env(root, out, name, &argv, timeout_secs, env);
+    evidence.after_capture(name)?;
+    check_command_index(out, commands)?;
     let terminal: Value =
         serde_json::from_slice(&fs::read(out.join(format!("{name}-exit.json")))?)?;
     entry.as_object_mut().unwrap().extend(
@@ -637,36 +1158,61 @@ fn command(
             .ok_or("Invalid capture terminal")?
             .clone(),
     );
+    check_command_index(out, commands)?;
     *commands.last_mut().unwrap() = entry;
-    save(&out.join("commands.json"), &json!(commands))?;
+    evidence.save("commands.json", &json!(commands))?;
     let receipt = captured?;
     let stdout = fs::read(&receipt.stdout)?;
     let stderr = fs::read(&receipt.stderr)?;
     if receipt.timed_out {
         let partial =
             String::from_utf8_lossy(&stdout).into_owned() + &String::from_utf8_lossy(&stderr);
-        fs::write(out.join(format!("{name}.log")), partial)?;
+        evidence.write(&format!("{name}.log"), partial.as_bytes())?;
         return Err(format!(
             "{name} timed out; retained partial output in {}",
             out.display()
         )
         .into());
     }
-    let rendered = String::from_utf8(stdout)? + &String::from_utf8(stderr)?;
-    fs::write(out.join(format!("{name}.log")), rendered.as_bytes())?;
+    let stdout = String::from_utf8(stdout)?;
+    let stderr = String::from_utf8(stderr)?;
+    let rendered = stdout.clone() + &stderr;
+    evidence.write(&format!("{name}.log"), rendered.as_bytes())?;
     require(
-        !receipt.timed_out
-            && if let Some(code) = diagnostic {
-                receipt.exit_code.is_some_and(|c| c != 0)
-                    && rendered.contains(&format!("error {code}:"))
-            } else {
-                receipt.exit_code == Some(0)
-            },
-        format!(
-            "{name} failed acceptance; see {}",
-            out.join(format!("{name}.log")).display()
-        ),
+        receipt.exit_code == Some(if negative.is_some() { 1 } else { 0 })
+            && terminal["streams_complete"] == true
+            && terminal["timed_out"] == false
+            && terminal["stdout_kind"] == "bytes" && terminal["stderr_kind"] == "bytes"
+            && terminal.get("signal") == Some(&Value::Null)
+            && terminal.get("exception").is_none(),
+        format!("{name} failed acceptance; see {}", out.join(format!("{name}.log")).display()),
     )?;
+    if let Some((project, expected, inputs)) = negative {
+        require(package_snapshot(project.parent().ok_or("Missing negative directory")?, true)? == inputs,
+            "Negative inputs changed during invocation")?;
+        let records = negative_records(&stdout, &stderr, root, &project, &expected)?;
+        evidence.save(&format!("{name}-negative-accepted.json"), &json!({
+            "scope":"Diagnostic records only; selected DLL/case/terminal checks remain required",
+            "accepted":records
+        }))?;
+    }
+    let mut retained = BTreeMap::new();
+    for suffix in ["attempt.json", "group.json", "exit.json", "stdout.bin", "stderr.bin"] {
+        let file = format!("{name}-{suffix}");
+        require(fs::symlink_metadata(out.join(&file))?.is_file(), "Missing command receipt")?;
+        retained.insert(file.clone(), evidence.retain(&out.join(&file), false)?);
+    }
+    if diagnostic.is_some() {
+        for suffix in ["negative-expected.json", "negative-accepted.json"] {
+            let file = format!("{name}-{suffix}");
+            retained.insert(file.clone(), evidence.retain(&out.join(&file), false)?);
+        }
+    }
+    check_command_index(out, commands)?;
+    commands.last_mut().ok_or("Missing command index entry")?["retained_evidence"] = json!(retained);
+    evidence.save("commands.json", &json!(commands))?;
+    evidence.check()?;
+    check_command_index(out, commands)?;
     Ok(rendered)
 }
 

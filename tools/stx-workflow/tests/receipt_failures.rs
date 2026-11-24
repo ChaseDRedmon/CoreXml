@@ -1,4 +1,5 @@
 #![cfg(unix)]
+mod common;
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
@@ -40,9 +41,10 @@ fn failed_command_retains_binary_streams_and_blocks_same_label_replay() {
 fn package_launch_failure_retains_none_kinds_without_second_command() {
     let root = std::env::temp_dir().join(format!("stx-launch-integration-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
+    common::package_inputs(&root, "Release");
     let output = root.join("result");
     let result = Command::new(env!("CARGO_BIN_EXE_stx-workflow"))
-        .args(["verify-packages", output.to_str().unwrap()])
+        .args(["--root", root.to_str().unwrap(), "verify-packages", output.to_str().unwrap()])
         .env("PATH", &root)
         .output()
         .unwrap();
@@ -69,11 +71,12 @@ fn package_launch_failure_retains_none_kinds_without_second_command() {
 fn package_derived_log_failure_does_not_destroy_terminal_receipt() {
     let root = std::env::temp_dir().join(format!("stx-log-integration-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
+    common::package_inputs(&root, "Release");
     let output = root.join("result");
     fs::write(root.join("dotnet"),"#!/bin/sh\n/bin/mkdir \"$MOCK_OUTPUT/pack-System.Text.Xml.log\"\nprintf 'stdout\\r\\n'\nprintf stderr >&2\n").unwrap();
     fs::set_permissions(root.join("dotnet"), fs::Permissions::from_mode(0o755)).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_stx-workflow"))
-        .args(["verify-packages", output.to_str().unwrap()])
+        .args(["--root", root.to_str().unwrap(), "verify-packages", output.to_str().unwrap()])
         .env("PATH", &root)
         .env("MOCK_OUTPUT", &output)
         .output()
