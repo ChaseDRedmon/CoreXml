@@ -494,15 +494,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         { reason = "XmlConstructor requires a supported public constructor"; return null; }
         if (marked is [{ Parameters.Length: 0 }]) return null;
         if (marked.Length != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
+        var zero = marked.Length == 0 ? model.InstanceConstructors.FirstOrDefault(c =>
+            c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public) : null;
+        // Public zero without mapped INIT stays entirely on the legacy path.
+        if (zero is not null && !Properties(model).Any(p => GetKind(coreAssembly, p) is not null && p.SetMethod?.IsInitOnly == true)) return null;
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
             model.DeclaredAccessibility != Accessibility.Public ||
             IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             AllFields(model).Any(f => f.IsRequired)) return null;
-        var constructors = marked.Length == 0 ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
+        var constructors = zero is not null ? new[] { zero } : marked.Length == 0
+            ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
         if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
         var parameters = constructors[0].Parameters;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
-        if (parameters.Length is < 1 or > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
+        if (parameters.Length == 0 && (model.BaseType?.SpecialType != SpecialType.System_Object ||
+            AllProperties(model).Any(p => p.IsRequired) || !properties.Any(p => p.SetMethod?.IsInitOnly == true))) return null;
+        if (parameters.Length > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
             parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
         if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;

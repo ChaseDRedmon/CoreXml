@@ -116,7 +116,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
         }
 
         var counts = records.GroupBy(x => x.Status).ToDictionary(g => g.Key, g => g.Count());
-        var reportPath = Path.Combine(repository, "artifacts", $"candidate-stream-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
+        var reportPath = Path.Combine(CorpusRepository.ReportRoot, $"candidate-stream-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         using (var file = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             JsonSerializer.Serialize(file, new

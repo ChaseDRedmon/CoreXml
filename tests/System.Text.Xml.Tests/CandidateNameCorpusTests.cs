@@ -78,7 +78,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 records.Add(new CaseResult(id, buffer, kind, "accept", actual, status, reason, sourceHash));
             }
         }
-        string reportDir = Path.Combine(repository, "artifacts");
+        string reportDir = CorpusRepository.ReportRoot;
         Directory.CreateDirectory(reportDir);
         string reportPath = Path.Combine(reportDir, $"candidate-name-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
         using (var file = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))

@@ -19,6 +19,18 @@ public sealed class CorpusRepositoryTests
         string external = Path.GetPathRoot(root)!;
         Assert.Equal(root, CorpusRepository.Find(root, external));
         Assert.Equal(root, CorpusRepository.Find(Path.Combine(root, ".") + Path.DirectorySeparatorChar, external));
+
+        Assert.Equal(Path.Combine(root, "artifacts"), CorpusRepository.FindReportRoot(null, root));
+        string imageRoot = Path.Combine(external, "out", "dynamic-images");
+        string reportRoot = Path.Combine(imageRoot, "corpus-reports");
+        Assert.Equal(reportRoot, CorpusRepository.FindReportRoot(imageRoot, root));
+        Assert.Equal(reportRoot, CorpusRepository.FindReportRoot(Path.Combine(imageRoot, ".") + Path.DirectorySeparatorChar, root));
+        foreach (string configured in new[] { "", " ", "relative/images" })
+        {
+            var error = Assert.Throws<ArgumentException>(() => CorpusRepository.FindReportRoot(configured, root));
+            Assert.Equal("configuredRoot", error.ParamName);
+            Assert.Contains("STX_XML_TEST_IMAGE_ROOT", error.Message);
+        }
     }
 
     [Theory]

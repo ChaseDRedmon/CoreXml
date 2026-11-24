@@ -92,7 +92,7 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Child{public Child(int value){}public int Value{get;}}public class Model{public Child? Child{get;set;}}",
             "public class Child{public Child(int value){}public int Value{get;}}public class Model{public System.Collections.Generic.List<Child> Children{get;set;}=new();}",
             "public class Model{private Model(){}public int Value{get;}}",
-            "public class Model{public int Value{get;init;}}"
+            "public class Model{public int Value{get;private init;}}"
         };
         foreach (var model in cases)
         {
@@ -507,7 +507,7 @@ public sealed class AutomaticConstructorGenerationTests
     public void Invalid_initializer_visibility_obsolete_or_rebound_member_rejects_with_healthy_siblings_without_widening_zero_or_nested()
     {
         string[] models={
-            "public class Model{public int Value{get;init;}}",
+            "public class Model{public int Value{get;private init;}}",
             "public class Model{[XmlConstructor]public Model(){}public int Value{get;init;}}",
             "public class Model(int id){public int Id{get;}=id;public int Extra{get;private init;}}",
             "public class Model(int id){public int Id{get;}=id;public required int Extra=23;}",
