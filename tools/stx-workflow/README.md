@@ -75,7 +75,17 @@ nonzero status is returned to package verification so its expected negative cont
 The `capture` CLI itself exits nonzero for a failing command or timeout. No command retries automatically.
 Streams are copied to disk before strict UTF-8 decoding; package logs are derived views. Even after a
 successful leader exit, remaining inherited-group writers are terminated and both streams must drain
-within five seconds before acceptance. Stream files have no disk-byte cap. Escaped sessions,
+within five seconds before acceptance. The leader remains unreaped through the last numeric group
+signal, then cleanup disarms before stream/terminal I/O. This requires exclusive reaping (no
+SIGCHLD auto-reap or competing waiters) and Unix `waitid(WNOWAIT)` semantics; Linux libc is the
+source-checked profile, not a blanket portability claim. JSON contents and containing directories,
+raw placeholders before spawn, and completed raw files before successful terminal return are synced.
+Callers own directory creation; capture syncs the existing directory and all ancestors before spawn,
+covering newly created parents on a trusted stable filesystem supporting directory fsync. Sync
+errors fail closed without retry, preserving partial evidence; no atomic/crash/transient guarantee.
+All started readers are reconciled under one five-second drain deadline even after a stream error.
+An unresolved writer fails closed explicitly; partial evidence is not a quiescence claim.
+Stream files have no disk-byte cap. Escaped sessions,
 universal process-tree quiescence, crash-atomic receipts and disk-failure-proof cleanup are not claimed.
 
 TRX checking supports native VSTest's UTF-8, default-namespace, unprefixed ASCII XML-name profile;
