@@ -12,6 +12,21 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public XmlSourceGenerationMode GenerationMode { get; set; }
 }
 
+/// <summary>Controls replacement or bounded existing-list population for a property.</summary>
+public enum XmlObjectCreationHandling { Replace = 0, Populate = 1 }
+
+/// <summary>Opts a property into bounded existing List&lt;int&gt; population.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class XmlObjectCreationHandlingAttribute : Attribute
+{
+    public XmlObjectCreationHandlingAttribute(XmlObjectCreationHandling handling)
+    {
+        if (!Enum.IsDefined(handling)) throw new ArgumentOutOfRangeException(nameof(handling));
+        Handling = handling;
+    }
+    public XmlObjectCreationHandling Handling { get; }
+}
+
 /// <summary>Member ignore conditions; global write defaults support only Never, WhenWritingDefault and WhenWritingNull.</summary>
 public enum XmlIgnoreCondition
 {

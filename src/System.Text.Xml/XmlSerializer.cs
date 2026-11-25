@@ -800,6 +800,10 @@ public static class XmlSerializer
         var info = ResolveTypeInfo(type, options, rootInfo);
         if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
+        foreach (var property in info.Properties)
+            if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
+                options.FindConverter(property.PropertyType) is not null)
+                throw new NotSupportedException("Populate cannot bypass a selected list converter.");
         var lookup = info.Lookup;
         if (options.PropertyNameCaseInsensitive)
         {
@@ -861,6 +865,17 @@ public static class XmlSerializer
                             ((DepthLimitedXmlReader)reader).ThrowIfFailed();
                             seen[index] = true;
                         }
+                        else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                        {
+                            if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
+                            var nil = reader.GetAttribute("nil", Xsi);
+                            if (nil is not null && XmlConvert.ToBoolean(nil)) throw Error(reader, "Populate does not accept nil.");
+                            var target = p.Get(value!);
+                            if (target is null || target.GetType() != typeof(List<int>))
+                                throw new NotSupportedException("Populate requires an existing exact List<int>.");
+                            ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target);
+                            seen[index] = true;
+                        }
                         else Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, options, seen, index, gathered, assignmentOrder);
                     }
                     else { Unknown(reader, unmapped); reader.Skip(); }
@@ -918,10 +933,10 @@ public static class XmlSerializer
         seen[index] = true;
     }
 
-    private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-        var target = shape.IsArray ? new ArrayList() : shape.Create!();
+        var target = existing ?? (shape.IsArray ? new ArrayList() : shape.Create!());
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         if (!empty)

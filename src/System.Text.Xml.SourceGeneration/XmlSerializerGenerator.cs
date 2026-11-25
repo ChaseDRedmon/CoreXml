@@ -341,12 +341,24 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     { reason = $"required member '{member.Name}' prevents generated construction"; break; }
             if (reason is null && parameterized is not null && !CanEmitConstructor(coreAssembly, module, binding, model, parameterized))
                 reason = "the scalar constructor or C0 metadata factory cannot be emitted with the expected globally bound identity";
+            for (var level = model; reason is null && level is not null; level = level.BaseType)
+                if (level.GetMembers().OfType<IPropertySymbol>().Any(p => GetCreationHandling(coreAssembly, p) is not null &&
+                    (p.IsStatic || p.IsIndexer || p.GetMethod?.DeclaredAccessibility != Accessibility.Public)))
+                    reason = "creation policy requires a public instance nonindexed getter";
             if (reason is null)
                 foreach (var property in Properties(model))
                 {
                     var condition = GetIgnoreCondition(coreAssembly, property);
                     if (condition is not (null or 0 or 1 or 2 or 3 or 4 or 5))
                     { reason = $"property '{property.Name}' has an invalid XmlIgnore condition"; break; }
+                    var creation = GetCreationHandling(coreAssembly, property);
+                    if (creation is not (null or 0 or 1))
+                    { reason = $"property '{property.Name}' has an invalid creation policy"; break; }
+                    if (creation == 1 && (condition is 1 or 5 || parameterized is not null ||
+                        GetKind(coreAssembly, property) != "Element" ||
+                        property.Type is not INamedTypeSymbol list || !IsFrameworkType(module, list.OriginalDefinition, "System.Collections.Generic.List`1") ||
+                        list.TypeArguments.Length != 1 || list.TypeArguments[0].SpecialType != SpecialType.System_Int32))
+                    { reason = $"property '{property.Name}' does not support Populate"; break; }
                     if (condition == 1)
                     {
                         if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
@@ -361,7 +373,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     { reason = $"property '{property.Name}' cannot ignore required or creator-associated input"; break; }
                     if (!bound && parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
                     if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
-                        !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
+                        creation != 1 && !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
                     if (GetKind(coreAssembly, property) == "Element" && CanEmitOpaqueElement(coreAssembly, module, binding, property.Type)) continue;
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
@@ -699,8 +711,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlPropertyInfo") ||
             properties.Length != 0 && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlMemberKind") ||
             UnmappedAttribute(model, coreAssembly) is not null && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling")) return false;
-        foreach (var property in properties.Where(p => GetIgnoreCondition(coreAssembly, p) is not null))
-            if (!CanEmitMemberCondition(coreAssembly, module, binding, model, property)) return false;
+        foreach (var property in properties)
+        {
+            if (GetIgnoreCondition(coreAssembly, property) is not null &&
+                !CanEmitMemberCondition(coreAssembly, module, binding, model, property)) return false;
+            if (GetCreationHandling(coreAssembly, property) is not null &&
+                !CanEmitMemberCondition(coreAssembly, module, binding, model, property, creation: true)) return false;
+        }
         if (!IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported)
             foreach (string name in new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" })
             {
@@ -712,7 +729,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     private static bool CanEmitMemberCondition(IAssemblySymbol coreAssembly, IModuleSymbol module,
-        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IPropertySymbol property)
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IPropertySymbol property, bool creation = false)
     {
         var compilation = binding.Model.Compilation;
         var member = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
@@ -738,19 +755,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             !IsFrameworkType(module, nullable, "System.Nullable`1") || !CanEmitType(binding, condition) ||
             !CanEmitType(binding, nullable.Construct(condition))) return false;
         // Only selected conditional metadata needs these literals; unrelated contexts keep their existing binding scope.
-        for (int i = 0; i < 6; i++)
+        var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlObjectCreationHandling");
+        if (creation && (policy is null || !CanEmitType(binding, policy))) return false;
+        for (int i = 0; i < (creation ? 2 : 6); i++)
         {
-            var literal = SyntaxFactory.ParseExpression(ConditionLiteral(i));
+            var literal = SyntaxFactory.ParseExpression(creation ? CreationLiteral(i) : ConditionLiteral(i));
             var field = binding.Model.GetSpeculativeSymbolInfo(binding.Position, literal, SpeculativeBindingOption.BindAsExpression).Symbol as IFieldSymbol;
             if (field is not { IsStatic: true, IsConst: true, DeclaredAccessibility: Accessibility.Public, HasConstantValue: true } ||
-                !SymbolEqualityComparer.Default.Equals(field.ContainingType, condition) ||
-                !SymbolEqualityComparer.Default.Equals(field.Type, condition) || field.ConstantValue is not int value || value != i) return false;
+                !SymbolEqualityComparer.Default.Equals(field.ContainingType, creation ? policy : condition) ||
+                !SymbolEqualityComparer.Default.Equals(field.Type, creation ? policy : condition) || field.ConstantValue is not int value || value != i) return false;
         }
         var obj = compilation.GetSpecialType(SpecialType.System_Object);
         var text = compilation.GetSpecialType(SpecialType.System_String);
         var boolean = compilation.GetSpecialType(SpecialType.System_Boolean);
         ITypeSymbol[] expected = [text, type, func2.Construct(obj, obj), action2.Construct(obj, obj), kind, text, boolean,
             compilation.GetSpecialType(SpecialType.System_Int32), func3.Construct(obj, obj, boolean), boolean, boolean, nullable.Construct(condition)];
+        if (creation) expected = expected.Concat(new ITypeSymbol[] { policy! }).ToArray();
         var constructors = member.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public &&
             c.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
             expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)).Take(2).ToArray();
@@ -760,12 +780,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var declaring = property.ContainingType.ToDisplayString(format);
         var access = "((" + declaring + ")o)." + Escape(property.Name);
         var constructor = ScalarConstructor(coreAssembly, module, model, out _);
-        string setter = !ConstructorBound(constructor, property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false }
+        string setter = GetCreationHandling(coreAssembly, property) != 1 && !ConstructorBound(constructor, property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false }
             ? "static (o,v) => " + access + " = (" + property.Type.ToDisplayString(castFormat) + ")v!" : "null";
         var call = SyntaxFactory.ParseExpression("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
             property.Type.ToDisplayString(format) + "), static o => " + access + ", " + setter +
             ", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind." + GetKind(coreAssembly, property) +
-            ", \"\", false, 0, null, false, false, " + ConditionLiteral(GetIgnoreCondition(coreAssembly, property)!.Value) + ")");
+            ", \"\", false, 0, null, false, false, " + (GetIgnoreCondition(coreAssembly, property) is { } ignore ? ConditionLiteral(ignore) : "null") +
+            (creation ? ", " + CreationLiteral(GetCreationHandling(coreAssembly, property)!.Value) : "") + ")");
         return SymbolEqualityComparer.Default.Equals(constructors[0],
             binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol);
     }
@@ -1132,11 +1153,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(a.Type, p.Type));
             bool inputNullable = parameter is null ? MemberNullable(p, p.Type, output: false) : MemberNullable(parameter, parameter.Type, output: false);
             b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(declaringType).Append(")o).").Append(prop).Append(", ");
-            b.Append(!ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
+            b.Append(GetCreationHandling(coreAssembly, p) != 1 && !ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null || keywordRequired && p.IsRequired ? "true" : "false").Append(", ")
                 .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(", null, ").Append(MemberNullable(p, p.Type, output: true) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false");
             if (GetIgnoreCondition(coreAssembly, p) is { } condition) b.Append(", ").Append(ConditionLiteral(condition));
+            else if (GetCreationHandling(coreAssembly, p) is not null) b.Append(", null");
+            if (GetCreationHandling(coreAssembly, p) is { } creation) b.Append(", ").Append(CreationLiteral(creation));
             b.AppendLine("),");
         }
         if (constructor is not null)
@@ -1234,6 +1257,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute");
         return contract is null ? null : model.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract));
     }
+
+    private static int? GetCreationHandling(IAssemblySymbol coreAssembly, IPropertySymbol property)
+    {
+        var attribute = Find(coreAssembly, property, "System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute");
+        if (attribute is null) return null;
+        return attribute.ConstructorArguments.Length == 1 &&
+            attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int value } argument &&
+            SymbolEqualityComparer.Default.Equals(argument.Type,
+                coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlObjectCreationHandling")) ? value : -1;
+    }
+
+    private static string CreationLiteral(int value) =>
+        "global::System.Text.Xml.Serialization.XmlObjectCreationHandling." + (value == 0 ? "Replace" : "Populate");
 
     private static int? GetIgnoreCondition(IAssemblySymbol coreAssembly, IPropertySymbol property)
     {
