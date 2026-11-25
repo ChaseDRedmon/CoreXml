@@ -508,7 +508,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var parameters = constructors[0].Parameters;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (parameters.Length == 0 && (model.BaseType?.SpecialType != SpecialType.System_Object ||
-            AllProperties(model).Any(p => p.IsRequired) || !properties.Any(p => p.SetMethod?.IsInitOnly == true))) return null;
+            !properties.Any(p => p.SetMethod?.IsInitOnly == true))) return null;
         if (parameters.Length > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
             parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
@@ -520,6 +520,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         bool sourceRequired = ScalarHierarchy(model) &&
             !constructors[0].GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute") &&
             required.All(p => !ConstructorBound(constructors[0], p));
+        if (parameters.Length == 0 && required.Length != 0 &&
+            (!sourceRequired || required.Any(p => p.SetMethod?.IsInitOnly != true))) return null;
         if (required.Length != 0 &&
             (!setsRequired && !sourceRequired ||
              module.ContainingAssembly.GetTypeByMetadataName(languageRequired) is not null ||
