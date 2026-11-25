@@ -15,8 +15,7 @@ named typed metadata, lazy Context.Default, context-owned frozen Options, contex
 
 The #107 member map reuses existing native DocIDs `T:System.Text.Json.Serialization.JsonConstructorAttribute`, `M:System.Text.Json.Serialization.JsonConstructorAttribute.#ctor`, ``P:System.Text.Json.Serialization.Metadata.JsonObjectInfoValues`1.ObjectWithParameterizedConstructorCreator``, ``P:System.Text.Json.Serialization.Metadata.JsonObjectInfoValues`1.ConstructorParameterMetadataInitializer``, `P:System.Text.Json.Serialization.Metadata.JsonParameterInfoValues.IsMemberInitializer`, `P:System.Text.Json.Serialization.Metadata.JsonParameterInfo.IsMemberInitializer`, and `P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.Set` / `IsRequired`, with the existing XML immutable creator/member mappings below. These are logical initializer associations, not fabricated CLR parameters or new XML APIs; XML uses Set=null for INIT and common typed-default/before-callback policy, not native reflection/generated parity. This prose does not reclassify the 1,086 NotAssessed declarations or separate forwarder.
 
-P1 / M3 at `ffeed018` includes #107 and #117–123 as bounded branch source/test source,
-not matched package or deployment acceptance. [Contracts/examples](../README.md#p1--m3-branch-contracts-source-and-test-source)
+P1 / M3 includes #107 and #117–123 as bounded contracts with package-only execution evidence, not general trim/AOT or feature-parity claims. [Contracts/examples](../README.md#p1--m3-branch-contracts-source-and-test-source)
 and [current gate status](VERIFICATION.md) distinguish these from historical P0 receipts.
 
 The table below is a broad feature-area map, not an API-by-API parity assessment.
