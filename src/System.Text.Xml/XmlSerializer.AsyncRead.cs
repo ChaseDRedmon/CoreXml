@@ -32,32 +32,53 @@ public static partial class XmlSerializer
         using var transport = new AsyncReadStream(xml, cancellationToken);
         using var reader = XmlReader.Create(transport, settings);
 
-        async ValueTask<bool> ReadNode()
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            bool read = await reader.ReadAsync().ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!read) return false;
-            if (reader.NodeType == XmlNodeType.Element)
-            {
-                if (reader.Depth >= options.MaxDepth) throw Error(reader, $"XML depth exceeds the limit of {options.MaxDepth}.");
-                if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
-            }
-            if (reader.NodeType == XmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
-            if (reader.NodeType == XmlNodeType.XmlDeclaration)
-            {
-                string version = reader.GetAttribute("version") ?? "";
-                if (version.Length < 3 || !version.StartsWith("1.", StringComparison.Ordinal) ||
-                    version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
-                    throw Error(reader, "An XML version must match '1.' followed by ASCII digits.");
-            }
-            return true;
-        }
-
+        ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken);
         while (await ReadNode().ConfigureAwait(false) && reader.NodeType is XmlNodeType.XmlDeclaration or
             XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace) { }
         if (reader.NodeType != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
+        var value = await ReadAsyncScalar(reader, type, options, cancellationToken).ConfigureAwait(false);
+        // Match ReadElementContentAsString: advance past the element before conversion,
+        // but do not scan the rest of the document until the scalar has parsed.
+        bool more = await ReadNode().ConfigureAwait(false);
+        T? result = value.IsNil ? default : (T?)Scalar.Parse(value.Text, type);
+        while (more)
+        {
+            if (reader.NodeType is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace))
+                throw Error(reader, "Content after the root element.");
+            more = await ReadNode().ConfigureAwait(false);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    private static async ValueTask<bool> ReadAsyncNode(XmlReader reader, XmlSerializerOptions options,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        bool read = await reader.ReadAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!read) return false;
+        if (reader.NodeType == XmlNodeType.Element)
+        {
+            if (reader.Depth >= options.MaxDepth) throw Error(reader, $"XML depth exceeds the limit of {options.MaxDepth}.");
+            if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
+        }
+        if (reader.NodeType == XmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
+        if (reader.NodeType == XmlNodeType.XmlDeclaration)
+        {
+            string version = reader.GetAttribute("version") ?? "";
+            if (version.Length < 3 || !version.StartsWith("1.", StringComparison.Ordinal) ||
+                version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
+                throw Error(reader, "An XML version must match '1.' followed by ASCII digits.");
+        }
+        return true;
+    }
+
+    // Stops on the scalar's closing node, without demanding the next sibling.
+    private static async ValueTask<(bool IsNil, string Text)> ReadAsyncScalar(XmlReader reader, Type type,
+        XmlSerializerOptions options, CancellationToken cancellationToken)
+    {
         string? nil = reader.GetAttribute("nil", Xsi);
         bool isNil = nil is not null && XmlConvert.ToBoolean(nil);
         if (isNil && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
@@ -66,7 +87,7 @@ public static partial class XmlSerializer
         var text = new StringBuilder();
         if (!reader.IsEmptyElement)
         {
-            while (await ReadNode().ConfigureAwait(false) && reader.NodeType != XmlNodeType.EndElement)
+            while (await ReadAsyncNode(reader, options, cancellationToken).ConfigureAwait(false) && reader.NodeType != XmlNodeType.EndElement)
             {
                 if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
                 {
@@ -87,18 +108,7 @@ public static partial class XmlSerializer
             }
             if (reader.NodeType != XmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
         }
-        // Match ReadElementContentAsString: advance past the element before conversion,
-        // but do not scan the rest of the document until the scalar has parsed.
-        bool more = await ReadNode().ConfigureAwait(false);
-        T? result = isNil ? default : (T?)Scalar.Parse(text.ToString(), type);
-        while (more)
-        {
-            if (reader.NodeType is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace))
-                throw Error(reader, "Content after the root element.");
-            more = await ReadNode().ConfigureAwait(false);
-        }
-        cancellationToken.ThrowIfCancellationRequested();
-        return result;
+        return (isNil, text.ToString());
     }
 
     // XmlReader has no token parameter. Forward the operation token at the transport boundary;
