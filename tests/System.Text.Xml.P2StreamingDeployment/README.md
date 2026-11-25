@@ -1,7 +1,27 @@
-# P2 streaming deployment oracle — SOURCE ONLY
+# P2 streaming deployment oracle
 
-Owned files: Program.cs, P2StreamingDeployment.csproj, run.py, README.md.
-Base: `159286d1e69fe9d2344c5877024d1d21947118ed`. No SDK execution authorized.
+The original fixture source pin is `159286d1e69fe9d2344c5877024d1d21947118ed`;
+the documentation handoff base is `3910f2d`. Historical source-only status is
+superseded by the finite executions below, not by general deployment approval.
+
+## Observed executions
+
+JIT/fulltrim/AOT × absent/true/false each executed **exactly 21 ordered markers**
+(189 total). Raw warning records per cell: **JIT 0, fulltrim 91, AOT 176**.
+These are raw counts, not unique warnings or warning-clean publishing.
+
+JIT absent is retained in `/var/tmp/stx-p2-deploy04/diagnostic-jit-absent`;
+JIT true/false in `/var/tmp/stx-p2-deploy05`. Fulltrim absent executed the
+retained publication in `/var/tmp/stx-p2-trimexec01`; fulltrim true/false and
+AOT absent/true executed in `/var/tmp/stx-p2-deploy07`. AOT false executed
+the retained image in `/var/tmp/stx-p2-aotexec01`. Execute-only continuations
+did not rebuild. Earlier failed epochs and pre-execution guard stops remain
+separate failures; see the [exact handoff](../../docs/VERIFICATION.md#p2-streaming-and-deployment-handoff).
+
+This is finite Linux x64/runtime 10.0.8 generated-contract evidence, not general
+reflection/trim/AOT safety. Hosted verification is PRIVATE, pending authorization;
+M4 closure and public distribution are not approved. The recipe below requires
+fresh coordinator authority; this documentation update ran no SDK commands.
 PackageReference-only consumer; Core is not PrivateAssets, analyzer is private.
 No warning exemptions, suppressions, project references or preservation attributes.
 

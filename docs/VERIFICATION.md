@@ -1,5 +1,77 @@
 # Verification checkpoint
 
+## P2 streaming and deployment handoff
+
+Documentation base: `3910f2d4ceee8644a8f22c51ddd287a6ada1c4c6`.
+The Release regression at `022917c7f2a8fc1ab718702461c5dd5eaac6f3b5`
+passed **4,150 tests, zero failures/skips**: 4,097 retained identities plus 53 new.
+The separate Release solution build reported **0 warnings/0 errors**.
+Evidence: `/var/tmp/stx-p2-final-regression03`; TRX SHA256
+`6707873774198709d143c68cc660914dc6516d0525972cda9b93946de79a9057`.
+The subsequent base delta is CI-only (pinned corpus/private regression-image
+directory); this handoff adds documentation only. Neither is a new test execution.
+
+### Observed local gates
+
+- Rust: **57 passed**, then a separate tool build.
+- W1: **52 IL2026 + 52 IL3050** exact diagnostics (46 serializer routes plus
+  six reflection acquisitions); positive/calibration roles remain distinct.
+- Package matrix: RR/RD/DR/DD denotes package configuration first, consumer
+  configuration second (R=Release, D=Debug). Debug consumer does not mean Debug
+  package; neither axis silently falls back. All eight packaged PEs matched
+  selected production images in `/var/tmp/stx-p2-native-run01`.
+- Independent review of `/var/tmp/stx-p2-native-adopt01` verified **500/500**
+  references versus the producer's stale **488** expectation (three added partial
+  source files per profile). This comparison does not turn the producer failure
+  into success. RR package identities were accepted for bounded deployment.
+- `/var/tmp/stx-p2-legacy559-01` directly compiled/executed **559 legacy checks**
+  with **two whole generated-source comparisons**. This is an explicit direct
+  fallback, **not** completion of the original MSBuild legacy gate. Six standalone
+  negative controls also lack the original pre-use ledger.
+
+All nine deployment cells executed on Linux x64/runtime 10.0.8, using
+PackageReference-only generated Default/Metadata consumers:
+
+| Profile | Switch absent | Switch true | Switch false | Raw warning records per cell |
+|---|---|---|---|---|
+| JIT | 21 markers | 21 markers | 21 markers | 0 |
+| Full trim | 21 markers | 21 markers | 21 markers | 91 |
+| NativeAOT | 21 markers | 21 markers | 21 markers | 176 |
+
+Exactly **189 ordered markers**, not merely successful publication. JIT evidence:
+`/var/tmp/stx-p2-deploy04/diagnostic-jit-absent` and
+`/var/tmp/stx-p2-deploy05/runtime-jit-{true,false}`.
+Full-trim absent executed the retained publication in
+`/var/tmp/stx-p2-trimexec01`; true/false and AOT absent/true are in
+`/var/tmp/stx-p2-deploy07/runtime-{fulltrim-true,fulltrim-false,aot-absent,aot-true}`.
+AOT false executed the retained image in `/var/tmp/stx-p2-aotexec01`.
+The execute-only continuations did not rebuild successful publications.
+Warning counts retain raw repetitions; they are not unique warning identities,
+W1 diagnostic counts, or a warning-free claim.
+
+### Preserved failures and limits
+
+Earlier regression epochs, Rust timeout, deployment restore timeout
+(`NUGET_SCRATCH`), tooling roll-forward publish failure, deps/runtimepack
+postpublish guard stop and original AOT-false pre-execution failure remain
+failures. Successful later executions do not rewrite their receipts. See
+`/var/tmp/stx-p2-deploy03` through `deploy07` and the execute-only result receipts.
+The interrupted native producer has no successful original aggregate; independent
+500-reference reconciliation and the direct legacy fallback have the qualifications above.
+
+Generated finite execution is not general trim/AOT safety, warning cleanliness,
+reflection-AOT success, XML parity, backend replacement or hosted async-I/O proof.
+Only JIT requires successful reflection binding; trim/AOT enabled-policy controls
+use unsupported `typeof(object)` to distinguish policy entry from disabled rejection.
+The switch gates built-in discovery, not process-wide reflection.
+See [API restrictions](../README.md#p2-bounded-async-streaming-and-deployment)
+and [deployment custody requirements](../tests/System.Text.Xml.P2StreamingDeployment/README.md).
+Hosted verification remains **PRIVATE, pending authorization**; no hosted run or
+spend is claimed. Coordinator reconciliation and fresh independent review remain
+required: **not approved M4 closure, release approval or public distribution**.
+No SDK command was run for this documentation handoff.
+
+
 ## P1 everyday typed serialization: verification results
 
 The Release regression at `ffeed018` passed **4,097 tests** (4,066 retained identities and 31 additions); the separate Release solution build reported zero warnings and errors. The unsigned `0.0.0-local` packages carry commit `3295b711` (documentation-only delta). The final Everyday fixture at `47fc9c7` changes no product code: only the analyzer, not Core, is private to the consumer.
