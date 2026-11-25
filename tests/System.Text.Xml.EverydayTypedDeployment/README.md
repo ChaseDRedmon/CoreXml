@@ -1,6 +1,6 @@
 # Everyday typed package witness (source only)
 
-Candidate: `e1dc6cbfdbe5055ce9344fd8ec95ab5226ea9371`. Core and analyzer are both exact NuGet range `[0.0.0-local]`, both `PrivateAssets=all`. Target/runtime: net10.0 / 10.0.8, no runtime roll-forward. No ProjectReference, solution entry, manual model metadata, model converter rescue, reflection fallback, or blanket preservation roots.
+Core and analyzer use the exact NuGet range `[0.0.0-local]`. Core is a runtime dependency; only the analyzer uses `PrivateAssets=all`. Target/runtime: net10.0 / 10.0.8, no runtime roll-forward. No ProjectReference, solution entry, manual model metadata, model converter rescue, reflection fallback, or blanket preservation roots.
 
 ## Finite contract
 

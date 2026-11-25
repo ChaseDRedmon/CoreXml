@@ -9,7 +9,7 @@
     <DefineConstants Condition="'$(WitnessReflection)' == 'true'">$(DefineConstants);WITNESS_REFLECTION</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="System.Text.Xml" Version="[0.0.0-local]" PrivateAssets="all" />
+    <PackageReference Include="System.Text.Xml" Version="[0.0.0-local]" />
     <PackageReference Include="System.Text.Xml.SourceGeneration" Version="[0.0.0-local]" PrivateAssets="all" />
   </ItemGroup>
 </Project>
