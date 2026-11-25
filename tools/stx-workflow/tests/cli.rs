@@ -1,6 +1,7 @@
 #![cfg(unix)]
 mod common;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
@@ -36,7 +37,7 @@ fn package(root: &Path, name: &str, configuration: &str) {
     };
     let mut zip = ZipWriter::new(fs::File::create(root.join(format!("{name}.nupkg"))).unwrap());
     let fixture = format!("{configuration}-{name}");
-    for(path,bytes)in[(dll,fixture.as_bytes()),("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>").as_bytes())] {
+    for(path,bytes)in[(dll,fixture.as_bytes()),("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><id>{name}</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>").as_bytes())] {
         zip.start_file(path,SimpleFileOptions::default()).unwrap();zip.write_all(bytes).unwrap();
     }
     zip.finish().unwrap();
@@ -114,7 +115,10 @@ if [ "$MOCK_LOG_FAIL" = 1 ]; then /bin/mkdir "$MOCK_ROOT/output/pack-System.Text
 case "$1" in
  pack)
   case "$2" in *SourceGeneration.csproj) name=System.Text.Xml.SourceGeneration;; *) name=System.Text.Xml;; esac
-  /bin/cp "$MOCK_ROOT/$name.nupkg" "$MOCK_ROOT/output/feed/$name.0.0.0-local.nupkg";;
+  version=0.0.0-local
+  for arg in "$@"; do case "$arg" in -p:PackageVersion=*) version="${arg#*=}";; esac; done
+  printf '%s\n' "$@" >> "$MOCK_ROOT/pack-argv.txt"
+  /bin/cp "$MOCK_ROOT/$name.nupkg" "$MOCK_ROOT/output/feed/$name.$version.nupkg";;
  restore)
   directory="${2%/*}"; /bin/mkdir -p "$directory/obj"
   case "$directory" in *missing-analyzer) assets=assets-negative.json;; *) assets=assets-positive.json;; esac
@@ -148,6 +152,144 @@ esac
     fs::set_permissions(root.join("dotnet"), fs::Permissions::from_mode(0o755)).unwrap();
     root
 }
+fn rewrite_nuspec(root: &Path, name: &str, from: &str, to: &str) {
+    let path = root.join(format!("{name}.nupkg"));
+    let mut original = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+    let mut entries = Vec::new();
+    for i in 0..original.len() {
+        let mut entry = original.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let entry_name = entry.name().unwrap().into_owned();
+        if entry_name == format!("{name}.nuspec") {
+            let xml = String::from_utf8(bytes).unwrap();
+            assert!(xml.contains(from));
+            bytes = xml.replace(from, to).into_bytes();
+        }
+        entries.push((entry_name, bytes));
+    }
+    drop(original);
+    let mut writer = ZipWriter::new(fs::File::create(path).unwrap());
+    for (name, bytes) in entries {
+        writer.start_file(name, SimpleFileOptions::default()).unwrap();
+        writer.write_all(&bytes).unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+fn preview_setup(stale_assets: bool) -> PathBuf {
+    let root = setup("Release");
+    for name in [RUNTIME, GENERATOR] {
+        rewrite_nuspec(&root, name, "<version>0.0.0-local</version>", "<version>0.1.0-preview.1</version>");
+    }
+    if !stale_assets {
+        for name in ["assets-positive.json", "assets-negative.json"] {
+            let path = root.join(name);
+            let text = fs::read_to_string(&path).unwrap().replace("/0.0.0-local", "/0.1.0-preview.1");
+            fs::write(path, text).unwrap();
+        }
+    }
+    root
+}
+
+#[test]
+fn mock_cli_identity_rejections_precede_consumer_for_both_packages() {
+    for name in [RUNTIME, GENERATOR] {
+        let identity = format!("<id>{name}</id><version>0.0.0-local</version>");
+        for bad in [String::new(), "<version>0.0.0-local</version>".into(),
+            format!("<id>{name}</id>"), "<id>Wrong</id><version>0.0.0-local</version>".into(),
+            format!("<id>{name}</id><version>0.1.0-preview.1</version>"),
+            format!("{identity}<id>{name}</id>"), format!("{identity}<version>0.0.0-local</version>")] {
+            let root = setup("Release");
+            rewrite_nuspec(&root, name, &identity, &bad);
+            let output = invoke(&root, "Release", "Release", &[]);
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("exactly the selected id and version"));
+            assert!(!root.join("output/consumer-restore-attempt.json").exists());
+            assert!(!root.join("output/result.json").exists());
+        }
+    }
+}
+
+#[test]
+fn mock_cli_package_version_rejects_before_output() {
+    for options in [vec!["--package-version"], vec!["--package-version", "0.0.0-local"],
+        vec!["--package-version", "0.1.0-preview.01"],
+        vec!["--package-version", "0.1.0-preview.1", "--package-version", "0.1.0-preview.1"]] {
+        let root = setup("Release");
+        let output = invoke_options(&root, "Release", "Release", &[], &options);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--package-version"));
+        assert!(!root.join("output").exists());
+        assert!(!root.join("pack-argv.txt").exists());
+    }
+}
+
+#[test]
+fn mock_cli_preview_version_flows_and_stale_assets_stop_dependents() {
+    for stale in [false, true] {
+        let root = preview_setup(stale);
+        let output = invoke_options(&root, "Release", "Release", &[], &["--package-version", "0.1.0-preview.1"]);
+        let argv = fs::read_to_string(root.join("pack-argv.txt")).unwrap();
+        let expected_argv = [RUNTIME, GENERATOR].into_iter().flat_map(|name| vec![
+            "pack".to_string(), root.join("src").join(name).join(format!("{name}.csproj")).display().to_string(),
+            "-c".into(), "Release".into(), "--no-build".into(), "--no-restore".into(), "-o".into(),
+            root.join("output/feed").display().to_string(), "-p:Version=0.1.0-preview.1".into(),
+            "-p:PackageVersion=0.1.0-preview.1".into()
+        ]).collect::<Vec<_>>();
+        assert_eq!(argv.lines().collect::<Vec<_>>(), expected_argv.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(argv.lines().filter(|s| *s == "-p:Version=0.1.0-preview.1").count(), 2);
+        assert_eq!(argv.lines().filter(|s| *s == "-p:PackageVersion=0.1.0-preview.1").count(), 2);
+        for name in [RUNTIME, GENERATOR] {
+            assert!(root.join(format!("output/feed/{name}.0.1.0-preview.1.nupkg")).is_file());
+            assert!(!root.join(format!("output/feed/{name}.0.0.0-local.nupkg")).exists());
+            let mut package = ZipArchive::new(fs::File::open(root.join(format!("output/feed/{name}.0.1.0-preview.1.nupkg"))).unwrap()).unwrap();
+            let mut xml = String::new();
+            package.by_name(&format!("{name}.nuspec")).unwrap().read_to_string(&mut xml).unwrap();
+            assert!(xml.contains(&format!("<id>{name}</id><version>0.1.0-preview.1</version>")));
+        }
+        assert_eq!(load(&root, "stage-plan.json")["package_version"], "0.1.0-preview.1");
+        if stale {
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("Unexpected restored dependency closure"));
+            assert_eq!(load(&root, "commands.json").as_array().unwrap().len(), 3);
+            for role in ["consumer-build", "consumer-run", "missing-analyzer-restore", "invalid-setting-restore"] {
+                assert!(!root.join(format!("output/{role}-attempt.json")).exists());
+            }
+            assert!(!root.join("output/result.json").exists());
+            continue;
+        }
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let result = load(&root, "result.json");
+        assert_eq!(result["package_version"], "0.1.0-preview.1");
+        assert_eq!(result["commands"].as_array().unwrap().len(), 9);
+        for package in result["packages"].as_array().unwrap() {
+            assert_eq!(package["version"], "0.1.0-preview.1");
+        }
+        let work = fs::read_to_string(root.join("output/work-directory.txt")).unwrap();
+        for role in ["consumer", "missing-analyzer", "invalid-setting"] {
+            let project = Path::new(work.trim()).join(role);
+            let xml = fs::read_to_string(project.join("Consumer.csproj")).unwrap();
+            assert!(xml.contains("Include=\"System.Text.Xml\" Version=\"0.1.0-preview.1\""));
+            assert_eq!(xml.contains("Include=\"System.Text.Xml.SourceGeneration\" Version=\"0.1.0-preview.1\""), role != "missing-analyzer");
+            assert!(!xml.contains("0.0.0-local"));
+            let hash = format!("{:x}", Sha256::digest(xml.as_bytes()));
+            for phase in ["pre-restore", "post-restore"] {
+                let manifest = load(&root, &format!("{role}-{phase}-membership.json"));
+                assert_eq!(manifest["Consumer.csproj"]["sha256"], hash);
+                assert_eq!(fs::read(root.join("output/retained-by-sha256").join(&hash)).unwrap(), xml.as_bytes());
+            }
+            let assets: Value = serde_json::from_slice(&fs::read(project.join("obj/project.assets.json")).unwrap()).unwrap();
+            let mut keys = assets["libraries"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+            keys.sort();
+            let mut expected = vec!["System.Text.Xml/0.1.0-preview.1".to_string()];
+            if role != "missing-analyzer" { expected.push("System.Text.Xml.SourceGeneration/0.1.0-preview.1".into()); }
+            expected.sort();
+            assert_eq!(keys, expected);
+        }
+    }
+}
+
 fn alter_readme(root: &Path, name: &str, missing: bool) {
     let path = root.join(format!("{name}.nupkg"));
     let mut original = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
@@ -200,6 +342,9 @@ fn mock_cli_missing_or_wrong_readme_payload_stops_before_consumer() {
 }
 
 fn invoke(root: &Path, pc: &str, cc: &str, env: &[(&str, &str)]) -> Output {
+    invoke_options(root, pc, cc, env, &[])
+}
+fn invoke_options(root: &Path, pc: &str, cc: &str, env: &[(&str, &str)], options: &[&str]) -> Output {
     let markers = include_str!("../fixtures/consumer.cs")
         .lines()
         .filter_map(|line| line.trim().strip_prefix("Console.WriteLine(\""))
@@ -218,6 +363,7 @@ fn invoke(root: &Path, pc: &str, cc: &str, env: &[(&str, &str)]) -> Output {
             "--consumer-configuration",
             cc,
         ])
+        .args(options)
         .env("PATH", root)
         .env("MOCK_ROOT", root)
         .env("MOCK_MARKERS", markers)
@@ -250,7 +396,15 @@ fn mock_cli_four_profiles_commands_and_selected_negative_dll_controls() {
                 let argv = c["arguments"].as_array().unwrap();
                 match c["name"].as_str().unwrap() {
                     name if name.starts_with("pack-") => {
+                        let package = c["name"].as_str().unwrap().strip_prefix("pack-").unwrap();
+                        assert_eq!(c["arguments"], json!([
+                            "pack", root.join("src").join(package).join(format!("{package}.csproj")).display().to_string(),
+                            "-c", pc, "--no-build", "--no-restore", "-o",
+                            root.join("output/feed").display().to_string(), "-p:PackageVersion=0.0.0-local"
+                        ]));
                         assert!(argv.contains(&json!(pc)));
+                        assert!(argv.contains(&json!("-p:PackageVersion=0.0.0-local")));
+                        assert!(!argv.iter().any(|a| a.as_str().unwrap().starts_with("-p:Version=")));
                         assert!(
                             argv.contains(&json!("--no-build"))
                                 && argv.contains(&json!("--no-restore"))

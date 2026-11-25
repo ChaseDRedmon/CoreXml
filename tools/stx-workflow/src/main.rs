@@ -57,7 +57,7 @@ fn run() -> Result<()> {
             println!("Captured {} in {:.3}s", args[1], receipt.duration_seconds);
             Ok(())
         }
-        _ => Err("usage: stx-workflow [--root PATH] inventory NEW.json | fetch-conformance [--self-test] | verify-packages NEW_DIR [--configuration Release|Debug] [--consumer-configuration Release|Debug] | verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180] | check-trx FILE COUNT ABSOLUTE_CODE_BASE NEW.json | compare-trx OLD.json NEW.json ADDITIONS.json RESULT.json | capture DIR LABEL TIMEOUT_SECONDS -- PROGRAM ARGS... | archive-python INVENTORY.json NEW.zip | remove-archived-python INVENTORY.json ARCHIVE.zip NEW_RECEIPT.json --confirm".into()),
+        _ => Err("usage: stx-workflow [--root PATH] inventory NEW.json | fetch-conformance [--self-test] | verify-packages NEW_DIR [--configuration Release|Debug] [--consumer-configuration Release|Debug] [--package-version major.minor.patch-preview.N] | verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180] | check-trx FILE COUNT ABSOLUTE_CODE_BASE NEW.json | compare-trx OLD.json NEW.json ADDITIONS.json RESULT.json | capture DIR LABEL TIMEOUT_SECONDS -- PROGRAM ARGS... | archive-python INVENTORY.json NEW.zip | remove-archived-python INVENTORY.json ARCHIVE.zip NEW_RECEIPT.json --confirm".into()),
     }
 }
 
