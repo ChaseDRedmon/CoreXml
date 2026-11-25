@@ -65,6 +65,18 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 throw new NotSupportedException("C# required members need a supported scalar argument constructor with SetsRequiredMembers.");
         if (selected is not null && constructor is null && parameterized is null)
             throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
+        var fields = new List<FieldInfo>();
+        for (var current = type; current is not null; current = current.BaseType)
+            fields.AddRange(current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(f => f.IsDefined(typeof(XmlElementAttribute), inherit: false)));
+        if (fields.Count != 0 && (type.IsNested || type.IsGenericType || type.BaseType != typeof(object) ||
+            constructor is null || (constructor.CallingConvention & CallingConventions.VarArgs) != 0 ||
+            constructor.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+            parameterized is not null || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || fields.Any(f => f.DeclaringType != type || !f.IsPublic ||
+                f.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+                f.IsStatic || f.IsLiteral || f.IsInitOnly || f.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)) ||
+                f.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsVolatile)) || !Scalar.IsSupported(f.FieldType))))
+            throw new NotSupportedException("XmlElement fields require declared public writable nonvolatile nonrequired scalars on a flat ordinary class with parameterless activation.");
         var properties = new List<XmlPropertyInfo>();
         var nullableContext = new NullabilityInfoContext();
         var constructorParameters = parameterized?.GetParameters() ?? [];
@@ -97,6 +109,24 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation));
+        }
+        foreach (var field in fields.OrderBy(f => f.Name, StringComparer.Ordinal))
+        {
+            var mappings = field.GetCustomAttributesData().Where(a => a.AttributeType == typeof(XmlElementAttribute)).ToArray();
+            if (mappings.Length != 1 || mappings[0].ConstructorArguments.Count != 1 ||
+                mappings[0].ConstructorArguments[0].ArgumentType != typeof(string) ||
+                mappings[0].ConstructorArguments[0].Value is not string name || name.Length == 0 ||
+                mappings[0].NamedArguments.Count > 1 || mappings[0].NamedArguments.Any(a => a.IsField ||
+                    a.MemberName != nameof(XmlElementAttribute.Namespace) || a.TypedValue.ArgumentType != typeof(string) ||
+                    a.TypedValue.Value is not string))
+                throw new NotSupportedException($"Field '{field.Name}' has an invalid XmlElement payload.");
+            string ns = mappings[0].NamedArguments.Count == 0 ? "" : (string)mappings[0].NamedArguments[0].TypedValue.Value!;
+            var nullable = nullableContext.Create(field);
+            bool canBeNull = !field.FieldType.IsValueType || Nullable.GetUnderlyingType(field.FieldType) is not null;
+            properties.Add(new XmlPropertyInfo(name, field.FieldType, field.GetValue, field.SetValue,
+                XmlMemberKind.Element, ns, false, 0, null,
+                canBeNull && nullable.ReadState != NullabilityState.NotNull,
+                canBeNull && nullable.WriteState != NullabilityState.NotNull));
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
         var info = new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
