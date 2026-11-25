@@ -1,0 +1,587 @@
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Xml;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed class AsyncStreamContractTests
+{
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
+    private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static Task Bounded(Task task) => task.WaitAsync(Limit);
+    private static Task<T> Bounded<T>(Task<T> task) => task.WaitAsync(Limit);
+
+    [Theory]
+    [InlineData("<Int32>42</Int32><!--tail-->", 42)]
+    [InlineData("<?xml version='1.0'?><!--head--><Int32> -7 </Int32><?tail ok?>", -7)]
+    public async Task Scalar_reads_literal_bytes_asynchronously_to_eof(string xml, int expected)
+    {
+        using var stream = new Transport(xml, chunk: 1);
+        Assert.Equal(expected, await Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
+        Assert.True(stream.Reads > 1);
+        Assert.True(stream.EofObserved);
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Scalar_preserves_text_and_nil_rules()
+    {
+        using var text = new Transport("<String> a &amp; <![CDATA[<b>]]><!--x--> Ω </String>", chunk: 2);
+        Assert.Equal(" a & <b> Ω ", await Bounded(XmlSerializer.DeserializeAsync<string>(text).AsTask()));
+        using var nil = new Transport($"<String xmlns:xsi='{Xsi}' xsi:nil='true'/>");
+        Assert.Null(await Bounded(XmlSerializer.DeserializeAsync<string>(nil).AsTask()));
+        using var nullable = new Transport($"<Int32 xmlns:xsi='{Xsi}' xsi:nil='true'/>");
+        Assert.Null(await Bounded(XmlSerializer.DeserializeAsync<int?>(nullable).AsTask()));
+    }
+
+    [Theory]
+    [InlineData("<Int32 xmlns='urn:wrong'>1</Int32>")]
+    [InlineData("<Int32><child/></Int32>")]
+    [InlineData("<!DOCTYPE Int32 [<!ENTITY x '1'>]><Int32>&x;</Int32>")]
+    [InlineData("<Int32>1</Int32><Other/>")]
+    [InlineData("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>")]
+    [InlineData("<String xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'>bad</String>")]
+    public async Task Malformed_or_forbidden_documents_fail(string xml)
+    {
+        using var stream = new Transport(xml);
+        if (xml.StartsWith("<String", StringComparison.Ordinal))
+            await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
+        else
+            await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Depth_and_document_quota_are_enforced()
+    {
+        const string valid = "<List><Item>ok</Item></List>";
+        using var control = new Transport(valid, chunk: 1);
+        await using var allowed = XmlSerializer.DeserializeAsyncEnumerable<string>(control,
+            new XmlSerializerOptions { MaxDepth = 2 }).GetAsyncEnumerator();
+        Assert.True(await Bounded(allowed.MoveNextAsync().AsTask()));
+        Assert.Equal("ok", allowed.Current);
+        Assert.False(await Bounded(allowed.MoveNextAsync().AsTask()));
+        using var depth = new Transport(valid, chunk: 1);
+        await using var denied = XmlSerializer.DeserializeAsyncEnumerable<string>(depth,
+            new XmlSerializerOptions { MaxDepth = 1 }).GetAsyncEnumerator();
+        await Assert.ThrowsAsync<XmlException>(() => Bounded(denied.MoveNextAsync().AsTask()));
+        // Child-element rejection is a separate scalar-shape oracle, not proof of depth enforcement.
+        using var child = new Transport("<String><child/></String>");
+        await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
+            new XmlSerializerOptions { MaxDepth = 1 }).AsTask()));
+        using var quota = new Transport("<String>" + new string('x', 64) + "</String>", chunk: 1);
+        await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
+            new XmlSerializerOptions { MaxCharactersInDocument = 32 }).AsTask()));
+    }
+
+    [Fact]
+    public async Task Scalar_conversion_precedes_later_document_failure()
+    {
+        // The first post-root node is valid; conversion must fail before scanning the malformed tail.
+        using var stream = new Transport("<Int32>bad</Int32><!--ok-->", tail: "<broken");
+        var pending = XmlSerializer.DeserializeAsync<int>(stream).AsTask();
+        await Released(stream, pending, async () =>
+        {
+            await Assert.ThrowsAsync<FormatException>(() => Bounded(pending));
+            Assert.False(stream.Entered.Task.IsCompleted);
+            Assert.False(stream.EofObserved);
+        });
+    }
+
+    [Fact]
+    public async Task Unsupported_and_converter_contracts_fail_before_transport_or_getters()
+    {
+        using var stream = new Transport();
+        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<Flat>(stream).AsTask());
+        var converted = new XmlSerializerOptions();
+        converted.Converters.Add(new IntConverter());
+        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream, converted).AsTask());
+        Assert.Throws<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, converted));
+        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream,
+            new XmlSerializerOptions { AllowDtd = true }).AsTask());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSerializerOptions().MaxCharactersInDocument = 0);
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("bad", typeof(DateTime), _ => throw new InvalidOperationException("getter"), null) });
+        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info); });
+        Assert.Equal(0, stream.Reads);
+        Assert.Equal(0, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancellation_waits_for_noncooperative_read_settlement(bool lateFault)
+    {
+        using var cts = new CancellationTokenSource();
+        using var stream = new Transport("<Int32>1</Int32>") { BlockRead = true };
+        Task<int> pending = XmlSerializer.DeserializeAsync<int>(stream, cancellationToken: cts.Token).AsTask();
+        await AtGate(stream, pending, () =>
+        {
+            cts.Cancel();
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(1, stream.Active);
+            Assert.True(stream.LastToken.CanBeCanceled);
+            Assert.True(stream.LastToken.IsCancellationRequested);
+            if (lateFault) stream.Fault = new IOException("late read");
+        });
+        if (lateFault)
+            Assert.Same(stream.Fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Enumeration_is_cold_single_acquire_and_rejects_overlapping_operations()
+    {
+        using var stream = new Transport("<List><Item>1</Item></List>") { BlockRead = true };
+        var sequence = XmlSerializer.DeserializeAsyncEnumerable<int>(stream);
+        Assert.Equal(0, stream.Reads);
+        var iterator = sequence.GetAsyncEnumerator();
+        Assert.Throws<InvalidOperationException>(() => sequence.GetAsyncEnumerator());
+        Assert.Equal(0, stream.Reads);
+        var pending = iterator.MoveNextAsync().AsTask();
+        await AtGate(stream, pending, () =>
+        {
+            Assert.Throws<InvalidOperationException>(() => iterator.MoveNextAsync());
+            Assert.Throws<InvalidOperationException>(() => iterator.DisposeAsync());
+            Assert.False(pending.IsCompleted);
+        });
+        Assert.True(await Bounded(pending));
+        Assert.Equal(1, iterator.Current);
+        await Bounded(iterator.DisposeAsync().AsTask());
+        Assert.False(await Bounded(iterator.MoveNextAsync().AsTask()));
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Enumeration_yields_before_tail_and_early_disposal_does_not_drain()
+    {
+        const string first = "<List><Item>7</Item>";
+        using var stream = new Transport(first + "<!--ready-->", tail: "<Item>bad</Item></List>");
+        var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
+        var pending = iterator.MoveNextAsync().AsTask();
+        await Released(stream, pending, async () =>
+        {
+            Assert.True(await Bounded(pending));
+            Assert.Equal(7, iterator.Current);
+            int reads = stream.Reads;
+            Assert.False(stream.Entered.Task.IsCompleted);
+            Assert.False(stream.EofObserved);
+            await Bounded(iterator.DisposeAsync().AsTask());
+            Assert.Equal(reads, stream.Reads);
+            Assert.False(stream.Closed);
+        });
+    }
+
+    [Fact]
+    public async Task Enumeration_keeps_partial_yield_then_reports_bad_item_and_validates_eof()
+    {
+        using var stream = new Transport("<List><Item>1</Item><Item>bad</Item></List>", chunk: 1);
+        await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
+        Assert.True(await Bounded(iterator.MoveNextAsync().AsTask()));
+        Assert.Equal(1, iterator.Current);
+        await Assert.ThrowsAsync<FormatException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        Assert.False(await Bounded(iterator.MoveNextAsync().AsTask()));
+        using var trailing = new Transport("<List/><extra/>", chunk: 1);
+        await using var empty = XmlSerializer.DeserializeAsyncEnumerable<int>(trailing).GetAsyncEnumerator();
+        await Assert.ThrowsAsync<XmlException>(() => Bounded(empty.MoveNextAsync().AsTask()));
+    }
+
+    [Fact]
+    public async Task Actual_options_and_explicit_metadata_control_attribute_phase_order_and_layout()
+    {
+        var calls = new List<string>();
+        XmlPropertyInfo Member(string name, string value, XmlMemberKind kind, int order) =>
+            new(name, typeof(string), _ => { calls.Add(name); return value; }, null, kind, "", false, order);
+        var info = new XmlTypeInfo<Flat>("chosen", () => new(), new[] {
+            Member("later", "<&", XmlMemberKind.Element, 2),
+            Member("id", "a\"b", XmlMemberKind.Attribute, 99),
+            Member("first", "ok", XmlMemberKind.Element, -1) });
+        using var stream = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(),
+            new XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\n" }, info));
+        Assert.Equal("<chosen id=\"a&quot;b\">\n\t<first>ok</first>\n\t<later>&lt;&amp;</later>\n</chosen>", stream.Text);
+        Assert.Equal(new[] { "id", "first", "later" }, calls);
+        Assert.True(stream.Flushes > 0);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData(" preserve ", "<root xml:space=\"preserve\"><value>x</value></root>")]
+    [InlineData("default", "<root xml:space=\"default\">\n  <value>x</value>\n</root>")]
+    [InlineData("\t\r\npreserve\t\n", "<root xml:space=\"preserve\"><value>x</value></root>")]
+    public async Task Xml_space_controls_layout(string space, string expected)
+    {
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("space", typeof(string), _ => space, null, XmlMemberKind.Attribute, "http://www.w3.org/XML/1998/namespace"),
+            new XmlPropertyInfo("value", typeof(string), _ => "x", null) });
+        using var stream = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" }, info));
+        Assert.Equal(expected, stream.Text);
+    }
+
+    [Fact]
+    public async Task Long_text_applies_backpressure_before_later_getter_and_preserves_utf8()
+    {
+        string text = string.Concat(Enumerable.Repeat("Ω<&😀", 10000));
+        int later = 0;
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("text", typeof(string), _ => text, null),
+            new XmlPropertyInfo("later", typeof(int), _ => { later++; return 2; }, null) });
+        using var stream = new Transport() { BlockWrite = true };
+        var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info);
+        await AtGate(stream, pending, () => { Assert.False(pending.IsCompleted); Assert.Equal(0, later); Assert.Equal(1, stream.Active); });
+        await Bounded(pending);
+        Assert.Equal("<root><text>" + text.Replace("&", "&amp;").Replace("<", "&lt;") + "</text><later>2</later></root>", stream.Text);
+        Assert.Equal(1, later);
+        Assert.Equal(0, stream.Active);
+    }
+
+    [Fact]
+    public async Task Primary_write_fault_has_no_cleanup_tail_or_flush()
+    {
+        var fault = new IOException("primary");
+        using var stream = new Transport() { Fault = fault };
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("text", typeof(string), _ => new string('x', 50000), null) });
+        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Equal(1, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.Empty(stream.Text);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Enumeration_links_method_and_enumerator_cancellation_and_waits_for_read(bool cancelMethod)
+    {
+        using var method = new CancellationTokenSource();
+        using var consumer = new CancellationTokenSource();
+        using var stream = new Transport("<List><Item>1</Item></List>") { BlockRead = true };
+        var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream, cancellationToken: method.Token)
+            .GetAsyncEnumerator(consumer.Token);
+        var pending = iterator.MoveNextAsync().AsTask();
+        await AtGate(stream, pending, () =>
+        {
+            (cancelMethod ? method : consumer).Cancel();
+            Assert.False(pending.IsCompleted);
+            Assert.True(stream.LastToken.IsCancellationRequested);
+            Assert.Throws<InvalidOperationException>(() => iterator.DisposeAsync());
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
+        await Bounded(iterator.DisposeAsync().AsTask());
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Write_and_flush_cancellation_wait_for_noncooperative_transport(bool flush, bool lateFault)
+    {
+        using var cts = new CancellationTokenSource();
+        var fault = new IOException("late transport");
+        using var stream = new Transport() { BlockWrite = !flush, BlockFlush = flush };
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("text", typeof(string), _ => new string('x', 50000), null) });
+        var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info, cts.Token);
+        await AtGate(stream, pending, () =>
+        {
+            cts.Cancel();
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(1, stream.Active);
+            Assert.True(stream.LastToken.IsCancellationRequested);
+            if (lateFault)
+            {
+                if (flush) stream.FlushFault = fault;
+                else stream.Fault = fault;
+            }
+        });
+        if (lateFault)
+            Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+        if (!flush) { Assert.Equal(1, stream.Writes); Assert.Equal(0, stream.Flushes); }
+        else Assert.Equal(1, stream.Flushes);
+    }
+
+    [Fact]
+    public async Task Precanceled_operations_have_no_transport_effects()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        using var stream = new Transport();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => XmlSerializer.DeserializeAsync<int>(stream, cancellationToken: cts.Token).AsTask());
+        Assert.ThrowsAny<OperationCanceledException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, cancellationToken: cts.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), cancellationToken: cts.Token); });
+        Assert.Equal(0, stream.Reads);
+        Assert.Equal(0, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+    }
+
+    [Theory]
+    [InlineData("<List xmlns='urn:wrong'><Item>1</Item></List>")]
+    [InlineData("<List><Item xmlns='urn:wrong'>1</Item></List>")]
+    [InlineData("<List xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>")]
+    [InlineData("<!DOCTYPE List><List/>")]
+    public async Task Enumeration_enforces_namespaces_nil_and_dtd(string xml)
+    {
+        using var stream = new Transport(xml, chunk: 1);
+        await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
+        await Assert.ThrowsAsync<XmlException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Enumeration_enforces_depth_and_quota_before_yield()
+    {
+        foreach (var options in new[] {
+            new XmlSerializerOptions { MaxDepth = 1 },
+            new XmlSerializerOptions { MaxCharactersInDocument = 32 } })
+        {
+            using var stream = new Transport("<List><Item>" + new string('x', 64) + "</Item></List>", chunk: 1);
+            await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options).GetAsyncEnumerator();
+            await Assert.ThrowsAsync<XmlException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        }
+    }
+
+    [Fact]
+    public async Task Null_root_and_nullable_member_have_literal_nil_output()
+    {
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("value", typeof(int?), _ => null, null) });
+        using var member = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(member, new Flat(), new(), info));
+        Assert.Equal("<root><value xsi:nil=\"true\" xmlns:xsi=\"" + Xsi + "\" /></root>", member.Text);
+        using var root = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync<Flat>(root, null!, new(), info));
+        Assert.Equal("<root xsi:nil=\"true\" xmlns:xsi=\"" + Xsi + "\" />", root.Text);
+    }
+
+    [Fact]
+    public async Task Getter_failure_preserves_primary_fault_and_discards_buffered_tail()
+    {
+        var primary = new InvalidOperationException("getter primary");
+        int later = 0;
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("first", typeof(string), _ => "buffered", null),
+            new XmlPropertyInfo("bad", typeof(string), _ => throw primary, null),
+            new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null) });
+        using var stream = new Transport();
+        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Equal(0, later);
+        Assert.Equal(0, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.Empty(stream.Text);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData("\u00a0preserve\u00a0")]
+    [InlineData("\vdefault\v")]
+    [InlineData("large")]
+    public async Task Invalid_xml_space_fails_before_later_getter_or_output(string space)
+    {
+        if (space == "large") space = new string(' ', 100000) + "invalid" + new string(' ', 100000);
+        int later = 0;
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("space", typeof(string), _ => space, null, XmlMemberKind.Attribute, "http://www.w3.org/XML/1998/namespace"),
+            new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null) });
+        using var stream = new Transport();
+        await Assert.ThrowsAsync<ArgumentException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)));
+        Assert.Equal(0, later);
+        Assert.Equal(0, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Caller_flush_fault_is_preserved_without_retry_or_close()
+    {
+        var fault = new IOException("caller flush");
+        using var stream = new Transport() { FlushFault = fault };
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            new XmlPropertyInfo("value", typeof(int), _ => 1, null) });
+        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Equal("<root><value>1</value></root>", stream.Text);
+        Assert.Equal(1, stream.Writes);
+        Assert.Equal(1, stream.Flushes);
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("before")]
+    [InlineData("get:id")]
+    [InlineData("predicate:id")]
+    [InlineData("get:first")]
+    [InlineData("predicate:first")]
+    [InlineData("get:skip")]
+    [InlineData("predicate:skip")]
+    [InlineData("get:later")]
+    [InlineData("predicate:later")]
+    [InlineData("after")]
+    public async Task Callbacks_getters_and_predicates_have_exact_order_and_primary_fault(string? failAt)
+    {
+        var calls = new List<string>();
+        var fault = new InvalidOperationException("model primary");
+        void Step(string name) { calls.Add(name); if (name == failAt) throw fault; }
+        XmlPropertyInfo Member(string name, XmlMemberKind kind, int order, bool include = true) =>
+            new(name, typeof(string), _ => { Step("get:" + name); return name; }, null, kind, "", false, order,
+                (_, value) => { Assert.Equal(name, value); Step("predicate:" + name); return include; });
+        var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
+            Member("later", XmlMemberKind.Element, 2),
+            Member("id", XmlMemberKind.Attribute, 99),
+            Member("skip", XmlMemberKind.Element, 0, false),
+            Member("first", XmlMemberKind.Element, -1) }, "",
+            _ => Step("before"), _ => Step("after"), null, null);
+        using var stream = new Transport() { Fault = failAt is null ? null : new IOException("cleanup must not mask model") };
+        var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info);
+        string[] expected = { "before", "get:id", "predicate:id", "get:first", "predicate:first",
+            "get:skip", "predicate:skip", "get:later", "predicate:later", "after" };
+        if (failAt is null)
+        {
+            await Bounded(pending);
+            Assert.Equal("<root id=\"id\"><first>first</first><later>later</later></root>", stream.Text);
+            Assert.Equal(expected, calls);
+        }
+        else
+        {
+            Assert.Same(fault, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(pending)));
+            Assert.Equal(expected.Take(Array.IndexOf(expected, failAt) + 1), calls);
+            Assert.Equal(0, stream.Writes);
+            Assert.Equal(0, stream.Flushes);
+            Assert.Empty(stream.Text);
+        }
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Enumeration_completion_waits_for_tail_and_observes_eof()
+    {
+        using var stream = new Transport("<List><Item>7</Item><!--ready-->", tail: "</List><!--tail-->");
+        var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
+        var first = iterator.MoveNextAsync().AsTask();
+        await Released(stream, first, async () =>
+        {
+            Assert.True(await Bounded(first));
+            Assert.Equal(7, iterator.Current);
+            Assert.False(stream.Entered.Task.IsCompleted);
+            Assert.False(stream.EofObserved);
+            var next = iterator.MoveNextAsync().AsTask();
+            await AtGate(stream, next, () =>
+            {
+                Assert.False(next.IsCompleted);
+                Assert.False(stream.EofObserved);
+                Assert.Equal(1, stream.Active);
+            });
+            Assert.False(await Bounded(next));
+        });
+        Assert.True(stream.EofObserved);
+        await Bounded(iterator.DisposeAsync().AsTask());
+        Assert.False(stream.Closed);
+    }
+
+    private static Task AtGate(Transport stream, Task pending, Action assertions) =>
+        Released(stream, pending, async () => { await Bounded(stream.Entered.Task); assertions(); });
+
+    private static async Task Released(Transport stream, Task pending, Func<Task> assertions)
+    {
+        bool primaryFailure = false;
+        try { await assertions(); }
+        catch { primaryFailure = true; throw; }
+        finally
+        {
+            stream.Release.TrySetResult();
+            _ = pending.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            try { await Bounded(pending); }
+            catch when (pending.IsCompleted || primaryFailure) { }
+        }
+    }
+
+    public sealed class Flat { public int Value { get; set; } }
+    private sealed class IntConverter : XmlConverter<int>
+    {
+        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
+        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
+    }
+
+    // The gates deliberately ignore cancellation: completion must await transport settlement.
+    private sealed class Transport(string input = "", int chunk = int.MaxValue, string? tail = null) : Stream
+    {
+        private readonly byte[] source = Encoding.UTF8.GetBytes(input + tail);
+        private readonly int tailStart = Encoding.UTF8.GetByteCount(input);
+        private readonly MemoryStream output = new();
+        public readonly TaskCompletionSource Entered = Gate();
+        public readonly TaskCompletionSource Release = Gate();
+        public bool BlockRead, BlockWrite, BlockFlush, Closed, EofObserved;
+        public Exception? Fault, FlushFault;
+        public int Reads, Writes, Flushes, Offset, Active;
+        public CancellationToken LastToken { get; private set; }
+        public string Text => Encoding.UTF8.GetString(output.ToArray());
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("sync read");
+        public override void Write(byte[] buffer, int offset, int count) => throw new InvalidOperationException("sync write");
+        public override void Flush() => throw new InvalidOperationException("sync flush");
+        public override long Seek(long offset, SeekOrigin origin) => throw new InvalidOperationException("seek");
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) => ReadAsync(buffer.AsMemory(offset, count), token).AsTask();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            Reads++; Active++; LastToken = token;
+            try
+            {
+                if (BlockRead || (tail is not null && Offset >= tailStart)) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
+                if (Fault is not null) throw Fault;
+                int count = Math.Min(Math.Min(buffer.Length, chunk), source.Length - Offset);
+                if (tail is not null && Offset < tailStart) count = Math.Min(count, tailStart - Offset);
+                source.AsMemory(Offset, count).CopyTo(buffer); Offset += count;
+                if (count == 0) EofObserved = true;
+                return count;
+            }
+            finally { Active--; }
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken token) => WriteAsync(buffer.AsMemory(offset, count), token).AsTask();
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            Writes++; Active++; LastToken = token;
+            try
+            {
+                if (BlockWrite) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
+                if (Fault is not null) throw Fault;
+                await output.WriteAsync(buffer, CancellationToken.None);
+            }
+            finally { Active--; }
+        }
+        public override async Task FlushAsync(CancellationToken token)
+        {
+            Flushes++; Active++; LastToken = token;
+            try
+            {
+                if (BlockFlush) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
+                if (FlushFault is not null) throw FlushFault;
+                if (Fault is not null) throw Fault;
+            }
+            finally { Active--; }
+        }
+        protected override void Dispose(bool disposing) { Closed = true; base.Dispose(disposing); }
+    }
+}

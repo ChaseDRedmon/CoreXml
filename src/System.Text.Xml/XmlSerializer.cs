@@ -9,7 +9,7 @@ using System.Text.Xml.Serialization.Metadata;
 namespace System.Text.Xml;
 
 /// <summary>XML-first serialization. Object members are matched by expanded name, never by prefix.</summary>
-public static class XmlSerializer
+public static partial class XmlSerializer
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";

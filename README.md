@@ -24,6 +24,62 @@ An explicit path overlay makes all nine missing cases runnable: **1,398 passes, 
 867 not-run cases, zero harness errors**. Four malformed cases are fixed; full conformance still fails.
 See [conformance](docs/CONFORMANCE.md); this is not a full-spec-conforming release.
 
+## P2: bounded async streaming and deployment
+
+P2 adds async scalar reads, pull-based scalar-list enumeration and flat-object
+writes on the System.Xml backend. For example, with caller-owned streams and token:
+
+```csharp
+using Serializer = System.Text.Xml.XmlSerializer;
+
+int value = await Serializer.DeserializeAsync<int>(scalarInput, cancellationToken: token);
+await foreach (var item in Serializer.DeserializeAsyncEnumerable<int>(
+    listInput, cancellationToken: token))
+    Console.WriteLine(item);
+await Serializer.SerializeAsync(output, new Message { Id = 42, Text = "Tea & coffee" },
+    cancellationToken: token);
+
+public sealed class Message
+{
+    public int Id { get; set; }
+    public string? Text { get; set; }
+}
+```
+
+Reads accept built-in scalars only, without custom converters; enumeration reads
+one List document, not arbitrary XML fragments. Both require DTDs disabled and
+positive finite document/entity character quotas. Writes accept ordinary flat class
+contracts with string, int, bool and nullable int/bool members; no nested objects,
+collections, custom converters or polymorphic dispatch. An explicit write overload
+takes actual options plus `XmlTypeInfo<T>`; no context async overload is provided.
+Actual operation options remain authoritative and freeze on preparation; explicit
+root metadata does not transfer ownership of its source context's options.
+Unsupported async contracts reject before model/transport effects, but preparation
+can freeze options; pre-canceled calls do not promise unchanged options.
+
+Streams remain open at their current, possibly read-ahead offsets. Enumeration is
+cold, single-use and rejects overlapping operations; full completion validates EOF,
+but early disposal does not drain or validate the tail. Cancellation awaits pending
+transport work, including transports that ignore cancellation; it is not immediate
+interruption. Transport async implementations determine nonblocking behavior.
+Failure/cancellation can retain model effects or partial output; there is no rollback,
+source-byte/total-memory bound, concurrent-stream safety or hosted HTTP/SOAP adapter.
+
+Set `System.Text.Xml.Serialization.EnableReflectionContractDiscovery` through
+runtime configuration or `AppContext.SetSwitch` **before the first built-in
+reflection-discovery policy use**. Absent/true permits discovery; false rejects it.
+The value is process-latched at that first policy use, not reset per options or
+operation. It covers implicit discovery and direct/interface/composed built-in
+reflection resolver paths, not all reflection in the process. Generated/explicit
+metadata remains usable; configured misses do not fall back to reflection.
+
+Local evidence: 4,150 tests (53 new), separate Release build 0 warnings/0 errors;
+nine finite JIT/full-trim/NativeAOT switch-profile executions, exactly 21 markers
+each. Raw warning records per profile are 0/91/176 respectively: **not warning-clean
+or general trim/AOT support**. See the [exact handoff](docs/VERIFICATION.md#p2-streaming-and-deployment-handoff).
+Hosted verification is PRIVATE and pending authorization. This is not M4 closure
+approval or public distribution.
+
 ## Build and verify
 
 Run from this repository, so global.json selects SDK 10.0.300:

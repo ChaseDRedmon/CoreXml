@@ -56,4 +56,8 @@ public static class NegativeConsumer
     public static void Reflection4() { XmlTypeInfoResolver.Combine(new ReflectionXmlTypeInfoResolver()).GetTypeInfo(typeof(ProbeModel)); }
     public static void Reflection5() { XmlTypeInfoResolver.Combine(ReflectionXmlTypeInfoResolver.Instance).WithAddedModifier(static info => info).GetTypeInfo(typeof(ProbeModel)); }
     public static void Route41(ProbeModel model, XmlSerializerOptions options, XmlSerializerContext context, XmlTypeInfo info, XmlTypeInfo<ProbeModel> typedInfo, Stream stream, string text, ReadOnlySpan<byte> bytes, ReadOnlySpan<char> chars) { Serializer.Deserialize<ProbeModel>(chars, context); }
+    public static void Route42(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.DeserializeAsync<int>(stream, options, default); }
+    public static void Route43(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.DeserializeAsyncEnumerable<int>(stream, options, default); }
+    public static void Route44(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeAsync<ProbeModel>(stream, model, options, default); }
+    public static void Route45(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeAsync<ProbeModel>(stream, model, options, typedInfo, default); }
 }

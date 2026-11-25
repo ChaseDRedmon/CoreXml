@@ -51,6 +51,122 @@ rtk proxy env -i HOME="$INDEX_DIR" PATH=/usr/bin:/bin LANG=C.UTF-8 "$GRAPHIFY" q
 
 Prefer Passenger symbol/definition/usages and targeted diagnostics within an authorized open folder. Its external-worktree access rejection is a real limitation; do not request full access or trust a folder without authorization. Use the installed C# LS/Roslyn tools where an authorized workspace/client is available, or read-only targeted source tracing otherwise. The language server binaries' version checks do not establish a second connected LSP client. No editor change or trust override was made.
 
+### Compiler-host and hosted support row (#128)
+
+The generator and generator tests reference `Microsoft.CodeAnalysis.dll` and
+`Microsoft.CodeAnalysis.CSharp.dll` from `$(MSBuildSDKsPath)/../Roslyn/bincore`,
+not an independently selected NuGet compiler. SDK selection therefore matters:
+`global.json` requests 10.0.300 with `latestPatch` roll-forward. Record the
+actually selected patch, not just the requested version or latest installed SDK.
+
+| Host row | Support / evidence boundary |
+|---|---|
+| Local Linux x64, SDK 10.0.300 / Roslyn 5.6, net10.0 | Existing bounded compiler-host acceptance recorded in [PLAN](PLAN.md#remaining-parity-and-release-obligations); not universal host compatibility. |
+| GitHub-hosted `ubuntu-latest`, selected SDK from `global.json`, net10.0, Release/Debug | Configured manual row in [ci.yml](../.github/workflows/ci.yml), **not hosted execution evidence**. The moving image label is not an OS version pin. Actual runner OS/architecture, image OS/version, kernel, selected SDK, compiler version and compiler assembly SHA-256 identities are logged per job before existing checks. |
+| SDK 10.0.108 / Roslyn 5.0 | Existing analyzer rejection; not a supported alternative and not proof of a universal compiler minimum. |
+| Windows/macOS, other SDK/compiler bands or TFMs, Visual Studio/Rider/other IDE hosts | Not verified by this row; no additional matrix or IDE compatibility claim. |
+
+The identity step resolves exactly one installed SDK entry matching
+`dotnet --version`, then runs that SDK's `Roslyn/bincore/csc.dll -version` and
+hashes that same `csc.dll`, `Microsoft.CodeAnalysis.dll` and
+`Microsoft.CodeAnalysis.CSharp.dll`. Missing/ambiguous SDK resolution or missing
+compiler files fails the step; no newest-installed or alternate-compiler fallback.
+It logs only allowlisted runner/image fields and tool identities, not an
+environment dump, private profiles, credentials or tokens. These identities are
+not dependency closure, source-to-binary authentication, runtime execution,
+packaged analyzer acceptance, trim/AOT or IDE verification.
+
+The workflow remains `workflow_dispatch` only, `contents: read`, checkout without
+persisted credentials, and the existing Release/Debug configuration matrix. This
+source-only change does not dispatch it, add host rows, authorize hosted spending
+or establish a successful run. Actual checks and their acceptance still require
+separate authorization and matching retained evidence under [VERIFICATION](VERIFICATION.md#shared-verification-matrix-issue-92).
+
+### Pinned audit reference-pack provisioning blocker
+
+Hosted Debug run `45710334319` at exact head
+`e46b2e23b34f8f6d52a60c9b81661badc334cbf4` failed nine tests at the shared
+`Auditor.LoadReferences` pack validation boundary. Both `ParserAuditTests` and
+`ApiInventoryTests` derive the pack directory from the executing runtime root,
+then select the pinned `10.0.8/ref/net10.0`; SDK version selection alone does not
+establish that this directory contains the approved bytes.
+
+The unchanged `reference-pins.json` pins manifest SHA-256
+`ea0f100b49442f82548173510391aae9672f9cd6dbd40185f3d8f87c5f7209ba`
+and 167 DLL hashes. The local pack matches all of these pins. An independently
+downloaded official Linux x64 SDK 10.0.300 archive matches the official release
+metadata SHA-512
+`a0c404c1a2f85d70e32392ce297eb388c0310c519521b538a031a895469444c67f347d4f9ca1f8441f525967a89c9b75e2cd1676da486f95118cf4025c38d904`.
+Its 10.0.8 reference pack and the official NuGet
+`Microsoft.NETCore.App.Ref/10.0.8` agree with one another, but **all 167 DLL
+hashes differ from the approved pins**. Their manifest SHA-256 is
+`3005d7c9f475c5e46e84779fe5c151f01d752642e73bdfd3734e2ff8dd45ff85`.
+The manifests differ only in CRLF/LF line endings; the DLL differences do not.
+`LoadReferences` hashes raw bytes, with no XML serialization or culture-dependent
+manifest derivation. Normalizing the manifest alone would therefore only expose
+the subsequent DLL rejection, not fix provisioning.
+
+Do not replace the pins, normalize installed pack files, or substitute another
+pack on this evidence. The missing input is the original approved pack's
+reviewable official distribution/provenance and independently authenticated
+archive digest. Once identified, provisioning must validate the full DLL
+inventory, manifest and every existing DLL pin before use. The hosted log does
+not retain individual pack hashes, so the archive comparison is a reproduction
+of the downloaded SDK input, not direct authentication of hosted filesystem
+bytes. No successful hosted rerun or .NET verification is established here.
+
+### Additive official hosted audit profile
+
+The blocker above is retained historical evidence, not permission to replace the
+local pins. The manual hosted workflow now explicitly sets
+`STX_XML_AUDIT_REFERENCE_PROFILE=official-sdk-10.0.300-linux-x64` at job scope.
+Absent that variable, or with the exact value `local`, the unchanged
+`reference-pins.json` remains selected. Every other value (including empty,
+whitespace or different casing) rejects; there is no auto-detection or fallback.
+Set the variable before the process first uses `Auditor.ReferencePack`; selection
+is latched once per process. Loader validation, parser/API reports, both test
+reference-directory helpers and temporary-pack copy/delete helpers all use that
+same selected record. No test-helper override or path-based profile inference is
+introduced.
+
+The additive resource
+`tools/XmlParserAudit/reference-pins-official-sdk-10.0.300-linux-x64.json`
+records exactly 167 sorted DLL names/SHA-256 hashes and the SHA-256 of the **raw**
+`packs/Microsoft.NETCore.App.Ref/10.0.8/data/FrameworkList.xml` bytes. Provenance:
+
+- SDK URL: <https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.300/dotnet-sdk-10.0.300-linux-x64.tar.gz>.
+- Release metadata URL: <https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json>;
+  retained as `releases-10.json` in
+  `/var/tmp/stx-p2-host-pack-evidence-20261125T221515Z` alongside `sdk-10.0.300.tar.gz`.
+- Archive SHA-512, checked against the unique SDK `10.0.300` / `linux-x64`
+  release metadata entry before reading pack bytes:
+  `a0c404c1a2f85d70e32392ce297eb388c0310c519521b538a031a895469444c67f347d4f9ca1f8441f525967a89c9b75e2cd1676da486f95118cf4025c38d904`.
+- Raw manifest SHA-256:
+  `3005d7c9f475c5e46e84779fe5c151f01d752642e73bdfd3734e2ff8dd45ff85`.
+
+The source audit hashes each archived `ref/net10.0/*.dll` without extracting,
+rewriting or executing it, checks the full filename inventory against the local
+167-name inventory, and records each whole-file SHA-256. All 167 official DLL
+hashes differ from the local pins. The retained `comparison.json` additionally
+records the SDK/NuGet comparison described above; that corroboration is not the
+archive authentication step. At use, the loader requires exact selected DLL
+inventory, raw manifest hash and every DLL hash, even for temporary packs. A
+mixed local/official pack rejects; neither profile accepts the union of pins.
+
+Reports retain their existing schema and embed the complete selected pin record
+(including the API inventory's selected System.Text.Json target pin). Declared
+API inventory semantics, NotAssessed classifications and historical reports are
+unchanged. Archive authentication establishes these selected distribution bytes,
+not source-to-binary provenance, metadata-surface equivalence, original local-pack
+provenance or authentication of the failed hosted run's filesystem.
+
+With the authenticated official SDK, the 21 focused parser-audit and API-inventory
+cases passed in both Release and Debug. Both profiles produced the same 1,086
+recorded declaration payloads and separate forwarder as the checked-in inventory;
+the provenance fields intentionally differ. Mixed packs and unknown profile names
+were rejected without producing reports. These local checks do not replace a
+successful hosted run on the corrected PR head.
+
 ### Build, package and measurement
 
 Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-workflow/README.md), [shared gate matrix](VERIFICATION.md) and [performance methodology](PERFORMANCE.md). Actual checks are selected per contract and performed only in the final gate. Preserve exact source/PE bindings, current matching local packages, independent expected warnings, literal output and real full-trim/NativeAOT execution if selected. Run regression before a separate solution build. Benchmark actual repeatable warm/cold equivalent-XML runs, not only capability/help probes. No builds, tests, package publication, deployment, benchmarks or new library gate were run for this tooling setup. Prior successful #102 delivery and finite deployment receipts remain separate historical product evidence.

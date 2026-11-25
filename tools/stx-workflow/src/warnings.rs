@@ -286,8 +286,8 @@ fn prepare(o: &Options, root: &Path, refs: &[PathBuf], roots: &mut Vec<PathBuf>)
         write_new(&rsp, (lines.join("\n") + "\n").as_bytes())?;
         process::save(&dir.join("expectation.json"), &json!({"role":role,"source":source,"independently_expected_source_URI":uri(&source)?,
             "compiler_exit":if role == "current" {1} else {0},"output_DLL":role != "current",
-            "diagnostic_counts":{"IL2026":if role == "current" {48} else {0},"IL3050":if role == "current" {48} else {0}},
-            "oracle":"unchanged expected.json + check-consumer.jq; counts are descriptive, not acceptance","target_execution":false}))?;
+            "diagnostic_counts":{"IL2026":if role == "current" {52} else {0},"IL3050":if role == "current" {52} else {0}},
+            "oracle":"additively migrated expected.json + unchanged check-consumer.jq; counts are descriptive, not acceptance","target_execution":false}))?;
         roots.push(rsp);
         roots.push(dir.join("expectation.json"));
     }

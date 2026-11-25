@@ -14,7 +14,15 @@ public static class Auditor
 {
     private const int SourceLimit = 1024 * 1024;
     public static SourcePins Pins { get; } = ReadPins<SourcePins>("source-pins.json");
-    public static ReferencePackPins ReferencePack { get; } = ReadPins<ReferencePackPins>("reference-pins.json");
+    // Resolve once for the process: loaders, reports and temporary-pack helpers share these exact pins.
+    private static readonly Lazy<ReferencePackPins> SelectedReferencePack = new(() =>
+        ReadPins<ReferencePackPins>(Environment.GetEnvironmentVariable("STX_XML_AUDIT_REFERENCE_PROFILE") switch
+        {
+            null or "local" => "reference-pins.json",
+            "official-sdk-10.0.300-linux-x64" => "reference-pins-official-sdk-10.0.300-linux-x64.json",
+            var profile => throw new InvalidDataException($"Unknown STX_XML_AUDIT_REFERENCE_PROFILE: '{profile}'.")
+        }));
+    public static ReferencePackPins ReferencePack => SelectedReferencePack.Value;
 
     private static T ReadPins<T>(string resource)
     {

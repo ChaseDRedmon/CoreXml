@@ -425,6 +425,50 @@
       ],
       "case": "route-41",
       "signature": "public static T? Deserialize<T>([StringSyntax(\"Xml\")] ReadOnlySpan<char> xml, XmlSerializerContext context)"
+    },
+    {
+      "line": 59,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-42",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "sourceFile": "src/System.Text.Xml/XmlSerializer.AsyncRead.cs",
+      "docId": "M:System.Text.Xml.XmlSerializer.DeserializeAsync``1(System.IO.Stream,System.Text.Xml.XmlSerializerOptions,System.Threading.CancellationToken)"
+    },
+    {
+      "line": 60,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-43",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "sourceFile": "src/System.Text.Xml/XmlSerializer.AsyncEnumerable.cs",
+      "docId": "M:System.Text.Xml.XmlSerializer.DeserializeAsyncEnumerable``1(System.IO.Stream,System.Text.Xml.XmlSerializerOptions,System.Threading.CancellationToken)"
+    },
+    {
+      "line": 61,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-44",
+      "signature": "public static Task SerializeAsync<T>(Stream utf8Xml, T value, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "sourceFile": "src/System.Text.Xml/XmlSerializer.AsyncWrite.cs",
+      "docId": "M:System.Text.Xml.XmlSerializer.SerializeAsync``1(System.IO.Stream,``0,System.Text.Xml.XmlSerializerOptions,System.Threading.CancellationToken)"
+    },
+    {
+      "line": 62,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-45",
+      "signature": "public static Task SerializeAsync<T>(Stream utf8Xml, T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, CancellationToken cancellationToken = default)",
+      "sourceFile": "src/System.Text.Xml/XmlSerializer.AsyncWrite.cs",
+      "docId": "M:System.Text.Xml.XmlSerializer.SerializeAsync``1(System.IO.Stream,``0,System.Text.Xml.XmlSerializerOptions,System.Text.Xml.Serialization.Metadata.XmlTypeInfo{``0},System.Threading.CancellationToken)"
     }
   ],
   "positive": [],
