@@ -5,6 +5,8 @@ permissions:
 jobs:
   test-build:
     runs-on: ubuntu-latest
+    env:
+      STX_XML_AUDIT_REFERENCE_PROFILE: official-sdk-10.0.300-linux-x64
     strategy:
       fail-fast: false
       matrix:
