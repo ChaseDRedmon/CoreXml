@@ -86,6 +86,23 @@ public sealed class XmlPropertyInfo
         IgnoreCondition = ignoreCondition;
     }
 
+    /// <summary>Constructs immutable metadata with an explicit property creation policy.</summary>
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize,
+        bool isGetNullable, bool isSetNullable, XmlIgnoreCondition? ignoreCondition, XmlObjectCreationHandling objectCreationHandling)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, isGetNullable, isSetNullable, ignoreCondition)
+    {
+        if (!Enum.IsDefined(objectCreationHandling)) throw new ArgumentOutOfRangeException(nameof(objectCreationHandling));
+        if (objectCreationHandling == XmlObjectCreationHandling.Populate &&
+            (propertyType != typeof(List<int>) || kind != XmlMemberKind.Element || ignoreCondition == XmlIgnoreCondition.WhenReading))
+            throw new NotSupportedException("Populate requires an input-enabled List<int> element.");
+        ObjectCreationHandling = objectCreationHandling;
+    }
+
+    public XmlObjectCreationHandling ObjectCreationHandling { get; }
+
     internal readonly Func<object, bool>? DefaultValueTest;
 
     private XmlPropertyInfo(string name,
@@ -178,6 +195,10 @@ public class XmlTypeInfo
             var p = members[i] ?? throw new ArgumentException("Null property metadata.", nameof(properties));
             if (!Lookup.TryAdd((p.Name, p.NamespaceUri, p.Kind), i))
                 throw new ArgumentException($"Duplicate XML member '{p.Name}'.", nameof(properties));
+            if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
+                (!type.IsClass || type == typeof(object) || type.IsAbstract || createObject is null ||
+                 typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || Scalar.IsSupported(type)))
+                throw new NotSupportedException("Populate requires an ordinary reference owner with parameterless activation.");
             if (p.Kind == XmlMemberKind.Text)
             {
                 if (TextIndex >= 0) throw new ArgumentException("Only one text member is supported.", nameof(properties));

@@ -37,6 +37,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
         var members = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        for (var current = type; current is not null; current = current.BaseType)
+            foreach (var property in current.GetProperties(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                if ((property.GetMethod?.IsPublic != true || property.GetMethod.IsStatic || property.GetIndexParameters().Length != 0) &&
+                    property.GetCustomAttribute<XmlObjectCreationHandlingAttribute>() is not null)
+                    throw new NotSupportedException("Creation policy requires a public instance nonindexed getter.");
         var marked = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
             .Where(c => c.IsDefined(typeof(XmlConstructorAttribute), inherit: false)).Take(2).ToArray();
         if (marked.Length > 1) throw new InvalidOperationException("Only one instance constructor may have XmlConstructor.");
@@ -69,6 +74,9 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             var ignoreCondition = GetIgnoreCondition(p);
             bool ignored = ignoreCondition == XmlIgnoreCondition.Always, required = p.IsDefined(typeof(XmlRequiredAttribute));
             if (ignored && required) throw new InvalidOperationException($"Conflicting XmlIgnore and XmlRequired on property '{p.Name}'.");
+            var creation = p.GetCustomAttribute<XmlObjectCreationHandlingAttribute>()?.Handling ?? XmlObjectCreationHandling.Replace;
+            if (ignored && creation == XmlObjectCreationHandling.Populate)
+                throw new NotSupportedException("An ignored property cannot request Populate.");
             if (ignored) continue;
             var element = p.GetCustomAttribute<XmlElementAttribute>();
             var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
@@ -84,11 +92,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
             bool canBeNull = !p.PropertyType.IsValueType || Nullable.GetUnderlyingType(p.PropertyType) is not null;
             properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
-                p.GetValue, !bound && p.SetMethod?.IsPublic == true ? p.SetValue : null,
+                p.GetValue, creation != XmlObjectCreationHandling.Populate && !bound && p.SetMethod?.IsPublic == true ? p.SetValue : null,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
-                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition));
+                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation));
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
         var info = new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
