@@ -348,6 +348,7 @@ public sealed class ZeroPrefixInitGenerationTests
             var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
             RequiredZero(output, (type, context, info) => {
                 var actual = new XmlSerializerOptions { RespectRequiredConstructorParameters = true, IgnoreNullValues = true };
+                var supplied = (XmlSerializerContext)Activator.CreateInstance(context.GetType(), [actual])!;
                 if (mapping != "[XmlText]") Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", actual, info));
                 else Assert.Equal("", type.GetProperty("Value")!.GetValue(S.Deserialize("<Model/>", actual, info)));
                 if (mapping.Length != 0)
@@ -369,7 +370,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 object value = S.Deserialize("<Model><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Model>", actual, info)!;
                 Assert.Null(type.GetProperty("Value")!.GetValue(value)); Assert.Contains("nil=\"true\"", S.Serialize(value, actual, info));
                 Assert.Same(info, context.GetTypeInfo(type));
-                var supplied = (XmlSerializerContext)Activator.CreateInstance(context.GetType(), [actual])!; Assert.Same(actual, supplied.Options); Assert.Same(info, supplied.GetTypeInfo(type));
+                Assert.Same(actual, supplied.Options); Assert.Same(info, supplied.GetTypeInfo(type));
             });
         }
         foreach (string mode in new[] { "Default", "Metadata" })
@@ -437,7 +438,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 string[] order={"ctor","Alpha","Zeta","before","tail","ordinary","after"};
                 foreach(string phase in order){Probe.Phase=phase;try{XmlSerializer.Deserialize<Model>(wire,c);throw new Exception("missing failure");}catch(ApplicationException e){if(!ReferenceEquals(e,Probe.Failure)||Probe.Last!.Disposed||!Probe.Last.Trace.SequenceEqual(order.Take(Array.IndexOf(order,phase)+1)))throw new Exception("terminal");if(phase=="Zeta"&&(Probe.Last.Alpha!=1||Probe.Last.Zeta!=99))throw new Exception("prior init");if(phase=="ordinary"&&Probe.Last.Tail!=3)throw new Exception("prior ordinary");}}
                 Probe.Phase=null;var p=XmlSerializer.Deserialize<Model>(wire,c)!;if(!p.Trace.SequenceEqual(order)||p.Ordinary!=2)throw new Exception("replay/order");
-                var last=Probe.Last;foreach(string bad in new[]{"<Model/>","<Model><Zeta>bad</Zeta></Model>","<Model><Zeta>1</Zeta><Zeta>2</Zeta></Model>"}){try{XmlSerializer.Deserialize<Model>(bad,c);throw new Exception("gather accepted");}catch(System.Xml.XmlException){}if(!ReferenceEquals(last,Probe.Last))throw new Exception("early creator");}
+                var last=Probe.Last;foreach(var (bad,expected) in new[]{("<Model/>",typeof(System.Xml.XmlException)),("<Model><Zeta>bad</Zeta></Model>",typeof(FormatException)),("<Model><Zeta>1</Zeta><Zeta>2</Zeta></Model>",typeof(System.Xml.XmlException))}){try{XmlSerializer.Deserialize<Model>(bad,c);throw new Exception("gather accepted");}catch(System.Xml.XmlException e)when(e.GetType()==expected){}catch(FormatException e)when(e.GetType()==expected){}if(!ReferenceEquals(last,Probe.Last))throw new Exception("early creator");}
                 if(XmlSerializer.Deserialize<Model>("<Model xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>",c)!=null||!ReferenceEquals(last,Probe.Last))throw new Exception("nil authority");
                 var arrays=new System.Collections.Concurrent.ConcurrentBag<object?[]>();var replacement=new System.Text.Xml.Serialization.Metadata.XmlTypeInfo<Model>(info.RootName.Name,null,info.Properties,info.RootName.Namespace,info.OnSerializing,info.OnSerialized,info.OnDeserializing,info.OnDeserialized,info.UnmappedMemberHandling,a=>{arrays.Add(a);return (Model)info.CreateObjectWithArgs!(a);},info.ConstructorParameters,info.ConstructorParameterDefaults,info.RequiredConstructorParameters);
                 var options=new XmlSerializerOptions();options.MakeReadOnly();System.Threading.Tasks.Parallel.For(0,16,_=>{var m=XmlSerializer.Deserialize(wire,options,replacement)!;if(m.Alpha!=1||m.Zeta!=4)throw new Exception("concurrent values");});if(arrays.Count!=16||arrays.Distinct(ReferenceEqualityComparer.Instance).Count()!=16||arrays.Any(a=>!a.SequenceEqual(new object?[]{1,4})))throw new Exception("ownership");
