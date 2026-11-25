@@ -500,10 +500,13 @@ public static class XmlSerializer
         return type;
     }
 
-    private static XmlTypeInfo ResolveTypeInfo(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo) =>
-        rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+    private static XmlTypeInfo ResolveTypeInfo(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    {
+        var info = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+        return info.PolymorphicBase ?? info;
+    }
 
-    private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options, ref XmlTypeInfo? rootInfo)
     {
         if (rootInfo is not null) return rootInfo.RootName;
         if (Scalar.IsSupported(type) || options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
@@ -514,7 +517,10 @@ public static class XmlSerializer
             if (tick >= 0) name = name[..tick];
             return new XmlQualifiedName(XmlConvert.EncodeLocalName(name));
         }
-        return options.GetTypeInfoCore(type).RootName;
+        var info = options.GetTypeInfoCore(type);
+        // Only wrappers participate here; ordinary metadata keeps its existing validation timing.
+        if (info.PolymorphicBase is not null) rootInfo = info;
+        return info.RootName;
     }
 
     // Owns the facade-created writer, but not the caller's stream (CloseOutput=false).
@@ -523,8 +529,23 @@ public static class XmlSerializer
         try
         {
             ValidateRootContract(options, rootInfo);
-            var name = RootName(type, options, rootInfo);
-            WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo, false);
+            var name = RootName(type, options, ref rootInfo);
+            string? token = null;
+            bool participating = rootInfo?.PolymorphicBase is not null;
+            if (rootInfo?.PolymorphicBase is { } baseInfo)
+            {
+                var selected = baseInfo;
+                if (value is not null && value.GetType() != type)
+                {
+                    var registration = rootInfo.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    selected = registration.Value ?? throw new NotSupportedException("Runtime root type is not explicitly registered.");
+                    token = registration.Key;
+                }
+                ValidatePolymorphicConverter(options, selected);
+                type = selected.Type;
+                rootInfo = selected;
+            }
+            WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo, false, token, participating);
         }
         catch
         {
@@ -539,12 +560,31 @@ public static class XmlSerializer
     internal static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
         ValidateRootContract(options, rootInfo);
-        var root = RootName(type, options, rootInfo);
+        var root = RootName(type, options, ref rootInfo);
         var guarded = (DepthLimitedXmlReader)reader;
         guarded.ThrowIfFailed();
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
-        object? result = ReadElement(reader, type, options, rootInfo);
+        bool participating = rootInfo?.PolymorphicBase is not null;
+        if (participating)
+        {
+            var token = reader.GetAttribute("type", XmlTypeInfo.DiscriminatorNamespace);
+            var nil = reader.GetAttribute("nil", Xsi);
+            bool isNil = nil is not null && XmlConvert.ToBoolean(nil);
+            var selected = rootInfo!.PolymorphicBase!;
+            if (token is not null)
+            {
+                if (isNil) throw Error(reader, "A nil root cannot carry a discriminator.");
+                XmlConvert.VerifyNCName(token);
+                if (!rootInfo.DerivedTypes!.TryGetValue(token, out selected!))
+                    throw Error(reader, "Unknown root discriminator.");
+            }
+            else if (!isNil && selected.Type.IsAbstract) throw Error(reader, "An abstract root requires a discriminator.");
+            ValidatePolymorphicConverter(options, selected);
+            rootInfo = selected;
+            type = selected.Type;
+        }
+        object? result = ReadElement(reader, type, options, rootInfo, participating);
         guarded.ThrowIfFailed();
         var trailing = reader.MoveToContent();
         guarded.ThrowIfFailed();
@@ -552,8 +592,18 @@ public static class XmlSerializer
         return result;
     }
 
+    private static void ValidatePolymorphicConverter(XmlSerializerOptions options, XmlTypeInfo info)
+    {
+        if (options.FindConverter(info.Type) is not null)
+            throw new NotSupportedException("Root polymorphism cannot select an opaque converter.");
+        if (options.PropertyNameCaseInsensitive && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
+            p.NamespaceUri == XmlTypeInfo.DiscriminatorNamespace && StringComparer.OrdinalIgnoreCase.Equals(p.Name, "type")))
+            throw new InvalidOperationException("The root discriminator conflicts with a case-insensitive mapped attribute.");
+    }
+
     private static void ValidateRootContract(XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
+        if (rootInfo?.PolymorphicBase is not null) return; // Validate only the selected contract, including a nil base.
         if (rootInfo is null || (!rootInfo.HasCallbacks && rootInfo.UnmappedMemberHandling is null) ||
             options.FindConverter(rootInfo.Type) is null) return;
         if (rootInfo.HasCallbacks)
@@ -562,11 +612,12 @@ public static class XmlSerializer
     }
 
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
-        XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore)
+        XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
+        if (discriminator is not null) writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
         if (value is null)
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
@@ -639,6 +690,7 @@ public static class XmlSerializer
                 else
                 {
                     var info = ResolveTypeInfo(type, options, rootInfo);
+                    if (participatingRoot) rootInfo = null;
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
                     // Attributes must precede content regardless of CLR declaration order.
@@ -764,7 +816,7 @@ public static class XmlSerializer
         return Scalar.IsDefault(member, property.PropertyType);
     }
 
-    private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && XmlConvert.ToBoolean(nil))
@@ -799,12 +851,13 @@ public static class XmlSerializer
             return Scalar.Parse(reader.ReadElementContentAsString(), type);
         }
         var shape = options.GetCollection(type);
-        return shape.ItemType is null ? ReadObject(reader, type, options, rootInfo) : ReadCollection(reader, shape, options, rootInfo);
+        return shape.ItemType is null ? ReadObject(reader, type, options, rootInfo, participatingRoot) : ReadCollection(reader, shape, options, rootInfo);
     }
 
-    private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
+        if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
         foreach (var property in info.Properties)
@@ -827,7 +880,7 @@ public static class XmlSerializer
         else
         {
             value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
-            if (!type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
+            if (participatingRoot ? value.GetType() != type : !type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
             info.OnDeserializing?.Invoke(value);
         }
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
@@ -837,6 +890,7 @@ public static class XmlSerializer
             do
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
+                if (participatingRoot && reader.NamespaceURI == XmlTypeInfo.DiscriminatorNamespace && reader.LocalName == "type") continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
                 {
                     var p = info.Properties[index];
