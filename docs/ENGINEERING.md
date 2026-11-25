@@ -51,6 +51,37 @@ rtk proxy env -i HOME="$INDEX_DIR" PATH=/usr/bin:/bin LANG=C.UTF-8 "$GRAPHIFY" q
 
 Prefer Passenger symbol/definition/usages and targeted diagnostics within an authorized open folder. Its external-worktree access rejection is a real limitation; do not request full access or trust a folder without authorization. Use the installed C# LS/Roslyn tools where an authorized workspace/client is available, or read-only targeted source tracing otherwise. The language server binaries' version checks do not establish a second connected LSP client. No editor change or trust override was made.
 
+### Compiler-host and hosted support row (#128)
+
+The generator and generator tests reference `Microsoft.CodeAnalysis.dll` and
+`Microsoft.CodeAnalysis.CSharp.dll` from `$(MSBuildSDKsPath)/../Roslyn/bincore`,
+not an independently selected NuGet compiler. SDK selection therefore matters:
+`global.json` requests 10.0.300 with `latestPatch` roll-forward. Record the
+actually selected patch, not just the requested version or latest installed SDK.
+
+| Host row | Support / evidence boundary |
+|---|---|
+| Local Linux x64, SDK 10.0.300 / Roslyn 5.6, net10.0 | Existing bounded compiler-host acceptance recorded in [PLAN](PLAN.md#remaining-parity-and-release-obligations); not universal host compatibility. |
+| GitHub-hosted `ubuntu-latest`, selected SDK from `global.json`, net10.0, Release/Debug | Configured manual row in [ci.yml](../.github/workflows/ci.yml), **not hosted execution evidence**. The moving image label is not an OS version pin. Actual runner OS/architecture, image OS/version, kernel, selected SDK, compiler version and compiler assembly SHA-256 identities are logged per job before existing checks. |
+| SDK 10.0.108 / Roslyn 5.0 | Existing analyzer rejection; not a supported alternative and not proof of a universal compiler minimum. |
+| Windows/macOS, other SDK/compiler bands or TFMs, Visual Studio/Rider/other IDE hosts | Not verified by this row; no additional matrix or IDE compatibility claim. |
+
+The identity step resolves exactly one installed SDK entry matching
+`dotnet --version`, then runs that SDK's `Roslyn/bincore/csc.dll -version` and
+hashes that same `csc.dll`, `Microsoft.CodeAnalysis.dll` and
+`Microsoft.CodeAnalysis.CSharp.dll`. Missing/ambiguous SDK resolution or missing
+compiler files fails the step; no newest-installed or alternate-compiler fallback.
+It logs only allowlisted runner/image fields and tool identities, not an
+environment dump, private profiles, credentials or tokens. These identities are
+not dependency closure, source-to-binary authentication, runtime execution,
+packaged analyzer acceptance, trim/AOT or IDE verification.
+
+The workflow remains `workflow_dispatch` only, `contents: read`, checkout without
+persisted credentials, and the existing Release/Debug configuration matrix. This
+source-only change does not dispatch it, add host rows, authorize hosted spending
+or establish a successful run. Actual checks and their acceptance still require
+separate authorization and matching retained evidence under [VERIFICATION](VERIFICATION.md#shared-verification-matrix-issue-92).
+
 ### Build, package and measurement
 
 Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-workflow/README.md), [shared gate matrix](VERIFICATION.md) and [performance methodology](PERFORMANCE.md). Actual checks are selected per contract and performed only in the final gate. Preserve exact source/PE bindings, current matching local packages, independent expected warnings, literal output and real full-trim/NativeAOT execution if selected. Run regression before a separate solution build. Benchmark actual repeatable warm/cold equivalent-XML runs, not only capability/help probes. No builds, tests, package publication, deployment, benchmarks or new library gate were run for this tooling setup. Prior successful #102 delivery and finite deployment receipts remain separate historical product evidence.
