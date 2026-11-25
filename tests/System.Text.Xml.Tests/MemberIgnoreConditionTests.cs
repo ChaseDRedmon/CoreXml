@@ -25,7 +25,7 @@ public sealed class MemberIgnoreConditionTests
     public void Additive_immutable_API_validation_and_typed_plan_creation_have_no_user_probes()
     {
         Assert.Equal(XmlIgnoreCondition.Always, new XmlIgnoreAttribute().Condition);
-        Assert.Equal(new[] { 7, 8, 9, 11, 12 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
+        Assert.Equal(new[] { 7, 8, 9, 11, 12, 13 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
         var ctor = Assert.Single(typeof(XmlPropertyInfo).GetConstructors(), c => c.GetParameters().Length == 12);
         Assert.All(ctor.GetParameters(), p => Assert.False(p.IsOptional));
         Assert.Equal("ignoreCondition", ctor.GetParameters()[11].Name); Assert.Equal(typeof(XmlIgnoreCondition?), ctor.GetParameters()[11].ParameterType);

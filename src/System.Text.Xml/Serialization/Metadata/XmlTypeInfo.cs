@@ -86,6 +86,23 @@ public sealed class XmlPropertyInfo
         IgnoreCondition = ignoreCondition;
     }
 
+    /// <summary>Constructs immutable metadata with an explicit property creation policy.</summary>
+    public XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, int order, Func<object, object?, bool>? shouldSerialize,
+        bool isGetNullable, bool isSetNullable, XmlIgnoreCondition? ignoreCondition, XmlObjectCreationHandling objectCreationHandling)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, order, shouldSerialize, isGetNullable, isSetNullable, ignoreCondition)
+    {
+        if (!Enum.IsDefined(objectCreationHandling)) throw new ArgumentOutOfRangeException(nameof(objectCreationHandling));
+        if (objectCreationHandling == XmlObjectCreationHandling.Populate &&
+            (propertyType != typeof(List<int>) || kind != XmlMemberKind.Element || ignoreCondition == XmlIgnoreCondition.WhenReading))
+            throw new NotSupportedException("Populate requires an input-enabled List<int> element.");
+        ObjectCreationHandling = objectCreationHandling;
+    }
+
+    public XmlObjectCreationHandling ObjectCreationHandling { get; }
+
     internal readonly Func<object, bool>? DefaultValueTest;
 
     private XmlPropertyInfo(string name,
@@ -147,6 +164,58 @@ public sealed class XmlPropertyInfo
 public class XmlTypeInfo
 {
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
+    internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
+    internal XmlTypeInfo? PolymorphicBase { get; }
+    internal IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
+
+    /// <summary>Snapshots explicit, exact derived root contracts. Nested values do not participate.</summary>
+    /// <remarks>Only registration membership is copied; explicit contract instances and their collaborators remain shared.
+    /// Selection is limited to the document root. Options-only roots owned by opaque converters do not discover registrations;
+    /// participating roots reject an opaque converter only for the selected contract, including a nil base.</remarks>
+    public XmlTypeInfo WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
+
+    private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(derivedTypes);
+        ValidatePolymorphicContract(definition, false);
+        var tokens = new Dictionary<string, XmlTypeInfo>(StringComparer.Ordinal);
+        var types = new HashSet<Type>();
+        foreach (var entry in derivedTypes)
+        {
+            XmlConvert.VerifyNCName(entry.Key);
+            ArgumentNullException.ThrowIfNull(entry.Value);
+            ValidatePolymorphicContract(entry.Value, true);
+            if (!entry.Value.Type.IsSubclassOf(definition.Type) || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
+                throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(derivedTypes));
+        }
+        if (tokens.Count == 0) throw new ArgumentException("At least one derived contract is required.", nameof(derivedTypes));
+        PolymorphicBase = definition;
+        DerivedTypes = new ReadOnlyDictionary<string, XmlTypeInfo>(tokens);
+        Type = definition.Type;
+        RootName = definition.RootName;
+        CreateObject = definition.CreateObject;
+        Properties = definition.Properties;
+        Lookup = definition.Lookup;
+        TextIndex = definition.TextIndex;
+        OnSerializing = definition.OnSerializing;
+        OnSerialized = definition.OnSerialized;
+        OnDeserializing = definition.OnDeserializing;
+        OnDeserialized = definition.OnDeserialized;
+        UnmappedMemberHandling = definition.UnmappedMemberHandling;
+    }
+
+    private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
+    {
+        if (info.PolymorphicBase is not null || !info.Type.IsClass || info.Type.ContainsGenericParameters ||
+            info.Type == typeof(object) || Scalar.IsSupported(info.Type) ||
+            typeof(System.Collections.IEnumerable).IsAssignableFrom(info.Type) || info.CreateObjectWithArgs is not null ||
+            (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && info.CreateObject is null))
+            throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
+        if (info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute && p.Name == "type" && p.NamespaceUri == DiscriminatorNamespace))
+            throw new ArgumentException("The root discriminator conflicts with a mapped attribute.");
+    }
+
     internal readonly int TextIndex = -1;
     internal readonly int[]? ConstructorParameterIndices;
     internal readonly int[] RequiredConstructorParameterIndices = [];
@@ -178,6 +247,10 @@ public class XmlTypeInfo
             var p = members[i] ?? throw new ArgumentException("Null property metadata.", nameof(properties));
             if (!Lookup.TryAdd((p.Name, p.NamespaceUri, p.Kind), i))
                 throw new ArgumentException($"Duplicate XML member '{p.Name}'.", nameof(properties));
+            if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
+                (!type.IsClass || type == typeof(object) || type.IsAbstract || createObject is null ||
+                 typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || Scalar.IsSupported(type)))
+                throw new NotSupportedException("Populate requires an ordinary reference owner with parameterless activation.");
             if (p.Kind == XmlMemberKind.Text)
             {
                 if (TextIndex >= 0) throw new ArgumentException("Only one text member is supported.", nameof(properties));
@@ -319,6 +392,15 @@ public class XmlTypeInfo
 /// <summary>Immutable metadata associated with T; factory binding is typed, other members retain the base API.</summary>
 public sealed class XmlTypeInfo<T> : XmlTypeInfo
 {
+    private XmlTypeInfo(XmlTypeInfo<T> definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
+        : base(definition, derivedTypes) { }
+
+    /// <summary>Snapshots explicitly registered derived document-root contracts.</summary>
+    /// <remarks>Registration membership is shallow-copied; contracts remain shared. Nested values do not participate.
+    /// Options-only roots owned by opaque converters do not discover registrations; participating roots reject converters
+    /// only on the selected contract, including a nil base.</remarks>
+    public new XmlTypeInfo<T> WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
+
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri) { }
 

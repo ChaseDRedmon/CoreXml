@@ -13,6 +13,7 @@ public sealed class XmlSerializerOptions
 {
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
+    private bool _ignoreReferenceCycles;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
     private char _indentCharacter = ' ';
@@ -26,6 +27,9 @@ public sealed class XmlSerializerOptions
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
+    private Dictionary<Type, XmlConverter?>? _resolvedConverters;
+    [ThreadStatic]
+    private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
     public XmlSerializerOptions() => _converters = new(this);
 
@@ -41,6 +45,7 @@ public sealed class XmlSerializerOptions
         _indentSize = options._indentSize;
         _newLine = options._newLine;
         _ignoreNullValues = options._ignoreNullValues;
+        _ignoreReferenceCycles = options._ignoreReferenceCycles;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
@@ -108,6 +113,12 @@ public sealed class XmlSerializerOptions
             _defaultIgnoreCondition = value;
         }
     }
+    /// <summary>Writes admitted active reference cycles as xsi:nil on write; defaults to false (throw).</summary>
+    /// <remarks>Runtime-only option, including supplied options for generated contexts; no generated-default attribute.
+    /// Copied by the options copy constructor and immutable after freezing. Does not preserve identity or change reads.
+    /// A nonnull cycle remains present under null omission and is validated as nonnull on write;
+    /// reading its nil may fail a nonnullable input contract. Converters remain opaque and take precedence.</remarks>
+    public bool IgnoreReferenceCycles { get => _ignoreReferenceCycles; set { VerifyMutable(); _ignoreReferenceCycles = value; } }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
     /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
     public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
@@ -147,7 +158,12 @@ public sealed class XmlSerializerOptions
     public void MakeReadOnly()
     {
         if (_isReadOnly) return;
-        lock (_gate) _isReadOnly = true;
+        lock (_gate)
+        {
+            if (_isReadOnly) return;
+            InitializeConverterCache();
+            _isReadOnly = true;
+        }
     }
 
     /// <summary>Freezes these options, optionally making the existing reflection fallback explicit.</summary>
@@ -165,8 +181,19 @@ public sealed class XmlSerializerOptions
                 VerifyMutable();
                 _resolver = ReflectionXmlTypeInfoResolver.Instance;
             }
+            if (!_isReadOnly) InitializeConverterCache();
             _isReadOnly = true;
         }
+    }
+
+    private void InitializeConverterCache()
+    {
+        foreach (var converter in _converters)
+            if (converter is XmlConverterFactory)
+            {
+                _resolvedConverters = new();
+                break;
+            }
     }
 
     internal void VerifyMutable()
@@ -221,9 +248,50 @@ public sealed class XmlSerializerOptions
 
     internal XmlConverter? FindConverter(Type type)
     {
+        if (_resolvedConverters is not null) return ResolveConverter(type);
         foreach (var converter in _converters)
             if (converter.Type == type) return converter;
         return null;
+    }
+
+    private XmlConverter? ResolveConverter(Type type)
+    {
+        var cache = _resolvedConverters!;
+        lock (_gate)
+            if (cache.TryGetValue(type, out var cached)) return cached;
+
+        var active = s_resolvingConverters ??= new();
+        var key = (this, type);
+        if (!active.Add(key)) throw new InvalidOperationException($"Recursive XML converter resolution for '{type}'.");
+        XmlConverter? result = null;
+        try
+        {
+            // User callbacks, including ordinary converter Type getters, run outside the gate.
+            foreach (var converter in _converters)
+            {
+                if (converter is XmlConverterFactory factory)
+                {
+                    if (!factory.CanConvert(type)) continue;
+                    result = factory.CreateConverter(type, this);
+                    if (result is null || result is XmlConverterFactory || result.Type != type)
+                        throw new InvalidOperationException($"Converter factory returned an invalid converter for '{type}'.");
+                    break;
+                }
+                if (converter.Type == type) { result = converter; break; }
+            }
+        }
+        finally
+        {
+            active.Remove(key);
+        }
+
+        // Publish only completed resolutions, including misses; all successful racers use the winner.
+        lock (_gate)
+        {
+            if (cache.TryGetValue(type, out var winner)) return winner;
+            cache.Add(type, result);
+            return result;
+        }
     }
 
     /// <summary>Creates a bounded document reader implementing <see cref="IXmlNamespaceResolver"/>. Leaves input open; freezes these options.</summary>
