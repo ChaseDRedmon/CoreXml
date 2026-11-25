@@ -10,6 +10,26 @@ The library already has a synchronous, experimental .NET 10 serializer over Syst
 
 [Live M1: verified streaming serialization and generated contracts](https://github.com/ChaseDRedmon/System.Text.Xml/milestone/1) requires **initial usable library, explicit security policy, source-generated object contracts, conformance smoke tests AND measured baseline**. All five are closure criteria. **X1 is conformance smoke coverage**, not full W3C corpus/certification; **B1 is an actual measured baseline**, not a performance target or benchmark verify-only run without timings. Full corpus adjudication and controlled performance goals remain separate #4/#7 and #5 obligations. Deliver the usable supported serializer scope as matching local Core/analyzer packages. Acceptance is actual independent clean-source verification, V1 regression then separate Release build, G1 source/PE Default and Metadata (including excluded contracts), P1 external packaged consumer, W1 exact warning routes and D1 publish-and-execute for the finite generated profiles. Test literal XML and ownership/failure behavior, and qualify all warnings and exclusions. Reflection discovery is JIT-only. #102 was delivered and verified; #106/#107 extend bounded construction, not a new serializer foundation. V1/G1/P1/W1/D1 witnesses do not replace X1 smoke or B1 measured-baseline evidence or establish all five criteria satisfied. M1 and [#1](https://github.com/ChaseDRedmon/System.Text.Xml/issues/1)/[#3](https://github.com/ChaseDRedmon/System.Text.Xml/issues/3) remain OPEN; this is not total parity or general AOT support.
 
+### P0: consumable local preview (current delivery priority)
+
+[P0 — 0.1.0-preview.1](https://github.com/ChaseDRedmon/System.Text.Xml/milestone/2)
+is a bounded user-facing release-candidate milestone on the existing System.Xml
+backend. The [#106](https://github.com/ChaseDRedmon/System.Text.Xml/issues/106)
+integration dependency is verified and merged in [PR #115](https://github.com/ChaseDRedmon/System.Text.Xml/pull/115).
+[#113](https://github.com/ChaseDRedmon/System.Text.Xml/issues/113) requires
+matching versioned Core/analyzer packages, private/offline
+external reflection and explicit generated consumers, independent literal XML
+and typed values, namespace/attribute/escaping/nil/string/UTF-8/stream behavior,
+regression and package validation, exact warning routes, finite generated
+publish-and-execute profiles and documented limits. Acceptance uses actual
+matching candidate evidence, not source review or forecast markers. See the
+README and verification matrix for scope and consumer instructions. #107 is not
+an automatic prerequisite; admit only demonstrated preview blockers. This
+milestone neither closes nor weakens M1's five criteria (including X1/B1),
+and does not require complete parity, native backend replacement, broader
+conformance, hosted async integrations or performance targets. No public
+publication or release authorization is implied.
+
 ## Dependency order
 
 | Outcomes | Dependencies and acceptance |

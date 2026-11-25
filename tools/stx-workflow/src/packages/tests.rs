@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn preview_versions_are_lexical_and_options_are_strict() {
+    for version in ["0.1.0-preview.1", "999999999999999999999999.2.3-preview.999999999999999999999"] {
+        assert!(preview_version(version));
+        assert!(configurations(&["out".into(), "--package-version".into(), version.into()]).is_ok());
+    }
+    for version in ["", "0.0.0-local", "01.2.3-preview.1", "1.02.3-preview.1",
+        "1.2.03-preview.1", "1.2.3-preview.0", "1.2.3-preview.01", "1.2.3-preview.+1",
+        "1.2.3-preview.１", "1.2.3-preview.1+meta", "1.2.3-preview.1 ",
+        " 1.2.3-preview.1", "../1.2.3-preview.1", "[1.2.3-preview.1]",
+        "1.2.3-preview.1;X=Y", "1.2.3-preview.<1>", "1.2-preview.1",
+        "1.2.3.4-preview.1", "-1.2.3-preview.1", "1.2.3-rc.1"] {
+        assert!(!preview_version(version), "{version}");
+        assert!(configurations(&["out".into(), "--package-version".into(), version.into()]).is_err());
+    }
+    assert!(configurations(&["out".into(), "--package-version".into()]).is_err());
+    assert!(configurations(&["out".into(), "--package-version".into(), "0.1.0-preview.1".into(),
+        "--package-version".into(), "0.1.0-preview.1".into()]).is_err());
+}
+
+#[test]
+fn nuspec_identity_is_required_once_for_both_packages() {
+    for name in [RUNTIME, GENERATOR] {
+        let description = if name == GENERATOR { "Source generator for System.Text.Xml contracts." }
+            else { "XML-first serialization with cached and generated contracts." };
+        for version in [VERSION, "0.1.0-preview.1"] {
+            let identity = format!("<id>{name}</id><version>{version}</version>");
+            let document = format!("<package><metadata>{identity}<readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>");
+            assert!(nuspec(document.as_bytes(), name, version).is_ok());
+            for bad in [format!("<version>{version}</version>"), format!("<id>{name}</id>"),
+                format!("<id>Wrong</id><version>{version}</version>"),
+                format!("<id>{name}</id><version>9.9.9-preview.9</version>"),
+                format!("{identity}<id>{name}</id>"), format!("{identity}<version>{version}</version>")] {
+                assert!(nuspec(document.replace(&identity, &bad).as_bytes(), name, version).is_err(), "{bad}");
+            }
+        }
+    }
+}
+
+#[test]
 fn configurations_are_independent_and_strict() {
     for (args, expected) in [
         (vec!["out".into()], ("Release", "Release")),
@@ -41,20 +80,22 @@ fn configurations_are_independent_and_strict() {
 fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
     let valid = |extra: &str| {
         format!(
-            "<package><metadata><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>XML-first serialization with cached and generated contracts.</description>{extra}</metadata></package>"
+            "<package><metadata><id>System.Text.Xml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>XML-first serialization with cached and generated contracts.</description>{extra}</metadata></package>"
         )
     };
     let bytes = valid("");
-    assert!(nuspec(bytes.as_bytes(), RUNTIME).is_ok());
+    let old_complete = bytes.replace("<id>System.Text.Xml</id><version>0.0.0-local</version>", "");
+    assert!(nuspec(old_complete.as_bytes(), RUNTIME, VERSION).is_err());
+    assert!(nuspec(bytes.as_bytes(), RUNTIME, VERSION).is_ok());
     assert!(
         nuspec(
             bytes.trim_end_matches("</metadata></package>").as_bytes(),
-            RUNTIME
+            RUNTIME, VERSION
         )
         .is_err()
     );
-    assert!(nuspec(format!("{bytes}{bytes}").as_bytes(), RUNTIME).is_err());
-    assert!(nuspec(format!("{bytes}outside").as_bytes(), RUNTIME).is_err());
+    assert!(nuspec(format!("{bytes}{bytes}").as_bytes(), RUNTIME, VERSION).is_err());
+    assert!(nuspec(format!("{bytes}outside").as_bytes(), RUNTIME, VERSION).is_err());
     for xml in [
         valid("<readme>README.md</readme>"),
         valid("<readme>ABOUT.md</readme>"),
@@ -65,7 +106,7 @@ fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
         "<package><metadata>".into(),
         "<!DOCTYPE package><package><metadata/></package>".into(),
     ] {
-        assert!(nuspec(xml.as_bytes(), RUNTIME).is_err(), "{xml}");
+        assert!(nuspec(xml.as_bytes(), RUNTIME, VERSION).is_err(), "{xml}");
     }
 }
 

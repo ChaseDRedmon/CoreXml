@@ -28,6 +28,19 @@ fn require(ok: bool, message: impl Into<String>) -> Result<(), Box<dyn Error>> {
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+fn preview_version(value: &str) -> bool {
+    fn decimal(value: &str) -> bool {
+        !value.is_empty()
+            && value.bytes().all(|b| b.is_ascii_digit())
+            && (value == "0" || !value.starts_with('0'))
+    }
+    let Some((core, revision)) = value.split_once("-preview.") else {
+        return false;
+    };
+    let parts: Vec<_> = core.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| decimal(p))
+        && decimal(revision) && revision != "0"
+}
 fn configurations(args: &[String]) -> Result<(String, String), Box<dyn Error>> {
     require(
         !args.is_empty() && !args[0].starts_with('-'),
@@ -38,14 +51,19 @@ fn configurations(args: &[String]) -> Result<(String, String), Box<dyn Error>> {
     while i < args.len() {
         let flag = &args[i];
         require(
-            flag == "--configuration" || flag == "--consumer-configuration",
+            flag == "--configuration" || flag == "--consumer-configuration"
+                || flag == "--package-version",
             format!("unknown option {flag}"),
         )?;
         let value = args
             .get(i + 1)
             .ok_or_else(|| format!("missing value for {flag}"))?;
         require(
-            value == "Release" || value == "Debug",
+            if flag == "--package-version" {
+                preview_version(value)
+            } else {
+                value == "Release" || value == "Debug"
+            },
             format!("invalid {flag}"),
         )?;
         require(
@@ -102,7 +120,7 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
-fn nuspec(bytes: &[u8], name: &str) -> Result<(String, BTreeMap<String, String>), Box<dyn Error>> {
+fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<String, String>), Box<dyn Error>> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().expand_empty_elements = true;
     let mut stack = Vec::<String>::new();
@@ -186,6 +204,11 @@ fn nuspec(bytes: &[u8], name: &str) -> Result<(String, BTreeMap<String, String>)
     require(
         dependencies == 0,
         format!("Unexpected package dependency: {name}"),
+    )?;
+    require(
+        fields.get("id") == Some(&vec![name.to_string()])
+            && fields.get("version") == Some(&vec![version.to_string()]),
+        format!("Package metadata must contain exactly the selected id and version: {name}/{version}"),
     )?;
     require(
         fields.get("readme") == Some(&vec!["README.md".to_string()]),
@@ -668,6 +691,11 @@ fn negative_records(
 
 pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     let (pc, cc) = configurations(args)?;
+    // Options have already been validated for uniqueness, values and pairing.
+    let explicit_version = args[1..].chunks_exact(2)
+        .find(|pair| pair[0] == "--package-version")
+        .map(|pair| pair[1].as_str());
+    let version = explicit_version.unwrap_or(VERSION);
     let out_arg = PathBuf::from(&args[0]);
     let output = if out_arg.is_absolute() {
         out_arg
@@ -703,6 +731,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     let parent_environment = ["HOME", "DOTNET_CLI_HOME", "TMPDIR", "LANG", "LC_ALL"]
         .map(|key| (key, std::env::var(key).ok()));
     evidence.save("stage-plan.json", &json!({
+        "package_version":version,
         "ordered_stages":["pack-System.Text.Xml","pack-System.Text.Xml.SourceGeneration",
             "consumer-restore","consumer-build","consumer-run","missing-analyzer-restore",
             "missing-analyzer-build","invalid-setting-restore","invalid-setting-build"],
@@ -786,8 +815,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             "--no-restore".into(),
             "-o".into(),
             feed.display().to_string(),
-            format!("-p:PackageVersion={VERSION}"),
+            format!("-p:PackageVersion={version}"),
         ];
+        if explicit_version.is_some() {
+            // The parent must restore/build with matching Version/PackageVersion first;
+            // these --no-build pack properties do not prove assembly metadata.
+            a.insert(a.len() - 1, format!("-p:Version={version}"));
+        }
         check_package_pins(&pins)?;
         command_with_evidence(
             root,
@@ -802,7 +836,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             None,
         )?;
         check_package_pins(&pins)?;
-        let nupkg = feed.join(format!("{name}.{VERSION}.nupkg"));
+        let nupkg = feed.join(format!("{name}.{version}.nupkg"));
         pin_package_path(&nupkg, false, &mut evidence, &format!("{name}-package"), &mut pins)?;
         let package_bytes = fs::read(&nupkg)?;
         let mut zip = ZipArchive::new(std::io::Cursor::new(&package_bytes))?;
@@ -822,7 +856,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         let mut ns = Vec::new();
         zip.by_name(&format!("{name}.nuspec"))?
             .read_to_end(&mut ns)?;
-        let (description, repository) = nuspec(&ns, name)?;
+        let (description, repository) = nuspec(&ns, name, version)?;
         require(
             names.iter().filter(|n| n.as_str() == "README.md").count() == 1,
             format!("Package must contain exactly one root README.md: {name}"),
@@ -855,7 +889,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             payload == fs::read(&built)?,
             "Package payload differs from built DLL",
         )?;
-        packages.push(json!({"id":name,"version":VERSION,"sha256":sha(&fs::read(nupkg)?),"files":names,"dll":dll,"readme_sha256":sha(&readme),"repository":repository,"description":description}));
+        packages.push(json!({"id":name,"version":version,"sha256":sha(&fs::read(nupkg)?),"files":names,"dll":dll,"readme_sha256":sha(&readme),"repository":repository,"description":description}));
     }
     let config_path = work.join("NuGet.Config");
     fs::write(
@@ -904,7 +938,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         for (id, extra) in [(RUNTIME, ""), (GENERATOR, " PrivateAssets=\"all\"")] {
             if id == RUNTIME || analyzer {
                 project.push_str(&format!(
-                    "<PackageReference Include=\"{id}\" Version=\"{VERSION}\"{extra}/>"
+                    "<PackageReference Include=\"{id}\" Version=\"{version}\"{extra}/>"
                 ));
             }
         }
@@ -943,11 +977,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             serde_json::from_slice(&fs::read(dir.join("obj/project.assets.json"))?)?;
         let expected = if analyzer {
             vec![
-                format!("{RUNTIME}/{VERSION}"),
-                format!("{GENERATOR}/{VERSION}"),
+                format!("{RUNTIME}/{version}"),
+                format!("{GENERATOR}/{version}"),
             ]
         } else {
-            vec![format!("{RUNTIME}/{VERSION}")]
+            vec![format!("{RUNTIME}/{version}")]
         };
         let mut actual = assets["libraries"]
             .as_object()
@@ -1051,7 +1085,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "selected_consumer_configuration":cc,"negative_dll_absent":true}))?;
     evidence.save(
         "result.json",
-        &json!({"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","STXG005"],"scope":"Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
+        &json!({"package_version":version,"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","STXG005"],"scope":"Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
     )?;
     check_package_pins(&pins)?;
     evidence.check()?;

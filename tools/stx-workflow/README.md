@@ -20,6 +20,58 @@ compiled from this crate's location. Use `--root PATH` before the subcommand for
 Package verification deliberately retains its external temporary consumer/cache directories.
 It does not rebuild missing package DLLs or fall back to the opposite configuration.
 
+## Local preview packages (#113)
+
+`--package-version` is optional and may occur only once with a value. Omission retains
+`0.0.0-local`, including the existing pack argv (`-p:PackageVersion=0.0.0-local`, no added
+`-p:Version`), filenames, bare PackageReference literals, selected asset keys and result/case
+manifest version. Explicit `0.0.0-local` is rejected: explicit values must match the entire
+lexical grammar `major.minor.patch-preview.N`. Each core component is `0` or an ASCII digit
+`1`–`9` followed by zero or more ASCII digits; N is a positive component with no leading zero.
+No whitespace, signs, leading zeroes, paths, ranges, XML/MSBuild syntax, build metadata or
+other suffixes are accepted. Validation is lexical, without a new versioning dependency or
+integer-width limit; the SDK may impose its own numeric limits.
+
+For an authorized preview gate, first restore and build **both production projects** from the
+actual reviewed candidate with matching properties (Release shown; qualify Debug separately
+when selected). `NUGET_CONFIG` must be the coordinator-approved absolute offline NuGet
+configuration; use the private cache and cleared environment described below. These are
+preparation commands, not commands run by `verify-packages`:
+
+```sh
+set -e
+for name in System.Text.Xml System.Text.Xml.SourceGeneration; do
+  rtk proxy dotnet restore "src/$name/$name.csproj" --configfile "$NUGET_CONFIG" -p:Configuration=Release \
+    -p:NuGetAudit=false -p:DisableImplicitLibraryPacksFolder=true -p:DisableImplicitNuGetFallbackFolder=true \
+    -p:Version=0.1.0-preview.1 -p:PackageVersion=0.1.0-preview.1
+  rtk proxy dotnet build "src/$name/$name.csproj" -c Release --no-restore \
+    -p:Version=0.1.0-preview.1 -p:PackageVersion=0.1.0-preview.1
+done
+rtk proxy tools/stx-workflow/target/release/stx-workflow \
+  verify-packages artifacts/preview-package-check-new \
+  --configuration Release --consumer-configuration Debug --package-version 0.1.0-preview.1
+```
+
+Use a fresh evidence directory and the coordinator-approved offline inputs, private caches and
+capture policy. Both selected pack calls use `--no-build --no-restore` and exactly
+`-p:Version=0.1.0-preview.1 -p:PackageVersion=0.1.0-preview.1`. Qualify the matching restored
+inputs and actual selected assembly metadata separately: pack cannot repair an old compiled
+DLL's version. Existing payload equality, pins and package checks do **not** prove that an old
+compiled DLL was built with the requested version.
+
+The private local feed must contain `System.Text.Xml.0.1.0-preview.1.nupkg` and
+`System.Text.Xml.SourceGeneration.0.1.0-preview.1.nupkg`. The verifier checks each actual
+nuspec for exactly one matching `id` and one matching `version`, including when the option is
+omitted; filenames alone are insufficient. It retains README/description/repository/no-dependency,
+layout, selected build DLL/PDB pins and packaged DLL byte checks. Consumer PackageReferences use the same selected
+version, and `project.assets.json` library keys must be exactly `System.Text.Xml/0.1.0-preview.1`
+and, only for analyzer consumers, `System.Text.Xml.SourceGeneration/0.1.0-preview.1`.
+Stale `0.0.0-local` keys or extra libraries reject; restore sources must be the private feed only.
+This is local unsigned preview verification, not public-feed publication or release approval.
+Project distribution licensing, signing and publication authorization remain separate holds.
+All existing negative, capture, ABI/identity, generated-source and corpus policies remain in force;
+this option does not alter active #106 `0.0.0-local` gates or establish source-to-PE provenance.
+
 ## Cause-exclusive package negatives (#104)
 
 `verify-packages` requires the repository SDK/build inputs and already-built selected net10.0
@@ -60,7 +112,7 @@ This is a tooling dependency fix, not a reproduced library RCE or full filesyste
 
 | Command | Purpose |
 |---|---|
-| `verify-packages NEW_DIR [--configuration Release\|Debug] [--consumer-configuration Release\|Debug]` | Validate runtime/analyzer packages and local-only consumer restore/build/run, including both negative controls. |
+| `verify-packages NEW_DIR [--configuration Release\|Debug] [--consumer-configuration Release\|Debug] [--package-version major.minor.patch-preview.N]` | Validate runtime/analyzer packages and local-only consumer restore/build/run, including both negative controls; omission retains `0.0.0-local`. |
 | `verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180]` | Once-only offline W1 compiler/SARIF gate over the unchanged warning fixtures; no target execution. |
 | `fetch-conformance [--self-test]` | Download the pinned W3C corpus using installed `curl`, verify SHA-256 and validate/extract locally; never overwrite a corpus. |
 | `capture DIR LABEL TIMEOUT_SECONDS -- PROGRAM ARGS...` | Once-only subprocess capture, reusable for tests, builds and inspections. |
