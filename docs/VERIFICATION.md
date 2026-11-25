@@ -1,6 +1,32 @@
 # Verification checkpoint
 
-## Current source checkpoint, 2026-11-25: #102/#106 delivered; #107 gates unrun
+## Current P1 / M3 source checkpoint, 2026-11-25: ffeed018
+
+This branch contains production and test-source changes for #107 and #117–123.
+The [bounded contracts/examples](../README.md#p1--m3-branch-contracts-source-and-test-source)
+and [feature map](FEATURES.md) describe source availability, not acceptance.
+**Matched current-candidate V1/G1/P1/W1/D1 gates remain UNRUN.** No SDK,
+test, build, pack, external consumption or deployment command was run for this
+documentation update. Historical receipts below retain their original scope.
+
+The source-only [everyday typed fixture](../tests/System.Text.Xml.EverydayTypedDeployment/README.md)
+declares Default/Metadata literal read/write oracles for required-zero INIT/SET,
+factory, population, cycles, root dispatch, fields and retained-box structs, plus
+configured-miss rejection. Its separate reflection JIT profile intentionally
+rejects the same source-only required-zero model and does not claim structural
+struct parity. Recipes/markers are not observed results. Its recorded source pin
+predates ffeed018; it is not a matched package receipt for this checkpoint.
+
+Coordinator acceptance still requires preserved regression before a separate
+Release build, source/PE generated checks and negatives, matching external Core
+and analyzer packages with hashes/restore closure, exact warning routes, and
+finite generated publish **and execute** profiles. Explicit generated contexts
+do not establish process-wide reflection prohibition; the fixture's disabled
+argv alone disables nothing. Reflection discovery remains JIT-only. No current
+trim/AOT, clean-linker, general parity, release or publication approval is implied.
+P0/PR115 evidence and release instructions are unchanged, not relabeled P1 evidence.
+
+### Earlier #102/#106 delivery and #107 source checkpoint
 
 [#106](https://github.com/ChaseDRedmon/System.Text.Xml/issues/106) is verified and merged through
 [PR115](https://github.com/ChaseDRedmon/System.Text.Xml/pull/115) within its flat source-only NoSets
