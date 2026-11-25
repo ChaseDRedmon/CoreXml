@@ -5,6 +5,16 @@ internal static class CorpusRepository
     internal const string SourceRootVariable = "STX_XML_TEST_SOURCE_ROOT";
     internal static string Root => Find(Environment.GetEnvironmentVariable(SourceRootVariable), AppContext.BaseDirectory);
 
+    internal static string ReportRoot => FindReportRoot(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT"), Root);
+
+    internal static string FindReportRoot(string? configuredRoot, string repository)
+    {
+        if (configuredRoot is null) return Path.Combine(repository, "artifacts");
+        if (string.IsNullOrWhiteSpace(configuredRoot) || !Path.IsPathFullyQualified(configuredRoot))
+            throw new ArgumentException("STX_XML_TEST_IMAGE_ROOT must be a nonblank absolute image-root path.", nameof(configuredRoot));
+        return Path.Combine(Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredRoot)), "corpus-reports");
+    }
+
     internal static string Find(string? configuredRoot, string baseDirectory)
     {
         if (configuredRoot is not null)

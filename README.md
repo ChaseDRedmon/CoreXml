@@ -182,8 +182,13 @@ property overrides/hiders remain unsupported. Legacy public0 and flat imported m
 The [C0-I initializer subset](tests/System.Text.Xml.InitOnlyConstructorDeployment/README.md) appends public
 init-only scalar members to the existing logical creator vector. Initializers run in Ordinal CLR-name
 order before OnDeserializing, using typed default(T) on absence (overwriting model seeds); ordinary
-remaining setters retain present-only/read-order behavior after the callback. No new metadata API or
-public0 init-only support is added. No nested plan or general trim/AOT support is implied.
+remaining setters retain present-only/read-order behavior after the callback. C0-I adds no metadata
+API or public-zero admission. The [#102 zero-real-prefix extension](docs/evidence/zero-prefix-init-summary.json)
+extends the existing creator to root-only unmarked public-zero scalar INIT plans. Its
+[verification checkpoint](docs/VERIFICATION.md) distinguishes behavioral evidence from package and
+finite generated JIT/full-trim/NativeAOT publish-and-execute acceptance.
+Marked zero stays legacy, including INIT rejection; no required-member, hierarchy or nested-plan
+expansion is added. Reflection discovery remains JIT-only; no general trim/AOT support is implied.
 The [C0-S required-member subset](tests/System.Text.Xml.RequiredConstructorDeployment/README.md) admits
 mapped scalar C# required properties only when the selected argument constructor carries genuine
 framework SetsRequiredMembers. Keyword alone is not XML presence or nullable enforcement; explicit
@@ -721,7 +726,8 @@ Broader member/struct profiles and global directional behavior remain open in #6
   reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
 - No async/segmented streaming, polymorphism, reference preservation, general constructor binding beyond C0-A, populate,
   mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
-- Init-only and C# required members are limited to the C0-I/C0-S scalar argument-root subsets above.
+- Init-only and C# required members are limited to the bounded constructor subsets above.
+  #102 additionally permits root-only unmarked public-zero scalar INIT, not C# required members.
   XmlRequired enforces XML presence, not non-nullability or the C# initialization obligation.
 - Object binding is not lossless XML; use the native DOM for mixed content, comments and lexical structure.
 - Span deserialization currently copies. The XML-only `Deserialize<T>(ReadOnlySpan<char>, XmlSerializerContext)`

@@ -1661,7 +1661,7 @@ public sealed class GeneratorTests
 
     [Theory]
     [InlineData("public class Model { [XmlAttribute(\"xmlns\")] public string Value { get; set; } = \"\"; }")]
-    [InlineData("public class Model { public int Value { get; init; } }")]
+    [InlineData("public class Model { public int Value { get; private init; } }")]
     [InlineData("public class Model { public required string Value { get; set; } }")]
     [InlineData("public class Model { public required string Value; }")]
     [InlineData("public class Model { [XmlText] public List<int> Value { get; set; } = new(); }")]
@@ -1728,7 +1728,7 @@ public sealed class GeneratorTests
         Reject("public class Model { public Model(int unused) {} " + hard + " public int Value { get; set; } }", "Type 'Model' is unsupported: a public parameterless constructor is required");
         Reject("public class Model { public required int Needed { get; set; } " + hard + " public int Value { get; set; } }", "Type 'Model' is unsupported: required member 'Needed' prevents generated construction");
         Reject(Model("[XmlIgnore, XmlRequired] " + Property(hard)), "Type 'Model' is unsupported: property 'Value' has conflicting XmlIgnore and XmlRequired attributes");
-        Reject("public class Model { " + hard + " public int Value { get; init; } }", "Type 'Model' is unsupported: property 'Value' is init-only");
+        Reject("public class Model { [XmlConstructor] public Model() {} " + hard + " public int Value { get; init; } }", "Type 'Model' is unsupported: property 'Value' is init-only");
 
         const string consumer = """
             public static class Consumer {
