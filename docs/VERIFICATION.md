@@ -26,8 +26,10 @@ directory); this handoff adds documentation only. Neither is a new test executio
   into success. RR package identities were accepted for bounded deployment.
 - `/var/tmp/stx-p2-legacy559-01` directly compiled/executed **559 legacy checks**
   with **two whole generated-source comparisons**. This is an explicit direct
-  fallback, **not** completion of the original MSBuild legacy gate. Six standalone
-  negative controls also lack the original pre-use ledger.
+  fallback. Separately, `/var/tmp/stx-p2-legacy-msbuild01` ran the original MSBuild
+  recipe: offline restore, clean build, bin/obj archive before invocation, and 559
+  passing checks with both whole-source comparisons. The six standalone negative
+  controls establish their bounded rejection behavior, not the original pre-use ledger.
 
 All nine deployment cells executed on Linux x64/runtime 10.0.8, using
 PackageReference-only generated Default/Metadata consumers:
@@ -57,7 +59,9 @@ postpublish guard stop and original AOT-false pre-execution failure remain
 failures. Successful later executions do not rewrite their receipts. See
 `/var/tmp/stx-p2-deploy03` through `deploy07` and the execute-only result receipts.
 The interrupted native producer has no successful original aggregate; independent
-500-reference reconciliation and the direct legacy fallback have the qualifications above.
+reconciliation and the MSBuild continuation establish the bounded outcomes above.
+The separate local aggregate (`/var/tmp/stx-p2-local-aggregate01/FINAL.json`, SHA256
+`56ca1ee268733dea3849b22efce5699b132beea9621bf616be5ea652184e6ea6`) preserves those limits.
 
 Generated finite execution is not general trim/AOT safety, warning cleanliness,
 reflection-AOT success, XML parity, backend replacement or hosted async-I/O proof.
