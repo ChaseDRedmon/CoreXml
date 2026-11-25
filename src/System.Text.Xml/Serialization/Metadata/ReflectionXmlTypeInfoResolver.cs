@@ -166,9 +166,14 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var parameters = constructors[0].GetParameters();
         var properties = members.Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0 &&
             GetIgnoreCondition(p) != XmlIgnoreCondition.Always).ToArray();
-        if (parameters.Length == 0 && (type.BaseType != typeof(object) || !properties.Any(IsInitOnly) ||
-            type.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute))))) return null;
+        if (parameters.Length == 0)
+        {
+            if (!properties.Any(IsInitOnly)) return null;
+            // Zero-INIT excludes required members throughout the chain, even with SetsRequiredMembers.
+            for (var current = type; current is not null; current = current.BaseType)
+                if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                    .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)))) return null;
+        }
         if (parameters.Length > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
             parameters.Any(p => p.IsOptional != p.HasDefaultValue || p.ParameterType.IsByRef ||

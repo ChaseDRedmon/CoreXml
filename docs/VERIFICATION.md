@@ -1,6 +1,25 @@
 # Verification checkpoint
 
-## Current source checkpoint, 2026-11-25: #102 delivered; #106 execution pending
+## Current source checkpoint, 2026-11-25: #102/#106 delivered; #107 gates unrun
+
+[#106](https://github.com/ChaseDRedmon/System.Text.Xml/issues/106) is verified and merged through
+[PR115](https://github.com/ChaseDRedmon/System.Text.Xml/pull/115) within its flat source-only NoSets
+required-zero INIT profile. The pending #106 entry below is a historical source checkpoint, not
+current delivery status. That scoped evidence does not admit required hierarchies or prove #107.
+
+[#107](https://github.com/ChaseDRedmon/System.Text.Xml/issues/107) extends only unmarked actual
+public-zero scalar INIT roots to bounded non-hiding hierarchies; see the existing member map in
+[FEATURES.md](FEATURES.md). Reviewed source and additive test source are not execution evidence.
+**V1/G1/P1/W1/D1 are UNRUN for #107**: retained regression then a separate Release build;
+source-backed Default/Metadata and reflection hierarchy behavior with imported generated hierarchy,
+required-member and hiding negatives; matched external runtime/analyzer consumers; exact warning
+census; finite generated JIT/full-trim/NativeAOT publish AND execute. Reflection discovery remains
+JIT-only. No P0/PR115 tests, package results or deployment witnesses are relabeled #107 evidence.
+X1/B1 are excluded for this bounded no-parser/no-performance-change slice, not the overall M1.
+Existing APIs, warning routes, old oracles and the NotAssessed inventory remain unchanged; this
+checkpoint grants no gate PASS, parity reclassification or general trim/AOT/backend claim.
+
+### Historical #102 delivery and pre-execution #106 source checkpoint
 
 [#102 delivery](https://github.com/ChaseDRedmon/System.Text.Xml/issues/102#issuecomment-7148409030)
 through [PR111](https://github.com/ChaseDRedmon/System.Text.Xml/pull/111) merged at

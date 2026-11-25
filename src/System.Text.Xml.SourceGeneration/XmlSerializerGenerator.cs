@@ -507,13 +507,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
         var parameters = constructors[0].Parameters;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
-        if (parameters.Length == 0 && (model.BaseType?.SpecialType != SpecialType.System_Object ||
-            !properties.Any(p => p.SetMethod?.IsInitOnly == true))) return null;
+        if (parameters.Length == 0 && !properties.Any(p => p.SetMethod?.IsInitOnly == true)) return null;
         if (parameters.Length > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
             parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
         if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
         var required = AllProperties(model).Where(p => p.IsRequired).ToArray();
+        // Hierarchy zero-INIT does not extend the flat source-only required-zero profile.
+        if (parameters.Length == 0 && model.BaseType?.SpecialType != SpecialType.System_Object && required.Length != 0) return null;
         const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
         bool setsRequired = constructors[0].GetAttributes().Any(a => a.AttributeClass is { } attribute &&
             IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
