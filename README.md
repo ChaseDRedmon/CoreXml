@@ -184,11 +184,25 @@ init-only scalar members to the existing logical creator vector. Initializers ru
 order before OnDeserializing, using typed default(T) on absence (overwriting model seeds); ordinary
 remaining setters retain present-only/read-order behavior after the callback. C0-I adds no metadata
 API or public-zero admission. The [#102 zero-real-prefix extension](docs/evidence/zero-prefix-init-summary.json)
-extends the existing creator to root-only unmarked public-zero scalar INIT plans. Its
-[verification checkpoint](docs/VERIFICATION.md) distinguishes behavioral evidence from package and
-finite generated JIT/full-trim/NativeAOT publish-and-execute acceptance.
-Marked zero stays legacy, including INIT rejection; no required-member, hierarchy or nested-plan
-expansion is added. Reflection discovery remains JIT-only; no general trim/AOT support is implied.
+extends the existing creator to root-only unmarked actual public-zero scalar INIT plans without
+C# required members: public nonnested nongeneric flat classes, 1–32 mapped scalars, all publicly
+writable by SET/INIT and at least one INIT. Source and flat imported models are supported;
+public zero wins over unmarked argument overloads. [PR111](https://github.com/ChaseDRedmon/System.Text.Xml/pull/111)
+delivered this bounded profile, including finite generated JIT/full-trim/NativeAOT publish-and-execute
+acceptance; see [verification](docs/VERIFICATION.md) for warning qualifications.
+Marked zero stays legacy, including INIT rejection; #102 adds no required-member, hierarchy or
+nested-plan expansion. Reflection discovery remains JIT-only; no general trim/AOT support is implied.
+The [#106 source-only NoSets extension](https://github.com/ChaseDRedmon/System.Text.Xml/issues/106)
+adds required INIT to that flat 1–32-scalar actual-zero profile in generated Default/Metadata only.
+Every C# required member must be an included public-get/public-INIT scalar; selected genuine or
+foreign same-full-name SetsRequiredMembers markers exclude this new route. Reflection/imported-PE
+required-zero, required fields/ordinary SET, hierarchy and marked-zero expansion stay excluded.
+It reuses whole IsRequired (keyword OR genuine XmlRequired), exact-owned Ordinal CLR-name INIT
+slots, typed default(T) on absence and an empty RequiredConstructorParameters subset. Shared reads
+gather/check presence before creation, then constructor → INIT → OnDeserializing → present ordinary
+setters in encounter order → OnDeserialized. Optional INIT defaults overwrite seeds; absent ordinary
+setters retain state. No metadata/API or runtime change; #106 is source-only work pending all
+execution gates, not new runtime or deployment acceptance.
 The [C0-S required-member subset](tests/System.Text.Xml.RequiredConstructorDeployment/README.md) admits
 mapped scalar C# required properties only when the selected argument constructor carries genuine
 framework SetsRequiredMembers. Keyword alone is not XML presence or nullable enforcement; explicit
@@ -724,7 +738,7 @@ Broader member/struct profiles and global directional behavior remain open in #6
 
 - Generated object contracts use direct getters/setters/construction; collections still use runtime
   reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
-- No async/segmented streaming, polymorphism, reference preservation, general constructor binding beyond C0-A, populate,
+- No async/segmented streaming, polymorphism, reference preservation, general constructor binding beyond the bounded C0 and public-zero profiles above, populate,
   mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
 - Init-only and C# required members are limited to the bounded constructor subsets above.
   #102 additionally permits root-only unmarked public-zero scalar INIT, not C# required members.

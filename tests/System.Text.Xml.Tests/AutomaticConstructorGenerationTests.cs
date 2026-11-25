@@ -667,7 +667,7 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model(int id){public int Id{get;}=id;[XmlIgnore]public required int Value{get;init;}}",
             "public class Model(int id){public int Id{get;}=id;public required int Value{private get;init;}}",
             "public class Model(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;init;}}",
-            "public class Model{public required int Value{get;init;}}",
+            "public class Model{public required int Value=23;}",
             "public class Model{[XmlConstructor]public Model(){}public Model(int id){Id=id;}public int Id{get;}public required int Value{get;init;}}",
             "public class B{}public class Model(int id):B{public int Id{get;}=id;public required int Value=23;}",
             "public class Model<T>(int id){public int Id{get;}=id;public required int Value{get;init;}}",
