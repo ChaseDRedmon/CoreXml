@@ -43,9 +43,91 @@ runtime 10.0.8. These direct compiler probes establish neither an exact minimum 
 SDK/MSBuild/IDE-host certification.
 
 Source-project references and local runtime/analyzer packages are supported within the recorded
-verification scope; a broader compiler/IDE-host and cross-TFM matrix, publication, trimming and
-NativeAOT acceptance remain open.
+verification scope; broader compiler/IDE-host, cross-TFM, trimming and NativeAOT qualification
+and public publication remain open.
 GitHub verification is manual-dispatch only; no hosted workflows or paid services were run.
+
+## Local .NET 10 preview candidate
+
+The [P0 milestone](https://github.com/ChaseDRedmon/System.Text.Xml/milestone/2)
+aims to deliver matching local packages `System.Text.Xml` and
+`System.Text.Xml.SourceGeneration` at **0.1.0-preview.1**. This version is reserved
+for private, unsigned release-candidate artifacts. Use only matching artifacts with
+actual package and external-consumer acceptance evidence in
+[#113](https://github.com/ChaseDRedmon/System.Text.Xml/issues/113).
+It is not a published NuGet release.
+
+To prepare the candidate from reviewed source, use SDK 10.0.300. Restore/build
+both production projects for Release with the same
+`-p:Version=0.1.0-preview.1 -p:PackageVersion=0.1.0-preview.1` properties,
+then pass `--package-version 0.1.0-preview.1` to the existing
+`verify-packages` workflow. See the [workflow instructions](tools/stx-workflow/README.md)
+for the clean build, local feed, and package configuration checks. Do not
+pack an image previously compiled at another version.
+
+For an external net10.0 console app (no project references), copy the actual
+matching packages into a private local feed and configure NuGet explicitly:
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="preview-local" value="/absolute/path/to/local-feed" />
+  </packageSources>
+  <fallbackPackageFolders><clear /></fallbackPackageFolders>
+</configuration>
+```
+
+Use `System.Text.Xml` alone for cached reflection on JIT. Add the matching
+analyzer only when using generated contracts:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="System.Text.Xml" Version="[0.1.0-preview.1]" />
+  <!-- Explicit source generation only: -->
+  <PackageReference Include="System.Text.Xml.SourceGeneration"
+                    Version="[0.1.0-preview.1]" PrivateAssets="all" />
+</ItemGroup>
+```
+
+Restore with `dotnet restore --configfile NuGet.Config --packages /absolute/path/to/fresh-cache`.
+Using the `Order` model and `OrderContext` below, reflection and explicit generation are
+separate entry routes (omit the context declaration and reference in a reflection-only app):
+
+```csharp
+// Reflection (JIT), Core only:
+string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" });
+Order? order = Serializer.Deserialize<Order>(xml);
+
+// Generated contract (Core + analyzer):
+Order? generated = Serializer.Deserialize<Order>(xml, OrderContext.Default);
+string generatedXml = Serializer.Serialize(generated, OrderContext.Default);
+```
+
+Supported preview scope is synchronous typed object binding: ordinary
+public-settable objects, nested object values, supported collections, string,
+UTF-8 and borrowed-stream input/output, explicit namespace-aware mappings,
+and XML escaping. Namespaces are matched by expanded name; collection Items
+and dictionary Entry/Value are structural XML names. Missing ordinary members
+retain constructor state, present empty strings are empty, and supported
+nullable elements use `xsi:nil`. Borrowed streams remain open; partial I/O
+and user effects are not rolled back. DTD processing is disabled by default
+and external resolution is not enabled; see the documented security policy.
+
+Use the [external consumer fixtures](tests/System.Text.Xml.PreviewConsumers/README.md)
+for independent XML literals, namespaces, attributes, collections, nulls and
+failure/ownership checks. The preview verification profile is SDK 10.0.300,
+net10.0/runtime 10.0.8, Linux x64, with finite explicit generated Default and
+Metadata JIT/full-trim/NativeAOT execution; actual results are recorded in #113. Reflection discovery is JIT-only.
+Successful finite deployment checks do not imply general trim/AOT safety or
+warning-free publishing. Other compiler/IDE/TFM/OS combinations are unqualified.
+
+Not part of P0: genuine async/segmented streaming and hosted HTTP/SOAP adapters,
+weakly typed/polymorphic and reference-preserving graphs, lossless XML or
+System.Xml.Serialization wire compatibility, full XML edition conformance,
+System.Xml backend replacement, or performance targets. The separately tracked
+capabilities and broader contract exclusions below remain open. Distribution
+license, public signing and publication require separate authorization.
 
 ## Local package verification
 
@@ -61,7 +143,7 @@ tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package
 ```
 
 The evidence directory must not already exist. The check packs existing outputs from the selected
-configuration (Release by default) with `--no-build --no-restore`, using verification-only version `0.0.0-local`. It restores a separate consumer
+configuration (Release by default) with `--no-build --no-restore`, using verification-only version `0.0.0-local` by default. It restores a separate consumer
 outside the checkout from a local feed into a fresh package cache, runs generated/reflection and security
 checks plus generated case-insensitive defaults against contrary supplied/explicit options, and verifies
 missing-analyzer and generator-diagnostic controls. Outputs are retained, not deleted.
