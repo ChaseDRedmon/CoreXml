@@ -342,7 +342,7 @@ public sealed class ZeroPrefixInitGenerationTests
     public void Required_zero_A3_actual_options_occurrence_nil_Text_NRT_and_whole_required_writes()
     {
         foreach (string mode in new[] { "Default", "Metadata" })
-        foreach (string mapping in new[] { "", "[XmlText]", "[XmlAttribute]" })
+        foreach (string mapping in new[] { "", "[XmlText]", "[XmlAttribute(\"Value\")]" })
         {
             string body = "public class Model{" + mapping + "public required string? Value{get;init;}=\"seed\";}";
             var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
@@ -355,7 +355,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 {
                     object nullValue = info.CreateObjectWithArgs!([null]);
                     Assert.Throws<XmlException>(() => S.Serialize(nullValue, actual, info));
-                    string wire = mapping == "[XmlAttribute]" ? "<Model Value=\"A&amp;B\" />" : "<Model>A&amp;B</Model>";
+                    string wire = mapping == "[XmlAttribute(\"Value\")]" ? "<Model Value=\"A&amp;B\" />" : "<Model>A&amp;B</Model>";
                     object present = S.Deserialize(wire, actual, info)!;
                     Assert.Equal("A&B", type.GetProperty("Value")!.GetValue(present));
                     Assert.Equal(wire, S.Serialize(present, actual, info));
