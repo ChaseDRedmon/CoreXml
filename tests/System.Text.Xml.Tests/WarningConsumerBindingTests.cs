@@ -32,9 +32,9 @@ public sealed class WarningConsumerBindingTests
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer))
             .Select(m => m.OriginalDefinition.GetDocumentationCommentId()!).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-        Assert.Equal(42, declared.Length);
+        Assert.Equal(46, declared.Length);
         Assert.Equal(declared, bound); // Exact equality also rejects duplicate/omitted overloads.
-        Assert.Equal(42, bound.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(46, bound.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(3, root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)));
@@ -46,7 +46,9 @@ public sealed class WarningConsumerBindingTests
         var policy = JsonNode.Parse(ReadResource("WarningConsumers.route-policy.json"))!;
         var sourceTree = ParseResource("WarningConsumers.XmlSerializer.cs");
         var resolverRoot = ParseResource("WarningConsumers.ReflectionXmlTypeInfoResolver.cs").GetRoot();
-        var source = new RouteSource(compilation, sourceTree);
+        var partialTrees = new[] { "AsyncRead", "AsyncEnumerable", "AsyncWrite" }
+            .Select(n => ParseResource("WarningConsumers.XmlSerializer." + n + ".cs")).ToArray();
+        var source = new RouteSource(compilation, new[] { sourceTree }.Concat(partialTrees).ToArray());
         AssertInventory(policy, expected, root, model, serializer, reflection, source, resolverRoot);
 
         void Reject(string invariant, Action<JsonNode> mutate)
@@ -68,6 +70,10 @@ public sealed class WarningConsumerBindingTests
         Reject("chain", n => n["serializerRoutes"]![0]!["chain"]![1]!["anchors"]![2] =
             "ReadRoot(reader,inputType,options)");
         Reject("chain", n => n["serializerRoutes"]![0]!["chain"]![1]!["anchors"]!.AsArray().RemoveAt(1));
+        Reject("identity", n => n["serializerRoutes"]![42]!["docId"] = "M:Wrong");
+        Reject("chain", n => n["serializerRoutes"]![43]!["chain"]!.AsArray().RemoveAt(2));
+        Reject("chain", n => n["serializerRoutes"]![45]!["chain"]![0]!["anchors"]![1] =
+            "PrepareAsyncWrite(typeof(T),options,null)");
         Reject("pattern", n => n["reflectionAcquisitions"]![4]!["pattern"] =
             "new ReflectionXmlTypeInfoResolver().GetTypeInfo(type)");
         Reject("policy", n => n["reflectionAcquisitions"]![1]!["policy"] = new JsonArray("RequiresUnreferencedCode"));
@@ -92,7 +98,7 @@ public sealed class WarningConsumerBindingTests
         var withoutPrepare = sourceTree.WithRootAndOptions(sourceTree.GetRoot().RemoveNode(prepare,
             SyntaxRemoveOptions.KeepNoTrivia)!, sourceTree.Options);
         var prepareError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
-            serializer, reflection, new RouteSource(compilation, withoutPrepare), resolverRoot));
+            serializer, reflection, new RouteSource(compilation, new[] { withoutPrepare }.Concat(partialTrees).ToArray()), resolverRoot));
         Assert.StartsWith("chain:", prepareError.Message);
         var write = prepare.Ancestors().OfType<MethodDeclarationSyntax>().Single()
             .DescendantNodes().OfType<InvocationExpressionSyntax>().Single(i =>
@@ -100,15 +106,34 @@ public sealed class WarningConsumerBindingTests
         var wrongEngine = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(write,
             SyntaxFactory.ParseExpression("ReadRoot(null!, inputType, options)").WithTriviaFrom(write)), sourceTree.Options);
         var engineError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
-            serializer, reflection, new RouteSource(compilation, wrongEngine), resolverRoot));
+            serializer, reflection, new RouteSource(compilation, new[] { wrongEngine }.Concat(partialTrees).ToArray()), resolverRoot));
         Assert.StartsWith("chain:", engineError.Message);
         var forward = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(m => MethodKey(m) == "Serialize<T>(T,XmlSerializerOptions?)").ExpressionBody!.Expression;
         var wrongForward = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(forward,
             SyntaxFactory.ParseExpression("Serialize(value, options, (XmlTypeInfo<T>)null!)").WithTriviaFrom(forward)), sourceTree.Options);
         var forwardError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
-            serializer, reflection, new RouteSource(compilation, wrongForward), resolverRoot));
+            serializer, reflection, new RouteSource(compilation, new[] { wrongForward }.Concat(partialTrees).ToArray()), resolverRoot));
         Assert.StartsWith("chain:", forwardError.Message);
+
+        foreach (var (index, before, after) in new[] {
+            (0, "Prepare(options)", "Prepare(null)"),
+            (0, "settings.Async = true", "settings.Async = false"),
+            (1, "return MoveCore();", "return default;"),
+            (1, "ReadAsyncScalar(reader, type, options, token)", "ReadAsyncScalar(reader, typeof(string), options, token)"),
+            (2, "PrepareAsyncWrite(typeof(T), options, typeInfo)", "PrepareAsyncWrite(typeof(T), options, null)") })
+        {
+            var original = partialTrees[index];
+            var changed = CSharpSyntaxTree.ParseText(original.GetText().ToString().Replace(before, after),
+                (CSharpParseOptions)original.Options, original.FilePath);
+            var mutated = partialTrees.Select((t, i) => i == index ? changed : t);
+            var error = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+                serializer, reflection, new RouteSource(compilation, new[] { sourceTree }.Concat(mutated).ToArray()), resolverRoot));
+            Assert.StartsWith("chain:", error.Message);
+        }
+        var missingPartial = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            serializer, reflection, new RouteSource(compilation, sourceTree), resolverRoot));
+        Assert.StartsWith("signature:", missingPartial.Message);
     }
 
     private static void Require(bool condition, string invariant, string detail)
@@ -158,11 +183,20 @@ public sealed class WarningConsumerBindingTests
         SemanticModel model, INamedTypeSymbol serializer, INamedTypeSymbol reflection, RouteSource source, SyntaxNode resolverRoot)
     {
         Require((int)policy["schemaVersion"]! == 2, "schema", "unsupported route inventory schema");
-        // Partition the independent 48 line records, not a route-number/name convention.
+        // Retain the original 48 records and append four independent async identities.
         var records = expected["current"]!.AsArray().Select(n => n!).ToArray();
         var serializerRecords = records.Where(n => n["signature"] is not null).ToArray();
         var reflectionRecords = records.Where(n => n["signature"] is null).ToArray();
-        Require(serializerRecords.Length == 42 && reflectionRecords.Length == 6, "coverage", "expected partition");
+        Require(serializerRecords.Length == 46 && reflectionRecords.Length == 6, "coverage", "expected partition");
+        Require(serializerRecords.Count(r => (int)r["line"]! <= 58) == 42 &&
+            serializerRecords.Count(r => (int)r["line"]! > 58 && r["docId"] is not null) == 4,
+            "coverage", "retained synchronous subset plus four async identities");
+        var sourceIds = source.Methods.Select(m => source.GetModel(m).GetDeclaredSymbol(m)!
+            .OriginalDefinition.GetDocumentationCommentId()).OrderBy(id => id, StringComparer.Ordinal);
+        var declaredIds = serializer.GetMembers().OfType<IMethodSymbol>()
+            .Where(m => m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.MethodKind == MethodKind.Ordinary)
+            .Select(m => m.GetDocumentationCommentId()).OrderBy(id => id, StringComparer.Ordinal);
+        Require(sourceIds.SequenceEqual(declaredIds), "signature", "complete partial declaration census");
         var routes = policy["serializerRoutes"]!.AsArray();
         var acquisitions = policy["reflectionAcquisitions"]!.AsArray();
         CheckCoverage(routes, serializerRecords);
@@ -177,14 +211,19 @@ public sealed class WarningConsumerBindingTests
             var matches = source.Methods.Where(m => Header(m) == Header(parsed!)).ToArray();
             Require(matches.Length == 1, "signature", "signature does not select one source declaration");
             var declaration = matches[0];
-            Require((string)row["entry"]! == "src/System.Text.Xml/XmlSerializer.cs:" + SpacedKey(declaration),
+            Require((string)row["entry"]! == declaration.SyntaxTree.FilePath + ":" + SpacedKey(declaration),
                 "entry", (string)row["consumerCase"]!);
             var consumer = ConsumerAtLine(root, record);
             var calls = consumer.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Where(n => n.GetLocation().GetLineSpan().StartLinePosition.Line == (int)record["line"]! - 1)
                 .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
                 .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer)).ToArray();
-            var sourceSymbol = source.Model.GetDeclaredSymbol(declaration);
+            var sourceSymbol = source.GetModel(declaration).GetDeclaredSymbol(declaration);
+            if (record["docId"] is not null)
+                Require((string)record["sourceFile"]! == declaration.SyntaxTree.FilePath &&
+                    (string)record["docId"]! == (string)row["docId"]! &&
+                    (string)record["docId"]! == sourceSymbol?.OriginalDefinition.GetDocumentationCommentId(),
+                    "identity", "independently specified async DocID");
             Require(calls.Length == 1 && sourceSymbol is not null &&
                 calls[0].OriginalDefinition.GetDocumentationCommentId() == sourceSymbol.OriginalDefinition.GetDocumentationCommentId(),
                 "identity", (string)row["consumerCase"]!);
@@ -260,25 +299,98 @@ public sealed class WarningConsumerBindingTests
 
     private sealed class RouteSource
     {
-        internal readonly SemanticModel Model;
+        private readonly CSharpCompilation Compilation;
+        // Referenced internal options helpers are part of this source-only overlay, not a consumer accessibility gate.
+        internal SemanticModel GetModel(SyntaxNode node) => Compilation.GetSemanticModel(node.SyntaxTree, ignoreAccessibility: true);
         internal readonly MethodDeclarationSyntax[] Methods;
 
-        internal RouteSource(CSharpCompilation consumerCompilation, SyntaxTree tree)
+        internal RouteSource(CSharpCompilation consumerCompilation, params SyntaxTree[] trees)
         {
             var globals = CSharpSyntaxTree.ParseText(
                 "global using System; global using System.IO; global using System.Linq; " +
                 "global using System.Collections.Generic; global using System.Threading; global using System.Threading.Tasks;",
-                (CSharpParseOptions)tree.Options);
-            var compilation = consumerCompilation.AddSyntaxTrees(tree, globals);
-            Model = compilation.GetSemanticModel(tree);
-            Methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+                (CSharpParseOptions)trees[0].Options);
+            Compilation = consumerCompilation.WithOptions(consumerCompilation.Options
+                .WithMetadataImportOptions(MetadataImportOptions.All)).AddSyntaxTrees(trees.Append(globals));
+            Methods = trees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+                .Where(c => c.Identifier.ValueText == "XmlSerializer" && c.Parent is BaseNamespaceDeclarationSyntax)
+                .SelectMany(c => c.Members.OfType<MethodDeclarationSyntax>()))
                 .Where(m => m.Modifiers.Any(SyntaxKind.PublicKeyword) && m.Modifiers.Any(SyntaxKind.StaticKeyword)).ToArray();
             // This is a source identity/forward-binding overlay, not a runtime compilation acceptance gate.
             // Internal implementation dependencies can be inaccessible through the referenced assembly.
         }
 
+        private JsonArray AsyncChain(MethodDeclarationSyntax entry)
+        {
+            var result = new JsonArray();
+            Add(entry, MethodKey(entry));
+            if (entry.Identifier.ValueText == "DeserializeAsyncEnumerable")
+            {
+                foreach (var (owner, name) in new[] {
+                    ("ScalarAsyncEnumerable", "GetAsyncEnumerator"), ("ScalarAsyncEnumerator", "MoveNextAsync"),
+                    ("ScalarAsyncEnumerator", "MoveCore"), ("ScalarAsyncEnumerator", "Content") })
+                {
+                    var method = entry.SyntaxTree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+                        .Single(c => c.Identifier.ValueText == owner).Members.OfType<MethodDeclarationSyntax>()
+                        .Single(m => m.Identifier.ValueText == name);
+                    Add(method, owner + "." + name);
+                }
+            }
+            return result;
+
+            void Add(MethodDeclarationSyntax method, string key)
+            {
+                var model = GetModel(method);
+                var anchors = new List<SyntaxNode>();
+                foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    var name = call.Expression switch {
+                        SimpleNameSyntax n => n.Identifier.ValueText,
+                        MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText,
+                        _ => ""
+                    };
+                    if (name is not ("Prepare" or "ValidateRootType" or "RootName" or "ReadAsyncNode" or
+                        "ReadAsyncScalar" or "PrepareAsyncWrite" or "WriteFlatRootAsync" or "ReaderSettings" or
+                        "Create" or "Content" or "MoveCore")) continue;
+                    var symbol = model.GetSymbolInfo(call).Symbol as IMethodSymbol;
+                    var expectedOwner = name switch {
+                        "ReaderSettings" => "System.Text.Xml.XmlSerializerOptions",
+                        "Create" => "System.Xml.XmlReader",
+                        "Content" or "MoveCore" => "System.Text.Xml.XmlSerializer.ScalarAsyncEnumerator<T>",
+                        _ => "System.Text.Xml.XmlSerializer"
+                    };
+                    Require(symbol is not null && symbol.ContainingType.ToDisplayString() == expectedOwner,
+                        "chain", "unbound or lookalike async call: " + call);
+                    anchors.Add(call);
+                }
+                foreach (var creation in method.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
+                    .Where(c => c.Type.ToString().StartsWith("ScalarAsync", StringComparison.Ordinal) ||
+                        c.Type.ToString() == "AsyncReadStream"))
+                {
+                    Require(model.GetSymbolInfo(creation).Symbol is IMethodSymbol ctor &&
+                        ctor.ContainingType.ContainingType?.ToDisplayString() == "System.Text.Xml.XmlSerializer",
+                        "chain", "unbound async construction");
+                    anchors.Add(creation);
+                }
+                foreach (var assignment in method.DescendantNodes().OfType<AssignmentExpressionSyntax>()
+                    .Where(a => a.Left.ToString() == "settings.Async"))
+                {
+                    Require(model.GetSymbolInfo(assignment.Left).Symbol is IPropertySymbol property &&
+                        property.ContainingType.ToDisplayString() == "System.Xml.XmlReaderSettings",
+                        "chain", "unbound async reader setup");
+                    anchors.Add(assignment);
+                }
+                result.Add(new JsonObject { ["entry"] = key,
+                    ["anchors"] = new JsonArray(anchors.OrderBy(n => n.SpanStart)
+                        .Select(n => (JsonNode?)JsonValue.Create(Tokens(n))).ToArray()), ["forward"] = null });
+            }
+        }
+
         internal JsonArray Chain(MethodDeclarationSyntax entry)
         {
+            if (entry.Identifier.ValueText is "DeserializeAsync" or "DeserializeAsyncEnumerable" or "SerializeAsync")
+                return AsyncChain(entry);
+            var Model = GetModel(entry);
             var chain = new JsonArray();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             MethodDeclarationSyntax? current = entry;
@@ -296,7 +408,7 @@ public sealed class WarningConsumerBindingTests
                         "chain", "unbound local call: " + call);
                     anchors.Add(call);
                     if (symbol!.DeclaredAccessibility != Accessibility.Public) continue;
-                    var targets = Methods.Where(m => Model.GetDeclaredSymbol(m)!.OriginalDefinition.GetDocumentationCommentId() ==
+                    var targets = Methods.Where(m => GetModel(m).GetDeclaredSymbol(m)!.OriginalDefinition.GetDocumentationCommentId() ==
                         symbol.OriginalDefinition.GetDocumentationCommentId()).ToArray();
                     Require(targets.Length == 1 && next is null, "chain", "ambiguous forwarding target");
                     next = targets[0];
@@ -340,7 +452,8 @@ public sealed class WarningConsumerBindingTests
 
     private static SyntaxTree ParseResource(string name)
     {
-        var tree = CSharpSyntaxTree.ParseText(ReadResource(name), new CSharpParseOptions(LanguageVersion.CSharp14));
+        var tree = CSharpSyntaxTree.ParseText(ReadResource(name), new CSharpParseOptions(LanguageVersion.CSharp14),
+            path: "src/System.Text.Xml/" + name["WarningConsumers.".Length..]);
         Require(!tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error), "source", name);
         return tree;
     }
