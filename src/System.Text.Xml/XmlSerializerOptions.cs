@@ -31,6 +31,24 @@ public sealed class XmlSerializerOptions
     [ThreadStatic]
     private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
+    [System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition("System.Text.Xml.Serialization.EnableReflectionContractDiscovery")]
+    internal static bool IsReflectionContractDiscoveryEnabled => ReflectionDiscoveryPolicy.Enabled;
+
+    private static class ReflectionDiscoveryPolicy
+    {
+        internal static readonly bool Enabled;
+
+        // An explicit initializer prevents policy reads before the first actual policy use.
+        static ReflectionDiscoveryPolicy() => Enabled =
+            !AppContext.TryGetSwitch("System.Text.Xml.Serialization.EnableReflectionContractDiscovery", out bool enabled) || enabled;
+    }
+
+    internal static void VerifyReflectionContractDiscoveryEnabled()
+    {
+        if (!IsReflectionContractDiscoveryEnabled)
+            throw new InvalidOperationException("Reflection-based XML contract discovery is disabled by the System.Text.Xml.Serialization.EnableReflectionContractDiscovery switch.");
+    }
+
     public XmlSerializerOptions() => _converters = new(this);
 
     /// <summary>Copies configuration and registrations into fresh, mutable options with empty caches.</summary>
@@ -179,6 +197,7 @@ public sealed class XmlSerializerOptions
             if (_resolver is null)
             {
                 VerifyMutable();
+                VerifyReflectionContractDiscoveryEnabled();
                 _resolver = ReflectionXmlTypeInfoResolver.Instance;
             }
             if (!_isReadOnly) InitializeConverterCache();
@@ -237,6 +256,7 @@ public sealed class XmlSerializerOptions
         MakeReadOnly();
         return _contracts.GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
         {
+            if (self._resolver is null) VerifyReflectionContractDiscoveryEnabled();
             var info = self._resolver is null ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(t) : self._resolver.GetTypeInfo(t);
             if (info is null) return (null, new NotSupportedException($"No XML contract was supplied for '{t}'."));
             if (info.Type != t) throw new InvalidOperationException("Resolver returned metadata for a different type.");
