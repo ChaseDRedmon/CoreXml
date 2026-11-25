@@ -10,6 +10,25 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public string? TypeInfoPropertyName { get; set; }
     /// <summary>Default inherits this class's mode; Metadata supplies contracts for both reading and writing.</summary>
     public XmlSourceGenerationMode GenerationMode { get; set; }
+    /// <summary>Opts this registration into bounded mutable scalar-property struct metadata. False preserves opaque-value behavior.</summary>
+    /// <remarks>Requires a public top-level nongeneric ordinary struct with implicit construction.
+    /// Does not discover nested structs or provide nullable adapters.</remarks>
+    public bool StructuralStruct { get; set; }
+}
+
+/// <summary>Controls replacement or bounded existing-list population for a property.</summary>
+public enum XmlObjectCreationHandling { Replace = 0, Populate = 1 }
+
+/// <summary>Opts a property into bounded existing List&lt;int&gt; population.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class XmlObjectCreationHandlingAttribute : Attribute
+{
+    public XmlObjectCreationHandlingAttribute(XmlObjectCreationHandling handling)
+    {
+        if (!Enum.IsDefined(handling)) throw new ArgumentOutOfRangeException(nameof(handling));
+        Handling = handling;
+    }
+    public XmlObjectCreationHandling Handling { get; }
 }
 
 /// <summary>Member ignore conditions; global write defaults support only Never, WhenWritingDefault and WhenWritingNull.</summary>
@@ -83,7 +102,7 @@ public sealed class XmlRootAttribute(string name) : Attribute
     public string Namespace { get; set; } = "";
 }
 
-[AttributeUsage(AttributeTargets.Property)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
 public sealed class XmlElementAttribute(string name) : Attribute
 {
     public string Name { get; } = name;
@@ -200,10 +219,40 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 /// <summary>Converts the contents of an XML element. Read must consume exactly that element.</summary>
 public abstract class XmlConverter
 {
-    public abstract Type Type { get; }
+    /// <summary>Gets the exact converted type, or null for a converter factory.</summary>
+    public abstract Type? Type { get; }
     internal abstract object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options);
     internal abstract void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options);
     internal abstract bool IsDefaultValue(object value);
+}
+
+/// <summary>Creates exact element converters for a family of types from an ordered options registration.</summary>
+/// <remarks>The first matching registration wins. Resolution can precede reading or writing, including
+/// naming and contract checks. Callbacks receive the actual frozen options and run without a resolution lock.
+/// Concurrent cold lookups may call callbacks multiple times; one result (including a miss) wins per options/type.
+/// Callback failures are not cached. Implementations and returned converters must support concurrent use.
+/// Synchronous same-thread resolution cycles throw InvalidOperationException; callbacks must not construct
+/// cross-thread waits. Copies share registrations but not resolved results. No Nullable adaptation is performed.</remarks>
+public abstract class XmlConverterFactory : XmlConverter
+{
+    /// <summary>Always returns null; a factory does not itself convert an element.</summary>
+    public sealed override Type? Type => null;
+
+    /// <summary>Determines whether this factory handles the exact requested type.</summary>
+    public abstract bool CanConvert(Type typeToConvert);
+
+    /// <summary>Creates a converter for the exact requested type using the actual frozen options.</summary>
+    /// <remarks>Returning null, another factory, or a converter declaring another type throws
+    /// InvalidOperationException without falling back to later registrations. May be called more than once
+    /// during concurrent resolution; only the published winner is used by successful lookups.</remarks>
+    public abstract XmlConverter? CreateConverter(Type typeToConvert, XmlSerializerOptions options);
+
+    internal sealed override object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options) =>
+        throw new InvalidOperationException("A converter factory cannot read elements directly.");
+    internal sealed override void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options) =>
+        throw new InvalidOperationException("A converter factory cannot write elements directly.");
+    internal sealed override bool IsDefaultValue(object value) =>
+        throw new InvalidOperationException("A converter factory cannot compare values directly.");
 }
 
 public abstract class XmlConverter<T> : XmlConverter

@@ -29,6 +29,7 @@ public sealed class DefaultOptionsTests
         Assert.True(options.IsReadOnly);
         Assert.False(options.WriteIndented);
         Assert.False(options.IgnoreNullValues);
+        Assert.False(options.IgnoreReferenceCycles);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
         Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
@@ -51,6 +52,7 @@ public sealed class DefaultOptionsTests
             () => options.DictionaryKeyPolicy = null,
             () => options.RespectRequiredConstructorParameters = true,
             () => options.RespectNullableAnnotations = true,
+            () => options.IgnoreReferenceCycles = true,
             () => options.DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull,
             () => options.TypeInfoResolver = TestContext.Default,
             () => options.IndentCharacter = '\t',

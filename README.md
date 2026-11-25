@@ -208,6 +208,59 @@ Unavailable or rebound global names (including genuine interfaces combined with 
 shadows) reject the entire context with STXG002; preservation is never silently omitted or redirected.
 Extern-alias-only framework-name emission is not supported.
 
+## P1 / M3 branch contracts (source and test source)
+
+At `ffeed018`, the following bounded contracts exist on this branch. They are
+**not P0 package promises**. Separate P1 package and deployment checks cover the finite models below; their warnings and exclusions are recorded in the verification checkpoint.
+See [verification](docs/VERIFICATION.md) and the
+[source-only consumer witness](tests/System.Text.Xml.EverydayTypedDeployment/README.md).
+
+- **#107:** unmarked actual public-zero scalar INIT hierarchies, 1–32 total mapped
+  public writable scalars and at least one INIT; public nonnested nongeneric
+  non-hiding class chains, no C# required members. Generated Default/Metadata
+  requires every nonobject class source-backed; reflection is JIT-only.
+  INIT slots run in global Ordinal CLR-name order with typed defaults before
+  OnDeserializing; missing ordinary setters retain state. Overrides/hiders,
+  marked-zero INIT and imported generated hierarchies remain excluded.
+- **#117:** flat source-only NoSets actual-public-zero INIT plans additionally
+  admit mapped public C# required ordinary SET members. Required presence is checked
+  before activation; INIT and required SET run once in the creator suffix before
+  OnDeserializing, without setter replay. Optional ordinary setters remain
+  present-only after that callback. No reflection/PE required-zero or required hierarchy.
+- **#118:** register `XmlConverterFactory` in `options.Converters`; first matching
+  registration wins for the exact declared type. CreateConverter receives actual
+  frozen options and must return a nonfactory converter for that exact type.
+  Null/wrong/factory results reject without fallback; failures retry. Concurrent cold
+  lookups may invoke factories more than once, publishing one winner per options/type.
+  Copies share registrations, not results; no automatic Nullable adaptation.
+- **#119:** `[XmlObjectCreationHandling(XmlObjectCreationHandling.Populate)]` on a
+  `List<int>` Element property appends into an existing exact list, including
+  getter-only properties. Ordinary reference owners with parameterless activation
+  only; no gathered constructor plan or selected list converter. Missing/empty adds
+  nothing; nil/null backing rejects. Partial appends survive failure; no rollback.
+- **#120:** `new XmlSerializerOptions { IgnoreReferenceCycles = true }` writes
+  active-path reference cycles as `xsi:nil`, not omission. Default is rejection.
+  Shared noncyclic references serialize again; no IDs, identity preservation,
+  read-side graph reconstruction, depth bypass or converter-internal graph handling.
+- **#121:** decorate explicit base metadata with
+  `baseInfo.WithDerivedTypes([new("dog", dogInfo)])` for root-only allowlisted
+  dispatch. The base root name is retained; the discriminator is attribute
+  `{urn:system-text-xml:polymorphism:v1}type`, e.g.
+  `<animal xmlns:p="urn:system-text-xml:polymorphism:v1" p:type="dog"><age>8</age></animal>`.
+  Unknown tokens/unregistered runtime types reject; no CLR-name loading, nested
+  dispatch, implicit derived truncation or selected-derived-converter fallback.
+- **#122:** `[XmlElement("n")] public int Number;` opts a field into flat ordinary
+  parameterless class contracts in reflection/current generation. Only declared
+  public writable nonvolatile nonrequired scalar fields; unannotated fields stay
+  ignored. No field Attribute/Text, collection fields, inherited-field or constructor binding.
+- **#123:** `[XmlSerializable(typeof(Point), StructuralStruct = true)]` explicitly
+  generates a public top-level mutable nongeneric struct with implicit construction
+  and ordinary public read/write scalar properties. Setters mutate one retained box,
+  so multiple assignments survive. No reflection parity, record/readonly/ref-like
+  structs, custom constructors, mapped fields, INIT/required/populate, callbacks,
+  nested/collection property graphs or general struct/AOT admission.
+  This is separate from converter-owned opaque struct leaves.
+
 ## Use
 
 Alternatively, reference src/System.Text.Xml/System.Text.Xml.csproj. To enable generation, also add:
@@ -278,13 +331,13 @@ The [#106 source-only NoSets extension](https://github.com/ChaseDRedmon/System.T
 adds required INIT to that flat 1–32-scalar actual-zero profile in generated Default/Metadata only.
 Every C# required member must be an included public-get/public-INIT scalar; selected genuine or
 foreign same-full-name SetsRequiredMembers markers exclude this new route. Reflection/imported-PE
-required-zero, required fields/ordinary SET, hierarchy and marked-zero expansion stay excluded.
+required-zero, required fields, hierarchy and marked-zero expansion stay excluded; current P1 #117 separately admits source-only flat required ordinary SET.
 It reuses whole IsRequired (keyword OR genuine XmlRequired), exact-owned Ordinal CLR-name INIT
 slots, typed default(T) on absence and an empty RequiredConstructorParameters subset. Shared reads
 gather/check presence before creation, then constructor → INIT → OnDeserializing → present ordinary
 setters in encounter order → OnDeserialized. Optional INIT defaults overwrite seeds; absent ordinary
-setters retain state. No metadata/API or runtime change; #106 is source-only work pending all
-execution gates, not new runtime or deployment acceptance.
+setters retain state. #106 was verified and merged through PR115 within that flat INIT-only profile;
+its evidence does not qualify the separate P1 extensions above.
 The [C0-S required-member subset](tests/System.Text.Xml.RequiredConstructorDeployment/README.md) admits
 mapped scalar C# required properties only when the selected argument constructor carries genuine
 framework SetsRequiredMembers. Keyword alone is not XML presence or nullable enforcement; explicit
@@ -811,8 +864,8 @@ nonnullable ImmutableArray property WhenWritingDefault comparison still fails be
 container comparison support. Nil, required-container occurrence, duplicates and readonly assignment
 keep their existing phases. See [mapping](docs/evidence/opaque-collection-items-summary.json) and the
 [actual package consumer](tests/System.Text.Xml.OpaqueCollectionItemDeployment/README.md).
-Struct/collection roots, generic/nested owners, Attribute/Text and non-scalar
-argument constructors remain excluded. See [mapping](docs/evidence/opaque-element-summary.json)
+In these opaque-leaf profiles, struct/collection roots, generic/nested owners, Attribute/Text and non-scalar
+argument constructors remain excluded; P1 StructuralStruct is a separate explicit opt-in. See [mapping](docs/evidence/opaque-element-summary.json)
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
 Broader member/struct profiles and global directional behavior remain open in #6/#3.
 
@@ -820,7 +873,8 @@ Broader member/struct profiles and global directional behavior remain open in #6
 
 - Generated object contracts use direct getters/setters/construction; collections still use runtime
   reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
-- No async/segmented streaming, polymorphism, reference preservation, general constructor binding beyond the bounded C0 and public-zero profiles above, populate,
+- No async/segmented streaming, general polymorphism/population beyond the bounded P1 profiles above,
+  reference preservation or general constructor binding beyond the bounded C0 and public-zero profiles above,
   mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
 - Init-only and C# required members are limited to the bounded constructor subsets above.
   #102 additionally permits root-only unmarked public-zero scalar INIT, not C# required members.
