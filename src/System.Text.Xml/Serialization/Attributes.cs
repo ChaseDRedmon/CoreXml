@@ -10,6 +10,10 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public string? TypeInfoPropertyName { get; set; }
     /// <summary>Default inherits this class's mode; Metadata supplies contracts for both reading and writing.</summary>
     public XmlSourceGenerationMode GenerationMode { get; set; }
+    /// <summary>Opts this registration into bounded mutable scalar-property struct metadata. False preserves opaque-value behavior.</summary>
+    /// <remarks>Requires a public top-level nongeneric ordinary struct with implicit construction.
+    /// Does not discover nested structs or provide nullable adapters.</remarks>
+    public bool StructuralStruct { get; set; }
 }
 
 /// <summary>Controls replacement or bounded existing-list population for a property.</summary>

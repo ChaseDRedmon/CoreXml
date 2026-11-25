@@ -92,6 +92,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var roots = new List<INamedTypeSymbol>();
             var requests = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
             var invalid = false;
+            var structuralRequests = new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
             for (int i = 0; i < registrations.Length; i++)
                 if (registrations[i].ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol model)
                 {
@@ -100,6 +101,28 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                         ReportModeError(registrations[i], context, $"Type '{model}' has conflicting effective generation modes. Use the same mode for duplicate registrations.");
                         invalid = true;
                     }
+                    var structuralArguments = registrations[i].NamedArguments.Where(a => a.Key == "StructuralStruct").ToArray();
+                    var structuralSyntax = registrations[i].ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax;
+                    int structuralSyntaxCount = structuralSyntax?.ArgumentList?.Arguments.Count(a =>
+                        a.NameEquals?.Name.Identifier.ValueText == "StructuralStruct") ?? 0;
+                    if (structuralArguments.Length > 1 || structuralSyntaxCount > 1 ||
+                        structuralSyntaxCount > structuralArguments.Length ||
+                        structuralArguments.Any(a => a.Value.Kind != TypedConstantKind.Primitive ||
+                            a.Value.Type?.SpecialType != SpecialType.System_Boolean || a.Value.Value is not bool))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                            model.ToDisplayString(), "StructuralStruct requires exactly one Boolean constant when specified"));
+                        invalid = true;
+                        continue;
+                    }
+                    bool structural = structuralArguments.Length == 1 && (bool)structuralArguments[0].Value.Value!;
+                    if (structuralRequests.TryGetValue(model, out bool previousStructural) && previousStructural != structural)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                            model.ToDisplayString(), "duplicate registrations must use the same StructuralStruct value"));
+                        invalid = true;
+                    }
+                    structuralRequests[model] = structural;
                     requests[model] = modes[i];
                     roots.Add(model);
                 }
@@ -115,11 +138,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var model in models)
             {
-                if (!Validate(coreAssembly, module, binding, model, context, validated)) { invalid = true; continue; }
+                if (!Validate(coreAssembly, module, binding, model, context, validated, structuralRequests.TryGetValue(model, out bool structural) && structural)) { invalid = true; continue; }
                 if (UnmappedAttribute(model, coreAssembly) is not { } unmapped) continue;
                 if (unmapped.ConstructorArguments.Length == 1 &&
                     unmapped.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int policy } && policy is 0 or 1 &&
-                    !IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported) continue;
+                    model.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported) continue;
                 context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel,
                     unmapped.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? model.Locations.FirstOrDefault(),
                     model.ToDisplayString(), "XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class."));
@@ -152,7 +175,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             }
             var names = PropertyNames(type, models, registrations, defaults.Length != 0, collections, context);
             if (names is null) continue;
-            var source = Generate(coreAssembly, module, type, models, names, defaults, collections);
+            var source = Generate(coreAssembly, module, type, models, names, defaults, collections, structuralRequests);
             context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
         }
     }
@@ -317,16 +340,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model])) AddModel(coreAssembly, module, nested, models, collections);
     }
 
-    private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated)
+    private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, SourceProductionContext context, HashSet<INamedTypeSymbol> validated, bool structural = false)
     {
-        if (!validated.Add(model)) return true;
-        var parameterized = ScalarConstructor(coreAssembly, module, model, out string? reason);
+        if (!validated.Add(model) && !structural) return true;
+        string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
+        var parameterized = structural ? null : ScalarConstructor(coreAssembly, module, model, out reason);
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
             return false;
         }
-        if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public)
+        if (!structural && (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public))
             reason = "only public, nonnested, nongeneric concrete classes are supported";
         else if (parameterized is null && model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
             reason = "a public parameterless constructor is required";
@@ -391,6 +415,92 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (reason is null) return true;
         context.ReportDiagnostic(Diagnostic.Create(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason));
         return false;
+    }
+
+    private static string StructReceiver(INamedTypeSymbol model, string box) =>
+        "global::System.Runtime.CompilerServices.Unsafe.Unbox<" + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + box + ")";
+
+    private static string? ValidateStructuralStruct(IAssemblySymbol coreAssembly, IModuleSymbol module,
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
+    {
+        if (UnmappedAttribute(model, coreAssembly) is not null)
+            return "StructuralStruct does not support a local XmlUnmappedMemberHandling override";
+        if (model.TypeKind != TypeKind.Struct || model.IsRecord || model.IsReadOnly || model.IsRefLikeType ||
+            model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public ||
+            IsScalar(coreAssembly, model) || model.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
+            model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+            model.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared) ||
+            model.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&
+                a.AttributeClass!.Name is not "XmlRootAttribute") ||
+            model.AllInterfaces.Any(i => new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" }.Any(n =>
+                SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + n)))) ||
+            AllFields(model).Any(f => f.IsRequired || f.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly))))
+            return "StructuralStruct requires an ordinary public top-level mutable nongeneric struct with implicit construction, no mapped fields or callbacks";
+        var properties = Properties(model).ToArray();
+        if (!properties.Any(p => GetKind(coreAssembly, p) is not null) || AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||
+            Find(coreAssembly, p, Required) is not null || GetCreationHandling(coreAssembly, p) is not null ||
+            p.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&
+                (p.IsStatic || p.IsIndexer || p.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
+                 a.AttributeClass!.Name is not ("XmlElementAttribute" or "XmlAttributeAttribute" or "XmlTextAttribute" or "XmlIgnoreAttribute" or "XmlPropertyOrderAttribute")))) || properties.Any(p =>
+                p.RefKind != RefKind.None || p.SetMethod?.DeclaredAccessibility != Accessibility.Public ||
+                !IsScalar(coreAssembly, p.Type) || !SymbolEqualityComparer.Default.Equals(p.ContainingType, model)))
+            return "StructuralStruct requires public ordinary read/write scalar properties without required, init or population semantics";
+        // Framework reference facades may place Unsafe separately from Object. References are trusted
+        // inputs, not authenticated publishers; never admit a source or ambiguous name-only definition.
+        var objectAssembly = binding.Model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+        var unsafeType = objectAssembly.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe") ??
+            objectAssembly.ResolveForwardedType("System.Runtime.CompilerServices.Unsafe");
+        if (unsafeType is null)
+        {
+            var definitions = module.ReferencedAssemblySymbols.Where(a =>
+                a.Identity.Name == "System.Runtime.CompilerServices.Unsafe" &&
+                a.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a }))
+                .Select(a => a.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe") ??
+                    a.ResolveForwardedType("System.Runtime.CompilerServices.Unsafe"))
+                .OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
+            unsafeType = definitions.Length == 1 ? definitions[0] : null;
+        }
+        if (unsafeType is null || !IsFrameworkType(module, unsafeType, "System.Runtime.CompilerServices.Unsafe") ||
+            !CanEmitType(binding, unsafeType) || !CanEmitType(binding, model))
+            return "StructuralStruct requires genuine globally bound framework Unsafe";
+        var methods = unsafeType.GetMembers("Unbox").OfType<IMethodSymbol>().Where(m =>
+            m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && !m.IsVararg && !IsErrorObsolete(m) &&
+            m.Arity == 1 && m.ReturnsByRef && !m.ReturnsByRefReadonly &&
+            SymbolEqualityComparer.Default.Equals(m.ReturnType, m.TypeParameters[0]) &&
+            m.TypeParameters[0].HasValueTypeConstraint && !m.TypeParameters[0].AllowsRefLikeType &&
+            !m.TypeParameters[0].HasUnmanagedTypeConstraint && !m.TypeParameters[0].HasReferenceTypeConstraint &&
+            // Imported struct constraints can include System.ValueType (and the implied new() flag).
+            // Neither is an additional restriction; interfaces and other base constraints are.
+            m.TypeParameters[0].ConstraintTypes.All(t => SymbolEqualityComparer.Default.Equals(t,
+                binding.Model.Compilation.GetSpecialType(SpecialType.System_ValueType))) &&
+            m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.None &&
+            !m.Parameters[0].IsOptional && !m.Parameters[0].IsParams &&
+            m.Parameters[0].Type.SpecialType == SpecialType.System_Object).ToArray();
+        if (methods.Length != 1) return "framework Unsafe.Unbox must return writable ref T from object with the struct constraint";
+        string receiver = StructReceiver(model, "default(object)!");
+        var invocation = SyntaxFactory.ParseExpression(receiver);
+        if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, invocation, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol bound ||
+            !SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, methods[0]) || !bound.ReturnsByRef || bound.ReturnsByRefReadonly ||
+            !SymbolEqualityComparer.Default.Equals(bound.ReturnType, model) ||
+            !SymbolEqualityComparer.Default.Equals(binding.Model.GetSpeculativeTypeInfo(binding.Position, invocation,
+                SpeculativeBindingOption.BindAsExpression).Type, model))
+            return "Unsafe.Unbox receiver cannot be emitted with the expected ref-return identity";
+        foreach (var property in properties)
+        {
+            var access = SyntaxFactory.ParseExpression(receiver + "." + Escape(property.Name));
+            if (!CanEmitType(binding, property.Type) || !SymbolEqualityComparer.Default.Equals(property,
+                binding.Model.GetSpeculativeSymbolInfo(binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol))
+                return $"property '{property.Name}' cannot bind on the writable unboxed receiver";
+            string call = "new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
+                property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "), static o => " + StructReceiver(model, "o") + "." + Escape(property.Name) +
+                ", static (o,v) => " + StructReceiver(model, "o") + "." + Escape(property.Name) + " = (" +
+                property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")v!, global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false)";
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, SyntaxFactory.ParseExpression(call),
+                SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol constructor ||
+                !IsFieldMetadataConstructor(coreAssembly, binding.Model.Compilation, constructor))
+                return "struct property delegates cannot bind to the expected metadata constructor";
+        }
+        return null;
     }
 
     private static bool CanEmitOpaqueElement(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type)
@@ -1148,7 +1258,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return !ownsOptionsConstructor && !contextType.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ClassDeclarationSyntax { ParameterList: not null });
     }
 
-    private static string Generate(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names, string defaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections)
+    private static string Generate(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol contextType, List<INamedTypeSymbol> models, string[] names, string defaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, Dictionary<INamedTypeSymbol, bool> structuralRequests)
     {
         var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
         var ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
@@ -1200,7 +1310,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(collection).AppendLine("))]");
             }
             b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append(" = new(() => ");
-            AppendTypeInfo(b, models[i], coreAssembly, module);
+            AppendTypeInfo(b, models[i], coreAssembly, module, structuralRequests.TryGetValue(models[i], out bool structural) && structural);
             b.AppendLine(");");
             b.Append("public ").Append(infoType).Append(' ').Append(Escape(names[i])).Append(" => __xmlInfo").Append(i).AppendLine(".Value;");
             if (collections[models[i]].Count != 0)
@@ -1244,15 +1354,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return b.ToString();
     }
 
-    private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module)
+    private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module, bool structural)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var constructor = ScalarConstructor(coreAssembly, module, model, out _);
+        var constructor = structural ? null : ScalarConstructor(coreAssembly, module, model, out _);
         bool keywordRequired = constructor is not null && !constructor.GetAttributes().Any(a =>
             a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute");
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (constructor is not null) b.Append("{ var __members = new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
-        else b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(", static () => new ").Append(full).Append("(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
+        else b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<").Append(full).Append(">(").Append(Literal(GetRoot(coreAssembly, model))).Append(structural ? ", static () => default(" : ", static () => new ").Append(full).Append(structural ? "), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {" : "(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {");
         foreach (var p in properties)
         {
             var kind = GetKind(coreAssembly, p)!;
@@ -1265,8 +1375,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var parameter = constructor?.Parameters.FirstOrDefault(a => string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase) &&
                 SymbolEqualityComparer.Default.Equals(a.Type, p.Type));
             bool inputNullable = parameter is null ? MemberNullable(p, p.Type, output: false) : MemberNullable(parameter, parameter.Type, output: false);
-            b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ((").Append(declaringType).Append(")o).").Append(prop).Append(", ");
-            b.Append(GetCreationHandling(coreAssembly, p) != 1 && !ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => ((" + declaringType + ")o)." + prop + " = (" + castType + ")v!" : "null");
+            string access = structural ? StructReceiver(model, "o") + "." + prop : "((" + declaringType + ")o)." + prop;
+            b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(").Append(Literal(name)).Append(", typeof(").Append(pt).Append("), static o => ").Append(access).Append(", ");
+            b.Append(GetCreationHandling(coreAssembly, p) != 1 && !ConstructorBound(constructor, p) && p.SetMethod?.DeclaredAccessibility == Accessibility.Public && !p.SetMethod.IsInitOnly ? "static (o,v) => " + access + " = (" + castType + ")v!" : "null");
             b.Append(", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(Find(coreAssembly, p, Required) is not null || keywordRequired && p.IsRequired ? "true" : "false").Append(", ")
                 .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(", null, ").Append(MemberNullable(p, p.Type, output: true) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false");
