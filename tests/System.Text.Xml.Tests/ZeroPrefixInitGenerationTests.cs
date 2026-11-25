@@ -469,7 +469,7 @@ public sealed class ZeroPrefixInitGenerationTests
     {
         string[] excluded = [
             "public class Model{public required int Value{get;set;}}",
-            "public class Model{public required int Value{get;set;}public int Extra{get;init;}}",
+            "public class Model{public required int Value=23;public int Extra{get;init;}}",
             "public class Model{public required int Value{get;init;}public required int Field;}",
             "public class Model{[XmlIgnore]public required int Value{get;init;}public int Extra{get;init;}}",
             "public class Model{public required int Value{private get;init;}}",
@@ -618,6 +618,243 @@ public sealed class ZeroPrefixInitGenerationTests
         {
             var (output, run) = Generate(Input(["global using System.Threading.Tasks;", body, Registration(mode)])); Assert.Empty(run.Diagnostics);
             RequiredZero(output, (type, context, info) => Assert.Equal("ok", type.Assembly.GetType("Consumer", true)!.GetMethod("Run")!.Invoke(null, [context])));
+        }
+    }
+
+    [Fact]
+    public void Required_zero_SET_117_exact_published_migration_executes_both_modes()
+    {
+        const string body = "public class Model{public required int Value{get;set;}public int Extra{get;init;}}";
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
+            RequiredZero(output, (type, context, info) => {
+                Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
+                Assert.Empty(info.RequiredConstructorParameters);
+                Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", type, context));
+                var value = S.Deserialize("<Model><Value>6</Value></Model>", type, context)!;
+                Assert.Equal(6, type.GetProperty("Value")!.GetValue(value));
+                var required = info.Properties.Single(p => p.Name == "Value");
+                var extra = info.Properties.Single(p => p.Name == "Extra");
+                Assert.True(required.IsRequired); Assert.NotNull(required.Set);
+                Assert.Equal(6, required.Get(value)); Assert.Equal(0, extra.Get(value));
+                Assert.Equal(new[] { "Extra", "Value" }, info.ConstructorParameters.Select(p => p.Name));
+                Assert.Same(extra, info.ConstructorParameters[0]); Assert.Same(required, info.ConstructorParameters[1]);
+                var zero = S.Deserialize("<Model><Value>0</Value><Extra>7</Extra></Model>", type, context)!;
+                Assert.Equal(0, required.Get(zero)); Assert.Equal(7, extra.Get(zero));
+            });
+        }
+    }
+
+    [Fact]
+    public void Required_zero_SET_117_missing_precedes_activation_and_creator_slots_never_replay()
+    {
+        const string body = """
+            public class Model:IXmlOnDeserializing,IXmlOnDeserialized{
+                public static int Constructors;public static readonly List<string> Trace=new();
+                private int value;public Model(){Constructors++;Trace.Add("ctor");}
+                public required int Value{get=>value;set{this.value=value;Trace.Add("set");}}
+                public int Extra{get=>extra;init{extra=value;Trace.Add("init");}}private int extra;
+                public void OnDeserializing()=>Trace.Add("before");public void OnDeserialized()=>Trace.Add("after");}
+            """;
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
+            RequiredZero(output, (type, context, info) => {
+                Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", type, context));
+                Assert.Equal(0, type.GetField("Constructors")!.GetValue(null));
+                Assert.Empty((IEnumerable<string>)type.GetField("Trace")!.GetValue(null)!);
+                var value = S.Deserialize("<Model><Value>6</Value></Model>", type, context)!;
+                Assert.Equal(6, type.GetProperty("Value")!.GetValue(value));
+                Assert.Equal(1, type.GetField("Constructors")!.GetValue(null));
+                Assert.Equal(new[] { "ctor", "init", "set", "before", "after" }, (IEnumerable<string>)type.GetField("Trace")!.GetValue(null)!);
+                Assert.Equal(new[] { "Extra", "Value" }, info.ConstructorParameters.Select(p => p.Name));
+                Assert.Same(info.Properties.Single(p => p.Name == "Extra"), info.ConstructorParameters[0]);
+                Assert.Same(info.Properties.Single(p => p.Name == "Value"), info.ConstructorParameters[1]);
+            });
+        }
+    }
+
+    [Fact]
+    public void Annotated_fields_122_aliases_nullable_identity_and_property_order_source_and_PE()
+    {
+        const string body = "public class Model{[XmlPropertyOrder(-1)][XmlElement(\"first\")]public int Property{get;set;}[XmlElement(\"wire\",Namespace=\"urn:f\")]public string? Field;public int Unannotated;}";
+        string image = Emit(Input([body]));
+        foreach (string mode in new[] { "Default", "Metadata" })
+        foreach (bool imported in new[] { false, true })
+        {
+            var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(image))) : Input([body, Registration(mode)]));
+            Assert.Empty(run.Diagnostics);
+            string path = Emit(output); var load = new AssemblyLoadContext("fields-" + Guid.NewGuid(), true);
+            try
+            {
+                var component = imported ? Load(load, image) : null; var assembly = Load(load, path);
+                var type = (component ?? assembly).GetType("Model", true)!;
+                var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
+                var info = context.GetTypeInfo(type)!;
+                Assert.Equal(new[] { "first", "wire" }, info.Properties.Select(p => p.Name));
+                var field = info.Properties.Single(p => p.Name == "wire"); Assert.True(field.IsGetNullable); Assert.True(field.IsSetNullable);
+                object value = S.Deserialize("<Model><wire xmlns='urn:f'>A&amp;B</wire><first>4</first></Model>", type, context)!;
+                Assert.Equal("A&B", type.GetField("Field")!.GetValue(value)); Assert.Equal(4, type.GetProperty("Property")!.GetValue(value));
+                Assert.Equal("urn:f", field.NamespaceUri); field.Set!(value, null); Assert.Null(field.Get(value));
+                field.Set(value, "A&B");
+                Assert.Equal("<Model><first>4</first><wire xmlns=\"urn:f\">A&amp;B</wire></Model>", S.Serialize(value, context.Options, info));
+            }
+            finally { load.Unload(); }
+        }
+    }
+
+    [Fact]
+    public void Annotated_fields_122_invalid_source_and_PE_preserve_healthy_context()
+    {
+        foreach (string mode in new[] { "Default", "Metadata" })
+        foreach (string member in new[] { "public readonly int Field;", "public static int Field;", "public volatile int Field;", "public List<int> Field=new();" })
+        {
+            string body = "public class Model{[XmlElement(\"wire\")]" + member + "}";
+            Reject(body, mode);
+            string image = Emit(Input([body]));
+            var (_, run) = Generate(Input([Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(image))));
+            Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id));
+            Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+        }
+    }
+
+    [Fact]
+    public void Structural_struct_123_retained_box_and_semantic_ref_receiver_both_modes()
+    {
+        const string body = "public struct Model{[XmlElement(\"wire\")]public int Value{get;set;}public string? Text{get;set;}}";
+        string modelImage = Emit(Input([body]));
+        foreach (string mode in new[] { "Default", "Metadata" })
+        foreach (bool imported in new[] { false, true })
+        {
+            string registration = Registration(mode).Replace("typeof(Model))", "typeof(Model),StructuralStruct=true)", StringComparison.Ordinal);
+            var (output, run) = Generate(imported ? Input([registration], References.Append(MetadataReference.CreateFromFile(modelImage))) : Input([body, registration])); Assert.Empty(run.Diagnostics);
+            var model = output.GetTypeByMetadataName("Model")!;
+            foreach (var source in Assert.Single(run.Results).GeneratedSources)
+            {
+                var semantic = output.GetSemanticModel(source.SyntaxTree);
+                var calls = source.SyntaxTree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                    .Where(n => n.Expression.ToString().Contains("Unsafe.Unbox", StringComparison.Ordinal)).ToArray();
+                Assert.NotEmpty(calls);
+                foreach (var call in calls)
+                {
+                    var symbol = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(call).Symbol);
+                    Assert.Equal("System.Runtime.CompilerServices.Unsafe", symbol.ContainingType.ToDisplayString());
+                    Assert.False(SymbolEqualityComparer.Default.Equals(output.Assembly, symbol.ContainingAssembly));
+                    Assert.True(symbol.ReturnsByRef); Assert.False(symbol.ReturnsByRefReadonly);
+                    Assert.True(SymbolEqualityComparer.Default.Equals(model, symbol.ReturnType));
+                    Assert.Equal(SpecialType.System_Object, Assert.Single(symbol.Parameters).Type.SpecialType);
+                }
+                var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(References.Single(r => r.Display == typeof(XmlSerializerContext).Assembly.Location)));
+                var metadataType = core.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo")!;
+                var expected = Assert.Single(metadataType.InstanceConstructors, c => c.Parameters.Length == 11);
+                var creations = source.SyntaxTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
+                    .Where(n => n.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo").ToArray();
+                Assert.Equal(2, creations.Length);
+                foreach (var creation in creations)
+                    Assert.True(SymbolEqualityComparer.Default.Equals(expected, semantic.GetSymbolInfo(creation).Symbol));
+                var defaults = source.SyntaxTree.GetRoot().DescendantNodes().OfType<DefaultExpressionSyntax>();
+                Assert.Contains(defaults, n => SymbolEqualityComparer.Default.Equals(model, semantic.GetTypeInfo(n).Type));
+            }
+            string image = Emit(output); var load = new AssemblyLoadContext("struct-" + Guid.NewGuid(), true);
+            try
+            {
+                var component = imported ? Load(load, modelImage) : null; var assembly = Load(load, image);
+                var type = (component ?? assembly).GetType("Model", true)!;
+                var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
+                var info = context.GetTypeInfo(type)!;
+                Assert.NotNull(info.CreateObject); object box = info.CreateObject!(); object retained = box;
+                var property = info.Properties.Single(p => p.Name == "wire"); property.Set!(box, 42);
+                Assert.Same(retained, box); Assert.Equal(42, property.Get(retained)); Assert.Equal(42, type.GetProperty("Value")!.GetValue(retained));
+                foreach (var (accessor, name) in new[] { (property.Get.Method, "get_Value"), (property.Set!.Method, "set_Value") })
+                {
+                    var edges = Edges(accessor).ToArray();
+                    var unbox = Assert.IsAssignableFrom<MethodInfo>(Assert.Single(edges, e => e.Target.Name == "Unbox").Target);
+                    Assert.Equal(typeof(System.Runtime.CompilerServices.Unsafe), unbox.DeclaringType);
+                    Assert.Equal(type, Assert.Single(unbox.GetGenericArguments())); Assert.Equal(type.MakeByRefType(), unbox.ReturnType);
+                    Assert.Contains(edges, e => e.Target.Equals(type.GetMethod(name)));
+                }
+                var value = S.Deserialize("<Model><wire>6</wire><Text>A&amp;B</Text></Model>", type, context)!;
+                Assert.Equal(6, property.Get(value)); Assert.Equal("A&B", type.GetProperty("Text")!.GetValue(value));
+                Assert.Equal("<Model><wire>6</wire><Text>A&amp;B</Text></Model>", S.Serialize(value, context.Options, info));
+            }
+            finally { load.Unload(); }
+        }
+    }
+
+    [Fact]
+    public void Structural_struct_123_unopted_invalid_nested_and_PE_negatives_keep_siblings()
+    {
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            Reject("public struct Model{public int Value{get;set;}}", mode);
+            foreach (string body in new[] {
+                "public readonly struct Model{public int Value{get;}}",
+                "public struct Model{public Model(){}public int Value{get;set;}}",
+                "public struct Model{public int Value{get;init;}}",
+                "public struct Model{[XmlElement(\"wire\")]public int Value;}",
+                "public struct Model{public List<int> Value{get;set;}}",
+                "public class Outer{public struct Model{public int Value{get;set;}}}" })
+            {
+                string type = body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model";
+                string registration = Registration(mode, type).Replace("typeof(" + type + "))", "typeof(" + type + "),StructuralStruct=true)", StringComparison.Ordinal);
+                string image = Emit(Input([body]));
+                foreach (bool imported in new[] { false, true })
+                {
+                    var (output, run) = Generate(imported ? Input([registration, Healthy], References.Append(MetadataReference.CreateFromFile(image))) : Input([body, registration, Healthy]));
+                    Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id));
+                    string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+                    Assert.Contains("partial class Healthy", source); Assert.DoesNotContain("partial class C :", source);
+                    Emit(output, success: false);
+                    Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == registration)));
+                }
+            }
+            // A parent-only context preserves the legacy opaque leaf, without creating structural Child metadata.
+            const string nested = "public struct Child{public int Value{get;set;}}public class Model{public Child Child{get;set;}}";
+            string nestedImage = Emit(Input([nested]));
+            foreach (bool imported in new[] { false, true })
+            {
+                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(nestedImage))) : Input([nested, Registration(mode)]));
+                Assert.Empty(run.Diagnostics);
+                string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+                Assert.DoesNotContain("XmlTypeInfo<global::Child>", source);
+                Assert.DoesNotContain("Unsafe.Unbox", source);
+                string image = Emit(output); var load = new AssemblyLoadContext("opaque-child-" + Guid.NewGuid(), true);
+                try
+                {
+                    var component = imported ? Load(load, nestedImage) : null; var assembly = Load(load, image);
+                    var model = (component ?? assembly).GetType("Model", true)!; var child = (component ?? assembly).GetType("Child", true)!;
+                    var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
+                    var property = Assert.Single(context.GetTypeInfo(model)!.Properties);
+                    Assert.Equal(child, property.PropertyType); Assert.Null(context.GetTypeInfo(child));
+                }
+                finally { load.Unload(); }
+            }
+        }
+    }
+
+    [Fact]
+    public void Generated_list_119_populates_existing_instance_without_setter_both_modes()
+    {
+        const string body = """
+            public class Model{
+                private List<int> items=new(){9};public static List<int>? Original;public static int Sets;
+                public Model(){Original=items;}
+                [XmlObjectCreationHandling(XmlObjectCreationHandling.Populate)]
+                public List<int> Items{get=>items;set{Sets++;items=value;}}}
+            """;
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
+            RequiredZero(output, (type, context, info) => {
+                Assert.Equal(XmlObjectCreationHandling.Populate, Assert.Single(info.Properties).ObjectCreationHandling);
+                object value = S.Deserialize("<Model><Items><Item>1</Item><Item>2</Item></Items></Model>", type, context)!;
+                object items = type.GetProperty("Items")!.GetValue(value)!;
+                Assert.Same(type.GetField("Original")!.GetValue(null), items);
+                Assert.Equal(new[] { 9, 1, 2 }, (IEnumerable<int>)items);
+                Assert.Equal(0, type.GetField("Sets")!.GetValue(null));
+                Assert.Equal("<Model><Items><Item>9</Item><Item>1</Item><Item>2</Item></Items></Model>", S.Serialize(value, context.Options, info));
+            });
         }
     }
 

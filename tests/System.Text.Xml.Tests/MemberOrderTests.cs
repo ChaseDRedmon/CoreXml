@@ -13,7 +13,7 @@ public sealed class MemberOrderTests
     [InlineData(int.MinValue)] [InlineData(-1)] [InlineData(0)] [InlineData(1)] [InlineData(int.MaxValue)]
     public void Order_is_immutable_and_old_constructor_identity_defaults_and_validation_remain(int order)
     {
-        var constructors = typeof(XmlPropertyInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(5, constructors.Length);
+        var constructors = typeof(XmlPropertyInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(6, constructors.Length);
         Assert.Equal(7, constructors[0].GetParameters().Length); Assert.Equal(8, constructors[1].GetParameters().Length);
         var old = constructors[0].GetParameters(); Assert.Equal(XmlMemberKind.Element, old[4].DefaultValue); Assert.Equal("", old[5].DefaultValue); Assert.Equal(false, old[6].DefaultValue);
         Assert.All(constructors[1].GetParameters(), p => Assert.False(p.IsOptional)); Assert.False(typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.Order))!.CanWrite);
