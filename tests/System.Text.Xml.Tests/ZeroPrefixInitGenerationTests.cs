@@ -106,7 +106,7 @@ public sealed class ZeroPrefixInitGenerationTests
             "public struct Model{public int Value{get;init;}}",
             "public class Model{[XmlConstructor]public Model(){}public int Value{get;init;}}",
             "public class Model{public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;init;}}",
-            "public class Model{public required int Value{get;init;}}",
+            "public class Model{public required int Value=23;public int Extra{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Field;public int Value{get;init;}}",
             "public class Model{private int field;public ref int Extra=>ref this.field;public int Value{get;init;}}",
@@ -246,6 +246,219 @@ public sealed class ZeroPrefixInitGenerationTests
             opaqueOptions.Converters.Add(opaque);
             Assert.Same(opaque.Value, S.Deserialize<ZeroInitPacket>("<ZeroInitPacket><opaque/></ZeroInitPacket>", opaqueOptions)); Assert.Equal(1, opaque.Reads);
         }
+    }
+
+    // #106 additive source checks; both retired Fact-array occurrences share this exact positive.
+    [Fact]
+    public void Required_zero_A1_original_model_and_actual_zero_priority_execute_both_modes()
+    {
+        const string original = "public class Model{public required int Value{get;init;}}";
+        foreach (string body in new[] { original, original.Replace("public required", "public Model(){}public Model(int unused)=>throw new Exception();public required", StringComparison.Ordinal) })
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
+            ExecuteScalar(output, 1, "<Model><Value>0</Value></Model>", "Value", 0);
+            RequiredZero(output, (type, context, info) => {
+                Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", type, context));
+                Assert.Throws<NotSupportedException>(() => S.Deserialize("<Model/>", type));
+                Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs); Assert.Empty(info.RequiredConstructorParameters);
+                Assert.Same(Assert.Single(info.Properties), Assert.Single(info.ConstructorParameters)); Assert.True(info.Properties[0].IsRequired); Assert.Null(info.Properties[0].Set);
+            });
+        }
+    }
+
+    [Fact]
+    public void Required_zero_A2_exact_owned_ordinal_slots_defaults_bindings_and_direct_IL()
+    {
+        string body = Model.Replace("public int Zeta", "public required int Zeta", StringComparison.Ordinal);
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics); Bindings(output, run);
+            RequiredZero(output, (type, context, info) => {
+                Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name));
+                Assert.Equal(new object?[] { false, 0, null }, info.ConstructorParameterDefaults); Assert.Empty(info.RequiredConstructorParameters);
+                Assert.All(info.ConstructorParameters, p => { Assert.Same(p, info.Properties.Single(q => ReferenceEquals(p, q))); Assert.Null(p.Set); });
+                Assert.Equal(new[] { "z" }, info.Properties.Where(p => p.IsRequired).Select(p => p.Name));
+                foreach (var slot in info.ConstructorParameters)
+                {
+                    var ignored = new XmlPropertyInfo(slot.Name, slot.PropertyType, slot.Get, null, slot.Kind, slot.NamespaceUri, false, slot.Order, null, slot.IsGetNullable, slot.IsSetNullable, XmlIgnoreCondition.WhenReading);
+                    var members = info.Properties.Select(p => ReferenceEquals(p, slot) ? ignored : p).ToArray();
+                    var parameters = info.ConstructorParameters.Select(p => ReferenceEquals(p, slot) ? ignored : p).ToArray();
+                    Assert.Throws<NotSupportedException>(() => new XmlTypeInfo(type, "zero", null, members, "", null, null, null, null, null, info.CreateObjectWithArgs!, parameters, info.ConstructorParameterDefaults));
+                }
+                var value = S.Deserialize("<zero><z xmlns='urn:z'>0</z></zero>", type, context)!;
+                Assert.Equal(111, type.GetProperty("Ordinary")!.GetValue(value)); Assert.Equal(false, type.GetProperty("Alpha")!.GetValue(value)); Assert.Null(type.GetProperty("event")!.GetValue(value));
+                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(value)!);
+                var creators = type.Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)).Where(m => Edges(m).Any(e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == type));
+                var edges = Edges(Assert.Single(creators)).ToArray(); Assert.Empty(((ConstructorInfo)Assert.Single(edges, e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == type).Target).GetParameters());
+                foreach (string name in new[] { "Alpha", "Zeta", "event" }) Assert.Single(edges, e => e.Target == type.GetProperty(name)!.SetMethod);
+                Assert.DoesNotContain(edges, e => e.Target == type.GetProperty("Ordinary")!.SetMethod || e.Target == type.GetProperty("Tail")!.SetMethod);
+            });
+        }
+    }
+
+    [Fact]
+    public void Required_zero_A1_A5_exclusions_PE_reflection_and_slot_limits_keep_healthy_siblings()
+    {
+        string[] excluded = [
+            "public class Model{public required int Value{get;set;}}",
+            "public class Model{public required int Value{get;set;}public int Extra{get;init;}}",
+            "public class Model{public required int Value{get;init;}public required int Field;}",
+            "public class Model{[XmlIgnore]public required int Value{get;init;}public int Extra{get;init;}}",
+            "public class Model{public required int Value{private get;init;}}",
+            "public class B{}public class Model:B{public required int Value{get;init;}}",
+            "public class Outer{public class Model{public required int Value{get;init;}}}",
+            "public class Child{public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
+            "public class Model{[XmlConstructor]public Model(){}public required int Value{get;init;}}",
+            "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
+            "namespace System.Diagnostics.CodeAnalysis{public sealed class SetsRequiredMembersAttribute:Attribute{}}public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
+            "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class Model{public required int Value{get;init;}}",
+            "public class Model{[Obsolete(\"user\",true)]public Model(){}public required int Value{get;init;}}",
+            "public class Model{[Obsolete(\"Constructors of types with required members are not supported in this version of your compiler.\",true)]public Model(){}public required int Value{get;init;}}",
+            "namespace System{public sealed class Guid{}}public class Model{public required Guid Value{get;init;}}"
+        ];
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            foreach (string body in excluded) Reject(body, mode, body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model");
+            foreach (string name in new[] { "Alpha", "Zeta", "Optional" })
+                Reject("public class Model{" + string.Concat(new[] { "Alpha", "Zeta", "Optional" }.Select(n => (n == name ? "[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]" : "") + "public " + (n == "Optional" ? "" : "required ") + "int " + n + "{get;init;}")) + "}", mode);
+            foreach (int count in new[] { 32, 33 })
+            {
+                string body = "public class Model{" + string.Concat(Enumerable.Range(0, count).Select(i => "public " + (i == 0 ? "required " : "") + "int P" + i + "{get;init;}=99;")) + "}";
+                if (count == 33) { Reject(body, mode); continue; }
+                var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics); ExecuteScalar(output, 32, "<Model><P0>0</P0><P31>6</P31></Model>", "P31", 6);
+            }
+            foreach (bool obsolete in new[] { false, true })
+            {
+                string body = "public class Model{" + (obsolete ? "[Obsolete(\"Constructors of types with required members are not supported in this version of your compiler.\",true)]public Model(){}" : "") + "public required int Value{get;init;}}";
+                string image = Emit(Input([body]));
+                var (_, run) = Generate(Input([Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(image))));
+                Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+            }
+        }
+    }
+
+    [Fact]
+    public void Required_zero_A3_actual_options_occurrence_nil_Text_NRT_and_whole_required_writes()
+    {
+        foreach (string mode in new[] { "Default", "Metadata" })
+        foreach (string mapping in new[] { "", "[XmlText]", "[XmlAttribute(\"Value\")]" })
+        {
+            string body = "public class Model{" + mapping + "public required string? Value{get;init;}=\"seed\";}";
+            var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
+            RequiredZero(output, (type, context, info) => {
+                var actual = new XmlSerializerOptions { RespectRequiredConstructorParameters = true, IgnoreNullValues = true };
+                var supplied = (XmlSerializerContext)Activator.CreateInstance(context.GetType(), [actual])!;
+                if (mapping != "[XmlText]") Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", actual, info));
+                else Assert.Equal("", type.GetProperty("Value")!.GetValue(S.Deserialize("<Model/>", actual, info)));
+                if (mapping.Length != 0)
+                {
+                    object nullValue = info.CreateObjectWithArgs!([null]);
+                    Assert.Throws<XmlException>(() => S.Serialize(nullValue, actual, info));
+                    string wire = mapping == "[XmlAttribute(\"Value\")]" ? "<Model Value=\"A&amp;B\" />" : "<Model>A&amp;B</Model>";
+                    object present = S.Deserialize(wire, actual, info)!;
+                    Assert.Equal("A&B", type.GetProperty("Value")!.GetValue(present));
+                    Assert.Equal(wire, S.Serialize(present, actual, info));
+                    if (mapping == "[XmlText]")
+                    {
+                        object empty = S.Deserialize("<Model/>", actual, info)!;
+                        Assert.Equal("", type.GetProperty("Value")!.GetValue(empty));
+                        Assert.Equal("<Model></Model>", S.Serialize(empty, actual, info));
+                    }
+                    return;
+                }
+                object value = S.Deserialize("<Model><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Model>", actual, info)!;
+                Assert.Null(type.GetProperty("Value")!.GetValue(value)); Assert.Contains("nil=\"true\"", S.Serialize(value, actual, info));
+                Assert.Same(info, context.GetTypeInfo(type));
+                Assert.Same(actual, supplied.Options); Assert.Same(info, supplied.GetTypeInfo(type));
+            });
+        }
+        foreach (string mode in new[] { "Default", "Metadata" })
+        foreach (string condition in new[] { "WhenWriting", "WhenWritingNull", "WhenWritingDefault" })
+        {
+            var (output, run) = Generate(Input(["public class Model{[XmlIgnore(Condition=XmlIgnoreCondition." + condition + ")]public required string? Value{get;init;}}", Registration(mode)])); Assert.Empty(run.Diagnostics);
+            RequiredZero(output, (type, context, info) => {
+                object value = S.Deserialize("<Model><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Model>", type, context)!;
+                Assert.Contains("nil=\"true\"", S.Serialize(value, context.Options, info));
+            });
+        }
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (nn, nnRun) = Generate(Input(["public class Model{public required string Value{get;init;}=\"seed\";}", Registration(mode)])); Assert.Empty(nnRun.Diagnostics);
+            RequiredZero(nn, (type, context, info) => {
+                const string nil = "<Model><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Model>";
+                Assert.Null(type.GetProperty("Value")!.GetValue(S.Deserialize(nil, new XmlSerializerOptions(), info)));
+                Assert.Throws<XmlException>(() => S.Deserialize(nil, new XmlSerializerOptions { RespectNullableAnnotations = true }, info));
+            });
+            var (scalar, scalarRun) = Generate(Input(["public class Model{public required int Value{get;init;}}", Registration(mode)])); Assert.Empty(scalarRun.Diagnostics);
+            RequiredZero(scalar, (type, context, info) => {
+                var actual = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
+                actual.Converters.Add(new Offset());
+                var supplied = (XmlSerializerContext)Activator.CreateInstance(context.GetType(), [actual])!;
+                Assert.Same(actual, supplied.Options); Assert.Same(info, supplied.GetTypeInfo(type));
+                const string wire = "<Model><value>107</value></Model>";
+                object value = S.Deserialize(wire, type, supplied)!;
+                Assert.Equal(7, type.GetProperty("Value")!.GetValue(value));
+                Assert.Equal("<Model><Value>107</Value></Model>", S.Serialize(value, supplied.Options, info));
+                object explicitValue = S.Deserialize(wire, actual, info)!;
+                Assert.Equal(7, type.GetProperty("Value")!.GetValue(explicitValue));
+                Assert.Equal("<Model><Value>107</Value></Model>", S.Serialize(explicitValue, actual, info));
+                Assert.Equal(107, type.GetProperty("Value")!.GetValue(S.Deserialize("<Model><Value>107</Value></Model>", context.Options, info)));
+                Assert.Equal("<Model><Value>7</Value></Model>", S.Serialize(value, context.Options, info));
+            });
+        }
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (opaque, opaqueRun) = Generate(Input([
+                "public class Model{public required string? Value{get;init;}}public class Opaque:XmlConverter<Model>{public static readonly Model Value=new(){Value=\"opaque\"};public override Model Read(System.Xml.XmlReader r,XmlSerializerOptions o){r.Skip();return Value;}public override void Write(System.Xml.XmlWriter w,Model v,XmlSerializerOptions o)=>throw new NotSupportedException();}public static class Consumer{public static bool Run(XmlSerializerContext c){var o=new XmlSerializerOptions{TypeInfoResolver=c};o.Converters.Add(new Opaque());return ReferenceEquals(Opaque.Value,XmlSerializer.Deserialize<Model>(\"<Model><opaque/></Model>\",o));}}", Registration(mode)]));
+            Assert.Empty(opaqueRun.Diagnostics); RequiredZero(opaque, (type, context, info) => Assert.Equal(true, type.Assembly.GetType("Consumer", true)!.GetMethod("Run")!.Invoke(null, [context])));
+        }
+        var suppressed = new XmlPropertyInfo("Value", typeof(string), _ => "x", null, XmlMemberKind.Element, "", true, 0, (_, _) => false);
+        var manual = new XmlTypeInfo<object>("manual", () => new(), [suppressed]);
+        Assert.Throws<XmlException>(() => S.Serialize(new object(), new XmlSerializerOptions(), manual));
+    }
+
+    [Fact]
+    public void Required_zero_A4_A5_terminal_phases_prior_effects_no_disposal_replay_and_operation_authority()
+    {
+        const string body = """
+            public static class Probe{public static string? Phase;public static Model? Last;public static readonly ApplicationException Failure=new("owned");public static void Step(Model m,string phase){m.Trace.Add(phase);if(phase==Phase)throw Failure;}}
+            public class Model:IXmlOnDeserializing,IXmlOnDeserialized,IDisposable{
+                private int alpha=99,zeta=99,ordinary=99,tail=99;public Model(){Probe.Last=this;Probe.Step(this,"ctor");}
+                public Model(int unused)=>throw new Exception("alternate");
+                [XmlIgnore]public List<string> Trace{get;}=new();[XmlIgnore]public bool Disposed{get;private set;}
+                public int Alpha{get=>alpha;init{Probe.Step(this,"Alpha");alpha=value;}}
+                public required int Zeta{get=>zeta;init{Probe.Step(this,"Zeta");zeta=value;}}
+                public int Ordinary{get=>ordinary;set{Probe.Step(this,"ordinary");ordinary=value;}}
+                public int Tail{get=>tail;set{Probe.Step(this,"tail");tail=value;}}
+                public void OnDeserializing()=>Probe.Step(this,"before");public void OnDeserialized()=>Probe.Step(this,"after");public void Dispose()=>Disposed=true;
+            }
+            public static class Consumer{public static string Run(XmlSerializerContext c){
+                var info=c.GetTypeInfo(typeof(Model))!;const string wire="<Model><Tail>3</Tail><Zeta>4</Zeta><Ordinary>2</Ordinary><Alpha>1</Alpha></Model>";
+                string[] order={"ctor","Alpha","Zeta","before","tail","ordinary","after"};
+                foreach(string phase in order){Probe.Phase=phase;try{XmlSerializer.Deserialize<Model>(wire,c);throw new Exception("missing failure");}catch(ApplicationException e){if(!ReferenceEquals(e,Probe.Failure)||Probe.Last!.Disposed||!Probe.Last.Trace.SequenceEqual(order.Take(Array.IndexOf(order,phase)+1)))throw new Exception("terminal");if(phase=="Zeta"&&(Probe.Last.Alpha!=1||Probe.Last.Zeta!=99))throw new Exception("prior init");if(phase=="ordinary"&&Probe.Last.Tail!=3)throw new Exception("prior ordinary");}}
+                Probe.Phase=null;var p=XmlSerializer.Deserialize<Model>(wire,c)!;if(!p.Trace.SequenceEqual(order)||p.Ordinary!=2)throw new Exception("replay/order");
+                var last=Probe.Last;foreach(var (bad,expected) in new[]{("<Model/>",typeof(System.Xml.XmlException)),("<Model><Zeta>bad</Zeta></Model>",typeof(FormatException)),("<Model><Zeta>1</Zeta><Zeta>2</Zeta></Model>",typeof(System.Xml.XmlException))}){try{XmlSerializer.Deserialize<Model>(bad,c);throw new Exception("gather accepted");}catch(System.Xml.XmlException e)when(e.GetType()==expected){}catch(FormatException e)when(e.GetType()==expected){}if(!ReferenceEquals(last,Probe.Last))throw new Exception("early creator");}
+                if(XmlSerializer.Deserialize<Model>("<Model xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>",c)!=null||!ReferenceEquals(last,Probe.Last))throw new Exception("nil authority");
+                var arrays=new System.Collections.Concurrent.ConcurrentBag<object?[]>();var replacement=new System.Text.Xml.Serialization.Metadata.XmlTypeInfo<Model>(info.RootName.Name,null,info.Properties,info.RootName.Namespace,info.OnSerializing,info.OnSerialized,info.OnDeserializing,info.OnDeserialized,info.UnmappedMemberHandling,a=>{arrays.Add(a);return (Model)info.CreateObjectWithArgs!(a);},info.ConstructorParameters,info.ConstructorParameterDefaults,info.RequiredConstructorParameters);
+                var options=new XmlSerializerOptions();options.MakeReadOnly();System.Threading.Tasks.Parallel.For(0,16,_=>{var m=XmlSerializer.Deserialize(wire,options,replacement)!;if(m.Alpha!=1||m.Zeta!=4)throw new Exception("concurrent values");});if(arrays.Count!=16||arrays.Distinct(ReferenceEqualityComparer.Instance).Count()!=16||arrays.Any(a=>!a.SequenceEqual(new object?[]{1,4})))throw new Exception("ownership");
+                object?[]? escaped=null;var failing=new System.Text.Xml.Serialization.Metadata.XmlTypeInfo<Model>("Model",null,info.Properties,"",null,null,null,null,null,a=>{escaped=a;throw Probe.Failure;},info.ConstructorParameters,info.ConstructorParameterDefaults,info.RequiredConstructorParameters);
+                try{XmlSerializer.Deserialize(wire,options,failing);throw new Exception("missing failure");}catch(ApplicationException e){if(!ReferenceEquals(e,Probe.Failure))throw;}XmlSerializer.Deserialize(wire,options,replacement);if(escaped==null||!escaped.SequenceEqual(new object?[]{1,4})||arrays.Any(a=>ReferenceEquals(a,escaped)))throw new Exception("escaped ownership");
+                var manual=new System.Text.Xml.Serialization.Metadata.XmlTypeInfo<Model>("manual",()=>new Model{Zeta=9},Array.Empty<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo>());if(XmlSerializer.Deserialize("<manual/>",options,manual)!.Zeta!=9||!ReferenceEquals(info,c.GetTypeInfo(typeof(Model))))throw new Exception("manual authority");return "ok";
+            }}
+            """;
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            var (output, run) = Generate(Input(["global using System.Threading.Tasks;", body, Registration(mode)])); Assert.Empty(run.Diagnostics);
+            RequiredZero(output, (type, context, info) => Assert.Equal("ok", type.Assembly.GetType("Consumer", true)!.GetMethod("Run")!.Invoke(null, [context])));
+        }
+    }
+
+    private static void RequiredZero(Compilation output, Action<Type, XmlSerializerContext, XmlTypeInfo> check)
+    {
+        string image = Emit(output); var load = new AssemblyLoadContext("required-zero-" + Guid.NewGuid(), true);
+        try { var assembly = Load(load, image); var type = assembly.GetType("Model", true)!; var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!; check(type, context, context.GetTypeInfo(type)!); }
+        finally { load.Unload(); }
     }
 
     private sealed class Offset : XmlConverter<int>
