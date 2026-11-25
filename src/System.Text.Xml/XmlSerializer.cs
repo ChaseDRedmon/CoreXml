@@ -583,17 +583,25 @@ public static class XmlSerializer
         else if (Scalar.IsSupported(type)) writer.WriteString(Scalar.Format(value, type));
         else
         {
-            if (!active.Add(value)) throw new XmlException("A reference cycle was detected.");
+            bool cycle = !active.Add(value);
+            if (cycle && !options.IgnoreReferenceCycles) throw new XmlException("A reference cycle was detected.");
             try
             {
                 var shape = options.GetCollection(type);
-                if (shape.ItemType is not null)
+                if (shape.IsConcurrentQueue && value.GetType() != type)
+                    throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+                if (shape.IsConcurrentStack && value.GetType() != type)
+                    throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
+                if (shape.ItemType is null && value.GetType() != type)
+                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                if (cycle)
+                {
+                    // Validate admission above, but do not repeat callbacks, getters or enumeration.
+                    writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                }
+                else if (shape.ItemType is not null)
                 {
                     layoutContent = options.WriteIndented;
-                    if (shape.IsConcurrentQueue && value.GetType() != type)
-                        throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
-                    if (shape.IsConcurrentStack && value.GetType() != type)
-                        throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
                     if (shape.IsDictionary)
                     {
                         var keyPolicy = options.DictionaryKeyPolicy;
@@ -630,7 +638,6 @@ public static class XmlSerializer
                 }
                 else
                 {
-                    if (value.GetType() != type) throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
                     var info = ResolveTypeInfo(type, options, rootInfo);
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
@@ -674,7 +681,7 @@ public static class XmlSerializer
                     info.OnSerialized?.Invoke(value);
                 }
             }
-            finally { active.Remove(value); }
+            finally { if (!cycle) active.Remove(value); }
         }
         if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
         writer.WriteEndElement();

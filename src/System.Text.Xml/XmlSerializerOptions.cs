@@ -13,6 +13,7 @@ public sealed class XmlSerializerOptions
 {
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
+    private bool _ignoreReferenceCycles;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
     private char _indentCharacter = ' ';
@@ -44,6 +45,7 @@ public sealed class XmlSerializerOptions
         _indentSize = options._indentSize;
         _newLine = options._newLine;
         _ignoreNullValues = options._ignoreNullValues;
+        _ignoreReferenceCycles = options._ignoreReferenceCycles;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
@@ -111,6 +113,12 @@ public sealed class XmlSerializerOptions
             _defaultIgnoreCondition = value;
         }
     }
+    /// <summary>Writes admitted active reference cycles as xsi:nil on write; defaults to false (throw).</summary>
+    /// <remarks>Runtime-only option, including supplied options for generated contexts; no generated-default attribute.
+    /// Copied by the options copy constructor and immutable after freezing. Does not preserve identity or change reads.
+    /// A nonnull cycle remains present under null omission and is validated as nonnull on write;
+    /// reading its nil may fail a nonnullable input contract. Converters remain opaque and take precedence.</remarks>
+    public bool IgnoreReferenceCycles { get => _ignoreReferenceCycles; set { VerifyMutable(); _ignoreReferenceCycles = value; } }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
     /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
     public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
