@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <PackageReference Include="System.Text.Xml" Version="[0.1.0-preview.1]" />
+  </ItemGroup>
+</Project>
