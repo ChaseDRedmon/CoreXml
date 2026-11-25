@@ -40,7 +40,17 @@ jobs:
           sha256sum "$roslyn/csc.dll" "$roslyn/Microsoft.CodeAnalysis.dll" "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
       - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
       - run: dotnet restore System.Text.Xml.slnx
-      - run: dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+      - run: tools/stx-workflow/target/release/stx-workflow fetch-conformance
+      - name: Run complete regression with pinned corpus and private image root
+        shell: bash
+        env:
+          STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
+          STX_XML5_CORPUS_ROOT: ${{ github.workspace }}/corpus/w3c-20130923/xmlconf
+        run: |
+          set -euo pipefail
+          STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"
+          export STX_XML_TEST_IMAGE_ROOT
+          dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug
