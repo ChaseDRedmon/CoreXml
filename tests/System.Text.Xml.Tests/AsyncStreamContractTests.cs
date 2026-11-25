@@ -532,7 +532,7 @@ public sealed class AsyncStreamContractTests
         public bool BlockRead, BlockWrite, BlockFlush, Closed, EofObserved;
         public Exception? Fault, FlushFault;
         public int Reads, Writes, Flushes, Offset, Active;
-        public CancellationToken LastToken;
+        public CancellationToken LastToken { get; private set; }
         public string Text => Encoding.UTF8.GetString(output.ToArray());
         public override bool CanRead => true;
         public override bool CanWrite => true;
