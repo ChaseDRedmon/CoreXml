@@ -1,5 +1,42 @@
 # Verification checkpoint
 
+## Current source checkpoint, 2026-11-25: #102 delivered; #106 execution pending
+
+[#102 delivery](https://github.com/ChaseDRedmon/System.Text.Xml/issues/102#issuecomment-7148409030)
+through [PR111](https://github.com/ChaseDRedmon/System.Text.Xml/pull/111) merged at
+`a8c860d33e9067a000b881db603e46f41e33244f`, tree `e670ce00d699d3a60183d463350ae8ccc46ee6fd`.
+The [exact-head independent review](https://github.com/ChaseDRedmon/System.Text.Xml/pull/111#issuecomment-7148330664)
+records actual **4053 passed**, a separate Release build **0 warnings/0 errors**, and **15 labeled
+literal marker/hash pairs**. Four P1 profiles ran **36 internal commands**; W1 retained **96 exact
+warning diagnostics** (48 IL2026 + 48 IL3050); legacy **559** checks and whole generated-source
+comparisons **five package + two legacy** remain. Finite D1 actually published AND executed JIT,
+full-trim and NativeAOT: 14 successful profile commands across accepted runs, 17 issued including
+preserved failures; four 100-case/842-assertion/104-constructor-marker runs. Publish warning lines:
+55 full-trim, 104 AOT (49 IL3050). This is not warning-free deployment, reflection-AOT or broader
+required/hierarchy acceptance. Historical failures/capture qualifications below remain historical;
+the old pending #102 snapshot is not current delivery status.
+
+[#106](https://github.com/ChaseDRedmon/System.Text.Xml/issues/106#issuecomment-7148603327)
+is current **source-only** work after independent production and corrected test-source PASS;
+no compilation, runtime, package or deployment acceptance is claimed. Five additive Facts are the
+source forecast, not five executed behaviors; no Theory changes or retirements. Exactly two internal
+Fact-array negative literals migrate, with the complete original model preserved as a positive in
+Default and Metadata (both provenance occurrences accounted for):
+
+- `AutomaticConstructorGenerationTests.cs`, `NoSets_invalid_source_bound_set_field_hierarchy_identity_and_obsolete_plans_keep_healthy_siblings`:
+  `public class Model{public required int Value{get;init;}}` → `public class Model{public required int Value=23;}`.
+- `ZeroPrefixInitGenerationTests.cs`, `Unsupported_zero_init_shapes_keep_healthy_siblings_and_legacy_boundaries`:
+  the same original literal → `public class Model{public required int Value=23;public int Extra{get;init;}}`.
+
+Final **V1/G1/P1/W1 and finite D1 remain pending**: focused/full retained regression and separate
+Release build; actual source Default/Metadata execution plus reflection/imported-PE required-zero
+negatives; matched runtime/analyzer packages and retained 559/whole-source controls; warning census;
+finite generated JIT/full-trim/NativeAOT publish AND execute with raw warnings. #102 evidence is not
+#106 evidence. X1/B1 are excluded for this bounded #106 scope (no parser/performance change), **not
+excluded from the overall milestone**. Canonical Check, 15 labeled pairs, existing APIs/warnings and
+1086 NotAssessed inventory declarations plus the separate forwarder remain unchanged. Historical
+entries below are untouched.
+
 ## Pre-acceptance snapshot, 2026-11-24: #109 delivered; #102 integration pending
 
 This is the source-commit checkpoint, not a live delivery registry. Final PR verification
