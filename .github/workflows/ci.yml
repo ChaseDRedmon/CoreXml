@@ -5,6 +5,8 @@ permissions:
 jobs:
   test-build:
     runs-on: ubuntu-latest
+    env:
+      STX_XML_AUDIT_REFERENCE_PROFILE: official-sdk-10.0.300-linux-x64
     strategy:
       fail-fast: false
       matrix:
@@ -18,9 +20,39 @@ jobs:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stx-dotnet
         with:
           global-json-file: global.json
+      - name: Record runner, selected SDK and bundled Roslyn identity
+        shell: bash
+        env:
+          RUNNER_OS_ID: ${{ runner.os }}
+          RUNNER_ARCH_ID: ${{ runner.arch }}
+        run: |
+          set -euo pipefail
+          printf 'Runner OS: %s\nRunner architecture: %s\nImage OS: %s\nImage version: %s\n' \
+            "$RUNNER_OS_ID" "$RUNNER_ARCH_ID" "${ImageOS:?}" "${ImageVersion:?}"
+          uname -srmo
+          sdk_version="$(dotnet --version)"
+          printf 'Selected SDK: %s\n' "$sdk_version"
+          # Match the selected version, never the newest installed SDK.
+          sdk_root="$(dotnet --list-sdks | awk -v version="$sdk_version" '
+            $1 == version { sub(/^[^[]*\[/, ""); sub(/\]$/, ""); root = $0; count++ }
+            END { if (count != 1) exit 1; print root }')"
+          roslyn="$sdk_root/$sdk_version/Roslyn/bincore"
+          printf 'Selected compiler directory: %s\nRoslyn compiler version:\n' "$roslyn"
+          dotnet exec "$roslyn/csc.dll" -version
+          sha256sum "$roslyn/csc.dll" "$roslyn/Microsoft.CodeAnalysis.dll" "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
       - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
       - run: dotnet restore System.Text.Xml.slnx
-      - run: dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+      - run: tools/stx-workflow/target/release/stx-workflow fetch-conformance
+      - name: Run complete regression with pinned corpus and private image root
+        shell: bash
+        env:
+          STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
+          STX_XML5_CORPUS_ROOT: ${{ github.workspace }}/corpus/w3c-20130923/xmlconf
+        run: |
+          set -euo pipefail
+          STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"
+          export STX_XML_TEST_IMAGE_ROOT
+          dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug

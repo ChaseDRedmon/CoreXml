@@ -191,6 +191,10 @@ fn compiler_response_and_environment_keep_the_three_roles_distinct() {
         assert_eq!(expectation["compiler_exit"], if role == "current" { 1 } else { 0 });
         assert_eq!(expectation["output_DLL"], role != "current");
         assert_eq!(expectation["target_execution"], false);
+        assert_eq!(expectation["diagnostic_counts"], json!({
+            "IL2026": if role == "current" { 52 } else { 0 },
+            "IL3050": if role == "current" { 52 } else { 0 },
+        }));
     }
     assert!(prepare(&o, &root, &[reference], &mut roots).is_err());
 }

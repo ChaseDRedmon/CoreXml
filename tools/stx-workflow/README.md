@@ -1,5 +1,14 @@
 # Reusable local workflows
 
+## Additive async warning migration (#14 comment 7172807163)
+
+At base `159286d1e69fe9d2344c5877024d1d21947118ed`, the live contract is **46 serializer routes + 6 reflection acquisitions = 52 sites**, requiring **52 IL2026 + 52 IL3050 errors (104 total)**. Positive and analysis-disabled roles still require zero diagnostics. The standalone recipe and shared CLI use the additively extended `expected.json` and unchanged exact jq checker; aggregate counts alone are not acceptance.
+
+NegativeConsumer lines 1–58, all 48 old expected records, all 42 old route chains, reflection patterns, warning-free controls and baseline provenance are retained. Lines 59–62 append four literal signature/source-file/DocID records. The binding overlay parses all four partial source files together and selects direct serializer members. Async chains bind preparation, reader setup, scalar reads and write engines; enumeration also checks construction, GetAsyncEnumerator, MoveNextAsync, MoveCore and Content. Source mutations cover async preparation/setup, deferred movement/scalar calls and explicit metadata loss. Historical loop23 remains 41+6=47, and the corrected pre-async oracle remains 42+6=48; neither is relabeled.
+
+The migration is source-only pending fresh independent review and coordinator-authorized combined V1/W1 regression and separate build. No new compiler, trim or AOT execution result is claimed. Older phase notes below describe their original 42/48 inputs, not the current recipe.
+
+
 One Rust executable replaces maintained Python workflow tools. It contains no commit, push,
 publication, issue mutation, deployment or release command. Historical per-epoch programs are
 source evidence, not runnable presets: never replay them as part of this migration.
@@ -113,7 +122,7 @@ This is a tooling dependency fix, not a reproduced library RCE or full filesyste
 | Command | Purpose |
 |---|---|
 | `verify-packages NEW_DIR [--configuration Release\|Debug] [--consumer-configuration Release\|Debug] [--package-version major.minor.patch-preview.N]` | Validate runtime/analyzer packages and local-only consumer restore/build/run, including both negative controls; omission retains `0.0.0-local`. |
-| `verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180]` | Once-only offline W1 compiler/SARIF gate over the unchanged warning fixtures; no target execution. |
+| `verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180]` | Once-only offline W1 compiler/SARIF gate over the live additive warning fixtures; no target execution. |
 | `fetch-conformance [--self-test]` | Download the pinned W3C corpus using installed `curl`, verify SHA-256 and validate/extract locally; never overwrite a corpus. |
 | `capture DIR LABEL TIMEOUT_SECONDS -- PROGRAM ARGS...` | Once-only subprocess capture, reusable for tests, builds and inspections. |
 | `check-trx FILE COUNT ABSOLUTE_CODE_BASE NEW.json` | Require exact all-passed counters, complete unique result/definition/entry links and validated method metadata; save identities exclusively. |
@@ -183,8 +192,8 @@ inherited-environment `envs`. Capture still supplies owned-group termination, pe
 raw stdout/stderr and argv/cwd/exit receipts. This clears the executed tools' environment, not the
 wrapper's startup environment, arbitrary analyzer permissions, OS-library dependencies or a sandbox.
 
-Once each: current negative must exit1/noDLL and pass the unchanged exact jq oracle (48IL2026 +
-48IL3050); positive uses the selected actual generator, must emit its context source and exit0/DLL;
+Once each: current negative must exit1/noDLL and pass the unchanged exact jq checker with migrated oracle (52 IL2026 +
+52 IL3050); positive uses the selected actual generator, must emit its context source and exit0/DLL;
 analysis-disabled compiles NegativeConsumer without analyzers and must exit0/DLL. All SARIFs use
 independently constructed source URIs. Five derivative malformed/line/ID/missing/duplicate controls
 must reject. Selected PE/PDB and fixture bytes are retained before compilation; full profile pins,

@@ -33,6 +33,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
     private static XmlTypeInfo? GetTypeInfoCore(Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
+        XmlSerializerOptions.VerifyReflectionContractDiscoveryEnabled();
         if (!type.IsClass || !type.IsVisible || type == typeof(object) || type.IsAbstract || type.ContainsGenericParameters)
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
