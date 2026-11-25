@@ -210,12 +210,27 @@ public static partial class XmlSerializer
         {
             if (!Discard) throw new NotSupportedException("Synchronous output is forbidden.");
         }
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            Discard ? Task.CompletedTask : destination.WriteAsync(buffer, offset, count, token);
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Discard ? ValueTask.CompletedTask : destination.WriteAsync(buffer, token);
-        public override Task FlushAsync(CancellationToken cancellationToken) =>
-            Discard ? Task.CompletedTask : destination.FlushAsync(token);
+        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            if (Discard) return;
+            token.ThrowIfCancellationRequested();
+            await destination.WriteAsync(buffer, offset, count, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Discard) return;
+            token.ThrowIfCancellationRequested();
+            await destination.WriteAsync(buffer, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+        public override async Task FlushAsync(CancellationToken cancellationToken)
+        {
+            if (Discard) return;
+            token.ThrowIfCancellationRequested();
+            await destination.FlushAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
