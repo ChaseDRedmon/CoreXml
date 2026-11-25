@@ -98,7 +98,7 @@ public sealed class XmlRootAttribute(string name) : Attribute
     public string Namespace { get; set; } = "";
 }
 
-[AttributeUsage(AttributeTargets.Property)]
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
 public sealed class XmlElementAttribute(string name) : Attribute
 {
     public string Name { get; } = name;
