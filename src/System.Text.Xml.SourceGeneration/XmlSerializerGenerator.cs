@@ -521,8 +521,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         bool sourceRequired = ScalarHierarchy(model) &&
             !constructors[0].GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute") &&
             required.All(p => !ConstructorBound(constructors[0], p));
-        if (parameters.Length == 0 && required.Length != 0 &&
-            (!sourceRequired || required.Any(p => p.SetMethod?.IsInitOnly != true))) return null;
+        if (parameters.Length == 0 && required.Length != 0 && !sourceRequired) return null;
         if (required.Length != 0 &&
             (!setsRequired && !sourceRequired ||
              module.ContainingAssembly.GetTypeByMetadataName(languageRequired) is not null ||
