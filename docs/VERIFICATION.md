@@ -1,5 +1,49 @@
 # Verification checkpoint
 
+## Pre-acceptance snapshot, 2026-11-24: #109 delivered; #102 integration pending
+
+This is the source-commit checkpoint, not a live delivery registry. Final PR verification
+supersedes pending entries without rewriting historical results.
+
+[#104](https://github.com/ChaseDRedmon/System.Text.Xml/issues/104) is delivered/closed at
+PR108 merge `51f268b740d3f91c096bc50c9b83600b5464d247`: Rust42 and a separate tool build;
+four P1 profiles, 36 commands (28 zero exits and eight exact negatives); finite W1
+48 IL2026 plus48 IL3050 diagnostics, three compiler attempts/12 complete processes,
+five jq rejection controls and seven argument controls; unchanged559 legacy checks and
+five package plus two legacy whole generated-source comparisons. Completed worktrees,
+targets and epochs are frozen. The #104 source census and pending wording below are its
+historical pre-execution checkpoint, not current delivery status. Historical .NET4043,
+15 literal pairs and separate0W0E are qualified unchanged-C# reuse, not a new suite run;
+its old outer wait remains UNKNOWN and original R3 remains TIMEOUT/INCOMPLETE.
+
+[#109](https://github.com/ChaseDRedmon/System.Text.Xml/issues/109) is delivered at PR110 merge
+`fb51d9e96dd54296e974b63a0cf5cadc07f9781c`: 52 Rust tests (42 retained plus10 new),
+a separate locked/offline Release tool build, fresh exact-head independent approval and
+postmerge source/tree/parent audit. One pre-existing packages.rs dead-code warning remains.
+The shared capturer now keeps the leader unreaped through group cleanup and syncs receipts;
+Linux/exclusive-reaper/filesystem assumptions and unresolved-error limits remain explicit.
+This does not retroactively heal old capture-policy qualifications.
+
+[#102](https://github.com/ChaseDRedmon/System.Text.Xml/issues/102) has its exact reviewed
+fifteen-path feature patch adopted onto that new main, preserving the merged Rust fix.
+The earlier immutable normal2 run actually passed **4053** tests, a separate Release
+solution build (0 warnings/errors), and native identity/marker checks. Its independent
+artifact audit accepted 4042 unchanged identity objects, authorized replacement
+`19fc3fe7-8acb-a2b8-2b66-8bf0403bb2de`, and10 new Facts. Those genuine behavioral results
+remain qualified by the old capturer's process-policy gap; they are not fresh current-base
+package/deployment proof. The [bounded contract](evidence/zero-prefix-init-summary.json)
+preserves all five prepublished fixture migrations and all unaffected assertions.
+
+Select **V1/G1/P1/W1 and finite D1**: current candidate regression and separate Release build,
+source/flat-PE Default/Metadata, actual packaged analyzer consumers, warning census, and
+finite generated JIT/full-trim/NativeAOT publish **and execute**. Current-base gates are pending
+at this source-commit snapshot. Reflection discovery remains JIT-only. X1/B1 are excluded:
+no parser behavior or performance guarantee changes. Preserve canonical Check, unchanged
+inventory classifications and fifteen **labeled** source pairs in their original TRX StdOut
+locations, including the summary. Four unlabeled result StdOut nodes are outside that count;
+the retained valid legacy unlabeled hash line is not a sixteenth pair. Compile-only or source
+review is not execution evidence; no general AOT, backend/conformance or performance claim follows.
+
 ## Cause-exclusive package-negative gate (#104)
 
 This tooling slice selects **V1/P1/W1**, changed locked-offline Rust tests and a **separate** tool

@@ -46,7 +46,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             throw new NotSupportedException("XmlConstructor requires a supported public constructor.");
         var constructor = selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
         int[] parameterIndices = []; PropertyInfo[] initializers = [];
-        var parameterized = constructor is null ? ScalarConstructor(type, members, selected, out parameterIndices, out initializers) : null;
+        // Marked zero and public zero without mapped INIT keep the legacy factory and lifecycle.
+        var parameterized = constructor is null || selected is null && members.Any(p => p.GetMethod?.IsPublic == true &&
+            p.GetIndexParameters().Length == 0 && IsInitOnly(p) && GetIgnoreCondition(p) != XmlIgnoreCondition.Always)
+            ? ScalarConstructor(type, members, selected, out parameterIndices, out initializers) : null;
+        if (parameterized is not null) constructor = null;
         for (var current = type; current is not null; current = current.BaseType)
             if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
                 .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)) &&
@@ -154,13 +158,18 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         parameterIndices = []; initializers = [];
         if (type.IsNested || type.IsGenericType || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type)) return null;
-        var constructors = selected is null ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
+        var zero = selected is null ? type.GetConstructor(Type.EmptyTypes) : null;
+        var constructors = zero is not null ? new[] { zero } : selected is null
+            ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
         if (constructors.Length != 1 || constructors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
             (constructors[0].CallingConvention & CallingConventions.VarArgs) != 0) return null;
         var parameters = constructors[0].GetParameters();
         var properties = members.Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0 &&
             GetIgnoreCondition(p) != XmlIgnoreCondition.Always).ToArray();
-        if (parameters.Length is < 1 or > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
+        if (parameters.Length == 0 && (type.BaseType != typeof(object) || !properties.Any(IsInitOnly) ||
+            type.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute))))) return null;
+        if (parameters.Length > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
             properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
             parameters.Any(p => p.IsOptional != p.HasDefaultValue || p.ParameterType.IsByRef ||
                 p.IsDefined(typeof(ParamArrayAttribute), inherit: false))) return null;
