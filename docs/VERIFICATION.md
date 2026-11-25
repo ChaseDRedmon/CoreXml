@@ -1,6 +1,22 @@
 # Verification checkpoint
 
-## Current P1 / M3 source checkpoint, 2026-11-25: ffeed018
+## P1 everyday typed serialization: verification results
+
+The Release regression at `ffeed018` passed **4,097 tests** (4,066 retained identities and 31 additions); the separate Release solution build reported zero warnings and errors. The unsigned `0.0.0-local` packages carry commit `3295b711` (documentation-only delta). The final Everyday fixture at `47fc9c7` changes no product code: only the analyzer, not Core, is private to the consumer.
+
+| External profile (Linux x64, .NET 10.0.8) | Actual result |
+|---|---|
+| Hierarchy generated JIT / full trim / NativeAOT | 16 groups, 84 assertions per execution |
+| Everyday generated JIT / full trim / NativeAOT | 14 markers per execution, covering Default and Metadata |
+| Everyday reflection JIT | 5 markers; no structural-struct parity claim |
+
+The original Everyday warnings-as-errors publishes failed (16 IL2026; AOT also 16 IL3050). Separate observation publishes with the private Core reference failed at startup. With that reference corrected, AOT executed directly; JIT, reflection and full trim executed from authenticated retained images without rebuilding after a checker rejected the valid package-relative deps key. These runs do not convert either earlier failure to success. Everyday trim/AOT produced 55/104 warning records, hierarchy 59/112. Public serializer annotations, reflection fallback, collection and dictionary discovery, and scalar metadata remain relevant limitations: this is not warning-clean or general AOT support.
+
+The package/consumer Release–Debug matrix retained 28 successful commands and eight expected failures; the diagnostic gate retained 48 IL2026 and 48 IL3050 records. All eight packaged PEs matched their selected production DLLs. The primary producer's final argv check failed after the commands; an independent comparison verified the explicit local package version. A later terminal archive verified 63,092 retained paths, not a retroactive successful primary run. No public distribution was performed.
+
+Independent warning review mapped the 16 Everyday fixture call sites to both compiler and deployment-analysis reports; the implementation contributed 23 trim or 40 AOT warnings. The observation artifact retains its original adjudication-required status: the review accepts finite execution only, not warning cleanliness. The results above supersede the historical UNRUN status below.
+
+### Historical source checkpoint, 2026-11-25: ffeed018
 
 This branch contains production and test-source changes for #107 and #117–123.
 The [bounded contracts/examples](../README.md#p1--m3-branch-contracts-source-and-test-source)

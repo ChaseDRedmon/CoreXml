@@ -211,8 +211,7 @@ Extern-alias-only framework-name emission is not supported.
 ## P1 / M3 branch contracts (source and test source)
 
 At `ffeed018`, the following bounded contracts exist on this branch. They are
-**not P0 package promises**: matched current Core/analyzer package, warning and
-deployment gates remain unrun. Existing P0 evidence does not qualify these changes.
+**not P0 package promises**. Separate P1 package and deployment checks cover the finite models below; their warnings and exclusions are recorded in the verification checkpoint.
 See [verification](docs/VERIFICATION.md) and the
 [source-only consumer witness](tests/System.Text.Xml.EverydayTypedDeployment/README.md).
 
