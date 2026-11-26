@@ -130,6 +130,9 @@ public sealed class CandidateXml11ElementProfileTests
     [InlineData("<!ENTITY % p '<!ELEMENT r ANY>'>%p;")]
     [InlineData("%p;")]
     [InlineData("<!ELEMENT r (c*)>")]
+    [InlineData("<!ELEMENT r (#PCDATA)>")]
+    [InlineData("<!--note-->")]
+    [InlineData("<?note ok?>")]
     public void Unadmitted_subset_fails_before_model_publication(string subset)
     {
         foreach (bool bytes in new[] { false, true })
@@ -140,6 +143,17 @@ public sealed class CandidateXml11ElementProfileTests
             Assert.Null(reader.Dtd);
             Assert.Equal(ReadState.Error, reader.ReadState);
         }
+    }
+
+    [Theory]
+    [InlineData("SYSTEM 'urn:not-loaded'")]
+    [InlineData("PUBLIC 'sample' 'urn:not-loaded'")]
+    public void External_identifier_is_policy_exclusion_not_an_element_declaration(string identifier)
+    {
+        using var reader = Open(Declaration + "<!DOCTYPE r " + identifier + "><r/>", true);
+        Assert.Equal(ParserErrorCode.ExternalResource, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+        Assert.True(reader.HasExternalSubset);
+        Assert.Null(reader.Dtd);
     }
 
     [Theory]
