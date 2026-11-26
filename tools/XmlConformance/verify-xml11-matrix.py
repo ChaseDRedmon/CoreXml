@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Verify a saved, trusted decoded-xml11 --all-applicable --archive report.
+
+  python3 -I tools/XmlConformance/verify-xml11-matrix.py \
+    --report /absolute/matrix.json --zip /absolute/original.zip
+  python3 -I tools/XmlConformance/verify-xml11-matrix.py --self-test
+
+Read-only, Python stdlib only: never launches the SDK, parser, or a timing run.
+Use the original pinned archive and the committed paths-only overlay. Checks
+report consistency and finite independent original-input pins, not certification
+or source/binary provenance. All 16 pinned originals must execute in their matching
+second-edition target; shared applicability is not exclusive edition attribution.
+"""
+import argparse
+from collections import Counter
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+ARCHIVE_HASH = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
+MANIFEST_HASH = 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'
+TARGETS = {'XML11-ed2', 'NS11-ed2'}
+PROFILES = [f'XML10-ed{i}' for i in range(1, 6)] + ['XML11-ed1', 'XML11-ed2'] + [f'NS10-ed{i}' for i in range(1, 4)] + ['NS11-ed1', 'NS11-ed2']
+# Independent committed oracles: CandidateXml11ElementProfileTests and
+# CandidateXml11ProfileTests. Omitted EDITION means shared applicability, not
+# exclusion from the selected second-edition execution target.
+PINS = (
+    ('rmt-007', 103, 'aad26bfbc3ad3d9c0623172624d23cba4072d859e5192ec8faf61b2fcad1fd88', 'valid'),
+    ('rmt-011', 164, '15815488e756b37987440eec1da0abab141390ce37c54404810fd49b64c9e5cb', 'not-wf'),
+    ('rmt-013', 157, '6c0d54a77b715270492700edb1ba48a06a3acdcbe22c6a45b746d5d7eccd67e8', 'not-wf'),
+    ('rmt-023', 224, '56496ddc63a8106123601695df8f933aed8ec4e48eece2eb3c901222cee9b6f8', 'valid'),
+    ('rmt-025', 206, '06668b02a09bc95e4c6472bd8524f3e882aede534a675342e1319f535d54940c', 'valid'),
+    ('rmt-027', 216, 'bef0f26d2372d1fbbd6917c747edcbfa05f0eb0fdb461835f63654dd2d6d17da', 'valid'),
+    ('rmt-029', 197, 'c2fd654e6cdd86ef1de32018b753e0c590fbc24e710f3bce1ba7f68908d15c67', 'valid'),
+    ('rmt-043', 213, '95d60ea746f92c946bec97082220be8c7bed22839e5fb5c8ea1d15da6280c8c5', 'valid'),
+    ('rmt-045', 248, '3fa252363c9c494438f34684725262bb8335a83020ec37e9baf858d69aa386ba', 'valid'),
+    ('rmt-015', 120, '3fae5be0331768cf55264fc467198f7d1c5cadd06b5870cb45f8ff50eae11959', 'invalid'),
+    ('rmt-017', 133, '19bb46518b18b007cdf2592eed7a5135b986e807f2df9307c564cba1efcbce25', 'invalid'),
+    ('rmt-018', 98, '3b33d59d0813128db1e35dd0c64dfa736b89eb6bb8c028ac8c84356c8e9e8e77', 'invalid'),
+    ('rmt-021', 142, '12a2593b28a92d72af76f6eea891bbcfdfdfaa8bce6f1a0e7185dbd7d14e9e35', 'not-wf'),
+    ('rmt-ns11-005', 148, '451b46ee52eac4855449d0e9902338f70a1290201db8a84c6cfaf198e6ce3949', 'not-wf'),
+    ('ht-bh-ns11-007', 44, 'f631bcbaee1fa38ae582dc24d4eb7a57600d4f9aeae61e0d68aa772cf579cdc3', 'not-wf'),
+    ('ht-bh-ns11-008', 42, '2eb7b523be5a0ed53d3746bc8a3b02ae1f212c478ed58df5b5af7ab6c93fac91', 'not-wf'),
+)
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def equal_fields(obj, **fields):
+    for key, value in fields.items():
+        require(type(obj[key]) is type(value) and obj[key] == value, f'{key}: expected {value!r}')
+
+
+def declaration(data):
+    # The pinned source uses UTF-8/Latin-1; also handle BOM-bearing inputs.
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        text = data.decode('utf-16')
+    else:
+        text = data.decode('utf-8-sig', errors='replace')
+    return re.match(r'''\A<\?xml\s+version\s*=\s*(['"])1\.1\1(?:\s+[^?]*)?\?>''', text) is not None
+
+
+def execution(row, profile, source):
+    status, attrs, sha = row['Status'], row['Attributes'], row['InputSha256']
+    executed = status in ('pass', 'fail', 'unverified') or sha is not None
+    if not executed:
+        return False
+    require(profile in TARGETS, 'Execution outside second-edition targets')
+    recommendation = attrs.get('RECOMMENDATION')
+    require(recommendation in ('XML1.1', 'NS1.1', 'XML1.0-errata2e')
+            and attrs.get('VERSION') == '1.1', 'Execution without eligible XML 1.1 metadata')
+    require(profile == ('NS11-ed2' if recommendation == 'NS1.1' else 'XML11-ed2'),
+            'Execution in wrong recommendation family')
+    if 'EDITION' in attrs:
+        editions = attrs['EDITION'].split()
+        require(editions and all(e in ('1', '2', '3', '4', '5') for e in editions),
+                'Invalid EDITION metadata')
+        require(recommendation == 'NS1.1' or '2' in editions, 'EDITION excludes XML11-ed2')
+    require(attrs.get('ENTITIES', 'none') == 'none' and attrs.get('NAMESPACE', 'yes') == 'yes'
+            and attrs['TYPE'] != 'error', 'Execution of excluded/optional case')
+    require(sha in source, 'Executed input absent from authenticated snapshot')
+    if status == 'pass':
+        require(declaration(source[sha]), 'Pass without physical XML 1.1 declaration')
+        reason = row['Reason']
+        require(reason.startswith('CandidateXmlReader; original bytes; encoding='), 'Missing decoded reader evidence')
+        if attrs['TYPE'] in ('valid', 'invalid'):
+            require(reason.endswith('Document consumed to EOF; syntax-only acceptance.'), 'Acceptance without EOF')
+        else:
+            require(any('; ' + code + ':' in reason for code in (
+                'MalformedDocument', 'MalformedSubset', 'TruncatedToken', 'RecursiveEntity', 'InvalidEncoding'))
+                or '; Entity Declared WFC (§4.1):' in reason, 'Negative pass without syntax failure')
+        require(not any(s in reason for s in ('UnsupportedXml11Profile', 'UnsupportedDtdProfile',
+                'DtdProhibited', 'ExternalResource', 'No complete validated', 'Failure before complete',
+                'Unresolved entity reference', 'unresolved entity references', 'Unclassified XML failure')),
+                'Policy/declaration rejection counted as pass')
+    return True
+
+
+def pinned_result(row, profile, sha, matching, source):
+    if matching and profile in TARGETS:
+        equal_fields(row, Status='pass', InputSha256=sha, CoverageStatus='applicable')
+        require(execution(row, profile, source), 'Pinned original did not execute')
+    else:
+        equal_fields(row, Status='not-evaluated' if matching else 'not-applicable', InputSha256=None,
+                     CoverageStatus='applicable' if matching else 'not-applicable')
+
+
+def verify(report, archive):
+    equal_fields(report, Mode='edition-matrix', Engine='decoded-xml11', BehaviorSelection='all-applicable',
+                 SelectedCases=[], ManifestSha256=MANIFEST_HASH, HistoricalEditionAdjudication=None)
+    identity = report['EngineIdentity']
+    equal_fields(identity, Engine='decoded-xml11', VerifiedSourceBinaryProvenance=False)
+    equal_fields(identity['BuildAssertion'], Status='unverified-build-assertion')
+    require([c['Role'] for c in identity['Components']] == ['decoded-xml11-experimental',
+            'System.Xml-support-not-production-parser'], 'Wrong engine components')
+    for component in [identity['Tool']] + identity['Components']:
+        require(re.fullmatch('[0-9a-f]{64}', component['Sha256'] or '') is not None
+                and component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image', 'Missing component identity')
+    equal_fields(report['ProcessingAxes'], Xml='XML11-ed2', Namespaces='NS11-ed2',
+                 PairingAuthority='harness-choice-not-w3c-required', NamespaceProcessing='aware',
+                 Validation='nonvalidating', Dtd='element-declarations-only', ExternalResolution='denied',
+                 Source='retained-local-snapshot-bytes', Transport='original-byte-stream-bom-and-declaration', CompleteProfile=False)
+    equal_fields(report['DecodedPolicy'],
+                 Reader='System.Text.Xml.Experimental.Reader.CandidateXmlReader',
+                 Input='Unmodified snapshot bytes including BOM and encoding declaration',
+                 AllowDtd=False, Resolver='none', DocumentCharacters=report['CaseCharacters'],
+                 EntityCharacters=1024 * 1024, ElementDepth=64, EntityDepth=64,
+                 ContentModelDepth=64, BufferSize=4096,
+                 UnresolvedReferences='unverified; never a normative syntax verdict')
+    provenance = report['Provenance']
+    equal_fields(provenance, ArchiveSha256=ARCHIVE_HASH, MatchesPinnedArchive=True,
+                 ExtractedCorpusVerified=False, SelectedSnapshotVerified=True)
+    overlay = report['AppliedOverlay']
+    equal_fields(overlay['Correction'], ManifestSha256=MANIFEST_HASH,
+                 FromBaseUri='eduni/namespaces/misc/', ToBaseUri='eduni/misc/')
+    require(len(overlay['CaseIds']) == len(set(overlay['CaseIds'])) == 9, 'Paths-only overlay case set')
+    snapshot = provenance['SelectedSnapshot']
+    equal_fields(snapshot, Verified=True, OverlayControlExcluded=True, ArchiveMemberPrefix='xmlconf/')
+    catalogs = {}
+    for member, length, sha in (
+        ('xmlconf/eduni/xml-1.1/xml11.xml', 13748, 'b37e310e974b07b0084215932dfe591b969035da84787af122a9877a85923d96'),
+        ('xmlconf/eduni/namespaces/1.1/rmt-ns11.xml', 1405, 'db8718f72429caf857485107ef08d7d7176ae776e7c9852b1c7ded52d7512827'),
+    ):
+        data = archive.read(member)
+        require(len(data) == length and digest(data) == sha, 'Independent catalog pin')
+        catalogs.update((test.attrib['ID'], test.attrib) for test in ET.fromstring(data).iter('TEST'))
+    source = {}
+    members = snapshot['Members']
+    require(len(members) == snapshot['Files'] and len({m['Member'] for m in members}) == len(members), 'Snapshot file count')
+    require(sum(m['Bytes'] for m in members) == snapshot['Bytes'], 'Snapshot byte total')
+    for member in members:
+        data = archive.read(member['Member'])
+        require(len(data) == member['Bytes'] and digest(data) == member['Sha256'], 'Snapshot pin mismatch')
+        source[digest(data)] = data
+    require([r['Profile']['Id'] for r in report['Rows']] == PROFILES, 'Profile set/order')
+    executed = set()
+    reference = None
+    for matrix in report['Rows']:
+        profile = matrix['Profile']['Id']
+        equal_fields(matrix['Profile'], HistoricalBinarySupport='unverified', CompleteConformance='unverified')
+        if profile in TARGETS:
+            equal_fields(matrix['Profile'], Status='experimental', Availability='experimental-bounded-subset',
+                         ExecutionPolicy='explicit-selection-bounded-xml11-subset',
+                         ProcessingCombination='XML11-ed2/NS11-ed2')
+        elif profile in ('XML11-ed1', 'NS11-ed1'):
+            equal_fields(matrix['Profile'], Status='unsupported', Availability='unsupported-deferred',
+                         ExecutionPolicy='inventory-only', ProcessingCombination=None)
+        rows = matrix['Results']
+        require(len(rows) == matrix['Total'] == report['Baseline']['ActualCases'] == 2585, 'Case census')
+        require([r['Ordinal'] for r in rows] == list(range(1, len(rows) + 1)), 'Case ordinals')
+        require(len({r['Id'] for r in rows}) == len(rows), 'Duplicate case IDs')
+        identities = [(r['Id'], r['Attributes']) for r in rows]
+        if reference is None:
+            reference = identities
+        require(identities == reference, 'Cross-profile case identity drift')
+        require(dict(Counter(r['Status'] for r in rows)) == matrix['Counts'], 'Status count mismatch')
+        require(not any(r['Status'] in ('fail', 'harness-error') for r in rows), 'Report contains failed cases')
+        by_id = {r['Id']: r for r in rows}
+        for row in rows:
+            if execution(row, profile, source):
+                executed.add(row['Ordinal'])
+        for identity, length, sha, kind in PINS:
+            ns = 'ns11' in identity
+            directory = 'eduni/namespaces/1.1/' if ns else 'eduni/xml-1.1/'
+            member = 'xmlconf/' + directory + identity[-3:] + '.xml'
+            data = archive.read(member)
+            require(len(data) == length and digest(data) == sha and declaration(data), f'{identity}: independent input pin')
+            row = by_id[identity]
+            attrs = row['Attributes']
+            require(all(attrs.get(k) == v for k, v in catalogs[identity].items()), f'{identity}: original catalog attributes')
+            require(attrs['TYPE'] == kind and attrs['VERSION'] == '1.1'
+                    and attrs['RECOMMENDATION'] == ('NS1.1' if ns else 'XML1.1')
+                    and 'EDITION' not in attrs and attrs['URI'] == identity[-3:] + '.xml', f'{identity}: catalog identity')
+            matching = profile.startswith('NS11' if ns else 'XML11')
+            pinned_result(row, profile, sha, matching, source)
+        if profile in ('XML11-ed1', 'XML11-ed2'):
+            equal_fields(by_id['rmt-001'], Status='policy-excluded', InputSha256=None)
+            equal_fields(by_id['rmt-008'], Status='optional', InputSha256=None)
+    require(report['Executions'] == len(executed), 'Execution count mismatch')
+    return len(executed)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--report', type=Path)
+    parser.add_argument('--zip', type=Path)
+    parser.add_argument('--self-test', action='store_true')
+    args = parser.parse_args()
+    require(sys.flags.isolated, 'Run with python3 -I')
+    if args.self_test:
+        require(declaration(b'<?xml version="1.1"?><r/>'), 'Declaration control')
+        for data in (b'<r/>', b'<?xml version="1.0"?><r/>', b'<?xml version="1.1"'):
+            require(not declaration(data), 'Declaration rejection control')
+        row = dict(Status='pass', Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', EDITION='2', TYPE='not-wf'), InputSha256='test', Reason='CandidateXmlReader; original bytes; encoding=utf-8; UnsupportedDtdProfile: rejected')
+        for profile, data in [('XML10-ed5', b'<?xml version="1.1"?>'), ('XML11-ed2', b'<r/>'), ('XML11-ed2', b'<?xml version="1.1"?>')]:
+            try:
+                execution(row, profile, {'test': data})
+            except ValueError:
+                continue
+            raise ValueError('False-pass mutation survived')
+        # A good observation with omitted EDITION must pass; inventory-only must not.
+        data = b'<?xml version="1.1"?><r/>'
+        sha = digest(data)
+        for identity, _, _, kind in PINS:
+            ns = 'ns11' in identity
+            profile = 'NS11-ed2' if ns else 'XML11-ed2'
+            reason = ('Document consumed to EOF; syntax-only acceptance.' if kind in ('valid', 'invalid')
+                      else 'MalformedDocument: controlled syntax rejection')
+            good = dict(Status='pass', CoverageStatus='applicable', InputSha256=sha,
+                        Attributes=dict(RECOMMENDATION='NS1.1' if ns else 'XML1.1', VERSION='1.1', TYPE=kind),
+                        Reason='CandidateXmlReader; original bytes; encoding=utf-8; ' + reason)
+            pinned_result(good, profile, sha, True, {sha: data})
+            pinned_result(dict(good, Status='not-evaluated', InputSha256=None),
+                          profile.replace('ed2', 'ed1'), sha, True, {sha: data})
+            mutations = [dict(good, Status='not-evaluated', InputSha256=None),
+                         dict(good, InputSha256=None), dict(good, InputSha256='wrong'),
+                         dict(good, Reason='CandidateXmlReader; original bytes; encoding=utf-8; UnsupportedXml11Profile: rejected'),
+                         dict(good, Reason='CandidateXmlReader; original bytes; encoding=utf-8; No complete validated declaration'),
+                         dict(good, Reason='CandidateXmlReader; original bytes; encoding=utf-8; EOF reached with unresolved entity references; no normative syntax verdict.'),
+                         dict(good, Reason='CandidateXmlReader; original bytes; encoding=utf-8; Unresolved entity reference; no normative syntax verdict. ; MalformedDocument: rejected')]
+            for bad in mutations:
+                try:
+                    pinned_result(bad, profile, sha, True, {sha: data})
+                except ValueError:
+                    continue
+                raise ValueError('Pinned false-pass mutation survived: ' + identity)
+        print('PASS: declaration and 16 pinned execution/false-pass controls (synthetic; not a corpus run)')
+        return
+    require(args.report is not None and args.zip is not None, '--report and --zip required')
+    require(args.report.stat().st_size <= 128 * 1024 * 1024, 'Oversized report')
+    require(args.zip.stat().st_size == 1574648, 'Archive length mismatch')
+    data = args.zip.read_bytes()
+    require(digest(data) == ARCHIVE_HASH, 'Archive SHA-256 mismatch')
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        require(len(archive.namelist()) == len(set(archive.namelist())), 'Duplicate ZIP members')
+        count = verify(json.loads(args.report.read_bytes()), archive)
+    print(f'PASS: saved XML11 matrix; {len(PINS)} independent original pins; {count} unique executions; not certification')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, UnicodeError, zipfile.BadZipFile) as error:
+        print('FAIL: ' + str(error), file=sys.stderr)
+        sys.exit(1)
