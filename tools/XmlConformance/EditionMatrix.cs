@@ -15,7 +15,18 @@ internal static class EditionMatrix
     // Reserve the full per-case character allowance; this is not a CPU-time budget.
     private const long WorkLimit = (long)ExecutionLimit * CaseCharacters;
     private sealed record Result(int Ordinal, string Id, string Status, string Reason,
-        Dictionary<string, string> Attributes, string? InputSha256, string CoverageStatus, string CoverageReason);
+        Dictionary<string, string> Attributes, string? InputSha256, string CoverageStatus, string CoverageReason)
+    {
+        // A hash is assigned only when Evaluate is invoked (or its result reused).
+        // Coverage, optionality and exclusions are not execution outcomes.
+        public string ExecutionStatus => InputSha256 is null ? "not-run" : Status switch
+        {
+            "pass" => "pass",
+            "fail" => "mismatch",
+            "policy-excluded" => "policy-excluded",
+            _ => "indeterminate"
+        };
+    }
 
     internal static int Run(string[] args)
     {
@@ -154,9 +165,8 @@ internal static class EditionMatrix
                             // assuming another worker's profile IDs. Other recommendations remain inventory.
                             string? skip = Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"), Get("VERSION"),
                                 Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES"));
-                            bool implementedTarget = profile.RecommendationUri.Contains("REC-xml-20081126", StringComparison.Ordinal)
-                                || profile.RecommendationUri.Contains("REC-xml-names-20091208", StringComparison.Ordinal);
-                            if (!implementedTarget) { status = "not-evaluated"; reason = "Behavior target is XML10 Fifth / NS10 Third only; this row is inventory-only."; }
+                            bool implementedTarget = profile.ExecutionPolicy != "inventory-only";
+                            if (!implementedTarget) { status = "not-evaluated"; reason = profile.AvailabilityReason; }
                             else if (skip is not null) { status = "not-evaluated"; reason = skip; }
                             else
                             {
