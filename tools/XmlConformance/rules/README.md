@@ -1,0 +1,134 @@
+# Normative rule reference inventory
+
+Issue #4 / #148. This is a reference inventory, not an implementation, coverage,
+conformance or certification claim. It neither changes the System.Xml backend
+nor admits XML 1.1.
+
+## Pinned recommendations
+
+| Profile | Dated W3C Recommendation | Productions | WFC | VC | NSC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| XML10-ed5 | [XML 1.0 Fifth Edition, 26 November 2008](https://www.w3.org/TR/2008/REC-xml-20081126/) | 79 | 12 | 26 | 0 |
+| NS10-ed3 | [Namespaces in XML 1.0 Third Edition, 8 December 2009](https://www.w3.org/TR/2009/REC-xml-names-20091208/) | 19 | 0 | 0 | 4 |
+
+`registry.json` contains only `Profiles`; each profile contains `Id`,
+`RecommendationUri`, `SourceSha256` and `Rules`. Each rule contains
+`Kind`, `Key`, `Name` and `Anchor`. All values other than the two arrays
+and enclosing objects are strings. `SourceSha256` is the lowercase SHA-256 of
+the exact downloaded recommendation HTML bytes, not a digest of normalized text
+or of the registry. No specification text is vendored.
+
+Production keys are the published raw numbers (including `4a`, `28a` and
+`28b`), not integers, ordinals or anchors from another edition.
+Constraint keys are the exact definition anchors, not titles or link occurrences.
+Names preserve the published production name or constraint title.
+`Anchor` is a case-sensitive fragment identifier without `#`; resolve it
+against that profile's `RecommendationUri`. Identity is profile + kind + key.
+Every retained anchor identifies exactly one source element (matching `id`
+and `name` on the same element count once). Rules follow source order.
+
+XML and namespace production numbers are independent: XML [4] is
+`NameStartChar`, XML [4a] is `NameChar`, and NS [4] is `NCName`.
+NS productions that revise XML grammar remain NS rules, not replacements in
+the XML profile. Both Entity Declared constraints remain separate (WFC
+`wf-entdeclared` and VC `vc-entdeclared`).
+
+## Deliberate omissions and limits
+
+- XML appendix B, Character Classes, explicitly says its productions are
+  orphaned and no longer used to determine name characters. Omit [84] Letter,
+  [85] BaseChar, [86] Ideographic, [87] CombiningChar, [88] Digit and [89]
+  Extender. Appendix B is not labelled non-normative; the exclusion is its
+  explicit historical/orphaned status, not an invented designation.
+- NS appendix F, Orphaned Productions (Non-Normative), retains historical [5]
+  NCNameChar and [6] NCNameStartChar solely for old cross-references. Omit both.
+- Do not fill XML numbering gaps [33]–[38] or [79], or reuse old-edition
+  definitions. The dated recommendation publishes no current production rows
+  for these keys. NS [5]–[6] are excluded as above, not renumbered.
+- Non-normative appendices, examples, glossary definitions, notes, references
+  and repeated constraint hyperlinks do not create additional rules.
+- Normative prose is **not exhaustively captured**. Encoding detection and
+  support, line-end/attribute-value normalization, processor obligations,
+  error handling, namespace scoping and reserved-name semantics (among others)
+  require reading the recommendations. Named constraints and grammar alone
+  are not an exhaustive test plan; cross-specification references are not
+  transitively imported.
+
+## Proven section references
+
+Sections below are the enclosing numbered headings in the dated source.
+The JSON interface deliberately has no extra section field.
+
+### XML10-ed5
+
+| Section | Kind | Keys |
+| --- | --- | --- |
+| 2.1 Well-Formed XML Documents | production | `1` |
+| 2.2 Characters | production | `2` |
+| 2.3 Common Syntactic Constructs | production | `3`, `4`, `4a`, `5`, `6`, `7`, `8`, `9`, `10`, `11`, `12`, `13` |
+| 2.4 Character Data and Markup | production | `14` |
+| 2.5 Comments | production | `15` |
+| 2.6 Processing Instructions | production | `16`, `17` |
+| 2.7 CDATA Sections | production | `18`, `19`, `20`, `21` |
+| 2.8 Prolog and Document Type Declaration | production | `22`, `23`, `24`, `25`, `26`, `27`, `28`, `28a`, `28b`, `29`, `30`, `31` |
+| 2.8 Prolog and Document Type Declaration | VC | `vc-roottype`, `vc-PEinMarkupDecl` |
+| 2.8 Prolog and Document Type Declaration | WFC | `wfc-PEinInternalSubset`, `ExtSubset`, `PE-between-Decls` |
+| 2.9 Standalone Document Declaration | production | `32` |
+| 2.9 Standalone Document Declaration | VC | `vc-check-rmd` |
+| 3 Logical Structures | production | `39` |
+| 3 Logical Structures | WFC | `GIMatch` |
+| 3 Logical Structures | VC | `elementvalid` |
+| 3.1 Start-Tags, End-Tags, and Empty-Element Tags | production | `40`, `41`, `42`, `43`, `44` |
+| 3.1 Start-Tags, End-Tags, and Empty-Element Tags | WFC | `uniqattspec`, `NoExternalRefs`, `CleanAttrVals` |
+| 3.1 Start-Tags, End-Tags, and Empty-Element Tags | VC | `ValueType` |
+| 3.2 Element Type Declarations | production | `45`, `46` |
+| 3.2 Element Type Declarations | VC | `EDUnique` |
+| 3.2.1 Element Content | production | `47`, `48`, `49`, `50` |
+| 3.2.1 Element Content | VC | `vc-PEinGroup` |
+| 3.2.2 Mixed Content | production | `51` |
+| 3.2.2 Mixed Content | VC | `vc-MixedChildrenUnique` |
+| 3.3 Attribute-List Declarations | production | `52`, `53` |
+| 3.3.1 Attribute Types | production | `54`, `55`, `56`, `57`, `58`, `59` |
+| 3.3.1 Attribute Types | VC | `id`, `one-id-per-el`, `id-default`, `idref`, `entname`, `nmtok`, `notatn`, `OneNotationPer`, `NoNotationEmpty`, `NoDuplicateTokens`, `enum` |
+| 3.3.2 Attribute Defaults | production | `60` |
+| 3.3.2 Attribute Defaults | VC | `RequiredAttr`, `defattrvalid`, `FixedAttr` |
+| 3.4 Conditional Sections | production | `61`, `62`, `63`, `64`, `65` |
+| 3.4 Conditional Sections | VC | `condsec-nesting` |
+| 4.1 Character and Entity References | production | `66`, `67`, `68`, `69` |
+| 4.1 Character and Entity References | WFC | `wf-Legalchar`, `wf-entdeclared`, `textent`, `norecursion`, `indtd` |
+| 4.1 Character and Entity References | VC | `vc-entdeclared` |
+| 4.2 Entity Declarations | production | `70`, `71`, `72`, `73`, `74` |
+| 4.2.2 External Entities | production | `75`, `76` |
+| 4.2.2 External Entities | VC | `not-declared` |
+| 4.3.1 The Text Declaration | production | `77` |
+| 4.3.2 Well-Formed Parsed Entities | production | `78` |
+| 4.3.3 Character Encoding in Entities | production | `80`, `81` |
+| 4.7 Notation Declarations | production | `82`, `83` |
+| 4.7 Notation Declarations | VC | `UniqueNotationName` |
+
+### NS10-ed3
+
+| Section | Kind | Keys |
+| --- | --- | --- |
+| 3 Declaring Namespaces | production | `1`, `2`, `3`, `4` |
+| 3 Declaring Namespaces | NSC | `xmlReserved` |
+| 4 Qualified Names | production | `7`, `8`, `9`, `10`, `11` |
+| 5 Using Qualified Names | production | `12`, `13`, `14`, `15`, `16`, `17`, `18`, `19`, `20`, `21` |
+| 5 Using Qualified Names | NSC | `nsc-NSDeclared`, `nsc-NoPrefixUndecl` |
+| 6.3 Uniqueness of Attributes | NSC | `nsc-AttrsUnique` |
+
+## Extraction and validation
+
+Captured from the two public HTTPS dated sources on 2026-11-26. Parse the
+downloaded XHTML, collect numbered grammar table rows and labelled constraint
+definition paragraphs, exclude only the historical/non-normative cases above,
+and preserve source order. Section references come from enclosing h2–h4
+numbered headings, not grammar-block captions.
+
+Validation checks exact JSON shape, source hashes, unique keys and anchors,
+every anchor's source element, exact names and raw numbers, and complete
+source-row/constraint-definition set equality after the explicit omissions.
+Expected totals are 117 XML rules and 23 namespace rules (140 combined).
+This is static inventory validation; no SDK, build, runtime or corpus gate is
+required or implied. Future source refreshes must retain the dated edition
+identity and review byte/hash changes rather than silently using undated URLs.
