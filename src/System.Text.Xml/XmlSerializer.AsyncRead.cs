@@ -65,7 +65,7 @@ public static partial class XmlSerializer
             if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
         }
         if (reader.NodeType == XmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
-        if (reader.NodeType == XmlNodeType.XmlDeclaration && DepthLimitedXmlReader.DeclarationError(reader, transport?.HasUtf8Bom == true) is string error)
+        if (reader.NodeType == XmlNodeType.XmlDeclaration && DepthLimitedXmlReader.DeclarationError(reader, transport: transport) is string error)
             throw Error(reader, error);
         return true;
     }
