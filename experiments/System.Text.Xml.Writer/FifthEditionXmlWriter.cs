@@ -5,25 +5,32 @@ using System.Text.Xml.Internal;
 
 namespace System.Text.Xml.Experimental.Writer;
 
-/// <summary>Namespace-free experimental adapter. The sink is borrowed; failures are terminal.</summary>
+/// <summary>Experimental adapter with opt-in namespace auto-binding. The sink is borrowed; failures are terminal.</summary>
 internal sealed class FifthEditionXmlWriter : XmlWriter
 {
+    private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
+    private readonly bool _namespaceAware;
+    // Only active depth and the current tag are retained.
+    private readonly List<Dictionary<string, string>> _scopes = new();
     private readonly int _maxNameLength, _maxAttributes, _maxDocumentBytes;
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private StringBuilder? _value;
     private string? _attribute;
     private int _stagedCharacters, _depth;
+    private long _uriWorkCharacters;
     private bool _startOpen, _busy, _closed, _failed;
     private WriteState _state = WriteState.Start;
 
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
-        int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576)
+        int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
+        bool namespaceAware = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
         ArgumentNullException.ThrowIfNull(sink);
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
-            maxDocumentBytes, namespaceMode: false, lexicalMode: true);
+            maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true);
+        _namespaceAware = namespaceAware;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
@@ -90,6 +97,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 
     private void Name(string? prefix, string localName, string? ns, bool attribute)
     {
+        if (_namespaceAware)
+        {
+            NamespaceName(prefix ?? string.Empty, localName, ns ?? string.Empty, attribute);
+            return;
+        }
         if (!string.IsNullOrEmpty(prefix) || !string.IsNullOrEmpty(ns))
             throw new NotSupportedException("Namespaces are not supported.");
         ArgumentNullException.ThrowIfNull(localName);
@@ -108,14 +120,90 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             }
     }
 
+    private static string QName(string? prefix, string localName) =>
+        string.IsNullOrEmpty(prefix) ? localName : prefix + ":" + localName;
+
+    private void CheckUri(string uri)
+    {
+        if (uri.Length > _maxDocumentBytes)
+            throw new ArgumentException("Namespace URI exceeds the document bound.", nameof(uri));
+    }
+
+    private bool SameUri(string inherited, string supplied)
+    {
+        if (ReferenceEquals(inherited, supplied)) return true;
+        ChargeUriWork(supplied.Length);
+        return string.Equals(inherited, supplied, StringComparison.Ordinal);
+    }
+
+    private void ChargeUriWork(int count)
+    {
+        // Shared cumulative UTF-16 work policy, independent of emitted-byte accounting.
+        if (count > _maxDocumentBytes - _uriWorkCharacters)
+            throw new InvalidOperationException("Namespace work quota exceeded.");
+        _uriWorkCharacters += count;
+    }
+
+    private void NamespaceName(string prefix, string localName, string uri, bool attribute)
+    {
+        CheckUri(uri); // Before URI equality, scope scans or staging.
+        NcName(localName);
+        if (prefix.Length != 0) NcName(prefix);
+        if (localName.Length + (prefix.Length == 0 ? 0L : prefix.Length + 1L) > _maxNameLength)
+            throw new ArgumentException("QName exceeds the name quota.");
+        if (prefix == "xmlns" || (attribute && prefix.Length == 0 && localName == "xmlns") ||
+            uri == "http://www.w3.org/2000/xmlns/" ||
+            (prefix == "xml" ? uri != XmlNamespace : uri == XmlNamespace) ||
+            (prefix.Length != 0 && uri.Length == 0) ||
+            (attribute && prefix.Length == 0 && uri.Length != 0))
+            throw new ArgumentException("Invalid namespace binding or explicit namespace declaration.");
+    }
+
+    private void NcName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length == 0 || name.Length > _maxNameLength)
+            throw new ArgumentException("A bounded NCName is required.");
+        for (int i = 0; i < name.Length; i++)
+        {
+            bool first = i == 0;
+            int scalar = char.ConvertToUtf32(name, i);
+            if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
+                throw new ArgumentException("Invalid NCName.");
+            if (scalar > char.MaxValue) i++;
+        }
+    }
+
+    private void Bind(string prefix, string uri)
+    {
+        var current = _scopes[^1];
+        if (current.TryGetValue(prefix, out string? used))
+        {
+            if (!SameUri(used, uri)) throw new ArgumentException("Conflicting prefix use on one start tag.");
+            return;
+        }
+        string? inherited = prefix == "xml" ? XmlNamespace : prefix.Length == 0 ? string.Empty : null;
+        for (int i = _scopes.Count - 2; i >= 0; i--)
+            if (_scopes[i].TryGetValue(prefix, out string? binding)) { inherited = binding; break; }
+        current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
+        if (inherited is not null && SameUri(inherited, uri)) return;
+        Reserve(uri.Length);
+        _writer.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
+    }
+
     public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
         Name(prefix, localName, ns, false);
-        _writer.StartElement(localName);
+        _writer.StartElement(QName(prefix, localName));
         _depth++;
         _attributes.Clear();
         _stagedCharacters = 0;
+        if (_namespaceAware)
+        {
+            _scopes.Add(new Dictionary<string, string>(StringComparer.Ordinal));
+            Bind(prefix ?? string.Empty, ns ?? string.Empty);
+        }
         _startOpen = true;
         _state = WriteState.Element;
     });
@@ -126,6 +214,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (full) _writer.Text(string.Empty);
         _writer.EndElement();
         _depth--;
+        if (_namespaceAware) _scopes.RemoveAt(_scopes.Count - 1);
         _startOpen = false;
         _state = WriteState.Content;
     });
@@ -137,10 +226,18 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         NoAttribute();
         Name(prefix, localName, ns, true);
         if (!_startOpen) throw new InvalidOperationException("Attributes require an open start tag.");
-        if (_attributes.Count == _maxAttributes || !_attributes.Add(localName))
+        string name = QName(prefix, localName);
+        if (_attributes.Count == _maxAttributes || !_attributes.Add(name))
             throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
-        Reserve(localName.Length);
-        _attribute = localName;
+        Reserve(name.Length);
+        if (_namespaceAware && !string.IsNullOrEmpty(prefix))
+        {
+            // Core hashes every ordinary attribute's resolved URI on tag commit,
+            // including identical-reference inherited bindings that SameUri skips.
+            ChargeUriWork((ns ?? string.Empty).Length);
+            Bind(prefix, ns ?? string.Empty);
+        }
+        _attribute = name;
         _value = new StringBuilder();
         _state = WriteState.Attribute;
     });
@@ -204,10 +301,13 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     });
     public override void WriteComment(string? text) => Lexical(() => _writer.Comment(text ?? string.Empty));
     public override void WriteCData(string? text) => Lexical(() => _writer.CData(text ?? string.Empty));
-    public override void WriteProcessingInstruction(string name, string? text) => Lexical(() =>
+    public override void WriteProcessingInstruction(string name, string? text) => Run(() =>
     {
+        NoAttribute();
         Name(null, name, null, false);
         _writer.ProcessingInstruction(name, text ?? string.Empty);
+        _startOpen = false;
+        _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
     });
 
     public override void Flush() => Run(() => { });
@@ -227,8 +327,21 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private void Unsupported() => Run(() => throw new NotSupportedException("Operation is outside the experimental writer contract."));
     public override string? LookupPrefix(string ns)
     {
-        Run(() => throw new NotSupportedException("Namespace lookup is not supported."));
-        return null;
+        string? result = null;
+        Run(() =>
+        {
+            if (!_namespaceAware) throw new NotSupportedException("Namespace lookup is not supported.");
+            ArgumentNullException.ThrowIfNull(ns);
+            CheckUri(ns);
+            if (ns == XmlNamespace) { result = "xml"; return; }
+            var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
+            for (int i = _scopes.Count - 1; i >= 0; i--)
+                foreach (var binding in _scopes[i])
+                    if (seen.Add(binding.Key) && SameUri(binding.Value, ns))
+                    { result = binding.Key; return; }
+            if (!seen.Contains(string.Empty) && ns.Length == 0) result = string.Empty;
+        });
+        return result;
     }
     public override void WriteStartDocument() => Unsupported();
     public override void WriteStartDocument(bool standalone) => Unsupported();
