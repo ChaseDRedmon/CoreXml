@@ -68,8 +68,8 @@ with SYSTEM S quoted SystemLiteral or PUBLIC S quoted PubidLiteral S quoted
 SystemLiteral, optionally followed by S NDATA S complete Name, NOTATION with
 SYSTEM plus one quoted literal or PUBLIC plus one or two quoted literals,
 ELEMENT with EMPTY or ANY, and empty or nonempty ATTLIST declarations. Each
-attribute definition is a native-established attribute Name, XML S, exactly one of
-CDATA/ID/IDREF/IDREFS/ENTITY/ENTITIES/NMTOKEN/NMTOKENS, XML S, and #IMPLIED,
+attribute definition is a native-established attribute Name, XML S, an attribute type,
+XML S, and #IMPLIED,
 #REQUIRED, a quoted literal, or #FIXED S quoted literal. Multiple definitions
 require XML S between them. Required XML whitespace and declaration terminators
 must be present, including optional S before the final `>`. Quoted literals are opaque,
@@ -77,7 +77,7 @@ including embedded `>`, colons and markup-looking text; identifiers are not URI
 normalized or loaded.
 Native parsing already establishes XML Name syntax; the guard adds no name
 admission or character validation. It examines complete top-level ENTITY and
-NOTATION name tokens and unparsed entities' NDATA notation Name references, not element/attribute QNames, default values, replacement literals, external IDs, comments or PIs. The pinned namespace-aware native `XmlTextReaderImpl.ParsePI` already calls `ParseName` → `ParseQName(false, ...)`, which rejects a colon in the target before publishing `DocumentType`. The guard does not duplicate that native check ([Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)).
+NOTATION declaration names, NDATA notation references and names in ATTLIST NOTATION lists. The pinned `DtdParser.ParseAttlistType` consumes `Token.Name` in a NOTATION list and `Token.Nmtoken` in an enumeration. Alongside CDATA and the seven tokenized attribute types, the guard recognizes both lists, with optional XML whitespace around members and separators. Under [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance), XML production [58] notation Names must be NCNames; production [59] enumeration Nmtokens need not be. A colon in an enumeration member, default literal or instance value is not grounds for this diagnostic. Native `XmlTextReaderImpl.ParsePI` already checks PI targets before publishing `DocumentType`.
 Notation existence and DTD validity are not checked.
 
 Only after recognizing the entire subset does a colon in one of those tokens
@@ -87,7 +87,7 @@ For declaration names, the reported line/position belongs to the native
 DocumentType event, not the name token. If only an NDATA notation reference has a
 colon, the guard instead throws
 `DTD unparsed entity notation references must not contain a colon.`
-Both diagnostics use the native DocumentType event location, not inferred token coordinates. Declaration-name diagnostics take precedence over NDATA references. Both verdicts are deferred until the whole subset is recognized. Subsequent Read calls return false
+A colon in an ATTLIST NOTATION member instead produces the sticky diagnostic `DTD NOTATION attribute type names must not contain a colon.` Declaration-name diagnostics take precedence over NDATA references; the new NOTATION-attribute diagnostic is checked after both existing diagnostics. All three verdicts use the native DocumentType event location, not inferred token coordinates, and are deferred until the whole subset is recognized. Subsequent Read calls return false
 without consuming input; Error state and the retained failure use the existing
 reader failure mechanism. The old declaration diagnostic identity is unchanged,
 including for NS10 negatives rmt-ns10-043/044.
@@ -95,12 +95,10 @@ including for NS10 negatives rmt-ns10-043/044.
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
 over 65,536 UTF-16 code units declines the **entire** check: no partial verdict,
-new rejection or claim of general DTD namespace conformance. In particular,
-ELEMENT content models and ATTLIST enumerated, NOTATION or unknown types stay
-native, even when accompanied by a colon-bearing declaration or NDATA reference before or after the unsupported form. The scan is linear,
+new rejection or claim of general DTD namespace conformance. In particular, ELEMENT content models and unknown ATTLIST types stay native, even when accompanied by a colon-bearing declaration or NDATA reference before or after the unsupported form. The scan is linear,
 bounded and nonallocating; native parsing and creation of Value precede it and
 are outside that bound. Existing external resolution denial remains unchanged.
-The finite nonempty-ATTLIST extension is production source scope only: no execution, additional corpus matches or acceptance evidence is claimed.
+This ATTLIST extension is implemented but not yet execution-verified. The historical matrix results do not establish any change in corpus outcomes from it.
 
 Synchronous serializer reflection, context and explicit-metadata input routes
 converge on these factories (string/character spans through TextReader; bytes and
