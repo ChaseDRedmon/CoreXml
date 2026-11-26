@@ -266,7 +266,7 @@ Copying a selected element leaves the reader at its next sibling. A DTD-defaulte
 
 ## Optional qualified-name element content (source only)
 
-The final constructor option `bool qualifiedNameContent = false` enables
+The constructor option `bool qualifiedNameContent = false` enables
 `WriteQualifiedName(localName, ns)` only with `namespaceAware: true`; selecting
 it without namespace awareness throws before sink access. Omitted/false keeps
 this operation unsupported. It is independent of the other opt-ins.
@@ -314,7 +314,7 @@ serializer compatibility is enabled. `FifthEditionQualifiedNameContentTests` che
 
 ## Optional base64 element content
 
-The final constructor option `base64Content: true` enables only
+The constructor option `base64Content: true` enables only
 `WriteBase64(byte[], index, count)` for active element content, never attribute
 values or outside-root content. Omitted or explicit `false` retains the previous
 unsupported behavior. This option is independent of the other options.
@@ -348,6 +348,31 @@ or sink failure can retain earlier advances, with no rollback, retry or later
 padding; sticky errors and reentry fences are unchanged.
 
 `FifthEditionBase64ContentTests` uses the framework `System.Xml.Serialization.XmlSerializer` to serialize a model with a `byte[]` element, then deserialize and compare the bytes. That finite integration does not change the shipping serializer or enable binary attributes, asynchronous writes, or arbitrary raw XML.
+
+## Optional BinHex element content
+
+The final constructor option `bool binHexContent = false` enables
+`WriteBinHex(byte[], index, count)` when set to true. Omitted or explicit false
+keeps the operation unsupported, before argument checks. It is independent of
+the other options. Only active element content is accepted, including a pending
+start tag; open attributes, prolog, post-root and completed documents reject.
+An active base64 sequence rejects even an empty BinHex call through the existing
+sticky operation fence, without finalizing base64 padding.
+
+The complete slice (non-null buffer, nonnegative index/count and in-range segment)
+is checked before any tag commitment or output. A valid empty slice still calls
+Core `Text` with an empty string, committing the start tag, sealing attributes
+and setting `WriteState.Content`. Nonempty slices use `Convert.ToHexString` in
+blocks of at most 2048 input bytes / 4096 uppercase ASCII characters, submitted
+through validated, escaped Core `Text`, never raw output. There is no full-input
+copy, carry buffer or modal hex state.
+
+After a successful call, normal supported element operations and base64 remain
+allowed. Consecutive hex slices concatenate, but mixing hex with text, child
+markup or base64 does not promise a single valid typed binary value. Existing
+emitted-byte quotas, borrowed-sink ownership, reentry protection, sticky failures
+and no-rollback behavior remain unchanged. A later quota or sink failure can
+retain earlier output; close never retries failed output. Native `XmlReader` decoded the nonempty test slices to the original bytes. For an empty slice, both writers enter `Content`, but native `WriteEndElement` can still abbreviate the element (`<r />`); this adapter has committed `<r>` and emits `<r></r>`. This does not change the serializer backend or establish general binary/serializer compatibility.
 
 ## Evidence and limits
 
