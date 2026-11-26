@@ -92,6 +92,7 @@ namespace XmlConformance
             // System.Xml quota errors name their setting even in localized messages.
             if (message.Contains("MaxCharactersInDocument", StringComparison.Ordinal)
                 || message.Contains("MaxCharactersFromEntities", StringComparison.Ordinal)
+                || message.Contains("XML namespace comparison resource limit exceeded.", StringComparison.Ordinal)
                 || message.Contains("XML depth exceeds the limit of", StringComparison.Ordinal)) return "resource-limit-policy";
             return null;
         }

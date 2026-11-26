@@ -62,7 +62,16 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         foreach (string route in Routes)
         {
             var result = Observe(literal, route);
-            if (route is "production" or "secure")
+            if (route == "production" && id == "rmt-ns10-012")
+            {
+                Assert.False(result.Accepted);
+                AssertDuplicateFailure(result);
+                var byteResult = Observe(literal, route, bytes: true);
+                Assert.False(byteResult.Accepted);
+                AssertDuplicateFailure(byteResult);
+                output.WriteLine("production: rejected normalized duplicate (bounded guard; TextReader and Stream)");
+            }
+            else if (route is "production" or "secure")
             {
                 // Deliberate known-production-mismatch witness, NEVER a standards pass.
                 Assert.True(result.Accepted, "Known native observation changed; adjudicate, do not relabel as a pass.");
@@ -130,19 +139,29 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
 
     private static readonly string[] Routes = ["production", "secure", "legacy-normalized", "legacy-raw", "candidate"];
     private sealed record Observation(bool Accepted, int Declarations, Dictionary<string, string> Attributes,
-        ParserErrorCode? FailureCode = null);
+        ParserErrorCode? FailureCode = null, XmlException? XmlFailure = null);
 
-    private Observation Observe(string literal, string route)
+    private static void AssertDuplicateFailure(Observation result)
+    {
+        var failure = Assert.IsType<XmlException>(result.XmlFailure);
+        Assert.StartsWith("Duplicate expanded XML attribute name.", failure.Message);
+        Assert.True(failure.LineNumber > 0);
+        Assert.True(failure.LinePosition > 0);
+    }
+
+    private Observation Observe(string literal, string route, bool bytes = false)
     {
         Assert.InRange(literal.Length, 1, 1024);
         using var input = new StringReader(literal);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+        var options = new XmlSerializerOptions
+        {
+            AllowDtd = true, MaxCharactersInDocument = 2048,
+            MaxCharactersFromEntities = 128, MaxDepth = 8
+        };
         using XmlReader reader = route switch
         {
-            "production" => new XmlSerializerOptions
-            {
-                AllowDtd = true, MaxCharactersInDocument = 2048,
-                MaxCharactersFromEntities = 128, MaxDepth = 8
-            }.CreateReader(input), // Production's resolver rejects external access.
+            "production" => bytes ? options.CreateReader(stream) : options.CreateReader(input), // Production's resolver rejects external access.
             "secure" => XmlReader.Create(input, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Parse, XmlResolver = null,
@@ -206,7 +225,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             output.WriteLine($"{route} native rejection: {failure.Message}");
             throwIfControl();
-            return new(false, declarations, attributes);
+            return new(false, declarations, attributes, XmlFailure: failure);
         }
 
         void throwIfControl() => Assert.NotEqual(Control, literal);

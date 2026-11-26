@@ -7,6 +7,40 @@ XML1.1/Namespaces1.1 are separate unsupported profiles, not implicitly covered.
 The library's default is a secure, nonvalidating, namespace-aware document reader.
 The conformance runner opts into internal DTD processing to exercise more grammar; external access is still denied.
 
+## Native DTD namespace guard: compatibility/resource boundary
+
+The synchronous reader's normalized-namespace duplicate guard now has a cumulative
+URI-content work budget. This can reject otherwise legitimate DTD-enabled documents
+with corrected bindings and repeated same-local-name attributes across siblings.
+The budget is the positive native `Settings.MaxCharactersInDocument`, in UTF-16
+code-unit work units; absent settings or native unlimited (`0`) uses a fixed
+1,048,576 units (not an unlimited-work setting and not a new public option).
+
+Each ordinal URI hash charges its string length before hashing (including a second
+hash on dictionary insertion). Each non-reference, equal-length ordinal comparison
+charges the sum of both lengths before comparing, including collision probes and
+normalized declaration comparisons. Reference equality, null and unequal-length
+checks require no content charge. Declaration comparison charges accumulate before
+a correction exists but are enforced only once a differing normalized binding is
+found; documents with no corrections acquire no new rejection limit. Once enabled,
+the budget remains cumulative even after corrected scopes exit. Counters saturate
+without overflow. Tag-local reference hits do not rehash URI content; tag-local
+caches are released between tags, with no document-history cache or NameTable writes.
+
+Exhaustion throws the distinct sticky `XmlException` diagnostic
+`XML namespace comparison resource limit exceeded.` Subsequent `Read` calls return
+false without consuming more input, with Error state. The conformance classifier
+maps this to `resource-limit-policy` (not-run, never a syntax/duplicate pass).
+
+This is a deterministic bound on charged URI-content work, not a general strict
+linear-time claim: native parsing, names/prefix dictionaries, tuple/reference hash
+probes, allocation and other operations are outside this counter. Standard library
+ordinal hashes/comparers do not guarantee collision-free or worst-case constant-time
+lookup; the custom URI comparer charges every content collision comparison rather
+than relying on randomized hashing or Dictionary's special string-comparer fallback.
+The small legitimate sibling fixture covers below/above-budget behavior and an
+uncorrected control; it is not a stress/performance test or conformance certification.
+
 ## Reproduce
 
 From the repository directory:
