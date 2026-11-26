@@ -62,7 +62,9 @@ public sealed class FifthEditionWriteNameContentTests
         using var reader = XmlReader.Create(new StringReader(Encoding.UTF8.GetString(sink.Buffer.WrittenSpan)));
         reader.MoveToContent(); reader.ReadStartElement();
         var context = new XmlNamespaceManager(reader.NameTable);
-        context.AddNamespace("p", "urn:n");
+        var binding = reader.LookupNamespace("p");
+        Assert.Equal("urn:n", binding);
+        context.AddNamespace("p", binding!);
         Assert.Equal(new XmlQualifiedName("Value", "urn:n"), reader.ReadContentAs(typeof(XmlQualifiedName), context));
     }
 

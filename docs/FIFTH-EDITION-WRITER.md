@@ -405,7 +405,7 @@ The focused checks compare common spellings with native `XmlWriter.WriteNmToken`
 shipping Core nor the serializer backend and establishes no general writer,
 serializer, XML certification or AOT compatibility claim.
 
-## Optional lexical name element content (source only)
+## Optional lexical name element content
 
 The final constructor option `bool nameContent = false` enables
 `WriteName(string name)`. Omitted or explicit false keeps it unsupported before
@@ -424,7 +424,7 @@ units, not scalar count.
 
 This is XML Namespaces lexical QName validation, not the unqualified XML `Name`
 production or namespace binding resolution. The pinned .NET `XmlWriter` base
-`WriteName` implementation (`sourcepins/XmlWriter.cs`, line 221) calls
+[`WriteName` implementation](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Core/XmlWriter.cs#L221-L224) calls
 `XmlConvert.VerifyQName` and then `WriteString`; it does not look up bindings.
 That motivates the lexical shape, not universal native grammar parity: this
 adapter uses Fifth Edition name rules, not native name-admission rules.
@@ -438,7 +438,7 @@ An active base64 sequence rejects through the existing sticky operation fence,
 without finalizing padding. Emitted-byte quotas, reentry protection, terminal
 failures, borrowed-sink ownership and no-rollback behavior remain unchanged.
 
-This source-only delta has not been compiled or executed. It changes only the
+Common spellings match native `XmlWriter.WriteName` output, including an unbound prefix in text. In a separate bound example, native typed readback yields `{urn:n}Value`; native string readback alone does not validate Fifth Edition QName syntax. This changes only the
 experimental adapter, not shipping Core or the serializer backend, and implies
 no general writer, serializer, XML certification or AOT compatibility.
 
