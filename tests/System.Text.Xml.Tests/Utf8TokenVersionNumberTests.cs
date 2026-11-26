@@ -45,11 +45,11 @@ public sealed class Utf8TokenVersionNumberTests
     public async Task Original_constructor_and_explicit_false_keep_exact_version_policy(string version)
     {
         byte[] bytes = Encoding.UTF8.GetBytes($"<?xml version='{version}'?><r/>");
-        AssertFailure(Record.Exception(() => new R(null, false, true).Feed(bytes, true, out _)), typeof(R.PolicyException));
+        AssertFailure(Xunit.Record.Exception(() => new R(null, false, true).Feed(bytes, true, out _)), typeof(R.PolicyException));
         await Check(bytes, error: typeof(R.PolicyException), allow: false);
         using var stream = new ShortReadStream(bytes, 1);
         using var reader = new Utf8XmlStreamReader(stream, 16, null, false, true);
-        AssertFailure(await Record.ExceptionAsync(async () => { await Drain(reader, bytes.Length); }), typeof(R.PolicyException));
+        AssertFailure(await Xunit.Record.ExceptionAsync(async () => { await Drain(reader, bytes.Length); }), typeof(R.PolicyException));
     }
 
     [Theory]
@@ -153,7 +153,7 @@ public sealed class Utf8TokenVersionNumberTests
         {
             var reader = new R(null, false, true, allow);
             var actual = new List<R.Token>();
-            var failure = Record.Exception(() =>
+            var failure = Xunit.Record.Exception(() =>
             {
                 actual.AddRange(reader.Feed(bytes.AsSpan(0, split), false, out int first));
                 Assert.Equal(split, first);
@@ -168,7 +168,7 @@ public sealed class Utf8TokenVersionNumberTests
                 .Add(ReadOnlyMemory<byte>.Empty).Add(bytes.AsMemory(split)).Add(ReadOnlyMemory<byte>.Empty).Add(new byte[] { 99 });
             var sequence = new ReadOnlySequence<byte>(firstSegment, 1, last, 0);
             actual.Clear();
-            failure = Record.Exception(() =>
+            failure = Xunit.Record.Exception(() =>
             {
                 actual.AddRange(reader.Feed(sequence, true, out var consumed));
                 Assert.Equal(sequence.End, consumed);
@@ -181,7 +181,7 @@ public sealed class Utf8TokenVersionNumberTests
             using (var reader = new Utf8XmlStreamReader(stream, 32, null, false, true, allow))
             {
                 var actual = new List<R.Token>();
-                var failure = await Record.ExceptionAsync(async () => actual.AddRange(await Drain(reader, bytes.Length)));
+                var failure = await Xunit.Record.ExceptionAsync(async () => actual.AddRange(await Drain(reader, bytes.Length)));
                 Result(failure, actual, expected, error, message);
                 if (error != null) await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask());
                 else Assert.Null(await reader.ReadAsync());
