@@ -190,9 +190,7 @@ classifications remain unchanged.
 [Third Form controls](THIRD-FORM-CONTROLS.md#ninth-original-sun-sa01-4148)
 record the distinct 156-byte original OUTPUT and independent 142-byte Third
 Form expectation, including exact bytes/hashes. Neither catalog nor OUTPUT
-is a validation dependency; there is no original OUTPUT3 comparison. Existing
-report-verifier/test expectations have not been expanded in this source-only
-assignment and require coordinator-owned follow-up before execution.
+is a validation dependency; there is no original OUTPUT3 comparison. The compiled nine-case check produced the expected 142 bytes. The verifier rejects the catalog OUTPUT substitution even when its length and digest are recomputed.
 
 ## Resolver boundary and verification limits
 
