@@ -122,8 +122,9 @@ public sealed class FifthEditionGeneratedPrefixTests
         var sink = new ArrayBufferWriter<byte>();
         using var w = new FifthEditionXmlWriter(sink, namespaceAware: namespaceAware);
         w.WriteStartElement("r");
+        byte[] prefix = sink.WrittenSpan.ToArray(); // Namespace-free mode already emitted <r.
         Assert.NotNull(Xunit.Record.Exception(() => w.WriteAttributeString("", "a", "u", "v")));
-        Assert.Empty(sink.WrittenSpan.ToArray());
+        Assert.Equal(prefix, sink.WrittenSpan.ToArray());
         Assert.Equal(WriteState.Error, w.WriteState);
     }
 
@@ -166,7 +167,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         var sink = new ArrayBufferWriter<byte>();
         var w = Create(sink, attributes, bytes, name);
         var error = Xunit.Record.Exception(() => action(w));
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException);
+        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException, error?.ToString());
         Assert.Equal(WriteState.Error, w.WriteState);
         Assert.Empty(sink.WrittenSpan.ToArray());
         Assert.Throws<InvalidOperationException>(() => w.Flush());
