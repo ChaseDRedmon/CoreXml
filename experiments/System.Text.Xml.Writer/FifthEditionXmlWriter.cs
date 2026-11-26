@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
@@ -37,8 +37,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
-        bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false)
+        bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
+        bool nmTokenContent = false)
     {
+        _nmTokenContent = nmTokenContent;
         _binHexContent = binHexContent;
         _base64Content = base64Content;
         _base64Carry = base64Content ? new byte[3] : Array.Empty<byte>();
@@ -609,7 +611,25 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
     });
     public override void WriteName(string name) => Unsupported();
-    public override void WriteNmToken(string name) => Unsupported();
+    public override void WriteNmToken(string nmToken) => Run(() =>
+    {
+        if (!_nmTokenContent)
+            throw new NotSupportedException("NMTOKEN content is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("NMTOKEN content requires an active element.");
+        ArgumentNullException.ThrowIfNull(nmToken);
+        if (nmToken.Length == 0 || nmToken.Length > _maxNameLength)
+            throw new ArgumentException("A bounded, nonempty NMTOKEN is required.", nameof(nmToken));
+        for (int i = 0; i < nmToken.Length; i++)
+        {
+            int scalar = char.ConvertToUtf32(nmToken, i);
+            if (!XmlNameCharacters.IsCharacter(scalar) && scalar != ':')
+                throw new ArgumentException("Invalid XML NMTOKEN.", nameof(nmToken));
+            if (scalar > char.MaxValue) i++;
+        }
+        Text(nmToken); // Validate the entire NameChar+ value before committing any output.
+    });
     public override void WriteQualifiedName(string localName, string? ns) => Run(() =>
     {
         if (!_qualifiedNameContent)
