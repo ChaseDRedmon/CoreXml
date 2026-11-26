@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
@@ -38,8 +38,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
-        bool nmTokenContent = false)
+        bool nmTokenContent = false, bool nameContent = false)
     {
+        _nameContent = nameContent;
         _nmTokenContent = nmTokenContent;
         _binHexContent = binHexContent;
         _base64Content = base64Content;
@@ -610,7 +611,25 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             count -= block;
         }
     });
-    public override void WriteName(string name) => Unsupported();
+    public override void WriteName(string name) => Run(() =>
+    {
+        if (!_nameContent)
+            throw new NotSupportedException("Name content is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Name content requires an active element.");
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length == 0 || name.Length > _maxNameLength)
+            throw new ArgumentException("A bounded lexical QName is required.", nameof(name));
+        int colon = name.IndexOf(':');
+        if (colon < 0) NcName(name);
+        else
+        {
+            NcName(name[..colon]);
+            NcName(name[(colon + 1)..]); // Also rejects any additional colon.
+        }
+        Text(name); // Validate the complete lexical QName before committing any output.
+    });
     public override void WriteNmToken(string nmToken) => Run(() =>
     {
         if (!_nmTokenContent)
