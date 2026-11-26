@@ -103,7 +103,10 @@ def main():
     corpus = evidence / 'xmlconf'
     shutil.copytree(args.corpus, corpus)
     manifest = corpus / 'xmlconf.xml'
-    overlay = ['--overlay', str(args.overlay)]
+    local_overlay = corpus / 'diagnostic-overlay.json'
+    with local_overlay.open('xb') as output:
+        output.write(args.overlay.read_bytes())
+    overlay = ['--overlay', str(local_overlay)]
 
     def run(label, options, expected=0, target=None, source=manifest):
         target = target or evidence / (label + '.json')
@@ -148,8 +151,8 @@ def main():
         options = [*one, *flag]
         run('missing-manifest-' + suffix, options, 2, source=corpus / 'missing.xml')
         run('missing-overlay-' + suffix,
-            [*options, '--overlay', str(evidence / 'missing-overlay.json')], 2)
-        corrupt_overlay = evidence / ('corrupt-overlay-' + suffix + '.json')
+            [*options, '--overlay', str(corpus / 'missing-overlay.json')], 2)
+        corrupt_overlay = corpus / ('corrupt-overlay-' + suffix + '.json')
         corrupt_overlay.write_bytes(b'{broken json')
         run('corrupt-overlay-' + suffix,
             [*options, '--overlay', str(corrupt_overlay)], 2)
