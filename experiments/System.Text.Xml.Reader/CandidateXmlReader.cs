@@ -61,10 +61,17 @@ internal sealed partial class CandidateXmlReader
         _elementDepthLimit = elementDepthLimit;
         _lexer = new InternalSubsetReader(_input,
             (value, location) => { if (!_inSubset) _node = ValueNode(XmlNodeType.Comment, value, location); },
-            (target, value, location) => { if (!_inSubset) _node = new Node(XmlNodeType.ProcessingInstruction,
-                Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location); },
+            (target, value, location) =>
+            {
+                if (_inSubset) InternalSubsetProcessingInstruction?.Invoke(target, value);
+                else _node = new Node(XmlNodeType.ProcessingInstruction,
+                    Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location);
+            },
             contentModelDepthLimit);
     }
+
+    // Opt-in canonical capture only; subset PIs are not XmlReader nodes.
+    internal Action<string, string>? InternalSubsetProcessingInstruction { get; set; }
 
     internal ParserInput Input => _input;
     internal string? EncodingName => _streamInput?.EncodingName;

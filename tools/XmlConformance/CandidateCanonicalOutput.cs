@@ -26,12 +26,23 @@ internal static class CandidateCanonicalOutput
         using var output = new MemoryStream();
         var attributes = new List<Token>();
         string? startName = null;
+        long reservedPrologBytes = 0;
+
+        void ReserveInstruction(Token instruction, bool reserve)
+        {
+            // <? + target + space + data + ?>, including the mandatory empty-data separator.
+            long count = 5L + Encoding.UTF8.GetByteCount(instruction.Name)
+                + Encoding.UTF8.GetByteCount(instruction.Value);
+            if (reserve && count > maxOutputBytes - output.Length - reservedPrologBytes)
+                throw new CanonicalResourceLimitException("Canonical output byte limit.");
+            reservedPrologBytes += reserve ? count : -count;
+        }
 
         // Never construct an escaped string, or grow the output buffer past its quota.
         void Write(ReadOnlySpan<char> value)
         {
             int count = Encoding.UTF8.GetByteCount(value);
-            if (count > maxOutputBytes - output.Length)
+            if (count > maxOutputBytes - output.Length - reservedPrologBytes)
                 throw new CanonicalResourceLimitException("Canonical output byte limit.");
             int end = checked((int)output.Length + count);
             if (end > output.Capacity)
@@ -176,7 +187,7 @@ internal static class CandidateCanonicalOutput
                     Write(">\n");
                 }
                 Write("]>\n");
-            })) Emit(token);
+            }, ReserveInstruction)) Emit(token);
         }
         else
         {
@@ -200,15 +211,23 @@ internal static class CandidateCanonicalOutput
     // The decoded reader expands internal entities and supplies normalized/default attributes.
     // Reject incomplete information before reading Value, which can flatten unresolved segments.
     private static IEnumerable<Token> DecodedTokens(ReadOnlyMemory<byte> input,
-        Action<string, DtdModel> emitDtd)
+        Action<string, DtdModel> emitDtd, Action<Token, bool> reserveInstruction)
     {
         // CanonXML2 puts DTD2 before CanonXML, including PIs preceding the source DTD.
         var prolog = new List<Token>();
         bool rootSeen = false;
+        void CaptureInstruction(string target, string value)
+        {
+            var instruction = new Token(TokenKind.ProcessingInstruction, target, value);
+            // Charge before retaining an event, including while Read() consumes the subset.
+            reserveInstruction(instruction, true);
+            prolog.Add(instruction);
+        }
         using var source = new MemoryStream(input.ToArray(), writable: false);
         using var reader = new CandidateXmlReader(source, allowDtd: true,
             documentLimit: 16 * 1024 * 1024, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, contentModelDepthLimit: 64);
+        reader.InternalSubsetProcessingInstruction = CaptureInstruction;
         void RequireResolved()
         {
             if (reader.UnresolvedReference is { } reference)
@@ -230,7 +249,11 @@ internal static class CandidateCanonicalOutput
                     if (!rootSeen)
                     {
                         rootSeen = true;
-                        foreach (var pi in prolog) yield return pi;
+                        foreach (var pi in prolog)
+                        {
+                            reserveInstruction(pi, false);
+                            yield return pi;
+                        }
                         prolog.Clear();
                     }
                     string name = reader.Name;
@@ -257,9 +280,9 @@ internal static class CandidateCanonicalOutput
                     if (reader.Depth > 0) yield return new Token(TokenKind.Text, "", reader.Value);
                     break;
                 case XmlNodeType.ProcessingInstruction:
-                    var instruction = new Token(TokenKind.ProcessingInstruction, reader.Name, reader.Value);
-                    if (rootSeen) yield return instruction;
-                    else prolog.Add(instruction);
+                    if (rootSeen)
+                        yield return new Token(TokenKind.ProcessingInstruction, reader.Name, reader.Value);
+                    else CaptureInstruction(reader.Name, reader.Value);
                     break;
                 case XmlNodeType.XmlDeclaration:
                     if (reader.GetAttribute("version") != "1.0")
