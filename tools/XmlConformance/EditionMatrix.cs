@@ -317,20 +317,15 @@ internal static class EditionMatrix
     // indirect defaults require final history, which the occurrence cannot supply.
     internal static bool IsMissingBindingWfc(ParserFailure failure, bool priorUnresolved, bool? hasExternalSubset)
         => !priorUnresolved && hasExternalSubset == false && failure.Code == ParserErrorCode.MalformedSubset
+            && failure.IsInGeneralEntityReplacement is not null
             && failure.UnresolvedReference is
             {
                 HasParameterEntityReferences: false,
                 IsInParameterEntity: false,
-                IsInParameterEntityExpansion: false,
-                Context: EntityReferenceContext.Content or EntityReferenceContext.AttributeValue
-            } or
-            {
-                HasParameterEntityReferences: false,
-                IsInParameterEntity: false,
-                IsInParameterEntityExpansion: false,
-                Context: EntityReferenceContext.AttributeDefault,
-                IsInGeneralEntityReplacement: false
-            };
+                IsInParameterEntityExpansion: false
+            } reference
+            && (reference.Context is EntityReferenceContext.Content or EntityReferenceContext.AttributeValue
+                || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";

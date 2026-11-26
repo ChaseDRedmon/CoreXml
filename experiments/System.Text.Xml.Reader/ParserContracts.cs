@@ -20,19 +20,20 @@ internal enum EntityReferenceContext { EntityValue, Content, AttributeValue, Att
 
 // Occurrence facts only, not a WFC/validity classification or permission to omit replacement text.
 internal sealed record UnresolvedEntityReference(string Name, EntityReferenceContext Context, SourceLocation Location,
-    bool HasParameterEntityReferences, bool IsInParameterEntity, bool IsInParameterEntityExpansion,
-    bool IsInGeneralEntityReplacement = false);
+    bool HasParameterEntityReferences, bool IsInParameterEntity, bool IsInParameterEntityExpansion);
 
 // Immutable backing for attribute navigation, independent of the mutable chunk remainder.
 internal readonly record struct AttributeValuePart(string Value, UnresolvedEntityReference? Reference = null);
 
 internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
-    UnresolvedEntityReference? unresolvedReference = null)
+    UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null)
     : XmlException(message, inner, location.Line, location.Column)
 {
     internal ParserErrorCode Code { get; } = code;
     internal SourceLocation Location { get; } = location;
     internal UnresolvedEntityReference? UnresolvedReference { get; } = unresolvedReference;
+    // Throw-site evidence only; synthetic failures without evidence remain unknown.
+    internal bool? IsInGeneralEntityReplacement { get; } = isInGeneralEntityReplacement;
 }
 
 internal readonly record struct DeclarationOrigin(SourceLocation Location, bool IsFromParameterEntity)
