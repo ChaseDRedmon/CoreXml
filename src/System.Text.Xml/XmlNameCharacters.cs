@@ -12,6 +12,24 @@ namespace System.Text.Xml.Internal;
 
 internal static class XmlNameCharacters
 {
+    internal static bool IsNCName(string name)
+    {
+        if (name.Length == 0) return false;
+        for (int i = 0; i < name.Length; i++)
+        {
+            int c = name[i];
+            bool start = i == 0;
+            if (char.IsHighSurrogate(name[i]))
+            {
+                if (i + 1 == name.Length || !char.IsLowSurrogate(name[i + 1])) return false;
+                c = char.ConvertToUtf32(name[i], name[++i]);
+            }
+            else if (char.IsLowSurrogate(name[i])) return false;
+            if (c == ':' || !(start ? IsStart(c) : IsCharacter(c))) return false;
+        }
+        return true;
+    }
+
     internal static bool IsStart(int scalar) => scalar is ':' or '_' or >= 'A' and <= 'Z' or >= 'a' and <= 'z'
         or >= 0xC0 and <= 0xD6 or >= 0xD8 and <= 0xF6 or >= 0xF8 and <= 0x2FF
         or >= 0x370 and <= 0x37D or >= 0x37F and <= 0x1FFF or >= 0x200C and <= 0x200D
