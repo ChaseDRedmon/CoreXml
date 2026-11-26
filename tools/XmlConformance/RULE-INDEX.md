@@ -97,6 +97,37 @@ proof of general rule conformance. Mutation checks cover mismatched hashes and
 missing registry rules. Future additions require independent original-byte,
 catalog and test-oracle review, not inference from numeric citations.
 
+## Metadata-pinned production relevance (original bytes, not diagnostics)
+
+XML10-ed5 **production [26] VersionNum** has one additional curated witness,
+`x-rmt-008b`, reusing the full metadata-pinned `CURATED_NAMED` machinery.
+Directly read `/var/tmp/stx-p3-corpuszip01/original.zip`: 1,574,648 bytes,
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Member `xmlconf/eduni/errata-4e/008.xml` is 110 bytes, SHA-256
+`47edc0a393831164e8d8003cb2581903dfd86f7d6639e4dd19a9b25fce013fbf`,
+and begins with raw `<?xml version="1.7"?>`. It contains an internal
+`<!ELEMENT foo ANY>` declaration and `<foo/>`, not rewritten input.
+
+The original TEST in `xmlconf/eduni/errata-4e/errata4e.xml` has exactly
+`VERSION="1.0" RECOMMENDATION="XML1.0-errata4e" SECTIONS="2.8 4.3.4"
+URI="008.xml" ID="x-rmt-008b" TYPE="valid" EDITION="5"`.
+The same catalog selects the same member separately as `ID="x-rmt-008"`,
+`TYPE="error"`, `EDITION="1 2 3 4"`, with the other attributes unchanged.
+That earlier-edition ID gains no curated link. The pinned XML REC bytes below
+were rehashed and [26] reads `VersionNum ::= '1.' [0-9]+`; `1.7` satisfies
+that production. This is not a named WFC/VC, a validity assertion, or an
+isolated whole-document oracle.
+
+The new flat evidence entry uses `Kind=production`, `Key=26`,
+`Expectation=production-satisfied` and omits `RequiresValidation` entirely.
+Existing named-constraint output is unchanged. All metadata/hash/kind-key
+checks apply, including null-input relevance without execution credit.
+Raw `SECTIONS="2.8 4.3.4"` remains section-only, with no [26] citation and
+no exact rule keys; this curated link does not change its qualification.
+Matrix observations remain untouched: no native acceptance or rejection is
+inferred from grammar relevance. The production-engine-only matrix guard
+is unchanged; this does not admit candidate/validation matrices.
+
 ## Named-constraint adjudication (original bytes, not diagnostics)
 
 The additional finite `CURATED_NAMED` pins retain original catalog attributes,
@@ -106,7 +137,8 @@ remain untouched. Non-null wrong hashes, wrong metadata and missing **kind +
 key** registry entries fail closed. Same titles or keys in WFC and VC do not
 alias: rule-level IDs are joined by both kind and key, never title alone.
 Each pin retains its primary `Kind`, `Key`, `Expectation`, `Rationale`; only
-id04 has `AdditionalRules`, a list with those same four fields. Links are
+id04 has `AdditionalRules`, a list with those same four fields. The production
+pin above shares metadata checks, not named-constraint output semantics. Links are
 emitted primary first, then additional rules in listed order. Every exact
 kind/key pair must exist before any links are returned; duplicate pairs in
 one pin are rejected. All links share the same original-byte hash, catalog
