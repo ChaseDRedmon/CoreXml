@@ -63,7 +63,6 @@ public sealed class CandidateXml11SimpleAttributeTests
     [Theory]
     [InlineData("CDATA", "  a  b  ", "  a  b  ")]
     [InlineData("NMTOKENS", "  a  b  ", "a b")]
-    [InlineData("NMTOKEN", "  a  ", "a")]
     [InlineData("CDATA", "a\t\r\nb\u0085c\u2028d", "a  b c d")]
     [InlineData("NMTOKENS", "a\t\r\nb\u0085c\u2028d", "a b c d")]
     [InlineData("CDATA", "a&#x9;&#xA;&#xD;&#x85;&#x2028;b", "a\t\n\r\u0085\u2028b")]
@@ -194,7 +193,7 @@ public sealed class CandidateXml11SimpleAttributeTests
 
     [Theory]
     [InlineData("ID")] [InlineData("IDREF")] [InlineData("IDREFS")]
-    [InlineData("ENTITY")] [InlineData("ENTITIES")]
+    [InlineData("ENTITY")] [InlineData("ENTITIES")] [InlineData("NMTOKEN")]
     [InlineData("(a|b)")] [InlineData("NOTATION (n)")]
     public void Denied_attribute_types_fail_even_on_unused_elements(string type)
         => RejectedSubset("<!ATTLIST unused a " + type + " #IMPLIED>", ParserErrorCode.UnsupportedDtdProfile);
@@ -236,7 +235,7 @@ public sealed class CandidateXml11SimpleAttributeTests
         });
         Assert.True(published);
         Assert.NotNull(reader.Dtd);
-        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+        Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
         Assert.Equal(ReadState.Error, reader.ReadState);
     }
 
