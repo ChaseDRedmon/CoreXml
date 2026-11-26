@@ -101,12 +101,31 @@ popping its frame releases that reference and removes a non-singleton URI from t
 registry when its last declaration leaves scope. Empty and implicit `xml` bindings
 use fixed identities and need no reference counts. Namespace-free
 tags do not add registry entries. Removing a binding releases the entry, not the dictionary’s high-water capacity or strings still referenced by returned tokens. Failed pushes release their acquired references
-without publishing a frame. Same-tag declarations are resolved before ordinary
-attributes, regardless of source order; default namespaces still exclude unprefixed
-attributes. Returned namespace strings retain the same ordinal content, not a promised
-object identity. This adds no quota, profile or public API.
+without publishing a frame.
+
+Visible prefixes use one scope-local ordinal prefix-to-binding index, so normal
+resolution does not scan ancestor frames. Each frame retains undo entries only for
+its declarations: the acquired binding and the previous visible binding, if any.
+Inherited bindings are never copied per tag; a tag without declarations allocates
+neither a binding map nor an undo list. Pop restores the previous visible prefixes
+and releases only that frame's declaration references. Shadowed declarations remain
+counted in the URI registry until their owning frames leave scope, including aliases
+and redeclarations of the same URI. A rejected push restores both indexes and counts;
+the frame is published only after the whole tag validates. Same-tag declarations are
+resolved before ordinary attributes, regardless of source order; default namespaces
+still exclude unprefixed attributes, and the implicit `xml` and empty bindings remain
+fixed. Reader events and writer current-tag sink callbacks still follow validation.
+Returned namespace strings retain the same ordinal content, not a promised object
+identity. This adds no quota, profile or public API.
 
 In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
+
+The separate local prefix-depth baseline is retained at
+`/var/tmp/stx-p3-tokenprefix-probe01` (`Probe.cs` and `before/` logs/binaries).
+It uses depths 1 and 32, a declaration at the outermost or innermost ancestor,
+and 32 siblings with eight prefixed attributes each. It records wire digests,
+event counts, timings and allocations; no candidate remeasurement or speedup
+claim is established by this source change.
 
 `lexicalMode` independently enables validated XML declarations,
 comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
