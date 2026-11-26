@@ -39,9 +39,11 @@ internal static class EditionMatrix
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null, archivePath = null, engine = null, baselinePath = null;
             var selected = new HashSet<string>(StringComparer.Ordinal);
-            bool allApplicable = false, historicalEditions = false, simpleAttributes = false;
+            bool allApplicable = false, historicalEditions = false, simpleAttributes = false, contentModels = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--xml11-content-models" && !contentModels)
+                { contentModels = true; continue; }
                 if (args[i] == "--xml11-simple-attributes" && !simpleAttributes)
                 { simpleAttributes = true; continue; }
                 if (args[i] == "--authenticated-historical-editions" && !historicalEditions)
@@ -64,6 +66,8 @@ internal static class EditionMatrix
             if ((allApplicable && selected.Count != 0)
                 || (engine is null) != (!allApplicable && selected.Count == 0))
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
+            if (contentModels && engine != "decoded-xml11")
+                throw new ArgumentException("--xml11-content-models requires --engine decoded-xml11 and behavioral selection.");
             if (simpleAttributes && engine != "decoded-xml11")
                 throw new ArgumentException("--xml11-simple-attributes requires --engine decoded-xml11 and behavioral selection.");
             if (historicalEditions && archivePath is null)
@@ -213,7 +217,7 @@ internal static class EditionMatrix
                                     byte[] input = snapshot.Read(inputUri);
                                     inputHash = Hash(input);
                                     executions++; reservedWork += CaseCharacters;
-                                    (status, reason) = Evaluate(input, engine!, Get("TYPE"), simpleAttributes);
+                                    (status, reason) = Evaluate(input, engine!, Get("TYPE"), simpleAttributes, contentModels);
                                     evaluated.Add(ordinal, (status, reason, inputHash));
                                 }
                             }
@@ -253,7 +257,7 @@ internal static class EditionMatrix
                     PairingAuthority = "harness-choice-not-w3c-required",
                     NamespaceProcessing = "aware", NamespaceDisabled = "not-implemented",
                     Validation = "nonvalidating", Validating = "not-implemented",
-                    Dtd = engine is null ? "not-run" : engine == "experimental" ? "prohibited-token-dtd-free" : engine == "decoded-xml11" ? (simpleAttributes ? "element-and-simple-attribute-declarations" : "element-declarations-only") : "internal-allowed",
+                    Dtd = engine is null ? "not-run" : engine == "experimental" ? "prohibited-token-dtd-free" : engine == "decoded-xml11" ? (contentModels ? (simpleAttributes ? "element-content-models-and-simple-attribute-declarations" : "element-content-model-declarations") : (simpleAttributes ? "element-and-simple-attribute-declarations" : "element-declarations-only")) : "internal-allowed",
                     ExternalResolution = "denied", Source = "retained-local-snapshot-bytes",
                     Transport = engine is null ? "none" : engine == "experimental" ? "utf8-only-4096-byte-chunks" : "original-byte-stream-bom-and-declaration",
                     SourceByteLimit = MatrixSnapshot.FileLimit,
@@ -266,7 +270,7 @@ internal static class EditionMatrix
                     CompleteProfile = false
                 },
                 ReportAcceptance = Summarize(observations, engine is not null),
-                DecodedPolicy = DecodedPolicy(engine, simpleAttributes),
+                DecodedPolicy = DecodedPolicy(engine, simpleAttributes, contentModels),
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 Manifest = manifest, ManifestSha256 = Hash(manifestBytes), AppliedOverlay = overlay,
                 Provenance = new { Archive = archivePath, ArchiveSha256 = archiveHash,
@@ -373,7 +377,7 @@ internal static class EditionMatrix
         };
     }
 
-    private static object? DecodedPolicy(string? engine, bool simpleAttributes)
+    private static object? DecodedPolicy(string? engine, bool simpleAttributes, bool contentModels)
     {
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object> {
@@ -386,12 +390,13 @@ internal static class EditionMatrix
         };
         // Do not add serialized fields to legacy reports when the opt-in is absent.
         if (simpleAttributes) policy["Xml11SimpleAttributes"] = true;
+        if (contentModels) policy["Xml11ContentModels"] = true;
         return policy;
     }
 
-    private static (string, string) Evaluate(byte[] input, string engine, string kind, bool simpleAttributes = false)
+    private static (string, string) Evaluate(byte[] input, string engine, string kind, bool simpleAttributes = false, bool contentModels = false)
     {
-        if (engine is "decoded" or "decoded-xml11") return EvaluateDecoded(input, kind, engine == "decoded-xml11", simpleAttributes);
+        if (engine is "decoded" or "decoded-xml11") return EvaluateDecoded(input, kind, engine == "decoded-xml11", simpleAttributes, contentModels);
         bool accepted = true;
         string detail = "Document consumed to EOF; syntax-only expectation.";
         try
@@ -429,14 +434,14 @@ internal static class EditionMatrix
         return (accepted == (kind is "valid" or "invalid") ? "pass" : "fail", detail);
     }
 
-    internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false)
+    internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false, bool contentModels = false)
     {
         using var stream = new MemoryStream(input, false);
         using var parser = new CandidateXmlReader(stream, allowDtd: !xml11,
             documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,
-            xml11SimpleAttributes: simpleAttributes);
+            xml11SimpleAttributes: simpleAttributes, xml11ContentModels: contentModels);
         bool unresolved = false;
         string Evidence(string detail) => "CandidateXmlReader; original bytes; encoding="
             + (parser.EncodingName ?? "undetermined") + "; "
@@ -467,6 +472,8 @@ internal static class EditionMatrix
                 return ("policy-excluded", Evidence(e.Code + ": " + e.Message));
             if (xml11 && !parser.Xml11VersionEstablished)
                 return ("unverified", Evidence("Failure before complete validated XML 1.1 declaration: " + e.Code + ": " + e.Message));
+            if (contentModels && e.Code == ParserErrorCode.ContentModelNestingLimit)
+                return ("policy-excluded", Evidence("Resource limit: " + e.Code + ": " + e.Message));
             if (IsMissingBindingWfc(e, unresolved, parser.HasExternalSubset))
                 return (kind is "valid" or "invalid" ? "fail" : "pass",
                     Evidence("Entity Declared WFC (§4.1): " + e.Code + ": " + e.Message));
@@ -499,5 +506,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--baseline-report <file>] [--xml11-simple-attributes (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--baseline-report <file>] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
 }

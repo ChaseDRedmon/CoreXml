@@ -16,11 +16,12 @@ internal sealed partial class InternalSubsetReader
         RequireWhitespace(); SkipWhitespace();
         string name = ReadQName();
         RequireWhitespace(); SkipWhitespace();
+        _inContentModel = true;
         var model = new StringBuilder();
         DtdContentKind kind;
         if (_input.Peek() == '(')
         {
-            if (_xml11ElementDeclarations) RejectElementOnlyProfile();
+            if (_xml11ElementDeclarations && !_xml11ContentModels) RejectElementOnlyProfile();
             Expect('('); model.Append('('); SkipWhitespace();
             if (_input.Peek() == '#') { kind = DtdContentKind.Mixed; ReadMixedContent(model); }
             else { kind = DtdContentKind.Children; ReadChildrenContent(model); }
@@ -34,6 +35,7 @@ internal sealed partial class InternalSubsetReader
             model.Append(keyword);
         }
         SkipWhitespace(); Expect('>');
+        _inContentModel = false;
         // Duplicate declarations and deterministic/instance-content checks are validity concerns.
         _elements.TryAdd(name, new DtdElementDefinition(name, kind, model.ToString(), origin));
     }
@@ -108,6 +110,7 @@ internal sealed partial class InternalSubsetReader
 
     private void ReadOccurrence(StringBuilder model)
     {
+        RejectContentModelParameterReference();
         if (_input.Peek() is '?' or '*' or '+') model.Append((char)_input.Read());
     }
 }

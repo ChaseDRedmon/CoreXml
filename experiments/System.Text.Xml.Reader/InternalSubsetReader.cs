@@ -10,7 +10,7 @@ namespace System.Text.Xml.Experimental.Reader;
 internal sealed partial class InternalSubsetReader(ParserInput input,
     Action<string, SourceLocation>? onComment = null,
     Action<string, string, SourceLocation>? onProcessingInstruction = null,
-    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false)
+    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
@@ -25,7 +25,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private readonly bool _xml11ElementDeclarations = xml11ElementDeclarations;
     private readonly bool _xml11SimpleAttributes = !xml11SimpleAttributes || (input.Xml11 && xml11ElementDeclarations)
         ? xml11SimpleAttributes : throw new ArgumentException("Simple attributes require the XML 1.1 element-declaration profile.", nameof(xml11SimpleAttributes));
-    private bool _read, _hasParameterEntityReferences;
+    private readonly bool _xml11ContentModels = !xml11ContentModels || (input.Xml11 && xml11ElementDeclarations)
+        ? xml11ContentModels : throw new ArgumentException("Content models require the XML 1.1 element-declaration profile.", nameof(xml11ContentModels));
+    private bool _read, _hasParameterEntityReferences, _inContentModel;
 
     // Only the whole-document reader can establish the supported non-standalone profile.
     internal bool AllowUnresolvedReferences { get; set; }
@@ -93,6 +95,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private void SkipWhitespace()
     {
         while (_input.Peek() is ' ' or '\t' or '\r' or '\n') _input.Read();
+        RejectContentModelParameterReference();
     }
 
     private void ReadDeclaration()
@@ -289,6 +292,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         var name = new System.Text.StringBuilder();
         while (true)
         {
+            RejectContentModelParameterReference();
             int scalar = _input.Peek();
             if (scalar < 0)
             {
@@ -329,10 +333,18 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
     private void Expect(char expected)
     {
+        RejectContentModelParameterReference();
         int actual = _input.Peek();
         if (actual < 0) Truncated("Truncated entity declaration.");
         if (actual != expected) _input.Throw(ParserErrorCode.MalformedSubset, $"Expected '{expected}'.");
         _input.Read();
+    }
+
+    private void RejectContentModelParameterReference()
+    {
+        if (_xml11ContentModels && _inContentModel && _input.Peek() == '%')
+            _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+                "Parameter references are excluded from the XML 1.1 content-model profile.");
     }
 
     private void RejectSimpleAttributesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
