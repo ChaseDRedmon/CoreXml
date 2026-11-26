@@ -1,4 +1,4 @@
-# XSD suite provenance (#152)
+# XSD suite provenance and bounded semantic controls (#152)
 
 This is source provenance, not executed conformance evidence. Machine-readable
 URLs, raw byte counts, SHA-256 digests, original test identifiers and selection
@@ -154,3 +154,43 @@ outputs; all four curl exits were zero. No old evidence was written. A finalize
 script syntax error was corrected before its successful source comparison; no
 SDK, tests or fixture execution occurred. Fresh independent review and authorized
 execution remain outstanding.
+
+## Independent synthetic XSD 1.0 semantic controls (next tranche)
+
+`tests/System.Text.Xml.Tests/XsdSemanticControlsTests.cs` adds independent,
+hand-written normative controls, **NOT original W3C cases**, copied suite
+fixtures, or additional historical edition adjudications. This tranche starts
+from `92285080fb31050a258fa4915aabeeff9203c93e` and is separate from frozen
+PR #161. The existing provenance records and original-case oracles are unchanged.
+
+Normative basis is W3C XML Schema 1.0 **Second Edition** (28 October 2004):
+[Part 1: Structures](https://www.w3.org/TR/2004/REC-xmlschema-1-20041028/)
+and [Part 2: Datatypes](https://www.w3.org/TR/2004/REC-xmlschema-2-20041028/).
+These links identify rules, not acquired fixture provenance or observed results.
+
+| Synthetic control | Normative rule | Bounded expected observations |
+|---|---|---|
+| Decimal restriction | Part 2 sections 4.3.7 `maxInclusive`, 4.3.9 `minInclusive`, 4.3.12 `fractionDigits` | Both inclusive endpoints and an interior value pass; just-outside endpoints and excess fractional precision fail. |
+| Qualified key/keyref | Part 1 section 3.11, Identity-constraint Satisfied | Schema-bound XPath prefixes select namespace-qualified elements and attributes even with a different instance prefix. Integer `01` and `1` refer to the same key value; dangling references and duplicate typed keys fail. Identity processing is explicitly enabled. |
+| Typed default/fixed attributes | Part 1 section 3.2, Attribute Locally Valid and Schema Information Set Contributions; Part 2 section 3.3.17 `int` | For omitted attributes declared as `007`/`009`, the .NET validating reader exposed `7`/`9` and marked both as defaulted. Explicit `008` and value-equal `+009` retained their spelling; fixed `10` failed. The controls separately check reader text, schema type and declaration, default flags, and `ReadContentAsObject()` integer values. Reader spelling is an implementation observation, not an XSD lexical requirement. |
+| Preloaded namespace import | Part 1 section 4.2.3, References to schema components across namespaces | The importing schema's unresolved referenced type throws during schema compilation. Explicitly preloading the dependency into the in-memory set allows compilation, then zero passes and negative one fails instance validation. An import alone need not be erroneous; the unresolved type reference is the failure here. |
+
+All schemas and instances are bounded in-memory strings. Both schema and instance
+readers prohibit DTDs, set `XmlResolver = null`, and cap document characters;
+the schema set also has a null resolver. The import has no `schemaLocation`.
+Instance flags explicitly enable identity constraints and warning reporting, not
+inline-schema or schema-location processing. No URI retrieval, filesystem schema
+lookup, external fetch, resolver fallback or network access is required or enabled.
+
+Compilation is a separate prerequisite: valid schemas must reach `IsCompiled`;
+compilation errors throw without an instance-validation event handler. Instance
+controls consume the reader to EOF, require no events for success, and require
+an error (not merely a warning) for failure. Typed observations use the actual
+validating reader with fatal validation errors left throwing. This does not test
+serializer projection, and does not repeat its generic structure/type checks.
+
+Status: source-authored controls only; no SDK, test or build execution in this
+tranche. Fresh independent review and coordinator-authorized execution remain
+required. No XSD 1.1 support, exhaustive XSD 1.0 conformance, W3C certification,
+original-suite pass count, First Edition applicability, serializer parity or
+replacement-backend readiness is established.
