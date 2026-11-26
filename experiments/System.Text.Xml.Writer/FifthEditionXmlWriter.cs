@@ -12,7 +12,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content;
+    private readonly byte[] _base64Carry;
+    private int _base64CarryCount;
+    private bool _base64Active;
     private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
     private readonly HashSet<string> _generatedDeclarations = new(StringComparer.Ordinal);
     private string? _declarationPrefix;
@@ -34,8 +37,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
-        bool qualifiedNameContent = false)
+        bool qualifiedNameContent = false, bool base64Content = false)
     {
+        _base64Content = base64Content;
+        _base64Carry = base64Content ? new byte[3] : Array.Empty<byte>();
         if (qualifiedNameContent && !namespaceAware)
             throw new ArgumentException("Qualified-name content requires namespace-aware mode.", nameof(qualifiedNameContent));
         _qualifiedNameContent = qualifiedNameContent;
@@ -65,7 +70,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override XmlSpace XmlSpace => !_closed && !_failed && _contexts.Count != 0
         ? _contexts[^1].Space : XmlSpace.None;
 
-    private void Run(Action action, bool allowCompleted = false)
+    private void Run(Action action, bool allowCompleted = false, bool allowBase64 = false)
     {
         if (_busy) _failed = true;
         if (_closed || _failed)
@@ -75,6 +80,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         {
             if (_completed && !allowCompleted)
                 throw new InvalidOperationException("The document is complete.");
+            if (_base64Active && !allowBase64)
+                throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
             action();
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
         }
@@ -275,6 +282,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private void End(bool full) => Run(() =>
     {
         NoAttribute();
+        if (_base64Active && _base64CarryCount != 0)
+            _writer.Text(Convert.ToBase64String(_base64Carry, 0, _base64CarryCount));
+        _base64CarryCount = 0;
+        _base64Active = false;
         if (full) _writer.Text(string.Empty);
         _writer.EndElement();
         _depth--;
@@ -285,7 +296,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         _startOpen = false;
         _state = WriteState.Content;
-    });
+    }, allowBase64: true);
     public override void WriteEndElement() => End(false);
     public override void WriteFullEndElement() => End(true);
 
@@ -443,7 +454,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
     });
 
-    public override void Flush() => Run(() => { }, allowCompleted: true);
+    public override void Flush() => Run(() => { }, allowCompleted: true, allowBase64: true);
     public override void Close()
     {
         if (_closed) return;
@@ -461,7 +472,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override string? LookupPrefix(string ns)
     {
         string? result = null;
-        Run(() => result = LookupPrefixCore(ns, chargeVisits: false));
+        Run(() => result = LookupPrefixCore(ns, chargeVisits: false), allowBase64: true);
         return result;
     }
     private string? LookupPrefixCore(string ns, bool chargeVisits)
@@ -532,7 +543,46 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         return i > start && i == data.Length;
     }
     public override void WriteRaw(char[] buffer, int index, int count) => Unsupported();
-    public override void WriteBase64(byte[] buffer, int index, int count) => Unsupported();
+    public override void WriteBase64(byte[] buffer, int index, int count) => Run(() =>
+    {
+        if (!_base64Content)
+            throw new NotSupportedException("Base64 content is not enabled.");
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Base64 content requires an active element.");
+
+        // Even an empty slice commits the tag and seals attributes. Earlier content is allowed.
+        _writer.Text(string.Empty);
+        _startOpen = false;
+        _state = WriteState.Content;
+        _base64Active = true;
+        if (_base64CarryCount != 0)
+        {
+            while (_base64CarryCount < 3 && count != 0)
+            {
+                _base64Carry[_base64CarryCount++] = buffer[index++];
+                count--;
+            }
+            if (_base64CarryCount == 3)
+            {
+                _writer.Text(Convert.ToBase64String(_base64Carry, 0, 3));
+                _base64CarryCount = 0;
+            }
+        }
+        // Fixed multiples of three produce no intermediate padding or input-sized copies.
+        while (count >= 3)
+        {
+            int block = Math.Min(count - count % 3, 3072);
+            _writer.Text(Convert.ToBase64String(buffer, index, block));
+            index += block;
+            count -= block;
+        }
+        while (count-- > 0) _base64Carry[_base64CarryCount++] = buffer[index++];
+    }, allowBase64: true);
     public override void WriteBinHex(byte[] buffer, int index, int count) => Unsupported();
     public override void WriteName(string name) => Unsupported();
     public override void WriteNmToken(string name) => Unsupported();

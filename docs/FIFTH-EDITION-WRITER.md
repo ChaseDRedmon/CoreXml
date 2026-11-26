@@ -312,6 +312,43 @@ failures, sink fences, emitted-byte quotas and no-rollback semantics apply.
 No generic/raw QName, attribute-value QName, shipping backend or general
 serializer compatibility is enabled. `FifthEditionQualifiedNameContentTests` checks emitted bytes and native typed QName readback using the element’s captured namespace scope. Fifth Edition-only names use the experimental reader instead; this is not a native name-admission claim.
 
+## Optional base64 element content
+
+The final constructor option `base64Content: true` enables only
+`WriteBase64(byte[], index, count)` for active element content, never attribute
+values or outside-root content. Omitted or explicit `false` retains the previous
+unsupported behavior. This option is independent of the other options.
+
+Each slice is validated (non-null buffer, nonnegative index/count and an in-range
+segment) before committing a tag or emitting bytes, including zero-count calls.
+An open attribute rejects. A valid zero-count call commits the start tag, sets
+`WriteState.Content`, starts the binary sequence and forbids later attributes.
+Previously accepted nonbinary content, including prefix text or child markup,
+is allowed: only the consecutive binary slices form one base64 value, not the
+whole element's text. Among the adapter’s overridden operations, after the first slice only further slices, that element's
+`WriteEndElement`/`WriteFullEndElement`, output-free `Flush`, and read-only
+lookup/state operations are admitted. Text, child markup, comments, CDATA,
+processing instructions, attributes and document operations reject terminally
+without emitting new bytes or finalizing pending padding. This fence applies when an operation reaches the adapter. Inherited `XmlWriter` convenience methods can return without dispatching a write (for example, for an empty selection); this is not a guarantee that every framework method invocation is observed or poisons a sink callback.
+
+Consecutive slices encode their concatenated bytes as RFC 4648 standard base64
+(`+`/`/` alphabet, no line breaks). At most two unencoded bytes persist between
+calls in a fixed three-byte buffer. Complete groups use
+`Convert.ToBase64String` in fixed blocks of at most 3072 input bytes (4096
+characters); there is no full-input copy or accumulated binary/text buffer.
+Only explicitly ending the element emits the final padded quartet, if needed.
+Both end methods close explicitly after even an empty sequence (`<r></r>`).
+`Flush` neither pads nor ends a sequence. `Close`/`Dispose` with a sequence still
+active rejects without padding or auto-ending the root; repeated close remains
+idempotent. After ending a child, ordinary parent content is allowed again.
+
+Encoded text uses Core's escaped `Text` path, never raw output. Markup, encoded
+characters and final padding all consume the existing emitted-byte quota. Quota
+or sink failure can retain earlier advances, with no rollback, retry or later
+padding; sticky errors and reentry fences are unchanged.
+
+`FifthEditionBase64ContentTests` uses the framework `System.Xml.Serialization.XmlSerializer` to serialize a model with a `byte[]` element, then deserialize and compare the bytes. That finite integration does not change the shipping serializer or enable binary attributes, asynchronous writes, or arbitrary raw XML.
+
 ## Evidence and limits
 
 The adapter shares one cumulative URI-work counter across the document. Before
