@@ -67,26 +67,53 @@ def citation(attrs, profile, productions):
     result = {'RawSections': raw, 'ProductionKeys': keys, 'ExactRuleKeys': []}
     recommendation = attrs.get('RECOMMENDATION', '')
     family = 'NS1.0' if profile == 'NS10-ed3' else 'XML1.0'
-    edition = '3' if profile == 'NS10-ed3' else '5'
     if keys is None:
         status = 'ambiguous'
     elif not keys:
         status = 'section-only' if raw else 'unmapped'
-    elif not recommendation.startswith(family) or attrs.get('VERSION', '1.0') != '1.0':
+    elif recommendation != family or attrs.get('VERSION', '1.0') != '1.0':
         status = 'historical-or-other-recommendation'
-    elif attrs.get('EDITION') != edition:
-        status = 'historical-or-edition-unspecified'
-    elif any(k not in productions for k in keys):
-        status = 'unmapped'
-    elif len(keys) > 1:
-        status = 'multiple-production-citations'
     else:
-        status = 'exact-production-citation'
-        result['ExactRuleKeys'] = keys
+        # EDITION describes test applicability, not the edition of SECTIONS.
+        # No original citation-edition authentication is supplied by this catalog.
+        status = 'historical-or-edition-unspecified'
     result['Qualification'] = status
     if profile == 'XML10-ed5' and keys:
         result['OriginalEditionNames'] = {k: HISTORICAL[k] for k in keys if k in HISTORICAL}
     return result
+
+
+# Finite manual review: original.zip bytes/catalog and CorpusTransportAgreementTests.cs.
+# These links are separate from original SECTIONS and assert no behavioral outcome.
+CURATED_TRANSPORT = {
+    'element00': ('f9563abe795688eee11e9a539c0354d94cfa29cb4c5b8a61472a836d514be7b2', '42',
+                  'Incomplete </ro cannot satisfy ETag.'),
+    'element01': ('780843fa74b925d3e2acd01a7da7b57280269f59914e9998de820794c6c8ace3', '42',
+                  'Incomplete </root lacks the closing > required by ETag.'),
+    'encoding01': ('043f475ac7c359f65b90dbb2117137e1fe213e5a8ac5d32c57a785c9a840a20c', '81',
+                   'Leading space in encoding name violates EncName.'),
+    'hst-lhs-007': ('0fcc1fc486096eda1651958a907dfaa8c10c9602ba2c0e506dd4db19853d68ce', '80',
+                    'EncodingDecl is the related grammar; BOM/declaration conflict is section 4.3.3 prose, '
+                    'not a violation of production 80 syntax. Byte Stream only; decoded text is not evidence.'),
+    'o-p01pass1': ('e0bfacb4b8b716ada376d5802561c258da58c56795d3ba1255430f7c8052491d', '1',
+                   'Document with no prolog; optional prolog is compatible with document grammar. '
+                   'TYPE=invalid is not not-wf; nonvalidating ordered events are the fixture oracle.')
+}
+
+
+def curated(case, target, rules):
+    if target != 'XML10-ed5' or case['Id'] not in CURATED_TRANSPORT:
+        return []
+    sha, key, rationale = CURATED_TRANSPORT[case['Id']]
+    require(case['InputSha256'] is None or case['InputSha256'] == sha,
+            'curated fixture input hash mismatch: ' + case['Id'])
+    require(any(r['Kind'] == 'production' and r['Key'] == key for r in rules),
+            'curated fixture rule missing')
+    return [{'EvidenceKind': 'curated-fixture-level-not-original-exact-SECTIONS',
+             'Profile': target, 'Kind': 'production', 'Key': key, 'PinnedInputSha256': sha,
+             'InputHashMatched': case['InputSha256'] == sha, 'Rationale': rationale,
+             'SourceTest': 'tests/System.Text.Xml.Tests/CorpusTransportAgreementTests.cs',
+             'Claim': 'Reviewed fixture relevance only; not general rule conformance or an execution verdict.'}]
 
 
 def build(matrix, registry):
@@ -166,11 +193,15 @@ def build(matrix, registry):
             require(case['ExecutionStatus'] == execution, 'execution/status/hash disagreement')
             indexed.append({'Id': case['Id'], 'Attributes': case['Attributes'],
                             'Citation': citation(case['Attributes'], target, productions),
+                            'CuratedFixtureEvidence': curated(case, target, rules),
                             'Observation': {k: case[k] for k in ('Status', 'ExecutionStatus', 'InputSha256',
                                                                'CoverageStatus', 'CoverageReason', 'Reason')}})
         output.append({'Id': target, 'RecommendationUri': uri, 'SourceSha256': profile['SourceSha256'],
                        'Rules': [dict(r, ExplicitCitationIds=[c['Id'] for c in indexed
-                                  if r['Kind'] == 'production' and r['Key'] in c['Citation']['ExactRuleKeys']])
+                                  if r['Kind'] == 'production' and r['Key'] in c['Citation']['ExactRuleKeys']],
+                                  CuratedFixtureIds=[c['Id'] for c in indexed if any(
+                                      e['Kind'] == r['Kind'] and e['Key'] == r['Key']
+                                      for e in c['CuratedFixtureEvidence'])])
                                  for r in rules], 'Cases': indexed})
     return {'SchemaVersion': 1, 'Claim': 'Corpus citations and supplied matrix observations only; no conformance claim. '
             'Production citations do not establish WFC/VC/NSC evidence. Provenance flags are input assertions, '

@@ -24,13 +24,49 @@ class RuleIndexTests(unittest.TestCase):
         self.assertEqual(result['OriginalEditionNames'], {'84': 'Letter'})
         self.assertEqual(result['ExactRuleKeys'], [])
         attrs.update(SECTIONS='2.3 [4a]', EDITION='5')
-        self.assertEqual(index.citation(attrs, 'XML10-ed5', {'4a'})['ExactRuleKeys'], ['4a'])
+        self.assertEqual(index.citation(attrs, 'XML10-ed5', {'4a'})['ExactRuleKeys'], [])
         attrs['SECTIONS'] = '[4a][5]'
         self.assertEqual(index.citation(attrs, 'XML10-ed5', {'4a', '5'})['Qualification'],
-                         'multiple-production-citations')
-        self.assertEqual(index.citation(attrs, 'XML10-ed5', {'4a'})['Qualification'], 'unmapped')
+                         'historical-or-edition-unspecified')
+        self.assertEqual(index.citation(attrs, 'XML10-ed5', {'4a'})['Qualification'],
+                         'historical-or-edition-unspecified')
         attrs['VERSION'] = '1.1'
         self.assertEqual(index.citation(attrs, 'XML10-ed5', {'4a'})['ExactRuleKeys'], [])
+
+    def test_actual_ambiguous_citation_attributes(self):
+        for number, key in ((140, '4'), (141, '5')):
+            attrs = dict(NAMESPACE='yes', RECOMMENDATION='XML1.0-errata4e', TYPE='invalid',
+                         ENTITIES='none', ID=f'invalid-sa-{number}', URI=f'{number}.xml',
+                         SECTIONS=f'2.3 [{key}]', EDITION='5', VERSION='1.0')
+            result = index.citation(attrs, 'XML10-ed5', {'4', '5'})
+            self.assertEqual(result['Qualification'], 'historical-or-other-recommendation')
+            self.assertEqual(result['ExactRuleKeys'], [])
+        for profile, family in (('XML10-ed5', 'XML1.0'), ('NS10-ed3', 'NS1.0')):
+            for suffix in ('-errata4e', '-other', 'garbage', ' '):
+                attrs = dict(SECTIONS='[4]', RECOMMENDATION=family + suffix, EDITION='5')
+                self.assertEqual(index.citation(attrs, profile, {'4'})['Qualification'],
+                                 'historical-or-other-recommendation')
+
+    def test_curated_transport_identity_and_no_behavior_invention(self):
+        rules = [{'Kind': 'production', 'Key': key} for key in ('1', '42', '80', '81')]
+        self.assertEqual(len(index.CURATED_TRANSPORT), 5)
+        for id, (sha, key, _) in index.CURATED_TRANSPORT.items():
+            for status in ('pass', 'policy-excluded', 'not-run'):
+                case = dict(Id=id, InputSha256=None if status == 'not-run' else sha, Status=status)
+                evidence = index.curated(case, 'XML10-ed5', rules)
+                self.assertEqual(evidence[0]['Key'], key)
+                self.assertEqual(evidence[0]['InputHashMatched'], status != 'not-run')
+                self.assertNotIn('Status', evidence[0])
+                self.assertNotIn('Diagnostic', evidence[0])
+                self.assertEqual(index.curated(case, 'NS10-ed3', rules), [])
+            other_sha = next(pin[0] for pin in index.CURATED_TRANSPORT.values() if pin[0] != sha)
+            for wrong_sha in ('0' * 64, other_sha):
+                case['InputSha256'] = wrong_sha
+                with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                    index.curated(case, 'XML10-ed5', rules)
+            case['InputSha256'] = sha
+            with self.assertRaisesRegex(ValueError, 'rule missing'):
+                index.curated(case, 'XML10-ed5', [])
 
     def test_bounded_regular_input_and_duplicates(self):
         with tempfile.TemporaryDirectory() as root:

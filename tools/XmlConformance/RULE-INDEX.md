@@ -55,13 +55,47 @@ Multiple productions remain qualified, not exact one-rule evidence.
 
 RECOMMENDATION is provenance, not an edition override. VERSION 1.1,
 other recommendation families, historical editions and missing/unspecific
-EDITION do not yield exact target links. An exact production citation requires
-one mapped production and explicit target edition/version compatibility.
+EDITION do not yield exact target links. EDITION is target test applicability,
+not authentication of the original SECTIONS citation edition. Even an exact
+RECOMMENDATION token (`XML1.0` or `NS1.0`) and EDITION matching the target
+cannot authenticate that citation. No original citation-edition authority is
+available here, so this catalog yields no exact production links. Tokens with
+suffixes are not accepted as the target recommendation. In particular,
+`invalid-sa-140/141` cite `XML1.0-errata4e` [4]/[5] with EDITION=5;
+both remain qualified, never silently linked to fifth-edition productions.
 Original XML productions **84–89** mean **Letter, BaseChar, Ideographic,
 CombiningChar, Digit, Extender**; later editions renumbered these. Original
 names are shown as historical context, never silently linked by number to a
 later edition. XML1.0 corpus citations with no edition remain qualified even
 when a number looks unchanged. This intentionally underclaims exact evidence.
+
+## Separate curated fixture evidence
+
+`CuratedFixtureEvidence` and rule-level `CuratedFixtureIds` are a finite manual
+mapping, not original exact SECTIONS. Five transport witnesses were checked
+against the pinned original.zip (archive SHA-256 above/in the tool) and current
+`tests/System.Text.Xml.Tests/CorpusTransportAgreementTests.cs`:
+
+| ID | XML10-ed5 production | Archived original member | Rationale |
+| --- | --- | --- | --- |
+| element00 | 42 ETag | sun/not-wf/element00.xml | Truncated end tag |
+| element01 | 42 ETag | sun/not-wf/element01.xml | Missing final > |
+| encoding01 | 81 EncName | sun/not-wf/encoding01.xml | Leading space |
+| hst-lhs-007 | 80 EncodingDecl (related grammar only) | eduni/misc/007.xml | BOM/declaration conflict is 4.3.3 prose, not production 80 syntax |
+| o-p01pass1 | 1 document | oasis/p01pass1.xml | Optional prolog; nonvalidating ordered-event fixture |
+
+The exact ID/SHA-256 tuples are frozen in `CURATED_TRANSPORT` and emitted as
+`PinnedInputSha256`. Original catalog entries are in sun/sun-not-wf.xml,
+eduni/misc/ht-bh.xml and oasis/oasis.xml. No namespace mapping is asserted.
+A non-null mismatching matrix input hash fails closed, even if that hash occurs
+elsewhere in the snapshot. Null inputs retain relevance metadata with
+`InputHashMatched=false`, not an execution result. Policy/nonexecuted rows
+never gain a behavioral pass or diagnostic from this mapping. Supplied matrix
+observations remain separate and unchanged. No test execution is inferred from
+reviewing current test source; this mapping is fixture-level relevance, not
+proof of general rule conformance. Mutation checks cover mismatched hashes and
+missing registry rules. Future additions require independent original-byte,
+catalog and test-oracle review, not inference from numeric citations.
 
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
