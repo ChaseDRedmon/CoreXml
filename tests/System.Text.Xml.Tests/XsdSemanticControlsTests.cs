@@ -74,7 +74,9 @@ public sealed class XsdSemanticControlsTests
         """;
 
     [Theory]
-    [InlineData("<values/>", "007", 7, "009", true)]
+    // System.Xml exposes synthesized xs:int attributes in canonical lexical form;
+    // explicit attributes retain their source spelling even when the typed value agrees.
+    [InlineData("<values/>", "7", 7, "9", true)]
     [InlineData("<values suggested='008' locked='+009'/>", "008", 8, "+009", false)]
     public void DefaultAndFixedExposeLexicalAndTypedReaderInformation(
         string xml, string suggestedLexical, int suggested, string lockedLexical, bool suppliedBySchema)
