@@ -192,7 +192,7 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
     equal_fields(report['DecodedPolicy'],
                  Reader='System.Text.Xml.Experimental.Reader.CandidateXmlReader',
                  Input='Unmodified snapshot bytes including BOM and encoding declaration',
-                 AllowDtd=False, Resolver='none', DocumentCharacters=report['CaseCharacters'],
+                 Xml11SubsetMisc=True, AllowDtd=False, Resolver='none', DocumentCharacters=report['CaseCharacters'],
                  EntityCharacters=1024 * 1024, ElementDepth=64, EntityDepth=64,
                  ContentModelDepth=64, BufferSize=4096,
                  UnresolvedReferences='unverified; never a normative syntax verdict')
