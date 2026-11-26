@@ -82,17 +82,15 @@ PINS += (
     ('ibm-invalid-P32-ibm32i04.xml', 'xmlconf/ibm/invalid/P32/ibm32i04.dtd', 83,
      'cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654'),
 )
-PINS += (
-    ('id05', 'xmlconf/sun/invalid/id05.xml', 182,
-     '64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a'),
-)
 P49_ID = 'ibm-invalid-P49-ibm49i01.xml'
 P49_MEMBER = 'xmlconf/ibm/invalid/P49/ibm49i01.dtd'
+P49_DTD_SHA256 = 'c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a'
 PINS += (
     (P49_ID, 'xmlconf/ibm/invalid/P49/ibm49i01.xml', 226,
      '661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59'),
-    (P49_ID, P49_MEMBER, 241,
-     'c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a'),
+    (P49_ID, P49_MEMBER, 241, P49_DTD_SHA256),
+    ('id05', 'xmlconf/sun/invalid/id05.xml', 182,
+     '64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a'),
 )
 REPAIRS = {
     'id05': (b'#FIXED "x23"', b'#IMPLIED',
@@ -375,7 +373,7 @@ def validate_report(report, authentication, repaired_hashes):
         require(witness['Requests'] == [dict(
             Uri=f'https://dtd-fixture-16.invalid/{P49_MEMBER}',
             Status='served-derived-repair-bytes' if repaired else 'served-authenticated-bytes',
-            Bytes=241, Sha256=pinned if repaired else PINS[-1][3])],
+            Bytes=241, Sha256=pinned if repaired else P49_DTD_SHA256)],
             'Exact P49 dependency receipt')
         require(witness.get('DefaultAttribute') is None, 'P49 default evidence excluded')
     require(controls['Syntax']['Controls'] is None and controls['Repaired']['Controls'] is None,

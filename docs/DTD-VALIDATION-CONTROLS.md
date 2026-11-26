@@ -439,9 +439,7 @@ scope, single input and empty dependencies before reader creation; the derived
 hash/length also checks before its reader is invoked. Missing diagnostics, extra
 errors/warnings, failed controls and syntax/policy/harness failures fail closed.
 Third Form stays excluded and DefaultAttribute stays omitted for all three runs;
-no observed default provenance is claimed or synthesized. No new fake negative
-controls, parser changes or conformance promotion are introduced. These are
-source contracts and Python byte evidence, not observed validating runtime results.
+no observed default provenance is claimed or synthesized. In the compiled run the original reached EOF with one Error at line 4, position 21: the ID default must be `#IMPLIED` or `#REQUIRED`. The syntax-only original and validating repair both reached EOF without diagnostics. None of the three runs requested an external resource. These are observations for this fixture, not a production parser change or general validation claim.
 
 ## Resolver boundary and verification limits
 
