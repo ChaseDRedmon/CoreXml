@@ -49,13 +49,14 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             using var productionStream = new MemoryStream(bytes, writable: false);
             string production = Observe(() => SecureOptions().CreateReader(productionStream));
             Report(pin, "production encoding-aware Stream", production);
-            if (!encodingSensitive) Assert.Equal("reject", production);
-            else
+            Assert.Equal("reject", production);
+            if (encodingSensitive)
             {
-                // Characterization of a known defect, NOT a normative pass. When production
-                // is fixed, review and migrate this expectation to rejection; do not allow both.
-                Assert.Equal("accept", production);
-                output.WriteLine($"{pin.Id}: production KNOWN ACCEPTANCE / NORMATIVE DISCREPANCY; normative expectation remains reject; review this characterization on a future encoding fix");
+                // #148 explicitly migrates only this production expectation. Previous receipt
+                // at 2f9ef3474f67b90fb56ba8c2de32f6d696e7ce47 pinned production=accept,
+                // KNOWN ACCEPTANCE / NORMATIVE DISCREPANCY; normative=reject. Original
+                // path, byte length, SHA256, rule and candidate InvalidEncoding pin stay intact.
+                output.WriteLine($"{pin.Id}: #148 migrated previous production=accept known discrepancy to normative production=reject");
             }
 
             using var candidateStream = new MemoryStream(bytes, writable: false);
