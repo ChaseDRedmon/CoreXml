@@ -86,6 +86,8 @@ public sealed class CandidateXml11SubsetMiscTests
     public void Comment_and_pi_callbacks_receive_normalized_eols()
     {
         using var input = new ParserInput(new StringReader("<!--a\r\nb\r\u0085c\u0085d\u2028e--><?p a\r\nb\r\u0085c\u0085d\u2028e?>"), xml11: true, bufferSize: 1);
+        // Isolated subset scanner starts after the enclosing document declaration.
+        input.Xml11DeclarationComplete = true;
         var comments = new List<string>();
         var pis = new List<string>();
         var subset = new InternalSubsetReader(input, (value, _) => comments.Add(value),
