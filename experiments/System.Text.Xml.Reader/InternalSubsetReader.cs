@@ -245,11 +245,16 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML surrogate pair.");
             value.Append((char)ch).Append((char)_input.Read());
         }
-        else if (IsXmlCharacter(ch)) value.Append((char)ch);
+        else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch))) value.Append((char)ch);
         else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character.");
     }
 
-    private static bool IsXmlCharacter(int ch) =>
+    private static bool IsRestrictedXml11Character(int ch) =>
+        ch is >= 0x1 and <= 0x8 or 0xB or 0xC or >= 0xE and <= 0x1F
+            or >= 0x7F and <= 0x84 or >= 0x86 and <= 0x9F;
+
+    private bool IsXmlCharacter(int ch) =>
+        (_input.Xml11 && ch is >= 1 and <= 0xD7FF) ||
         ch is '\t' or '\n' or '\r' or >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
 
     private void ExpandReference()

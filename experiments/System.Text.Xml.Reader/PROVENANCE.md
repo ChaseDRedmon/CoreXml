@@ -11,6 +11,47 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## Explicit XML 1.1 selection (source candidate; verification pending)
+
+`CandidateXmlReader` appends `bool xml11 = false` to both constructors. Explicit selection
+implements a narrow, DTD-free XML 1.1 Second Edition / Namespaces 1.1 subset, not all of
+either specification. `allowDtd && xml11` fails before source reads. Selection requires a
+leading XML declaration with exactly version `1.1`; absent declarations and version `1.0`
+fail. The default XML 1.0-compatible path, including its existing version policy, is unchanged.
+
+After the complete declaration and encoding selection, XML 1.1 §2.11 physical CRLF and CRNEL
+pairs become one LF; lone CR, NEL and LS become LF in ParserInput before grammar decisions
+in markup, attributes, text, comments, PIs and CDATA. Bootstrap accepts only XML 1.0 whitespace
+in the declaration (CR and CRLF are handled, including successive CRs). NEL/LS are rejected
+before and anywhere inside the declaration, even after version recognition. This is an explicit
+conservative profile limitation: §2.11 says these characters cannot be reliably recognized until
+the declaration has been read. Completion performs no payload peek; the stream decoder retains
+its existing one-scalar bootstrap until CompleteEncoding commits the declaration's encoding. Numeric reference results bypass this normalization. Physical
+decoded UTF-16 document quotas still charge both members of collapsed pairs. Locations use
+normalized line/column coordinates. The existing strict, borrowed-stream encoding bridge is
+unchanged: no predecoder, fetch, resolver or ownership transfer was added. Declaration values
+retain their existing ASCII lexical restrictions; EOLs in quoted declaration values are not
+admitted as value characters.
+
+XML 1.1 §2.2 RestrictedChar intervals are accepted through numeric references only; NUL,
+unpaired surrogates and out-of-range references fail. Supplementary scalar pairs remain valid.
+Names use the existing specification-derived shared name intervals. Reserved namespace bindings
+remain forbidden. Namespaces 1.1 named undeclarations (`xmlns:p=''`) are supported only in
+this selected profile. An empty XmlNamespaceManager binding masks the inherited named binding;
+prefixed element/attribute use then fails. LookupNamespace reports null for the absent named
+binding, scoped dictionaries (Local/ExcludeXml/All) omit it, and LookupPrefix never reports an
+undeclared named prefix for the empty namespace (only an unbound default prefix can match).
+The actual manager PushScope/PopScope retains the mask on start/end/empty-element nodes and
+restores the outer binding on the following Read. Default undeclaration and reserved xml/xmlns
+rules remain unchanged; this is not full Namespaces 1.1 support.
+
+These changes are repository-authored specification adaptations, not a new upstream runtime
+import. The redundant untracked `Xml11ProfileChecks.cs` self-test was removed; actual tests are
+owned separately by the coordinator. These changes have not been compiled or executed at this
+source stage. Fresh independent review and coordinator-authorized SDK verification remain required,
+including buffer 1/7/64 bootstrap/encoding boundaries and namespace resolver/restoration coverage.
+No conformance certification, public API promotion, serializer adoption or DTD support is implied.
+
 ## Current P3 standalone decision (restricted experimental profile)
 
 Per [#7 P3 decision](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-7178641748), retain eager final-binding checks for raw syntactic general references in EntityValue in the restricted standalone=yes profile, including unused/losing declarations. Name checking is not expansion: §4.1 includes standalone=yes; §§4.4.7/4.5 leave bypassed references unexpanded. This is a compatibility decision, not a definitive W3C ruling or certification. CharRef-generated ampersands are not rescanned as raw references. Actual content inclusion (including CDATA/comment/PI recognition) and explicit attribute/default inclusion remain context-sensitive. Keep the empty-internal-PE-only profile and external denial. Historical A3-P controls remain historical; distinguish raw from generated ampersands and retain used/unused/losing/relayed, attribute/default and buffer 1/7/64 checks. E13 and valid-sa-114 do not decide this policy.
