@@ -97,6 +97,46 @@ parent/sibling bytes and emits zero bytes of the rejected current tag.
 These new assertions require fresh independent review and a coordinator-run
 gate; no SDK invocation is authorized by this section.
 
+## Scoped language and whitespace properties
+
+With `namespaceAware: true`, `XmlLang` and `XmlSpace` inherit the parent's
+accepted context at each successful element start. Initial/outside-root values
+are `""` and `XmlSpace.None`. Only successful `WriteEndAttribute` publishes a
+complete `xml:lang` or `xml:space` value; intermediate `WriteString`, `WriteChars`
+and `WriteWhitespace` fragments leave the inherited properties unchanged.
+`xml:lang=""` resets language, with no BCP47 validation (Core still validates XML
+characters). `xml:space="default"` resets preservation to `XmlSpace.Default`.
+Only the reserved `xml` prefix with its required namespace can set this context.
+Other attributes do not change it.
+
+For the structured `xml:space` contract, leading/trailing XML whitespace
+(space, tab, CR, LF) is trimmed, then only case-sensitive `default` or `preserve`
+is accepted; the canonical token is submitted to Core and emitted. Empty,
+whitespace-only, differently cased and other values reject terminally. This
+follows the existing serializer `SpaceToken` source convention in
+`src/System.Text.Xml/XmlSerializer.AsyncWrite.cs`, whose native-writer integration
+notes trimming before validation/emission. It deliberately promises XML-space
+trimming only, not arbitrary Unicode whitespace trimming or complete native
+writer equivalence. `FifthEditionWriterContextTests` compares selected accepted and rejected values with the native writer. Original
+fragments still consume the existing shared staging budget before trimming.
+
+Successful `WriteEndElement` and `WriteFullEndElement` pop context, including
+empty elements, restoring the parent or outside-root defaults. Property reads
+are output-free, do not commit a pending tag, allocate nothing and do not enter
+the write-operation fence. They remain safe during sink callbacks. In terminal
+error or closed state both properties return outside-root defaults; retained
+context is cleared on operation failure or close. Rejected values are never
+published. Earlier accepted context can be observed before a later tag-commit
+failure (for example an expanded-name collision); error resets it, without
+rolling back already emitted bytes. Reentrant mutations still fail terminally.
+The namespace-free mode continues to return defaults throughout.
+
+One pair of inherited string-reference/enum values is stored per active element;
+there is no ancestor scan or ancestor-context copy on start, end or property
+read. Attribute accumulation, Core pending-tag accounting and namespace/URI
+work budgets remain in force. This delta changes only the experimental adapter,
+not Core or the serializer. The regression controls include actual `XElement.WriteTo` and `XmlElement.WriteTo` calls, literal wire comparison, and reader context after nested and sibling elements. These are bounded DOM examples, not arbitrary DOM or serializer compatibility.
+
 ## Evidence and limits
 
 The adapter shares one cumulative URI-work counter across the document. Before
