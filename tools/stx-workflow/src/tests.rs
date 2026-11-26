@@ -165,6 +165,130 @@ fn corpus_valid_digest_safe_paths_and_no_overwrite() {
     assert!(!root.join("unsafe").exists());
 }
 #[test]
+fn corpus_keep_archive_preserves_authenticated_bytes_and_opt_out() {
+    let root = dir("keep-corpus-archive");
+    let corpus = root.join("corpus");
+    fs::create_dir(&corpus).unwrap();
+    let bytes = zip_files(&["xmlconf/test.xml"]);
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let archive = root.join("original.zip");
+    corpus::extract_with_archive(bytes.clone(), &corpus.join("kept"), &digest, Some(&archive))
+        .unwrap();
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    assert_eq!(
+        fs::read(corpus.join("kept/xmlconf/test.xml")).unwrap(),
+        b"fixture"
+    );
+    corpus::extract(bytes, &corpus.join("default"), &digest).unwrap();
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+}
+
+#[test]
+fn corpus_keep_archive_rejects_digest_paths_and_collisions() {
+    let root = dir("keep-corpus-rejections");
+    let corpus = root.join("corpus");
+    fs::create_dir(&corpus).unwrap();
+    let bytes = zip_files(&["xmlconf/test.xml"]);
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let archive = root.join("original.zip");
+    let destination = corpus.join("new");
+    assert!(
+        corpus::extract_with_archive(bytes.clone(), &destination, "wrong", Some(&archive)).is_err()
+    );
+    assert!(!archive.exists());
+    assert!(!destination.exists());
+    for path in [PathBuf::from("relative.zip"), corpus.join("inside.zip")] {
+        assert!(
+            corpus::extract_with_archive(bytes.clone(), &destination, &digest, Some(&path))
+                .is_err()
+        );
+        assert!(!destination.exists());
+    }
+    fs::write(&archive, b"sentinel").unwrap();
+    assert!(
+        corpus::extract_with_archive(bytes.clone(), &destination, &digest, Some(&archive)).is_err()
+    );
+    assert_eq!(fs::read(&archive).unwrap(), b"sentinel");
+    assert!(!destination.exists());
+    // These run calls must stop at preflight, without invoking the HTTP client.
+    assert!(
+        corpus::run(
+            &root,
+            &["--keep-archive".into(), archive.to_str().unwrap().into()]
+        )
+        .is_err()
+    );
+    fs::create_dir(corpus.join("w3c-20130923")).unwrap();
+    let new_archive = root.join("new.zip");
+    assert!(
+        corpus::run(
+            &root,
+            &[
+                "--keep-archive".into(),
+                new_archive.to_str().unwrap().into()
+            ]
+        )
+        .is_err()
+    );
+    assert!(!new_archive.exists());
+    let unsafe_bytes = zip_files(&["../escape"]);
+    let unsafe_digest = format!("{:x}", Sha256::digest(&unsafe_bytes));
+    assert!(
+        corpus::extract_with_archive(
+            unsafe_bytes,
+            &destination,
+            &unsafe_digest,
+            Some(&new_archive)
+        )
+        .is_err()
+    );
+    assert!(!new_archive.exists());
+    assert!(!destination.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn corpus_keep_archive_rejects_symlink_aliases_and_dangling_collisions() {
+    use std::os::unix::fs::symlink;
+    let root = dir("keep-corpus-symlinks");
+    let corpus = root.join("corpus");
+    fs::create_dir(&corpus).unwrap();
+    let alias = root.join("alias");
+    symlink(&corpus, &alias).unwrap();
+    let bytes = zip_files(&["xmlconf/test.xml"]);
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let destination = corpus.join("new");
+    assert!(
+        corpus::extract_with_archive(
+            bytes.clone(),
+            &destination,
+            &digest,
+            Some(&alias.join("inside.zip"))
+        )
+        .is_err()
+    );
+    assert!(!destination.exists());
+    let archive = root.join("dangling.zip");
+    symlink(root.join("absent"), &archive).unwrap();
+    assert!(
+        corpus::extract_with_archive(bytes.clone(), &destination, &digest, Some(&archive)).is_err()
+    );
+    assert!(!destination.exists());
+    symlink(root.join("absent-destination"), &destination).unwrap();
+    let new_archive = root.join("new.zip");
+    assert!(
+        corpus::extract_with_archive(bytes, &destination, &digest, Some(&new_archive)).is_err()
+    );
+    assert!(!new_archive.exists());
+    assert!(
+        fs::symlink_metadata(destination)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
 fn archive_exact_sources_and_reserved_terminal_before_cleanup() {
     let root = dir("archive");
     fs::write(root.join("a.py"), b"not executed\n").unwrap();
