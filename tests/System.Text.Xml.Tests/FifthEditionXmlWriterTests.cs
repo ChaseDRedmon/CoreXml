@@ -213,9 +213,9 @@ public sealed class FifthEditionXmlWriterTests
         var sink = new ArrayBufferWriter<byte>();
         var writer = new FifthEditionXmlWriter(sink, depth, name, attributes, bytes);
         // Error categories differ between unsupported, argument and structural failures.
-        var error = Record.Exception(() => operation(writer));
+        var error = Xunit.Record.Exception(() => operation(writer));
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
-            $"Expected a contract rejection, got {error?.GetType().FullName ?? \"no exception\"}.");
+            $"Expected a contract rejection, got {error?.GetType().FullName ?? "no exception"}.");
         Assert.Equal(WriteState.Error, writer.WriteState);
         byte[] before = sink.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("after"));
