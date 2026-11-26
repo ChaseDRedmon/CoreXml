@@ -58,7 +58,7 @@ public sealed partial class Utf8XmlReader
     private int quote, attributeCount, brackets, tokenScalars, output, tokens;
     private int utfRemaining, utfScalar, utfMinimum;
     private long bytes;
-    private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
+    private bool firstScalar = true, initialUtf8Bom, skipLf, rootSeen, finished, invalid, feeding;
 
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
     {
@@ -201,7 +201,11 @@ public sealed partial class Utf8XmlReader
 
     private void Scalar(int c, List<Token> events)
     {
-        if (firstScalar) { firstScalar = false; if (c == 0xFEFF) return; }
+        if (firstScalar)
+        {
+            firstScalar = false;
+            if (c == 0xFEFF) { initialUtf8Bom = true; return; }
+        }
         if (!IsXmlChar(c)) Fail("Forbidden XML character.");
         // The markup opener belongs to the next physical token, not completed text.
         if (lexicalState == LexicalState.None && state == State.Content && c == '<') FlushText(events);
