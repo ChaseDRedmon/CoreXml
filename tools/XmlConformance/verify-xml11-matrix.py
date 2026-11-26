@@ -149,6 +149,19 @@ SUBSET_MISC_PINS = (
 )
 
 
+TOKENIZED_NAME_PINS = (
+    ('P05', 'ibm05v04.xml', 7794, '0efa3cc24399d320a8bf8ab6009c77c9d0be6275ddaeea98bc1323e357899397'),
+    ('P07', 'ibm07v01.xml', 3009, 'd21b8c29aec85dae2b18b74e977b5cc5d54d3f80e34319c751ee35a8d97471b8'),
+)
+
+
+def tokenized_policy(policy, enabled):
+    if enabled:
+        equal_fields(policy, Xml11TokenizedNames=True)
+    else:
+        require('Xml11TokenizedNames' not in policy, 'Unexpected tokenized-name policy')
+
+
 def subset_misc_enabled(selection, content_models, text_entities):
     return selection == 'misc' or (text_entities and
             (selection == 'entities' or content_models))
@@ -196,6 +209,7 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
                  EntityCharacters=1024 * 1024, ElementDepth=64, EntityDepth=64,
                  ContentModelDepth=64, BufferSize=4096,
                  UnresolvedReferences='unverified; never a normative syntax verdict')
+    tokenized_policy(report['DecodedPolicy'], simple_attributes)
     if simple_attributes:
         equal_fields(report['DecodedPolicy'], Xml11SimpleAttributes=True)
     else:
@@ -271,6 +285,33 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
                     and 'EDITION' not in attrs and attrs['URI'] == identity[-3:] + '.xml', f'{identity}: catalog identity')
             matching = profile.startswith('NS11' if ns else 'XML11')
             pinned_result(row, profile, sha, matching, source)
+        for production, filename, length, sha in TOKENIZED_NAME_PINS:
+            # Preserve the original catalog's P047 typo; the source directory is P07.
+            identity = 'ibm-1-1-valid-' + ('P047' if production == 'P07' else production) + '-' + filename
+            data = archive.read('xmlconf/ibm/xml-1.1/valid/' + production + '/' + filename)
+            require(len(data) == length and digest(data) == sha and declaration(data),
+                    identity + ': independent tokenized-name input pin')
+            original = ET.fromstring(data)
+            if production == 'P05':
+                require(original.tag == 'LegalName' and not original.attrib and len(original) == 0,
+                        'IBM P05 apparent assignments must remain text, not attribute events')
+                require('attr0=":" attr00=":"' in original.text and
+                        'attr47="nullnullnull\u2040"' in original.text, 'IBM P05 text oracle')
+            else:
+                values = [':', '\u00c0', '\u00c1', '\u02fe', '\u00c0', '\u00c1', '\u02fe', '\u02ff',
+                          '\u0370', '\u0371', '\u037c', '\u037d', '\u037f', '\u0380', '\u1ffe', '\u1fff',
+                          '\u200c', '\u200d', '\u2070', '\u2071', '\u218e', '\u218f', '\u2c00', '\u2c01',
+                          '\u2fee', '\u2fef', '\u3001', '\u3002', '\ud7fe', '\ud7ff', '\uf900', '\uf901',
+                          '_', '.', '0', '\u00b7', '\u00c0', '\u037c']
+                require(original.tag == 'NMtokenName' and original.attrib ==
+                        {'thistoken' + str(i): value for i, value in enumerate(values)},
+                        'IBM P07 independent original attribute values')
+            row = by_id[identity]
+            equal_fields(row['Attributes'], TYPE='valid', VERSION='1.1', RECOMMENDATION='XML1.1')
+            if profile == 'XML11-ed2':
+                simple_attribute_result(row, sha, simple_attributes, source)
+            else:
+                pinned_result(row, profile, None, profile == 'XML11-ed1', source)
         for identity in ('rmt-031', 'rmt-033'):
             row = by_id[identity]
             require(all(row['Attributes'].get(k) == v for k, v in catalogs[identity].items()),
@@ -429,6 +470,26 @@ def main():
                 require(dtd_axis(attributes, models, True) ==
                         dtd_axis(attributes, models, False) + '+bounded-internal-general-text-entities', 'Dtd axis')
                 for entities in (False, True):
+                    tokenized_policy({'Xml11TokenizedNames': True} if attributes else {}, attributes)
+                    for bad_policy in ({}, {'Xml11TokenizedNames': False}, {'Xml11TokenizedNames': 1}):
+                        try:
+                            tokenized_policy(bad_policy if attributes else {'Xml11TokenizedNames': True}, attributes)
+                        except (ValueError, KeyError):
+                            continue
+                        raise ValueError('Tokenized-name marker mutation survived')
+                    for _, filename, _, pinned_sha in TOKENIZED_NAME_PINS:
+                        good = dict(Status='pass' if attributes else 'policy-excluded', CoverageStatus='applicable',
+                                    InputSha256=pinned_sha,
+                                    Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', TYPE='valid'),
+                                    Reason='CandidateXmlReader; original bytes; encoding=utf-8; Document consumed to EOF; syntax-only acceptance.')
+                        simple_attribute_result(good, pinned_sha, attributes, {pinned_sha: data})
+                        for bad in (dict(good, Status='policy-excluded' if attributes else 'pass'),
+                                    dict(good, InputSha256=None), dict(good, InputSha256='wrong')):
+                            try:
+                                simple_attribute_result(bad, pinned_sha, attributes, {pinned_sha: data})
+                            except ValueError:
+                                continue
+                            raise ValueError('Tokenized-name outcome/hash mutation survived: ' + filename)
                     for suffix, _, pinned_sha, selection in SUBSET_MISC_PINS:
                         enabled = subset_misc_enabled(selection, models, entities)
                         require(enabled == (suffix == '01' or (entities and (suffix == '03' or models))),
@@ -461,7 +522,7 @@ def main():
                             except ValueError:
                                 continue
                             raise ValueError('Text-entity eligibility/type/hash mutation survived: ' + suffix)
-        print('PASS: subset-misc outcomes/hash mutations across all 8 flag combinations; text-entity independent selection/type/hash controls; declaration, 16 pinned execution/false-pass controls, simple-attribute and content-model fixed outcome/hash controls (synthetic; not a corpus run)')
+        print('PASS: tokenized-name outcomes/hash/marker mutations across all 8 flag combinations; subset-misc outcomes/hash mutations across all 8 flag combinations; text-entity independent selection/type/hash controls; declaration, 16 pinned execution/false-pass controls, simple-attribute and content-model fixed outcome/hash controls (synthetic; not a corpus run)')
         return
     require(args.report is not None and args.zip is not None, '--report and --zip required')
     require(args.report.stat().st_size <= 128 * 1024 * 1024, 'Oversized report')

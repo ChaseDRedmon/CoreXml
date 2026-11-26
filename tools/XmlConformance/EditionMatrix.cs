@@ -394,7 +394,11 @@ internal static class EditionMatrix
         };
         // Do not add serialized fields to legacy reports when the opt-in is absent.
         if (engine == "decoded-xml11") policy["Xml11SubsetMisc"] = true;
-        if (simpleAttributes) policy["Xml11SimpleAttributes"] = true;
+        if (simpleAttributes)
+        {
+            policy["Xml11SimpleAttributes"] = true;
+            policy["Xml11TokenizedNames"] = true;
+        }
         if (contentModels) policy["Xml11ContentModels"] = true;
         if (textEntities)
         {
