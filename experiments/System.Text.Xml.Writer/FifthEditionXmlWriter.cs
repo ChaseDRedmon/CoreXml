@@ -439,6 +439,13 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteWhitespace(string? ws) => Run(() =>
     {
         ws ??= string.Empty;
+        if (_documentOperations && _depth == 0 && _attribute is null)
+        {
+            _writer.DocumentWhitespace(ws);
+            _startOpen = false;
+            _state = WriteState.Prolog;
+            return;
+        }
         foreach (char c in ws)
             if (c is not (' ' or '\t' or '\r' or '\n')) throw new ArgumentException("XML whitespace required.", nameof(ws));
         Text(ws);
