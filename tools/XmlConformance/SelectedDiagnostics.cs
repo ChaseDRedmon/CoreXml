@@ -127,7 +127,7 @@ internal static class SelectedDiagnostics
             buffer.CopyTo(output);
             return results.SelectMany(r => r.Observations).All(o => o.Outcome == "normative-rejection-corroborated") ? 0 : 1;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException)
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
     }
 
