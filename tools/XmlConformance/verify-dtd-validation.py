@@ -84,13 +84,17 @@ PINS += (
 )
 P49_ID = 'ibm-invalid-P49-ibm49i01.xml'
 P49_MEMBER = 'xmlconf/ibm/invalid/P49/ibm49i01.dtd'
+P49_DTD_SHA256 = 'c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a'
 PINS += (
     (P49_ID, 'xmlconf/ibm/invalid/P49/ibm49i01.xml', 226,
      '661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59'),
-    (P49_ID, P49_MEMBER, 241,
-     'c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a'),
+    (P49_ID, P49_MEMBER, 241, P49_DTD_SHA256),
+    ('id05', 'xmlconf/sun/invalid/id05.xml', 182,
+     '64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a'),
 )
 REPAIRS = {
+    'id05': (b'#FIXED "x23"', b'#IMPLIED',
+             'a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0'),
     P49_ID: (b'<!ENTITY % choice1 "(a|b">\r\n<!ENTITY % choice2 "|c)">',
              b'<!ENTITY % choice1 "(a|b|c)">\r\n<!ENTITY % choice2 "">',
              '4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85'),
@@ -176,7 +180,13 @@ def authenticate(path):
                                         else member.endswith('.xml')):
                 target, replacement, pinned = REPAIRS[identity]
                 require(data.count(target) == 1, 'Repair target not unique')
-                sha = digest(data.replace(target, replacement))
+                repaired = data.replace(target, replacement)
+                if identity == 'id05':
+                    require(len(repaired) == 178 and b'<!ELEMENT root ANY>' in repaired
+                            and b'id2\tID\t#IMPLIED' in repaired
+                            and repaired.endswith(b'<root/>\n\n\n'),
+                            'id05: unchanged root, ID type and instance')
+                sha = digest(repaired)
                 require(pinned is None or sha == pinned, 'Independent repair hash')
                 repaired_hashes[identity] = sha
         catalog = source.read('xmlconf/xmltest/xmltest.xml')
@@ -193,7 +203,7 @@ def authenticate(path):
         require(len(catalog) == 15563 and digest(catalog) ==
                 '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132',
                 'Original Sun catalog identity')
-        for identity in ('id08', 'id09'):
+        for identity in ('id08', 'id09', 'id05'):
             entry = (f'<TEST URI="invalid/{identity}.xml" ID="{identity}" '
                      'SECTIONS="3.3.1" TYPE="invalid">').encode()
             require(catalog.count(entry) == 1, 'Unique original catalog entry')
@@ -237,9 +247,9 @@ def validate_report(report, authentication, repaired_hashes):
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
             'valid-not-sa-007', 'valid-not-sa-005',
             'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml',
-            'ibm-invalid-P32-ibm32i04.xml', P49_ID],
-            'Exact ordered seventeen-case set')
-    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1)):
+            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05'],
+            'Exact ordered eighteen-case set')
+    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1)):
         # P32 i04 has three direct element-content whitespace groups; the
         # three-error expectation remains subject to the compiled gate.
         result(row, row['Id'], 'invalid' if errors else 'valid', errors)
@@ -266,7 +276,7 @@ def validate_report(report, authentication, repaired_hashes):
         require(row.get('DefaultAttribute') is None, 'Unexpected default evidence on old row')
     excluded = [rows[7]]
     require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
-    for row in (rows[1], rows[3], rows[4], rows[5], rows[6]):
+    for row in (rows[1], rows[3], rows[4], rows[5], rows[6], rows[17]):
         identity = row['Id']
         controls = row['Controls']
         target, replacement, _ = REPAIRS[identity]
@@ -363,12 +373,20 @@ def validate_report(report, authentication, repaired_hashes):
         require(witness['Requests'] == [dict(
             Uri=f'https://dtd-fixture-16.invalid/{P49_MEMBER}',
             Status='served-derived-repair-bytes' if repaired else 'served-authenticated-bytes',
-            Bytes=241, Sha256=pinned if repaired else PINS[-1][3])],
+            Bytes=241, Sha256=pinned if repaired else P49_DTD_SHA256)],
             'Exact P49 dependency receipt')
         require(witness.get('DefaultAttribute') is None, 'P49 default evidence excluded')
     require(controls['Syntax']['Controls'] is None and controls['Repaired']['Controls'] is None,
             'Unexpected nested P49 controls')
     excluded.extend((row, controls['Syntax'], controls['Repaired']))
+    require(rows[17]['Controls'].get('RepairedMember') is None,
+            'id05: repair must target the internal declaration in the document, not an external dependency')
+    for witness in (rows[17], rows[17]['Controls']['Syntax'], rows[17]['Controls']['Repaired']):
+        require(witness.get('Rule') == (
+                    'XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default '
+                    '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)'),
+                'id05: wrong rule attribution')
+        require(witness.get('DefaultAttribute') is None, 'id05: unexpected default evidence')
     for row in excluded:
         require(row['ThirdForm'] == dict(
             Classification='excluded',
