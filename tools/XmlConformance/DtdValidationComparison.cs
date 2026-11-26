@@ -26,7 +26,9 @@ internal static class DtdValidationComparison
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         DefaultAttributeResult? DefaultAttribute = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        CompoundControlResults? CompoundControls = null);
+        CompoundControlResults? CompoundControls = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        CompoundControl? OmittedControl = null);
     private sealed record CompoundControl(string Sha256, int Bytes, Result Observation);
     private sealed record CompoundControlResults(CompoundControl Syntax, CompoundControl DefaultOnly,
         CompoundControl RootOnly, CompoundControl Both);
@@ -36,6 +38,13 @@ internal static class DtdValidationComparison
         ("1f2b08009a10393240f09647e3a42ce378b0b43826ab36ce9ad203d775e101f4", 153),
         ("fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f", 174),
         ("f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81", 177)
+    ];
+    private const string FixedCase = "ibm-invalid-P60-ibm60i02.xml";
+    private static readonly (string Hash, int Bytes)[] FixedPins =
+    [
+        ("b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9", 443),
+        ("f7f50417d64bd4c474bbf93e40c1db5777e7a0fbb80b8c0de27d6714308be9b1", 446),
+        ("cfc4f8e417b93c554f40906259b595b37f83e6d25d14a02983d45b8d7171e7e1", 423)
     ];
     private sealed record DefaultAttributeResult(string Name, string Value, bool IsDefault);
     private sealed record ThirdFormResult(string Classification, string Detail, string? Utf8Base64 = null,
@@ -157,7 +166,7 @@ internal static class DtdValidationComparison
         return failure is not null || results.Any(r => r.Status != "pass") ? 1 : 0;
     }
 
-    private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true, int compoundForm = 0)
+    private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true, int compoundForm = 0, int fixedForm = 0)
     {
         var model = validating && runControls ? ThirdFormModel(fixture) : null;
         // Only exact authenticated originals select a finite declared-content model.
@@ -169,11 +178,24 @@ internal static class DtdValidationComparison
         var resolver = new FixtureResolver(fixture, ordinal);
         bool requiresDefault = validating && runControls && fixture.Pin.Id is "valid-not-sa-007" or "valid-not-sa-005";
         DefaultAttributeResult? defaultAttribute = null;
+        bool fixedCase = fixture.Pin.Id == FixedCase;
+        int fixedElements = 0;
         int errors = 0;
         bool eof = false, hasDtd = false, policyFailure = false;
         string classification = "schema-validity", stage = "reader-create", detail = "";
         try
         {
+            if (fixedCase)
+            {
+                var pin = FixedPins[fixedForm];
+                byte[] content = fixture.Files[fixture.Pin.Input.Path];
+                if (fixture.Pin.Input != new DtdFilePin("xmlconf/ibm/invalid/P60/ibm60i02.xml", FixedPins[0].Hash, 443)
+                    || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
+                    || content.Length != pin.Bytes || Hash(content) != pin.Hash
+                    || fixture.Pin.Expected != (runControls ? "invalid" : "valid")
+                    || (runControls && fixedForm != 0) || (!validating && fixedForm != 0))
+                    throw new InvalidDataException("Fixed Attribute Default control qualification failed.");
+            }
             // Qualify this declaration-only control independently of mutable oracle metadata.
             if (fixture.Pin.Id == "id05")
             {
@@ -223,6 +245,15 @@ internal static class DtdValidationComparison
                     defaultAttribute = new(reader.Name, reader.Value, reader.IsDefault);
                     reader.MoveToElement();
                 }
+                if (fixedCase && reader.NodeType == XmlNodeType.Element && reader.Depth == 1 && reader.Name == "one")
+                {
+                    fixedElements++;
+                    if (reader.MoveToAttribute("chapter"))
+                    {
+                        defaultAttribute = new(reader.Name, reader.Value, reader.IsDefault);
+                        reader.MoveToElement();
+                    }
+                }
                 if (thirdForm is not null)
                 {
                     try
@@ -259,12 +290,19 @@ internal static class DtdValidationComparison
         if (classification == "schema-validity" && requiresDefault
             && defaultAttribute is not { Name: "a1", Value: "v1", IsDefault: true })
         { classification = "harness"; detail = "Validating reader default doc.a1=v1 was not observed."; }
+        if (classification == "schema-validity" && fixedCase
+            && (fixedElements != 1 || defaultAttribute is null || defaultAttribute.Name != "chapter"
+                || defaultAttribute.Value != (fixedForm == 0 ? "JavaBeans" : "Introduction")
+                || defaultAttribute.IsDefault != (fixedForm == 2)))
+        { classification = "harness"; detail = "Exactly one actual one.chapter attribute observation required."; }
+        CompoundControl? omittedControl = null;
         DerivedControls? controls = null;
         var repair = fixture.Pin.Id switch
         {
             "o-p08fail1" => (Target: "att=\"\"", Replacement: "att=\"token\""),
             "id08" => (Target: "<root idref=\"d36d\">", Replacement: "<root id=\"d36d\" idref=\"d36d\">"),
             "id09" => (Target: "<root idrefs=\"d36 ee38\">", Replacement: "<root id=\"ee38\" idrefs=\"d36 ee38\">"),
+            FixedCase => (Target: "<one chapter=\"JavaBeans\">", Replacement: "<one chapter=\"Introduction\">"),
             "id05" => (Target: "#FIXED \"x23\"", Replacement: "#IMPLIED"),
             "ibm-invalid-P56-ibm56i01.xml" => (Target: "UniqueName = \"@c999\"", Replacement: "UniqueName = \"Ac999\""),
             "ibm-invalid-P56-ibm56i02.xml" => (Target: "<b attr = \"Ac999\">", Replacement: "<b attr = \"BC999\">"),
@@ -293,8 +331,16 @@ internal static class DtdValidationComparison
             controls = new($"Only {target} -> {repair.Replacement}; derived bytes, not a corpus member",
                 Hash(repaired),
                 Validate(fixture with { Pin = fixture.Pin with { Expected = "valid" } }, ordinal, false, false),
-                Validate(new(fixture.Pin with { Expected = "valid" }, files, repairDependency), ordinal, true, false),
+                Validate(new(fixture.Pin with { Expected = "valid" }, files, repairDependency), ordinal, true, false, fixedForm: fixedCase ? 1 : 0),
                 repairDependency ? repairedMember : null);
+            if (fixedCase)
+            {
+                byte[] omitted = Encoding.UTF8.GetBytes(original.Replace(target, "<one>", StringComparison.Ordinal));
+                var omittedFiles = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
+                { [repairedMember] = omitted };
+                omittedControl = new(Hash(omitted), omitted.Length,
+                    Validate(new(fixture.Pin with { Expected = "valid" }, omittedFiles), ordinal, true, false, fixedForm: 2));
+            }
         }
         CompoundControlResults? compoundControls = null;
         if (runControls && fixture.Pin.Id == "id04")
@@ -328,6 +374,7 @@ internal static class DtdValidationComparison
         int expectedErrors = fixture.Pin.Id == "ibm-invalid-P32-ibm32i04.xml" ? 3 : 1;
         bool attributed = repair.Target.Length != 0 && errors == expectedErrors
             && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
+        if (fixedCase) attributed &= omittedControl is { Observation.Status: "pass" };
         if (fixture.Pin.Id == "id04")
         {
             // Partial controls admit exactly one actual error only for their authenticated form.
@@ -369,7 +416,7 @@ internal static class DtdValidationComparison
         }
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
             !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
-            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute, compoundControls);
+            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute, compoundControls, omittedControl);
     }
 
     private static IReadOnlyDictionary<string, ThirdFormWriter.ContentModel>? ThirdFormModel(Fixture fixture)
