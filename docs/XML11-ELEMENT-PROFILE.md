@@ -16,10 +16,9 @@ flag. They reuse the full shared comment/PI grammar: PITarget is NCName and cann
 any casing of xml; literal restricted controls are rejected, physical EOLs normalized,
 and reference spellings remain literal data. Subset comments are not document nodes.
 Subset PIs are not document nodes either; only an explicitly installed internal
-InternalSubsetProcessingInstruction callback captures them. Existing document quotas
-and sticky failures apply. PE, conditional sections and external resources remain gated.
+`InternalSubsetProcessingInstruction` callback captures them. A callback can observe a completed PI before a later subset error; discarding a failed DTD model does not undo callback effects. Existing document quotas and sticky failures apply. PE, conditional sections and external resources remain gated.
 The DTD-free profile and existing matrix Dtd string labels are unchanged.
-This source change is not behavioral verification or execution approval.
+The decoded XML 1.1 matrix records this selection with `Xml11SubsetMisc: true`. Syntax acceptance of the IBM fixture with an unused entity does not demonstrate expansion of that entity.
 
 `CandidateXml11ElementProfileTests` independently requires:
 
