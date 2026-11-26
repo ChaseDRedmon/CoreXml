@@ -345,6 +345,96 @@ CURATED_NAMED = {
         "Key": "wf-entdeclared",
         "Expectation": "constraint-violated",
         "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "id05": {
+        "Member": "xmlconf/sun/invalid/id05.xml",
+        "Catalog": "xmlconf/sun/sun-invalid.xml",
+        "CatalogAttributes": {
+            "URI": "invalid/id05.xml",
+            "ID": "id05",
+            "SECTIONS": "3.3.1",
+            "TYPE": "invalid"
+        },
+        "Sha256": "64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "id-default",
+        "Expectation": "constraint-violated",
+        "Rationale": "ID attribute id2 has #FIXED \"x23\", rather than the required #IMPLIED or #REQUIRED default."
+    },
+    "id04": {
+        "Member": "xmlconf/sun/invalid/id04.xml",
+        "Catalog": "xmlconf/sun/sun-invalid.xml",
+        "CatalogAttributes": {
+            "URI": "invalid/id04.xml",
+            "ID": "id04",
+            "SECTIONS": "3.3.1",
+            "TYPE": "invalid"
+        },
+        "Sha256": "dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "id-default",
+        "Expectation": "constraint-violated",
+        "Rationale": "ID attribute id2 has the literal default \"x23\", rather than #IMPLIED or #REQUIRED.",
+        "AdditionalRules": [
+            {
+                "Kind": "VC",
+                "Key": "elementvalid",
+                "Expectation": "constraint-violated",
+                "Rationale": "The root element has no matching element declaration in the internal subset; independently violates Element Valid in section 3, not the catalog section 3.3.1."
+            }
+        ]
+    },
+    "ibm-invalid-P60-ibm60i02.xml": {
+        "Member": "xmlconf/ibm/invalid/P60/ibm60i02.xml",
+        "Catalog": "xmlconf/ibm/ibm_oasis_invalid.xml",
+        "CatalogAttributes": {
+            "URI": "invalid/P60/ibm60i02.xml",
+            "TYPE": "invalid",
+            "ID": "ibm-invalid-P60-ibm60i02.xml",
+            "ENTITIES": "none",
+            "SECTIONS": "3.3.2",
+            "OUTPUT": "invalid/P60/out/ibm60i02.xml"
+        },
+        "Sha256": "b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "FixedAttr",
+        "Expectation": "constraint-violated",
+        "Rationale": "Attribute chapter on one is JavaBeans, differing from its declared #FIXED value Introduction."
+    },
+    "id08": {
+        "Member": "xmlconf/sun/invalid/id08.xml",
+        "Catalog": "xmlconf/sun/sun-invalid.xml",
+        "CatalogAttributes": {
+            "URI": "invalid/id08.xml",
+            "ID": "id08",
+            "SECTIONS": "3.3.1",
+            "TYPE": "invalid"
+        },
+        "Sha256": "3ab56a1a41817eda6dc7cd277b6c5961a1b46efb23e02281dae4ea1f6d81301a",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "idref",
+        "Expectation": "constraint-violated",
+        "Rationale": "IDREF d36d has no matching ID attribute anywhere in the document."
+    },
+    "id09": {
+        "Member": "xmlconf/sun/invalid/id09.xml",
+        "Catalog": "xmlconf/sun/sun-invalid.xml",
+        "CatalogAttributes": {
+            "URI": "invalid/id09.xml",
+            "ID": "id09",
+            "SECTIONS": "3.3.1",
+            "TYPE": "invalid"
+        },
+        "Sha256": "dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "idref",
+        "Expectation": "constraint-violated",
+        "Rationale": "IDREFS contains d36 and ee38; only d36 has a matching ID, leaving ee38 unresolved."
     }
 }
 
@@ -356,15 +446,19 @@ def curated(case, target, rules):
                 'curated fixture input hash mismatch: ' + case['Id'])
         require(all(case['Attributes'].get(k) == v for k, v in pin['CatalogAttributes'].items()),
                 'curated fixture catalog metadata mismatch: ' + case['Id'])
-        require(any((r['Kind'], r['Key']) == (pin['Kind'], pin['Key']) for r in rules),
+        links = [pin, *pin.get('AdditionalRules', [])]
+        pairs = [(link['Kind'], link['Key']) for link in links]
+        require(len(set(pairs)) == len(pairs), 'duplicate curated fixture rule')
+        require(all(any((r['Kind'], r['Key']) == pair for r in rules) for pair in pairs),
                 'curated fixture rule missing')
         return [{'EvidenceKind': 'curated-fixture-level-not-original-exact-SECTIONS',
-                 **{k: pin[k] for k in ('Profile', 'Kind', 'Key', 'Member', 'Catalog',
-                                       'CatalogAttributes', 'Expectation', 'Rationale')},
+                 **{k: pin[k] for k in ('Profile', 'Member', 'Catalog', 'CatalogAttributes')},
+                 **{k: link[k] for k in ('Kind', 'Key', 'Expectation', 'Rationale')},
                  'PinnedInputSha256': pin['Sha256'],
                  'InputHashMatched': case['InputSha256'] == pin['Sha256'],
-                 'RequiresValidation': pin['Kind'] == 'VC',
-                 'Claim': 'Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.'}]
+                 'RequiresValidation': link['Kind'] == 'VC',
+                 'Claim': 'Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.'}
+                for link in links]
     if target != 'XML10-ed5' or case['Id'] not in CURATED_TRANSPORT:
         return []
     sha, key, rationale = CURATED_TRANSPORT[case['Id']]
