@@ -68,6 +68,14 @@ public sealed class CandidateXml11SimpleAttributeTests
     [InlineData("CDATA", "a&#x9;&#xA;&#xD;&#x85;&#x2028;b", "a\t\n\r\u0085\u2028b")]
     [InlineData("NMTOKENS", "a&#x9;&#xA;&#xD;&#x85;&#x2028;b", "a\t\n\r\u0085\u2028b")]
     [InlineData("NMTOKENS", "  a&#x20;  b  ", "a b")]
+    [InlineData("ID", "  a\t\r\nb\u0085c\u2028d  ", "a b c d")]
+    [InlineData("IDREF", "  a&#x20;  b  ", "a b")]
+    [InlineData("IDREFS", "  a&#x9;&#xA;&#xD;&#x85;&#x2028;b  ", "a\t\n\r\u0085\u2028b")]
+    [InlineData("NMTOKEN", "  a  b  ", "a b")]
+    [InlineData("ID", "", "")]
+    [InlineData("IDREF", "", "")]
+    [InlineData("IDREFS", "", "")]
+    [InlineData("NMTOKEN", "", "")]
     [InlineData("CDATA", "a\r\u0085b\r\u2028c", "a b  c")]
     [InlineData("NMTOKENS", "a\r\u0085b\r\u2028c", "a b c")]
     [InlineData("CDATA", "&lt;&amp;&quot;&apos;&gt;&#x1;&#x7F;", "<&\"'>\u0001\u007f")]
@@ -192,8 +200,8 @@ public sealed class CandidateXml11SimpleAttributeTests
     }
 
     [Theory]
-    [InlineData("ID")] [InlineData("IDREF")] [InlineData("IDREFS")]
-    [InlineData("ENTITY")] [InlineData("ENTITIES")] [InlineData("NMTOKEN")]
+    // ID, IDREF, IDREFS and NMTOKEN intentionally migrate to positive coverage below.
+    [InlineData("ENTITY")] [InlineData("ENTITIES")]
     [InlineData("(a|b)")] [InlineData("NOTATION (n)")]
     public void Denied_attribute_types_fail_even_on_unused_elements(string type)
         => RejectedSubset("<!ATTLIST unused a " + type + " #IMPLIED>", ParserErrorCode.UnsupportedDtdProfile);
@@ -296,6 +304,33 @@ public sealed class CandidateXml11SimpleAttributeTests
             Assert.False(published);
             Assert.Null(reader.Dtd);
             Assert.Equal(ReadState.Error, reader.ReadState);
+        }
+    }
+
+    [Theory]
+    [InlineData("ID")] [InlineData("IDREF")] [InlineData("IDREFS")] [InlineData("NMTOKEN")]
+    public void Tokenized_names_normalize_defaults_and_overrides_without_validating(string type)
+    {
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        foreach (string mode in new[] { "instance", "default", "fixed", "override" })
+        {
+            string definition = mode == "instance" ? "#IMPLIED" :
+                (mode is "fixed" or "override" ? "#FIXED " : "") + "'  declared  value  '";
+            string value = "  9bad\t name&#x20;  !&#x9;&#x85;  ";
+            string xml = Declaration + "<!DOCTYPE r [<!ELEMENT r ANY><!ATTLIST r a " + type + " " +
+                definition + " b " + type + " #IMPLIED><!ATTLIST c a " + type + " #IMPLIED>]><r" +
+                (mode is "instance" or "override" ? " a='" + value + "'" : "") +
+                " b='dangling !'><c a='duplicate'/><c a='duplicate'/></r>";
+            using var reader = Open(xml, bytes, buffer);
+            Root(reader);
+            Assert.Equal(mode is "instance" or "override" ? "9bad name !\t\u0085" : "declared value", reader.GetAttribute("a"));
+            Assert.True(reader.MoveToAttribute("a"));
+            Assert.Equal(mode is "default" or "fixed", reader.IsDefault);
+            reader.MoveToElement();
+            Assert.Equal("dangling !", reader.GetAttribute("b"));
+            Drain(reader); // Lexical validity, duplicate IDs, dangling references and #FIXED are not validated.
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
         }
     }
 
