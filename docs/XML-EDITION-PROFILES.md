@@ -31,6 +31,49 @@ registry and retain applicable cases; their status never turns rejection into a 
 Execution scheduling must independently refuse unsupported runs and retain their
 applicable/not-executed records. `Classify` does not execute or report pass/fail.
 
+## Machine-readable support and compatibility disposition (#149 / #150)
+
+`Profile.Status` is retained unchanged for compatibility. New serialized profile
+fields separate `Availability`, `AvailabilityReason`, `CompleteConformance`,
+`ExecutionPolicy` and nullable `ProcessingCombination`. Complete conformance is
+`unverified` for all twelve rows, including unsupported rows: no complete-edition
+proof is claimed. Availability is not suite coverage; `Classify` is unchanged.
+
+| ID | Availability | ExecutionPolicy | ProcessingCombination | Rationale |
+|---|---|---|---|---|
+| XML10-ed1 | historical-no-selectable-mode | inventory-only | null | No First Edition processing selector or compatibility proof. |
+| XML10-ed2 | historical-no-selectable-mode | inventory-only | null | No Second Edition processing selector or compatibility proof. |
+| XML10-ed3 | historical-no-selectable-mode | inventory-only | null | No Third Edition processing selector or compatibility proof. |
+| XML10-ed4 | historical-no-selectable-mode | inventory-only | null | No Fourth Edition processing selector; pre-Fifth name rules are not simulated. |
+| XML10-ed5 | supported-processing-combination | explicit-selection-and-legacy-policy-only | XML10-ed5/NS10-ed3 | Existing bounded nonvalidating syntax target, not complete conformance. |
+| XML11-ed1 | unsupported-deferred | inventory-only | null | First Edition XML 1.1 processing/version handling and integration are deferred. |
+| XML11-ed2 | unsupported-deferred | inventory-only | null | Second Edition XML 1.1 processing/version handling and integration are deferred. |
+| NS10-ed1 | historical-no-selectable-mode | inventory-only | null | No First Edition namespace mode; shared cases do not prove historical compatibility. |
+| NS10-ed2 | historical-no-selectable-mode | inventory-only | null | No Second Edition namespace mode; XML EDITION does not select it. |
+| NS10-ed3 | supported-processing-combination | explicit-selection-and-legacy-policy-only | XML10-ed5/NS10-ed3 | Existing namespace-aware target paired only with XML10-ed5. |
+| NS11-ed1 | unsupported-deferred | inventory-only | null | First Edition NS 1.1 processing and a compatible XML 1.1 integration are deferred. |
+| NS11-ed2 | unsupported-deferred | inventory-only | null | Second Edition NS 1.1 processing and a compatible XML 1.1 integration are deferred. |
+
+The paired target identifies the harness's existing intended processing semantics,
+not a selectable runtime edition switch or an assertion that every engine implements
+every rule. XML 1.1 differs in character/reference rules, line-end normalization and
+version handling; NS 1.1 includes prefixed namespace undeclaration. Accepting a
+`1.x` declaration lexically does **not** implement those semantics. No opt-in parser
+switch is added and defaults, resource restrictions and historical evidence remain
+unchanged. Historical rows are not declared normatively inapplicable or superseded
+merely because no dedicated mode exists.
+
+Each result additionally serializes `ExecutionStatus`: `not-run` when no evaluator
+was invoked, `pass` or `mismatch` for actual syntax outcomes, `policy-excluded` for
+an attempted evaluation blocked by policy, or `indeterminate` for other attempted
+outcomes. Cached outcomes retain actual evaluation status. `CoverageStatus` remains
+the independent suite applicability/optional/exclusion/unresolved axis. Thus an
+inventory entry can be applicable or optional yet `not-run`; unsupported/historical
+rows never become passing or mismatching solely through selection. Existing
+`Status`/`Reason` and counts retain their meanings. Path/metadata failures remain
+harness errors, not parser mismatches. No catalog IDs or attributes are rewritten;
+the existing 309 unresolved attributions remain unresolved without new evidence.
+
 ## Pinned catalog authority
 
 Inspected local inputs:
@@ -360,6 +403,63 @@ Dedicated `DecodedMissingBindingAttributionTests.cs` specifies nine positives,
 PE-history and bypass negatives, declaration-order controls, each missing-evidence
 guard and external denial. Source-only: no SDK/build/test execution; fresh review,
 corpus/E13 comparison and unchanged old-oracle regression remain coordinator gates.
+
+## Exact authenticated historical attribution (#147 / #149)
+
+```text
+--edition-matrix <manifest> <new-report.json> --archive <xmlts20130923.zip> --authenticated-historical-editions
+```
+
+This explicit corpus-specific option requires the pinned archive above. There is
+no general historical mode. Without the flag, classifier defaults are unchanged.
+The original TEST attributes (including absent VERSION) are never rewritten.
+Before adjudication, the retained catalog/DTD/entity bytes and cited IBM/XMLTEST
+README bytes are compared with that archive. The final consumed-snapshot check
+still runs before exclusive report creation. Missing provenance fails with exit 2.
+
+The [W3C release page](https://www.w3.org/XML/Test/) explains that the 2008
+releases added EDITION for XML 1.0 Fifth Edition changes, distinguishing older
+cases with `EDITION="1 2 3 4"` from new `EDITION="5"` cases. The pinned archive's
+`xmlconf/ibm/ibm_oasis_readme.txt` identifies its tests as based on XML 1.0;
+`xmlconf/xmltest/readme.html` identifies XML Test Cases version 1998-11-18.
+These are corpus provenance, not a universal inference from RECOMMENDATION,
+the suite title, or absent VERSION. The live release page is explanatory evidence,
+not an archive member or a cryptographically authenticated historical web page.
+
+The exact exception is frozen to 309 cases: two XMLTEST and 307 IBM P85–P89
+cases with absent VERSION and EDITION exactly `1 2 3 4`. Candidate selection alone
+is insufficient: the complete cohort must match SHA-256
+`14e0293032c394d0a9da3d8efa8db8c3e5b46b14cab4793f92f8daa2e1cc9d93`.
+The digest representation is explicitly defined: sort cases by ordinal ID; for
+each case emit its root-to-TEST element count, then each element's expanded XName,
+attribute count, and all effective attributes sorted ordinally by expanded XName.
+Emit names and values as UTF-8 without BOM, prefixed by signed 32-bit big-endian
+byte lengths; counts use the same 32-bit encoding. No separators, trailing data,
+or Unicode normalization are added. XML names use LINQ expanded-name notation
+(`{namespace-uri}local-name`, or the unqualified local name). DTD defaults are
+included. Thus missing/added IDs, attribute changes, and ancestor-path ambiguity
+fail closed, as do globally duplicate TEST IDs. The digest was independently
+computed from the pinned archive using Python Expat with external entities and
+DTD defaults enabled, not from an unverified local extraction.
+
+For those exact cases only, classification uses a private copy with VERSION 1.0.
+This designates applicability to XML 1.0 editions 1–4 and excludes XML 1.0 Fifth
+and both XML 1.1 rows. Namespace rows remain a different family. Existing policy
+and TYPE=error optionality filters are retained. `OriginalCoverageStatus` and
+`OriginalCoverageReason` preserve the prior disposition on every adjudicated
+result (XML rows were unresolved); top-level `HistoricalEditionAdjudication`
+records the cohort digest, count, rationale, and applicability-only scope.
+Historical rows remain inventory-only, with no selectable historical semantics.
+Unavailable historical processing is never an execution or pass; input hashes
+remain null. Existing goldens, policy, optional filters and syntax oracles are
+not replaced or mutated.
+
+Source-only checks: independent archive digest/cohort reconstruction and diff
+whitespace checks. No SDK or behavioral test was run. Coordinator gates must
+exercise opt-in versus default, missing/wrong archive and README, cohort ID,
+metadata and ancestor drift, duplicate IDs, preserved policy/optional outcomes,
+all twelve original/adjudicated coverage rows, and unchanged old oracles. Fresh
+independent source review and authorized execution remain required.
 
 ## Source handoff evidence
 

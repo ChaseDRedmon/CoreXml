@@ -2,7 +2,27 @@ using System.Xml.Linq;
 
 namespace XmlConformance;
 
-internal sealed record EditionProfile(string Id, string RecommendationUri, string Status);
+internal sealed record EditionProfile(string Id, string RecommendationUri, string Status)
+{
+    // Availability describes selectable processing, not suite applicability or certification.
+    public string Availability => Id switch
+    {
+        "XML10-ed5" or "NS10-ed3" => "supported-processing-combination",
+        "XML11-ed1" or "XML11-ed2" or "NS11-ed1" or "NS11-ed2" => "unsupported-deferred",
+        _ => "historical-no-selectable-mode"
+    };
+    public string AvailabilityReason => Availability switch
+    {
+        "supported-processing-combination" => "Bounded syntax execution targets XML 1.0 Fifth / Namespaces 1.0 Third together; complete edition conformance is unverified.",
+        "unsupported-deferred" => "XML 1.1 / Namespaces 1.1 processing is not implemented; separate opt-in version handling and integration evidence are deferred. Existing 1.x lexical acceptance is not XML 1.1 support.",
+        _ => "Historical compatibility is not established: no selectable historical edition semantics exist. Shared suite cases or current-mode results do not prove this edition."
+    };
+    public string CompleteConformance => "unverified";
+    public string ExecutionPolicy => Availability == "supported-processing-combination"
+        ? "explicit-selection-and-legacy-policy-only" : "inventory-only";
+    public string? ProcessingCombination => Availability == "supported-processing-combination"
+        ? "XML10-ed5/NS10-ed3" : null;
+}
 
 internal static class EditionProfiles
 {
