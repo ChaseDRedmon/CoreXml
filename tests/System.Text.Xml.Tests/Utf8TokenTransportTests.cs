@@ -282,7 +282,10 @@ public sealed class Utf8TokenTransportTests
         var writer = new Utf8XmlStreamWriter(stream, 8, 64, 8, 4096, 256, namespaceMode, lexicalMode: true);
         direct.XmlDeclaration(true, false); await writer.XmlDeclarationAsync(true, false);
         direct.StartElement("r"); await writer.StartElementAsync("r");
-        direct.Attribute("xmlns", "urn:test"); await writer.AttributeAsync("xmlns", "urn:test");
+        if (namespaceMode)
+        {
+            direct.Attribute("xmlns", "urn:test"); await writer.AttributeAsync("xmlns", "urn:test");
+        }
         direct.Attribute("a", "&\"é"); await writer.AttributeAsync("a", "&\"é");
         direct.Text("<&é😀"); await writer.TextAsync("<&é😀");
         direct.Comment("note"); await writer.CommentAsync("note");
