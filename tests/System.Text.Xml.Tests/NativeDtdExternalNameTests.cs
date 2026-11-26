@@ -33,6 +33,8 @@ public sealed class NativeDtdExternalNameTests
     [Theory]
     [InlineData("<!ENTITY good SYSTEM 'urn:a>b'><!NOTATION bad:name PUBLIC 'public only'>", true)]
     [InlineData("<!NOTATION bad:name PUBLIC 'public only'><!ENTITY good PUBLIC 'id' 'urn:a>b'>", true)]
+    [InlineData("<!ENTITY good SYSTEM 'urn:x' NDATA undeclared>", false)]
+    [InlineData("<!ENTITY bad:name SYSTEM 'urn:x' NDATA also:bad>", true)]
     [InlineData("<!ENTITY good SYSTEM \"urn:a'b>c\">", false)]
     [InlineData("<!ENTITY good SYSTEM 'urn:a\"b>c'>", false)]
     [InlineData("<!-- <!ENTITY bad:name SYSTEM 'urn:x'> --><?probe <!ENTITY bad:name SYSTEM 'urn:x'> ?>", false)]
@@ -65,10 +67,12 @@ public sealed class NativeDtdExternalNameTests
     }
 
     [Theory]
+    [InlineData("<!ENTITY good PUBLIC 'public-id'>")]
+    [InlineData("<!ENTITY good PUBLIC 'public-id' NDATA note>")]
     [InlineData("<!ENTITY good 'literal' NDATA note>")]
     [InlineData("<!ENTITY bad:name 'literal' NDATA note>")]
     [InlineData("<!ENTITY good 'literal' NDATA missing:name>")]
-    public void NDATA_after_internal_literal_is_rejected_by_native_grammar_not_the_name_guard(string subset)
+    public void Malformed_external_entity_syntax_is_rejected_by_native_grammar_not_the_name_guard(string subset)
     {
         foreach (int route in new[] { 0, 1, 2 })
         foreach (bool production in new[] { false, true })
