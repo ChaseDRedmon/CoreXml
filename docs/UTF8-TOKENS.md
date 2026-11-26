@@ -135,7 +135,17 @@ Strict UTF-8 rejects malformed/overlong encodings, surrogates, forbidden XML cha
 and truncated final scalars. An optional BOM is consumed only at byte zero, even split
 across feeds. Later U+FEFF is ordinary data/name content, not XML whitespace outside
 the root. UTF-16/32 input and non-UTF-8 declaration encodings reject; lexical declarations
-are XML 1.0 and, when encoding is supplied, UTF-8. Output is strict BOMless UTF-8.
+are XML 1.0 and, when encoding is supplied, UTF-8. In lexical mode, a physically
+observed initial UTF-8 BOM plus a syntactically complete XML 1.0 declaration naming
+`ISO-8859-1`, `US-ASCII`, `UTF-16`, `UTF-16LE`, `UTF-16BE`, `UTF-32`, `UTF-32LE` or
+`UTF-32BE` (exact ASCII names, case-insensitive) is a contradiction and throws an
+ordinary `FormatException`, not an `Unsupported` `PolicyException`. The entire
+declaration must validate before this distinction is made. Without that BOM, or
+for an unknown encoding alias, a syntactically valid non-UTF-8 declaration remains
+unsupported policy. XML 1.1 is not adjudicated as a BOM contradiction; malformed
+declarations remain syntax errors. Later literal or referenced U+FEFF does not
+establish BOM evidence. This adds no encoding sniffing, retry or API.
+Output is strict BOMless UTF-8.
 DTD and external entities remain prohibited in every switch combination: no resolver,
 network/file fetching or parser retry. There is no unchecked raw-output bypass.
 
