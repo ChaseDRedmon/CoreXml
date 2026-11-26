@@ -70,6 +70,9 @@ internal sealed class MatrixArchiveVerification : IDisposable
         catch { source.Dispose(); throw; }
     }
 
+    internal ZipArchiveEntry GetFile(string name) => members.TryGetValue(name, out var entry) && !name.EndsWith('/')
+        ? entry : throw new InvalidDataException("Missing archive file: " + name);
+
     internal object Verify(string root, MatrixSnapshot snapshot)
     {
         var verified = new List<object>();
