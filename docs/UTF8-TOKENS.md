@@ -1,10 +1,10 @@
 # Bounded UTF-8 XML tokens (#155)
 
-**Planned Core surface, not shipped API or backend adoption.**
+**Implemented in Core; not a published release or a serializer backend switch.**
 [#155](https://github.com/ChaseDRedmon/System.Text.Xml/issues/155), child of
 [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), moves the reviewed finite
 #140–146/#144 engine into Core; it does not fork a second engine. This document
-records the source contract and future gates, not execution evidence. The supported
+records the source contract. The [external consumer](../samples/Utf8TokenPackageConsumer/) exercised all four types against a local stamped package at `f1726be`. The supported
 serializer remains on System.Xml. No XML certification, complete parity, zero-copy,
 general AOT safety or throughput claim follows from exposing these types.
 
@@ -45,7 +45,7 @@ Historical migration inputs are pinned to immutable commit
 [`9429a937b37d82389e94e58e0e46cb966dbdf46f`](https://github.com/ChaseDRedmon/System.Text.Xml/tree/9429a937b37d82389e94e58e0e46cb966dbdf46f/experiments/System.Text.Xml.Reader)
 (`9429a93`), not moving experimental paths that disappear during migration.
 
-## Finite planned Core surface
+## Finite Core surface
 
 The four top-level types are exactly `System.Text.Xml.Utf8XmlReader`,
 `System.Text.Xml.Utf8XmlWriter`, `System.Text.Xml.Utf8XmlStreamReader` and

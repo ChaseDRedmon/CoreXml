@@ -1,8 +1,7 @@
 # Matrix engine identity (#147)
 
-Coordinator integration (not wired by this change): add
-`EngineIdentity = MatrixEngineIdentity.Capture(engine)` to the EditionMatrix
-report object. The result is JSON-serializable. Null means inventory only;
+EditionMatrix includes `MatrixEngineIdentity.Capture(engine)` as `EngineIdentity`
+in its JSON report. A null engine means inventory only;
 unknown engine names throw rather than acquiring a production identity.
 
 `BuildAssertion` reads SDK-generated AssemblyMetadata for SourceRevisionId and
