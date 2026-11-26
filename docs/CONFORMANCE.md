@@ -507,7 +507,7 @@ cancellation, every possible split, performance, UTF8 token API, backend adoptio
 or certification evidence. In the six-case run, all 24 short-read observations matched their same-engine baselines. For 043 and 044 the production guard reported line 3, column 11 (the DocumentType event); the experimental parser reported line 5, columns 11 and 13 respectively (the offending colon). These are observations, not required diagnostic positions. The compiled CLI regression also exercises overlay selection, input drift and preservation of existing reports.
 Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
 
-### Eighth original: hst-lhs-007 (source only)
+### Eighth original: hst-lhs-007
 
 The original `/var/tmp/stx-p3-corpuszip01/original.zip` was authenticated as SHA-256
 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
@@ -540,8 +540,7 @@ Exit 0 additionally requires observed `iso-8859-1`, `x`, true and
 `accepted-decoded-control` from both runs. Mismatches/errors fail closed.
 These controls retain the declaration without rewriting XML; they are reported
 separately and establish neither byte parity nor corpus acceptance. The previous
-seven row schemas, validation and oracles remain unchanged. This addition has
-not run an SDK, tests or a build; source authorship is not execution approval.
+seven row schemas, validation and oracles remain unchanged. In the compiled run, both byte readers rejected the original with the expected cause, while both decoded controls reported `iso-8859-1`, root `x` and EOF. Release CI runs the combined verifier against the retained original archive.
 
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
