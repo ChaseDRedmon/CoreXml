@@ -13,6 +13,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private readonly bool _namespaceAware;
     // Only active depth and the current tag are retained.
     private readonly List<Dictionary<string, string>> _scopes = new();
+    // One snapshot per active element; inherited strings are shared, not copied.
+    private readonly List<(string Lang, XmlSpace Space)> _contexts = new();
     private readonly int _maxNameLength, _maxAttributes, _maxDocumentBytes;
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private StringBuilder? _value;
@@ -37,8 +39,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     }
 
     public override WriteState WriteState => _closed ? WriteState.Closed : _failed ? WriteState.Error : _state;
-    public override string XmlLang => string.Empty;
-    public override XmlSpace XmlSpace => XmlSpace.None;
+    public override string XmlLang => !_closed && !_failed && _contexts.Count != 0
+        ? _contexts[^1].Lang : string.Empty;
+    public override XmlSpace XmlSpace => !_closed && !_failed && _contexts.Count != 0
+        ? _contexts[^1].Space : XmlSpace.None;
 
     private void Run(Action action)
     {
@@ -51,7 +55,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             action();
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
         }
-        catch { _failed = true; ClearAttribute(); throw; }
+        catch { _failed = true; ClearAttribute(); _contexts.Clear(); throw; }
         finally { _busy = false; }
     }
 
@@ -203,6 +207,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         {
             _scopes.Add(new Dictionary<string, string>(StringComparer.Ordinal));
             Bind(prefix ?? string.Empty, ns ?? string.Empty);
+            _contexts.Add(_contexts.Count == 0 ? (string.Empty, XmlSpace.None) : _contexts[^1]);
         }
         _startOpen = true;
         _state = WriteState.Element;
@@ -214,7 +219,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (full) _writer.Text(string.Empty);
         _writer.EndElement();
         _depth--;
-        if (_namespaceAware) _scopes.RemoveAt(_scopes.Count - 1);
+        if (_namespaceAware)
+        {
+            _scopes.RemoveAt(_scopes.Count - 1);
+            _contexts.RemoveAt(_contexts.Count - 1);
+        }
         _startOpen = false;
         _state = WriteState.Content;
     });
@@ -253,7 +262,32 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteEndAttribute() => Run(() =>
     {
         if (_attribute is null) throw new InvalidOperationException("No attribute is open.");
-        _writer.Attribute(_attribute, _value!.ToString());
+        string value = _value!.ToString();
+        bool language = _namespaceAware && _attribute == "xml:lang";
+        bool space = _namespaceAware && _attribute == "xml:space";
+        XmlSpace acceptedSpace = XmlSpace.None;
+        if (space)
+        {
+            var token = value.AsSpan().Trim(" \t\r\n".AsSpan());
+            if (token.SequenceEqual("default"))
+            {
+                value = "default";
+                acceptedSpace = XmlSpace.Default;
+            }
+            else if (token.SequenceEqual("preserve"))
+            {
+                value = "preserve";
+                acceptedSpace = XmlSpace.Preserve;
+            }
+            else throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
+        }
+        _writer.Attribute(_attribute, value);
+        // Publish only after Core accepts the complete value and its pending-tag budget.
+        if (language || space)
+        {
+            var context = _contexts[^1];
+            _contexts[^1] = (language ? value : context.Lang, space ? acceptedSpace : context.Space);
+        }
         ClearAttribute();
         _state = WriteState.Element;
     });
@@ -319,9 +353,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             _failed = true;
             throw new InvalidOperationException("Cannot close during a sink callback.");
         }
-        if (_failed) { ClearAttribute(); _closed = true; return; }
+        if (_failed) { ClearAttribute(); _contexts.Clear(); _closed = true; return; }
         try { Run(() => { NoAttribute(); _writer.Complete(); }); }
-        finally { ClearAttribute(); _closed = true; }
+        finally { ClearAttribute(); _contexts.Clear(); _closed = true; }
     }
 
     private void Unsupported() => Run(() => throw new NotSupportedException("Operation is outside the experimental writer contract."));
