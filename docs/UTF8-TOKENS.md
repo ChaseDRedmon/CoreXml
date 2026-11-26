@@ -120,12 +120,7 @@ identity. This adds no quota, profile or public API.
 
 In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
 
-The separate local prefix-depth baseline is retained at
-`/var/tmp/stx-p3-tokenprefix-probe01` (`Probe.cs` and `before/` logs/binaries).
-It uses depths 1 and 32, a declaration at the outermost or innermost ancestor,
-and 32 siblings with eight prefixed attributes each. It records wire digests,
-event counts, timings and allocations; no candidate remeasurement or speedup
-claim is established by this source change.
+A separate prefix-depth probe used 32 nested elements, with the binding on the outermost element and 32 siblings carrying eight prefixed attributes each at the bottom. Across three warm Release processes, median time per document changed from 172–179 to 126–140 µs for reading (including URI checks) and from 126–129 to 98–101 µs for writing. Both routes allocated 9,928 fewer bytes per document. At depth one the reduction was 3,448 bytes. Before/after wire digests and event counts matched for each input. These results include the declaration-free frame changes, not just lookup time.
 
 `lexicalMode` independently enables validated XML declarations,
 comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
