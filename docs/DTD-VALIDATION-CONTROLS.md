@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
-Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Fifteen original, benign fixtures; no vendored XML and no parser-derived expected
+Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
+Eighteen original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -34,11 +34,9 @@ wrappers with `xml:base="xmltest/"` and `xml:base="oasis/"`, respectively.
 Resolve TEST URI against those wrappers under `xmlconf/`, not by appending the
 wrapper a second time to the external catalog's directory. No overlay is used.
 `xmlconf.xml` also declares `sun-invalid SYSTEM "sun/sun-invalid.xml"`,
-referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
-resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
+referenced inside the Sun wrapper with `xml:base="sun/"`. The three selected TEST URIs resolve under `xmlconf/sun/invalid/` to `id08.xml`, `id09.xml` and `id05.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All fifteen entries omit VERSION and EDITION: no
-edition-specific restriction. Catalog metadata and descriptions were inspected
+and ENTITIES to `none`. For the selected Sun invalid entries, absent VERSION and EDITION metadata do not impose an edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
 | ID | TYPE | SECTIONS | ENTITIES (effective) | URI | OUTPUT |
@@ -407,11 +405,45 @@ DTD digest. Repair text retains `Only {target} -> {replacement}; derived bytes,
 not a corpus member`. The original reached validating EOF with one nesting Error and no warnings. The nonvalidating original and validating DTD repair reached clean EOF. Each run retrieved one 241-byte DTD. The original and repaired DTDs have the same length, so the receipt must also match the expected digest and origin label. Third Form stays excluded and DefaultAttribute is omitted for
 this original and both controls; no serializer or parser backend change is made.
 
+## Eighteenth original: Sun id05, ID Attribute Default
+
+Append `id05` after P49 at zero-based ordinal 17, preserving the prior seventeen
+rows and result shapes. The authenticated `sun-invalid.xml` catalog above gives
+TYPE invalid, SECTIONS `3.3.1`, URI `invalid/id05.xml`, and no OUTPUT, OUTPUT3,
+VERSION or EDITION. Effective RECOMMENDATION is XML1.0, ENTITIES none and
+NAMESPACE yes via testcases.dtd defaults. The `sun-invalid` entity and Sun
+`xml:base="sun/"` wrapper resolve exactly `xmlconf/sun/invalid/id05.xml`.
+Catalogs are provenance, not resolver dependencies.
+
+| Member | Bytes | SHA-256 |
+|---|---:|---|
+| `xmlconf/sun/invalid/id05.xml` | 182 | `64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a` |
+| derived input (not a corpus member) | 178 | `a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0` |
+
+The original internally declares root ANY and `id2 ID #FIXED "x23"`, then
+contains `<root/>`. XML 1.0 Fifth Edition §3.3.1
+[VC: ID Attribute Default](https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)
+requires an ID attribute's declared default to be #IMPLIED or #REQUIRED.
+The sole unique ordinal replacement is `#FIXED "x23"` → `#IMPLIED` inside
+the internal declaration. Neither the instance nor the explanatory comment is
+changed; all other raw LF bytes remain intact. Original id04 is not admitted as
+an isolated witness: it leaves root undeclared.
+
+Passing requires original validating EOF with exactly one Error and zero warnings,
+clean nonvalidating EOF on the **unmodified original bytes**, and clean validating
+EOF on the pinned repair. Each run requires zero resolver requests. Qualification
+independently checks the original pin, exact active bytes/hash/length, expected
+scope, single input and empty dependencies before reader creation; the derived
+hash/length also checks before its reader is invoked. Missing diagnostics, extra
+errors/warnings, failed controls and syntax/policy/harness failures fail closed.
+Third Form stays excluded and DefaultAttribute stays omitted for all three runs;
+no observed default provenance is claimed or synthesized. In the compiled run the original reached EOF with one Error at line 4, position 21: the ID default must be `#IMPLIED` or `#REQUIRED`. The syntax-only original and validating repair both reached EOF without diagnostics. None of the three runs requested an external resource. These are observations for this fixture, not a production parser change or general validation claim.
+
 ## Resolver boundary and verification limits
 
 Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`,
 `005-2.ent`, `ibm32i01.dtd`, `ibm32i03.dtd`, `ibm32i04.dtd` and `ibm49i01.dtd`, all flat relative filenames beside their input. The tenth case
-also declares inert absolute SYSTEM identifiers. All ten other dependency arrays
+also declares inert absolute SYSTEM identifiers. All eleven other dependency arrays
 are empty; id08/id09, all three P56 IBM originals, sa01 and their controls require zero
 dependency requests. Archive and members must authenticate before reader creation.
 Only the active case's listed dependencies can be served from memory. Every
@@ -436,7 +468,7 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 25
+assert len(pins) == 26
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
@@ -451,7 +483,13 @@ with zipfile.ZipFile(archive) as z:
     assert len(derived) == 241
     assert hashlib.sha256(derived).hexdigest() == '4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85'
     assert derived.count(b'%choice1;%choice2;') == original.count(b'%choice1;%choice2;') == 1
-print('PASS: archive, twenty-five exact member pins and derived DTD pin')
+    original = z.read('xmlconf/sun/invalid/id05.xml')
+    assert original.count(b'#FIXED "x23"') == 1
+    derived = original.replace(b'#FIXED "x23"', b'#IMPLIED')
+    assert len(derived) == 178
+    assert hashlib.sha256(derived).hexdigest() == 'a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0'
+    assert b'<!ELEMENT root ANY>' in derived and b'<root/>' in derived
+print('PASS: archive, twenty-six exact member pins, derived DTD and id05 pins')
 PY
 ```
 
