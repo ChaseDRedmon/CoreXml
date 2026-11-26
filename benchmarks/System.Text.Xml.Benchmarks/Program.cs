@@ -11,6 +11,12 @@ using System.Xml.Linq;
 using Serializer = System.Text.Xml.XmlSerializer;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 
+if (args.Length > 0 && args[0] == "--write-cost")
+{
+    WriteCostBenchmarks.Run(args[1..]);
+    return;
+}
+
 if (args.Length > 0 && args[0] == "--tokens")
 {
     TokenBenchmarks.Run(args[1..]);
