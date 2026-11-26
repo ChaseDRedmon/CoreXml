@@ -1,0 +1,197 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Xml;
+using System.Xml;
+
+namespace XmlConformance;
+
+// Deliberately finite: these expected events are transcribed from the pinned originals,
+// not obtained from either reader or from the copy writer.
+internal static class NamespaceCopy
+{
+    private const string Ns = "http://example.org/namespace";
+    private const string Other = "http://example.org/other-namespace";
+    private const string Xmlns = "http://www.w3.org/2000/xmlns/";
+    private const string Xml = "http://www.w3.org/XML/1998/namespace";
+    private const string Relative = "eduni/namespaces/1.0/";
+    private sealed record Pin(string Id, int Length, string Sha256);
+    private static readonly Pin[] Pins =
+    [
+        new("020", 126, "4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06"),
+        new("021", 150, "2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e"),
+        new("022", 184, "eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003"),
+        new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe")
+    ];
+    private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
+        string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
+        string? XmlBinding, string? XmlnsBinding);
+    private sealed record RouteResult(string Route, string? OutputBase64, bool Matched,
+        string Detail, Event[] SourceEvents, Event[] OutputEvents);
+
+    internal static int Run(string[] args)
+    {
+        if (args.Length != 3)
+        {
+            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json>");
+            return 2;
+        }
+        try
+        {
+            Require(Path.IsPathFullyQualified(args[1]), "Corpus root must be absolute.");
+            Require(!File.Exists(args[2]) && !Directory.Exists(args[2]), "Report already exists.");
+            string root = Path.GetFullPath(args[1]);
+            var snapshot = new MatrixSnapshot(root);
+            byte[] Read(string file, int length, string hash)
+            {
+                byte[] bytes = snapshot.Read(new Uri(Path.Combine(root, Relative, file)));
+                Require(bytes.Length == length && Hash(bytes) == hash, "Length/SHA-256 mismatch: " + file);
+                return bytes;
+            }
+            Read("rmt-ns10.xml", 7383, "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e");
+            // Finish authentication of ALL retained bytes before any parsing or decoding.
+            var inputs = Pins.Select(p => (Pin: p, Bytes: Read(p.Id + ".xml", p.Length, p.Sha256))).ToArray();
+            var results = inputs.Select(x => new
+            {
+                Id = "rmt-ns10-" + x.Pin.Id, InputSha256 = x.Pin.Sha256,
+                Routes = new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }
+                    .Select(route => Execute(x.Pin.Id, x.Bytes, route)).ToArray()
+            }).ToArray();
+            var report = new
+            {
+                Mode = "namespace-copy", Schema = "namespace-copy-v1",
+                CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
+                Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
+                Limitations = "Four pinned DTD-free originals only; not a generic translator, experimental writer adoption, backend readiness or certification.",
+                Results = results
+            };
+            using var bounded = new MatrixSnapshot.BoundedReport();
+            JsonSerializer.Serialize(bounded, report, new JsonSerializerOptions { WriteIndented = true });
+            using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            bounded.Position = 0;
+            bounded.CopyTo(output);
+            return results.Any(r => r.Routes.Any(route => !route.Matched)) ? 1 : 0;
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.Error.WriteLine(e.Message);
+            return 2;
+        }
+    }
+
+    private static RouteResult Execute(string id, byte[] bytes, string route)
+    {
+        var source = new List<Event>();
+        var emitted = new List<Event>();
+        byte[]? output = null;
+        try
+        {
+            var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            using Stream input = route == "nonseekable-short-read" ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
+            using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
+            using var reader = route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input);
+            var sink = new Sink();
+            var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
+            Capture(reader, source, writer);
+            writer.Complete();
+            output = sink.Bytes();
+            using var reread = options.CreateReader(new MemoryStream(output, false));
+            Capture(reread, emitted, null);
+            var expected = Expected(id);
+            bool matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected);
+            return new(route, Convert.ToBase64String(output), matched,
+                matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray());
+        }
+        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
+        {
+            return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray());
+        }
+    }
+
+    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer)
+    {
+        void Add(string kind) => events.Add(new(kind, r.Name, r.LocalName, r.Prefix, r.NamespaceURI,
+            r.Value, r.Depth, r.LookupNamespace(""), r.LookupNamespace("a"), r.LookupNamespace("xml"), r.LookupNamespace("xmlns")));
+        while (r.Read())
+        {
+            switch (r.NodeType)
+            {
+                case XmlNodeType.Element:
+                    Add("element");
+                    writer?.StartElement(r.Name);
+                    bool empty = r.IsEmptyElement;
+                    if (r.MoveToFirstAttribute())
+                    {
+                        do { Add("attribute"); writer?.Attribute(r.Name, r.Value); } while (r.MoveToNextAttribute());
+                        r.MoveToElement();
+                    }
+                    if (empty) { Add("end"); writer?.EndElement(); }
+                    break;
+                case XmlNodeType.EndElement:
+                    Add("end"); writer?.EndElement(); break;
+                case XmlNodeType.Text:
+                case XmlNodeType.Whitespace:
+                case XmlNodeType.SignificantWhitespace:
+                    if (r.Depth > 0)
+                    {
+                        events.Add(new("text", "", "", "", "", r.Value, r.Depth,
+                            r.LookupNamespace(""), r.LookupNamespace("a"), r.LookupNamespace("xml"), r.LookupNamespace("xmlns")));
+                        writer?.Text(r.Value);
+                    }
+                    break;
+                case XmlNodeType.XmlDeclaration:
+                case XmlNodeType.Comment:
+                    Require(r.Depth == 0, "Unexpected in-root lexical node."); break;
+                default: throw new InvalidDataException("Unexpected node: " + r.NodeType);
+            }
+        }
+        Require(r.EOF, "Reader failed to reach EOF.");
+    }
+
+    private static Event[] Expected(string id)
+    {
+        var events = new List<Event>();
+        bool prefixed = id == "024";
+        string name = prefixed ? "a:foo" : "foo";
+        string prefix = prefixed ? "a" : "";
+        string rootNs = id == "020" ? "" : Ns;
+        string defaultNs = id is "021" or "022" ? Ns : "";
+        string? a = id is "020" or "024" ? Ns : null;
+        void Add(string kind, string n, string local, string p, string ns, string value, int depth, string d, string? binding)
+            => events.Add(new(kind, n, local, p, ns, value, depth, d, binding, Xml, Xmlns));
+        void Element(string kind, int depth, string ns, string d, string? binding)
+            => Add(kind, name, "foo", prefix, ns, "", depth, d, binding);
+        void Declaration(int depth, string value, string d, string? binding)
+            => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
+                id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
+        Element("element", 0, rootNs, defaultNs, a);
+        Declaration(1, Ns, defaultNs, a);
+        if (id == "020") Add("attribute", "a:attr", "attr", "a", Ns, "1", 1, defaultNs, a);
+        else
+        {
+            Add("text", "", "", "", "", "\n ", 1, defaultNs, a);
+            string childNs = id == "021" ? "" : Other;
+            string childDefault = prefixed ? "" : childNs;
+            string? childA = prefixed ? Other : null;
+            Element("element", 1, childNs, childDefault, childA);
+            Declaration(2, childNs, childDefault, childA);
+            Element("end", 1, childNs, childDefault, childA);
+            Add("text", "", "", "", "", "\n", 1, defaultNs, a);
+        }
+        Element("end", 0, rootNs, defaultNs, a);
+        return events.ToArray();
+    }
+
+    private sealed class Sink : IBufferWriter<byte>
+    {
+        private readonly byte[] buffer = new byte[4096];
+        private int count;
+        public void Advance(int n) { Require(n >= 0 && n <= buffer.Length - count, "Sink quota exceeded."); count += n; }
+        public Memory<byte> GetMemory(int sizeHint = 0) { Require(Math.Max(1, sizeHint) <= buffer.Length - count, "Sink quota exceeded."); return buffer.AsMemory(count); }
+        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
+        internal byte[] Bytes() => buffer.AsSpan(0, count).ToArray();
+    }
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+}
