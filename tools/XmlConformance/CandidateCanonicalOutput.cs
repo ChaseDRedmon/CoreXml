@@ -15,7 +15,7 @@ internal static class CandidateCanonicalOutput
     public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes)
     {
         if (maxOutputBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputBytes));
-        if (input.Length > MaxInputBytes) throw new InvalidDataException("Canonical input byte limit.");
+        if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
 
         var reader = new CandidateUtf8XmlTokenReader(
             new CandidateUtf8XmlTokenReader.Limits(MaxDocumentBytes: MaxInputBytes),
@@ -29,7 +29,7 @@ internal static class CandidateCanonicalOutput
         {
             int count = Encoding.UTF8.GetByteCount(value);
             if (count > maxOutputBytes - output.Length)
-                throw new InvalidDataException("Canonical output byte limit.");
+                throw new CanonicalResourceLimitException("Canonical output byte limit.");
             int end = checked((int)output.Length + count);
             if (end > output.Capacity)
                 output.Capacity = (int)Math.Min(maxOutputBytes,

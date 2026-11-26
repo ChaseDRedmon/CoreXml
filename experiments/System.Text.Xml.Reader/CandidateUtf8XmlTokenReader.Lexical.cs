@@ -6,7 +6,7 @@ namespace System.Text.Xml.Experimental.Tokens;
 
 public sealed partial class CandidateUtf8XmlTokenReader
 {
-    private enum LexicalState { None, Bang, Prefix, Target, TargetClose, Separator, Pi, Comment, CData }
+    private enum LexicalState { None, Bang, Prefix, DoctypeBoundary, Target, TargetClose, Separator, Pi, Comment, CData }
     private readonly bool lexicalMode;
     private LexicalState lexicalState;
     private bool declarationAllowed = true, declarationStart;
@@ -20,6 +20,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
             case LexicalState.Bang:
                 if (c == '-') { lexicalPrefix = "-"; }
                 else if (c == '[' && elements.Count != 0) { lexicalPrefix = "CDATA["; }
+                else if (c == 'D') { lexicalPrefix = "OCTYPE"; }
                 else { Fail("Unsupported declaration."); }
                 prefixPosition = 0;
                 lexicalState = LexicalState.Prefix;
@@ -29,8 +30,13 @@ public sealed partial class CandidateUtf8XmlTokenReader
                 if (prefixPosition == lexicalPrefix.Length)
                 {
                     pending = 0;
-                    lexicalState = lexicalPrefix == "-" ? LexicalState.Comment : LexicalState.CData;
+                    lexicalState = lexicalPrefix == "-" ? LexicalState.Comment :
+                        lexicalPrefix == "OCTYPE" ? LexicalState.DoctypeBoundary : LexicalState.CData;
                 }
+                break;
+            case LexicalState.DoctypeBoundary:
+                if (!Space(c)) Fail("Invalid lexical opener.");
+                Unsupported("Unsupported declaration.");
                 break;
             case LexicalState.Target:
                 if (c != ':' && (buffer.Length == 0 ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c)))
@@ -134,7 +140,10 @@ public sealed partial class CandidateUtf8XmlTokenReader
             i++;
             return value;
         }
-        if (ReadAttribute("version") != "1.0") Fail("Only XML 1.0 is supported.");
+        string version = ReadAttribute("version");
+        if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
+            version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Fail("Only XML 1.0 is supported.");
+        string? unsupported = version != "1.0" ? "Only XML 1.0 is supported." : null;
         int stage = 0;
         while (i < body.Length)
         {
@@ -143,8 +152,14 @@ public sealed partial class CandidateUtf8XmlTokenReader
             if (i == body.Length) break;
             if (body[i] == 'e' && stage == 0)
             {
-                if (!string.Equals(ReadAttribute("encoding"), "UTF-8", StringComparison.OrdinalIgnoreCase))
+                string encoding = ReadAttribute("encoding");
+                if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]))
                     Fail("Only UTF-8 declarations are supported.");
+                foreach (char ch in encoding)
+                    if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-'))
+                        Fail("Only UTF-8 declarations are supported.");
+                if (!string.Equals(encoding, "UTF-8", StringComparison.OrdinalIgnoreCase))
+                    unsupported ??= "Only UTF-8 declarations are supported.";
                 stage = 1;
             }
             else if (body[i] == 's' && stage < 2)
@@ -155,5 +170,6 @@ public sealed partial class CandidateUtf8XmlTokenReader
             }
             else Fail("Invalid XML declaration order.");
         }
+        if (unsupported is not null) Unsupported(unsupported);
     }
 }
