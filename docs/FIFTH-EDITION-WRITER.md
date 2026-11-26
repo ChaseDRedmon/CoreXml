@@ -310,8 +310,7 @@ After validation, output uses escaped Core text, committing a pending start tag
 and leaving `WriteState.Content`; later attributes reject. Existing sticky
 failures, sink fences, emitted-byte quotas and no-rollback semantics apply.
 No generic/raw QName, attribute-value QName, shipping backend or general
-serializer compatibility is enabled. This source-only delta has not been
-compiled or executed; tests and the coordinator-authorized gate remain pending.
+serializer compatibility is enabled. `FifthEditionQualifiedNameContentTests` checks emitted bytes and native typed QName readback using the element’s captured namespace scope. Fifth Edition-only names use the experimental reader instead; this is not a native name-admission claim.
 
 ## Evidence and limits
 
