@@ -14,7 +14,8 @@ internal static class CandidateCanonicalOutput
     private const int MaxInputBytes = 64 * 1024 * 1024;
     private const int ChunkBytes = 4096;
 
-    public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes, bool dtdAware = false)
+    public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes, bool dtdAware = false,
+        string? documentFileName = null)
     {
         if (maxOutputBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputBytes));
         if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
@@ -150,15 +151,22 @@ internal static class CandidateCanonicalOutput
                     }
                     if (notation.SystemId is { } systemId)
                     {
-                        // No document base is supplied. Only already-canonical remote root URIs
-                        // are unambiguously absolute and require no path/base normalization.
-                        if (!Uri.TryCreate(systemId, UriKind.Absolute, out var uri)
+                        // Relative paths need no physical base when declared directly in the
+                        // document. Exclude a self-reference: the empty URI could be shorter.
+                        bool relative = notation.Origin.Location.EntityId == 0
+                            && notation.Origin.Location.BaseUri.Length == 0
+                            && !notation.Origin.IsFromParameterEntity
+                            && !string.IsNullOrEmpty(documentFileName)
+                            && !string.Equals(systemId, documentFileName, StringComparison.OrdinalIgnoreCase)
+                            && IsShortestRelativePath(systemId);
+                        // Preserve the existing finite remote authority-root profile.
+                        if (!relative && (!Uri.TryCreate(systemId, UriKind.Absolute, out var uri)
                             || (uri.Scheme != "http" && uri.Scheme != "https")
                             || uri.UserInfo.Length != 0 || uri.AbsolutePath != "/"
                             || uri.Query.Length != 0 || uri.Fragment.Length != 0
                             || systemId != uri.AbsoluteUri
-                            || systemId.Any(c => c > 127 || c == '\'' || c == '%'))
-                            throw new NotSupportedException("Canonical notation system identifiers require an already-normalized ASCII HTTP(S) authority-root URI; relative/path/query/fragment identifiers need unavailable base normalization.");
+                            || systemId.Any(c => c > 127 || c == '\'' || c == '%')))
+                            throw new NotSupportedException("Canonical notation system identifier is outside the finite ASCII authority-root or direct document-relative shortest-path profile; absolute file URIs require installation-dependent relative normalization.");
                         Write(notation.PublicId is null ? " SYSTEM '" : " '");
                         Write(systemId);
                         Write("'");
@@ -263,6 +271,20 @@ internal static class CandidateCanonicalOutput
                     throw new NotSupportedException($"Unsupported decoded canonical node {reader.NodeType}.");
             }
         }
+    }
+
+    private static bool IsShortestRelativePath(string value)
+    {
+        // Unreserved ASCII only: no scheme, authority, escaping, query or fragment.
+        // Nonempty segments without dot/parent segments need no URI normalization.
+        foreach (string segment in value.Split('/'))
+        {
+            if (segment.Length == 0 || segment is "." or "..") return false;
+            foreach (char c in segment)
+                if (!(c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9'
+                    or '-' or '.' or '_' or '~')) return false;
+        }
+        return true;
     }
 
     private static int CompareNames(string left, string right)
