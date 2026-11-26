@@ -77,7 +77,7 @@ Input pins (raw CRLF bytes) are the same as
 
 | ID / member under `xmlconf/xmltest/` | Bytes | SHA-256 |
 |---|---:|---|
-| valid-sa-078: `valid/sa/078.xml` | 100 | `7c3d10a81827dd1b76f1b03b0fcbcfc6a3127bd1786ad0471f76d9db8202d3` |
+| valid-sa-078: `valid/sa/078.xml` | 100 | `7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3` |
 | valid-ext-sa-001: `valid/ext-sa/001.xml` | 93 | `4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f` |
 | dependency: `valid/ext-sa/001.ent` | 6 | `88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142` |
 
