@@ -6,6 +6,28 @@ namespace SystemTextXml.Tests;
 
 public sealed class DtdDependencyOrderTests
 {
+    [CorpusFact]
+    public void Derived_dependency_cannot_be_relabelled_or_changed_before_delivery()
+    {
+        var pin = DtdValidationOracle.Cases.Single(p => p.Id == "ibm-invalid-P49-ibm49i01.xml") with { Expected = "valid" };
+        var dep = Assert.Single(pin.Dependencies);
+        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        var files = new[] { pin.Input, dep }.ToDictionary(p => p.Path,
+            p => File.ReadAllBytes(Path.Combine(root, p.Path["xmlconf/".Length..])));
+        var fixture = new DtdValidationComparison.Fixture(pin, files, RepairedDependency: true);
+        Assert.Throws<InvalidDataException>(() => new DtdValidationComparison.FixtureResolver(fixture, 16));
+        var utf8 = System.Text.Encoding.UTF8;
+        files[dep.Path] = utf8.GetBytes(utf8.GetString(files[dep.Path]).Replace(
+            "choice1 \"(a|b\">\r\n<!ENTITY % choice2 \"|c)\"", "choice1 \"(a|b|c)\">\r\n<!ENTITY % choice2 \"\"", StringComparison.Ordinal));
+        var resolver = new DtdValidationComparison.FixtureResolver(fixture, 16);
+        files[dep.Path][0] ^= 1;
+        Assert.ThrowsAny<IOException>(() => resolver.GetEntity(resolver.Origin(dep.Path), null, typeof(Stream)));
+        var rejected = Assert.Single(resolver.Requests);
+        Assert.Equal(0, rejected.Bytes);
+        Assert.Null(rejected.Sha256);
+        Assert.False(resolver.Complete(pin.Dependencies));
+    }
+
     [Theory]
     [InlineData(0, "second.ent")]
     [InlineData(1, "first.ent")]
