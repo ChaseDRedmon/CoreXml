@@ -150,9 +150,8 @@ Each output below is ASCII/UTF-8 without BOM or terminal newline:
 
 Python hashlib independently calculated these literal hashes during source
 preparation. This establishes byte consistency, not runtime acceptance or archive
-authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks the two
-exact report base64/hash/length tuples, excludes the invalid original and both
-derived controls, and requires report details disclaiming OUTPUT3 comparison.
+authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks all three
+exact report base64/hash/length tuples, excludes ineligible originals and derived controls, and requires report details disclaiming OUTPUT3 comparison.
 These are independently derived bytes, never an original OUTPUT3 comparison.
 Existing OUTPUT/OUTPUT3 oracles remain untouched. Fresh independent
 source review and coordinator-authorized regression/build are still required.
