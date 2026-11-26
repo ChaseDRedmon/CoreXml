@@ -14,6 +14,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -109,7 +110,21 @@ ID04_PINS = {
 PINS += (('id04', 'xmlconf/sun/invalid/id04.xml', *ID04_PINS['Syntax']),)
 PINS += ((P60_ID, 'xmlconf/ibm/invalid/P60/ibm60i02.xml', 443,
           'b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9'),)
+P58_IDS = ('ibm-invalid-P58-ibm58i01.xml', 'ibm-invalid-P58-ibm58i02.xml')
+P58_RULE = ('XML 1.0 Fifth Edition section 3.3.1, VC: Notation Attributes '
+            '(https://www.w3.org/TR/2008/REC-xml-20081126/#notatn)')
+PINS += (
+    (P58_IDS[0], 'xmlconf/ibm/invalid/P58/ibm58i01.xml', 560,
+     '0c8573d3eb53d4f55a70744ed0dc96a94776d7898b807c52afc67931be2b615d'),
+    (P58_IDS[1], 'xmlconf/ibm/invalid/P58/ibm58i02.xml', 547,
+     '33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00'),
+)
 REPAIRS = {
+    P58_IDS[0]: (b'<blob content-encoding = "raw">', b'<blob content-encoding = "base64">',
+                 '33b6dc6ed16a3be4f3dbf6d4123de32b61788e70db6718c3be4ab6e2aadd3c80'),
+    P58_IDS[1]: (b' <!ATTLIST blob',
+                 b' <!NOTATION raw SYSTEM "raw">\r\n <!NOTATION ascii SYSTEM "ascii">\r\n <!ATTLIST blob',
+                 'a10def18e01cc6ad62820f5d3727dd15b26d66e1f91890c1d850d55ec7f12be6'),
     P60_ID: (b'<one chapter="JavaBeans">', b'<one chapter="Introduction">',
              'f7f50417d64bd4c474bbf93e40c1db5777e7a0fbb80b8c0de27d6714308be9b1'),
     'id05': (b'#FIXED "x23"', b'#IMPLIED',
@@ -270,6 +285,11 @@ def authenticate(path):
                  b'OUTPUT="invalid/P60/out/ibm60i02.xml">')
         require(catalog.count(entry) == 1 and b'OUTPUT3' not in entry,
                 'Unique original IBM P60 catalog entry with OUTPUT, not OUTPUT3')
+        for number, identity in zip(('01', '02'), P58_IDS):
+            entry = (f'<TEST URI="invalid/P58/ibm58i{number}.xml" TYPE="invalid" '
+                     f'ID="{identity}" ENTITIES="none" SECTIONS="3.3.1" '
+                     f'OUTPUT="invalid/P58/out/ibm58i{number}.xml">').encode()
+            require(catalog.count(entry) == 1, 'Unique original IBM P58 catalog entry')
         original = source.read('xmlconf/ibm/invalid/P60/ibm60i02.xml')
         target, replacement, _ = REPAIRS[P60_ID]
         require(original.count(target) == 1, 'P60 unique instance target')
@@ -290,9 +310,9 @@ def validate_report(report, authentication, repaired_hashes):
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
             'valid-not-sa-007', 'valid-not-sa-005',
             'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml',
-            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04', P60_ID],
-            'Exact ordered twenty-case set')
-    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2, 1)):
+            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04', P60_ID, *P58_IDS],
+            'Exact ordered twenty-two-case set')
+    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2)):
         # P32 i04 has three direct element-content whitespace groups; the
         # three-error expectation remains subject to the compiled gate.
         result(row, row['Id'], 'invalid' if errors else 'valid', errors)
@@ -489,6 +509,30 @@ def validate_report(report, authentication, repaired_hashes):
         require(attribute == dict(Name='chapter', Value=value, IsDefault=default)
                 and type(attribute['IsDefault']) is bool, 'P60 actual default provenance')
         excluded.append(witness)
+    for row in rows[20:]:
+        identity = row['Id']
+        controls = row['Controls']
+        target, replacement, pinned = REPAIRS[identity]
+        require(set(controls) == {'Repair', 'RepairedSha256', 'Syntax', 'Repaired'}
+                and controls['Repair'] == f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member'
+                and controls['RepairedSha256'] == pinned == repaired_hashes[identity],
+                'P58 exact repair')
+        result(controls['Syntax'], identity, 'valid', classification='nonvalidating-syntax')
+        result(controls['Repaired'], identity, 'valid')
+        if identity == P58_IDS[1]:
+            messages = [d['Message'] for d in row['Diagnostics']]
+            require(len(set(messages)) == 2 and all(
+                sum(bool(re.search(r"['\"]" + name + r"['\"]", m)) for m in messages) == 1
+                for name in ('raw', 'ascii')) and all(
+                sum(bool(re.search(r"['\"]" + name + r"['\"]", m)) for name in ('raw', 'ascii')) == 1
+                and 'notation' in m.lower() and ('undeclared' in m.lower() or 'not declared' in m.lower())
+                for m in messages), 'P58 distinct individually named missing notations')
+        for witness in (row, controls['Syntax'], controls['Repaired']):
+            require(witness.get('Rule') == P58_RULE and witness['Requests'] == []
+                    and witness.get('DefaultAttribute') is None,
+                    'P58 rule, requests and default evidence')
+            require(witness is row or witness['Controls'] is None, 'P58 recursive controls')
+            excluded.append(witness)
     for row in excluded:
         require(row is rows[19] or row.get('OmittedControl') is None,
                 'Unexpected nested or previous omission controls')
