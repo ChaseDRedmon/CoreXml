@@ -66,7 +66,7 @@ internal static class NameDependencyPaths
                             root = new(reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI);
                 }
                 // Do not drain a partially consumed pipeline to manufacture success.
-                if (!reader.EOF)
+                if (!reader.EOF || root is null)
                     return new("harness-error", stage, reader.EOF, root, null, null);
                 return new("accepted", stage, reader.EOF, root, null, null);
             }
@@ -89,7 +89,7 @@ internal static class NameDependencyPaths
     private static Observation Failure(Exception error, string stage, bool? eof, Root? root)
     {
         string? policy = Policy(error);
-        string classification = stage == "dispose-reader" ? "harness-error"
+        string classification = stage == "dispose-reader" || policy == "reentrant-operation" ? "harness-error"
             : policy is not null ? "policy-excluded"
             : error is XmlException ? "rejected" : "harness-error";
         var xml = error as XmlException;
@@ -112,7 +112,7 @@ internal static class NameDependencyPaths
                 ParserErrorCode.ValueChunkCapacity => "resource-limit-policy",
                 ParserErrorCode.UnsupportedEncoding or ParserErrorCode.UnsupportedDtdProfile or
                 ParserErrorCode.UnsupportedXml11Profile or ParserErrorCode.DtdProhibited => "unsupported-profile-policy",
-                ParserErrorCode.ReentrantOperation => "harness-operation-policy",
+                ParserErrorCode.ReentrantOperation => "reentrant-operation",
                 _ => null
             };
             if (reason is not null) return reason;

@@ -31,15 +31,9 @@ wire evidence retain their original meanings. A helper's observation must not
 be used to infer why a native parser or DOM rejected an input. Acceptance does
 not prove DOM fidelity or faithful full-document roundtripping.
 
-Explicit serialized helper labels `harness` or `harness-error`, anywhere in the
-nested dependency report, force overall exit 1 even when every writer row
-passes. This is conservative label propagation, not rejection-cause inference;
-the labels and route outcomes remain visible in each row. Input/IO refusal
-continues to use exit 2. Helper integration must preserve these explicit labels
-for failed harness checks; missing observations are not success evidence.
+A `harness-error` classification on any of the three routes forces overall exit 1 even when every writer row passes. A name or exception message is not a status. Acceptance on a route requires an observed document root and EOF; missing evidence cannot establish acceptance. Archive and report-file refusals continue to use exit 2.
 
-This is implementation source, not executed evidence. The helper is separately
-owned and its final report shape/label contract must be reconciled at integration.
+This is implementation source, not executed evidence.
 The unchanged v1 Python verifier below intentionally rejects v2. A distinct v2
 verifier and matching execution/review belong to the coordinator-authorized
 final gate; no SDK, test, build or CI run is implied here. These finite paths do
