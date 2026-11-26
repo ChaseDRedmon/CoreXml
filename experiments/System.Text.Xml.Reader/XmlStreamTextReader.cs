@@ -96,7 +96,9 @@ internal sealed class XmlStreamTextReader : TextReader
     {
         if (_configured) return;
         Kind requested;
-        switch (name?.ToLowerInvariant())
+        // The longest supported EncName is iso-10646-ucs-4 (14 ASCII characters).
+        // Bound normalization even when the declaration contains an untrusted long name.
+        switch (name is { Length: > 14 } ? string.Empty : name?.ToLowerInvariant())
         {
             case null:
                 if (_kind is Kind.Utf32Le or Kind.Utf32Be || (!_bom && _kind != Kind.Utf8))
@@ -118,10 +120,18 @@ internal sealed class XmlStreamTextReader : TextReader
             case "utf-16be": requested = Kind.Utf16Be; break;
             case "utf-32le": requested = Kind.Utf32Le; break;
             case "utf-32be": requested = Kind.Utf32Be; break;
-            case "iso-8859-1": requested = Kind.Latin1; break;
-            case "us-ascii": requested = Kind.Ascii; break;
+            case "iso-8859-1":
+            case "iso_8859-1":
+            case "latin1":
+            case "l1":
+            case "ibm819":
+            case "cp819":
+            case "csisolatin1": requested = Kind.Latin1; break;
+            case "us-ascii":
+            case "ascii": requested = Kind.Ascii; break;
             default:
-                _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " + name);
+                _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
+                    (name is { Length: > 64 } ? name[..64] + "..." : name));
                 return;
         }
         if (requested != _kind)
