@@ -10,7 +10,7 @@ and forbids `allowDtd: true`. Invalid combinations must throw before reading
 either Stream or TextReader. The element-only profile still excludes ATTLIST;
 ordinary XML 1.1 still prohibits DTD processing.
 
-The finite admitted attribute types are CDATA, NMTOKEN and NMTOKENS, with
+The finite admitted attribute types are CDATA and NMTOKENS, with
 #IMPLIED, #REQUIRED, literal defaults and #FIXED defaults. This is normalization
 and default application, **not validation**. Missing #REQUIRED, a supplied value
 unequal to #FIXED, duplicate declarations (first binding wins), and content
@@ -72,7 +72,7 @@ TextReader checks are not byte-decoder evidence.
 Synthetic tests cover both source kinds and buffers 1 and 7 for literal
 whitespace, NEL/LS, CR+NEL versus CR+LS, numeric-reference preservation and
 space-only tokenized collapse in instance values, defaults and #FIXED.
-CDATA retains repeated spaces; NMTOKEN/NMTOKENS trim and collapse spaces,
+CDATA retains repeated spaces; NMTOKENS trims and collapses spaces,
 not referenced tab/LF/CR/NEL/LS. Numeric restricted-character references and
 predefined references remain distinguishable from forbidden literal controls.
 Explicit attributes precede defaults in declaration order, with IsDefault
@@ -88,13 +88,7 @@ These checks use both source kinds and buffers 1 and 7.
 Unused invalid defaults and denied declarations must fail before any
 DocumentType publication and with `Dtd` null. General references denied by the
 finite default-value profile guard expect `UnsupportedDtdProfile`, not a
-claim of malformed XML. Ordinary undeclared instance references still expect
-`MalformedSubset` after the admitted DTD; body assertions are unchanged.
+claim of malformed XML. A general reference in an explicit attribute likewise reports `UnsupportedDtdProfile`, but after publication of the admitted DTD.
 Bad constructor combinations check zero reads on both source kinds.
 
-These are source-authored acceptance checks, not executed results. No SDK,
-build or test execution was authorized for this task. The coordinator must
-integrate the production implementation, obtain fresh independent review and
-schedule regression before the separate build gate. Existing element-profile
-and XML 1.1 tests/oracles remain untouched. No claim of readiness follows from
-this document or source authorship.
+These checks describe the experimental nonvalidating profile, not general XML 1.1 validity or canonical-output certification.
