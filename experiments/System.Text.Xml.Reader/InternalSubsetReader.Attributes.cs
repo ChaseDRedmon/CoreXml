@@ -59,8 +59,13 @@ internal sealed partial class InternalSubsetReader
 
     private (DtdAttributeType Type, IReadOnlyList<string> Allowed) ReadAttributeType()
     {
-        if (_input.Peek() == '(') return (DtdAttributeType.Enumeration, ReadEnumeration(true));
+        if (_input.Peek() == '(')
+        {
+            if (_xml11SimpleAttributes) RejectSimpleAttributesProfile();
+            return (DtdAttributeType.Enumeration, ReadEnumeration(true));
+        }
         string token = ReadName();
+        if (_xml11SimpleAttributes && token is not ("CDATA" or "NMTOKENS")) RejectSimpleAttributesProfile();
         if (_input.Peek() < 0) Truncated("Truncated attribute type.");
         DtdAttributeType type = token switch
         {
