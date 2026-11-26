@@ -142,6 +142,7 @@ internal static class Program
     }
     static dynamic Create(string progId)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows COM required.");
         Type type = Type.GetTypeFromProgID(progId, throwOnError: true)!;
         object value = Activator.CreateInstance(type)!;
         owned.Add(value);
