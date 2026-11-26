@@ -25,6 +25,19 @@ public sealed class ThirdFormControlTests
         Assert.Throws<InvalidOperationException>(() => writer.Finish());
     }
 
+    [Theory]
+    [InlineData("../xmltech.gif", "gif")]
+    [InlineData("xmltech.gif", "unknown")]
+    [InlineData("xmltech.gif", "UTF-8")]
+    public void Multiple_declarations_require_the_pinned_direct_filenames_and_notation_links(string file, string link)
+    {
+        var writer = new ThirdFormWriter(new Dictionary<string, bool> { ["root"] = true });
+        string xml = "<!DOCTYPE root [<!NOTATION gif SYSTEM 'gif'><!NOTATION UTF-8 SYSTEM 'UTF-8'>"
+            + "<!ENTITY IBMlogo SYSTEM 'IBMlogo.gif' NDATA gif><!ENTITY xmltech SYSTEM '" + file + "' NDATA " + link + ">]><root/>";
+        Assert.Throws<NotSupportedException>(() => writer.ObserveDeclarations(Encoding.UTF8.GetBytes(xml), multiple: true));
+        Assert.Throws<InvalidOperationException>(() => writer.Finish());
+    }
+
     [Fact]
     public void Element_only_whitespace_is_ignorable_but_mixed_whitespace_is_content()
     {
