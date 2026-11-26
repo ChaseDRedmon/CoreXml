@@ -155,7 +155,7 @@ internal static class DtdValidationComparison
                 DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
                 XmlResolver = resolver, MaxCharactersInDocument = DocumentLimit,
                 MaxCharactersFromEntities = EntityLimit,
-                ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings
+                ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings | XmlSchemaValidationFlags.ProcessIdentityConstraints
             };
             settings.ValidationEventHandler += (_, e) =>
             {
@@ -198,24 +198,31 @@ internal static class DtdValidationComparison
         if (classification == "schema-validity" && !dependenciesComplete)
         { classification = "harness"; detail = "Expected dependency request set/count/digests not observed."; }
         DerivedControls? controls = null;
-        if (runControls && fixture.Pin.Id == "o-p08fail1")
+        var repair = fixture.Pin.Id switch
+        {
+            "o-p08fail1" => (Target: "att=\"\"", Replacement: "att=\"token\""),
+            "id08" => (Target: "<root idref=\"d36d\">", Replacement: "<root id=\"d36d\" idref=\"d36d\">"),
+            "id09" => (Target: "<root idrefs=\"d36 ee38\">", Replacement: "<root id=\"ee38\" idrefs=\"d36 ee38\">"),
+            _ => (Target: "", Replacement: "")
+        };
+        if (runControls && repair.Target.Length != 0)
         {
             string original = Encoding.UTF8.GetString(fixture.Files[fixture.Pin.Input.Path]);
-            const string target = "att=\"\"";
+            string target = repair.Target;
             if (original.IndexOf(target, StringComparison.Ordinal) < 0
                 || original.IndexOf(target, StringComparison.Ordinal) != original.LastIndexOf(target, StringComparison.Ordinal))
                 throw new InvalidDataException("Repair target is not unique.");
-            byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, "att=\"token\"", StringComparison.Ordinal));
+            byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, repair.Replacement, StringComparison.Ordinal));
             var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
             { [fixture.Pin.Input.Path] = repaired };
-            controls = new("Only att=\"\" -> att=\"token\"; derived bytes, not a corpus member",
+            controls = new($"Only {target} -> {repair.Replacement}; derived bytes, not a corpus member",
                 Hash(repaired),
                 Validate(fixture with { Pin = fixture.Pin with { Expected = "valid" } }, ordinal, false, false),
                 Validate(new(fixture.Pin with { Expected = "valid" }, files), ordinal, true, false));
         }
         // A warning is never validity-error proof. This finite invalid oracle requires exactly
         // one error plus syntax EOF and a successful single-rule repair, not arbitrary rejection.
-        bool attributed = fixture.Pin.Id == "o-p08fail1" && errors == 1
+        bool attributed = repair.Target.Length != 0 && errors == 1
             && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
         bool matched = eof && classification == "schema-validity" && dependenciesComplete
             && diagnostics.All(d => d.Severity == "Error")

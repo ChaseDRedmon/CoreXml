@@ -29,7 +29,19 @@ PINS = (
      '4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f'),
     ('valid-ext-sa-001', 'xmlconf/xmltest/valid/ext-sa/001.ent', 6,
      '88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142'),
+    ('id08', 'xmlconf/sun/invalid/id08.xml', 211,
+     '3ab56a1a41817eda6dc7cd277b6c5961a1b46efb23e02281dae4ea1f6d81301a'),
+    ('id09', 'xmlconf/sun/invalid/id09.xml', 262,
+     'dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f'),
 )
+REPAIRS = {
+    'o-p08fail1': (b'att=""', b'att="token"',
+                   '19a5e70db8020198da7b0be2882eda285e0d8a57c99ee6371eadc4e45ff9d579'),
+    'id08': (b'<root idref="d36d">', b'<root id="d36d" idref="d36d">',
+             '525710673d6d002cb04bed2050f517404a21196097017f6698ad0183db41c6cf'),
+    'id09': (b'<root idrefs="d36 ee38">', b'<root id="ee38" idrefs="d36 ee38">',
+             '77dbfa6e1a4b9ae55a416dfd56883231a77069c855d1c372796dff9042e36426'),
+}
 
 
 def require(condition, message):
@@ -55,6 +67,97 @@ def result(row, identity, expected, errors=0, classification='schema-validity'):
                 f'{identity}: validity error diagnostic')
 
 
+def authenticate(path):
+    require(path.stat().st_size == 1574648 and digest(path.read_bytes()) == ARCHIVE_HASH,
+            'Pinned archive identity')
+    authentication, repaired_hashes = [], {}
+    with zipfile.ZipFile(path) as source:
+        for member, length, sha in (
+            ('xmlconf/xmlconf.xml', 3505, 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'),
+            ('xmlconf/testcases.dtd', 5834, '744e7883f048444f77a4b2490281a022c3e50106764d2353109bdfdd8847d2fd'),
+            ('xmlconf/xmltest/xmltest.xml', 80073, 'f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102'),
+            ('xmlconf/oasis/oasis.xml', 51553, '9c64aa65bf4a63a19691e9eb0f0536910e8c72c366d72d77113b942574ec7638'),
+            ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
+        ):
+            require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
+            data = source.read(member)
+            require(len(data) == length and digest(data) == sha, f'Catalog pin: {member}')
+        for identity, member, length, sha in PINS:
+            require(source.namelist().count(member) == 1, f'Duplicate/missing {member}')
+            require(source.getinfo(member).file_size == length, f'Length: {member}')
+            data = source.read(member)
+            require(len(data) == length and digest(data) == sha, f'Pin: {member}')
+            authentication.append(dict(Case=identity, Member=member, Bytes=length, Sha256=sha))
+            if identity in REPAIRS:
+                target, replacement, pinned = REPAIRS[identity]
+                require(data.count(target) == 1, 'Repair target not unique')
+                sha = digest(data.replace(target, replacement))
+                require(pinned is None or sha == pinned, 'Independent repair hash')
+                repaired_hashes[identity] = sha
+        catalog = source.read('xmlconf/sun/sun-invalid.xml')
+        require(len(catalog) == 15563 and digest(catalog) ==
+                '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132',
+                'Original Sun catalog identity')
+        for identity in ('id08', 'id09'):
+            entry = (f'<TEST URI="invalid/{identity}.xml" ID="{identity}" '
+                     'SECTIONS="3.3.1" TYPE="invalid">').encode()
+            require(catalog.count(entry) == 1, 'Unique original catalog entry')
+    return authentication, repaired_hashes
+
+
+def validate_report(report, authentication, repaired_hashes):
+    for key, value in dict(Mode='finite-pinned-dtd-validation', Stage='complete',
+                           Failure=None, FailureClassification=None, Authenticated=True,
+                           ArchiveSha256=ARCHIVE_HASH, Authentication=authentication).items():
+        require(report[key] == value, f'report: {key}')
+    rows = report['Results']
+    require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09'], 'Exact ordered five-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid')):
+        result(row, row['Id'], expected, int(expected == 'invalid'))
+    require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
+    excluded = []
+    require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
+    for row in (rows[1], rows[3], rows[4]):
+        identity = row['Id']
+        controls = row['Controls']
+        target, replacement, _ = REPAIRS[identity]
+        require(controls['Repair'] == 'Only ' + target.decode() + ' -> ' +
+                replacement.decode() + '; derived bytes, not a corpus member'
+                and controls['RepairedSha256'] == repaired_hashes[identity],
+                'Exact single-rule repair')
+        result(controls['Syntax'], identity, 'valid', classification='nonvalidating-syntax')
+        result(controls['Repaired'], identity, 'valid')
+        require(controls['Syntax']['Controls'] is None and controls['Repaired']['Controls'] is None,
+                'Unexpected nested controls')
+        excluded.extend((row, controls['Syntax'], controls['Repaired']))
+    for row in excluded:
+        require(row['Requests'] == [], f"{row['Id']}: unexpected resolver requests")
+    require(rows[2]['Requests'] == [dict(
+        Uri='https://dtd-fixture-2.invalid/xmlconf/xmltest/valid/ext-sa/001.ent',
+        Status='served-authenticated-bytes', Bytes=6, Sha256=PINS[3][3])],
+        'Exact six-byte dependency request/digest; no other requests')
+
+    # Independent literals, not historical OUTPUT3 or renderer-generated expectations.
+    for row, expected, sha in (
+        (rows[0], b'<doc a="v"></doc>',
+         '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
+        (rows[2], b'<doc>Data&#10;</doc>',
+         '592375cafd0333dce30d2590ac50ec5c0c5706ae3faff51449e35d0e0488617c'),
+    ):
+        require(digest(expected) == sha, 'Independent Third Form literal hash')
+        require(row['ThirdForm'] == dict(
+            Classification='actual-third-form-utf8',
+            Detail='Bounded finite subset only; not compared to OUTPUT3.',
+            Utf8Base64=base64.b64encode(expected).decode('ascii'),
+            Sha256=sha, Bytes=len(expected)), f"{row['Id']}: exact Third Form bytes/hash")
+    for row in excluded:
+        require(row['ThirdForm'] == dict(
+            Classification='excluded',
+            Detail='Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.',
+            Utf8Base64=None, Sha256=None, Bytes=None),
+            f"{row['Id']}: invalid/derived Third Form must be excluded")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -72,17 +175,7 @@ def main():
     require(args.zip.stat().st_size == 1574648, 'Pinned archive length mismatch')
     archive = args.zip.read_bytes()
     require(digest(archive) == ARCHIVE_HASH, 'Pinned archive SHA-256 mismatch')
-    authentication = []
-    with zipfile.ZipFile(args.zip) as source:
-        for identity, member, length, sha in PINS:
-            require(source.namelist().count(member) == 1, f'Duplicate/missing {member}')
-            require(source.getinfo(member).file_size == length, f'Length: {member}')
-            data = source.read(member)
-            require(len(data) == length and digest(data) == sha, f'Pin: {member}')
-            authentication.append(dict(Case=identity, Member=member, Bytes=length, Sha256=sha))
-            if identity == 'o-p08fail1':
-                require(data.count(b'att=""') == 1, 'Repair target not unique')
-                repaired_hash = digest(data.replace(b'att=""', b'att="token"'))
+    authentication, repaired_hashes = authenticate(args.zip)
 
     def run(label, zip_path, report, expected_exit, parse_report=True):
         command = [str(args.host), str(args.dll), '--validate-dtd', str(zip_path), str(report)]
@@ -104,48 +197,7 @@ def main():
 
     report_path = evidence / 'validation.json'
     report = run('validation', args.zip, report_path, 0)
-    for key, value in dict(Mode='finite-pinned-dtd-validation', Stage='complete',
-                           Failure=None, FailureClassification=None, Authenticated=True,
-                           ArchiveSha256=ARCHIVE_HASH, Authentication=authentication).items():
-        require(report[key] == value, f'report: {key}')
-    rows = report['Results']
-    require([r['Id'] for r in rows] == [p[0] for p in PINS[:3]], 'Exact ordered three-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid')):
-        result(row, row['Id'], expected, int(expected == 'invalid'))
-    require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
-    controls = rows[1]['Controls']
-    require(controls['Repair'] == 'Only att="" -> att="token"; derived bytes, not a corpus member'
-            and controls['RepairedSha256'] == repaired_hash, 'Exact single-rule repair')
-    result(controls['Syntax'], 'o-p08fail1', 'valid', classification='nonvalidating-syntax')
-    result(controls['Repaired'], 'o-p08fail1', 'valid')
-    require(controls['Syntax']['Controls'] is None and controls['Repaired']['Controls'] is None,
-            'Unexpected nested controls')
-    for row in (rows[0], rows[1], controls['Syntax'], controls['Repaired']):
-        require(row['Requests'] == [], f"{row['Id']}: unexpected resolver requests")
-    require(rows[2]['Requests'] == [dict(
-        Uri='https://dtd-fixture-2.invalid/xmlconf/xmltest/valid/ext-sa/001.ent',
-        Status='served-authenticated-bytes', Bytes=6, Sha256=PINS[3][3])],
-        'Exact six-byte dependency request/digest; no other requests')
-
-    # Independent literals, not historical OUTPUT3 or renderer-generated expectations.
-    for row, expected, sha in (
-        (rows[0], b'<doc a="v"></doc>',
-         '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
-        (rows[2], b'<doc>Data&#10;</doc>',
-         '592375cafd0333dce30d2590ac50ec5c0c5706ae3faff51449e35d0e0488617c'),
-    ):
-        require(digest(expected) == sha, 'Independent Third Form literal hash')
-        require(row['ThirdForm'] == dict(
-            Classification='actual-third-form-utf8',
-            Detail='Bounded finite subset only; not compared to OUTPUT3.',
-            Utf8Base64=base64.b64encode(expected).decode('ascii'),
-            Sha256=sha, Bytes=len(expected)), f"{row['Id']}: exact Third Form bytes/hash")
-    for row in (rows[1], controls['Syntax'], controls['Repaired']):
-        require(row['ThirdForm'] == dict(
-            Classification='excluded',
-            Detail='Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.',
-            Utf8Base64=None, Sha256=None, Bytes=None),
-            f"{row['Id']}: invalid/derived Third Form must be excluded")
+    validate_report(report, authentication, repaired_hashes)
 
     # A one-byte archive drift must fail authentication, before any XML validation.
     drift_path = evidence / 'drift.zip'
