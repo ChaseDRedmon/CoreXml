@@ -54,7 +54,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         w.WriteQualifiedName("Value", "urn:outer");
         w.WriteEndElement(); w.WriteEndElement();
         Wire(sink, "<p:r xmlns:p=\"urn:outer\" xmlns:q=\"urn:outer\"><p:c xmlns:p=\"urn:inner\">q:Value</p:c></p:r>");
-        TypedReadback(sink, new("Value", "urn:outer"));
+        TypedReadback(sink, new XmlQualifiedName("Value", "urn:outer"));
     }
 
     [Fact]
@@ -187,7 +187,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         w.WriteStartElement("r");
         var primary = new IOException("QName sink failure");
         sink.Callback = onAdvance => { if (onAdvance == advance) throw primary; };
-        Assert.Same(primary, Record.Exception(() => w.WriteQualifiedName("Value", "")));
+        Assert.Same(primary, Xunit.Record.Exception(() => w.WriteQualifiedName("Value", "")));
         Assert.Equal(WriteState.Error, w.WriteState);
         int calls = sink.Calls;
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
@@ -232,7 +232,7 @@ public sealed class FifthEditionQualifiedNameContentTests
             namespaceAware: true, documentOperations: document, qualifiedNameContent: true);
         setup(w);
         byte[] before = sink.WrittenSpan.ToArray();
-        var error = Record.Exception(() => action(w));
+        var error = Xunit.Record.Exception(() => action(w));
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
             error?.ToString() ?? "Expected rejection");
         Assert.Equal(before, sink.WrittenSpan.ToArray());

@@ -297,12 +297,12 @@ the current default is empty (including an implicit empty default). A nonempty
 default cannot silently qualify a no-namespace value. The `xmlns` namespace URI
 and missing bindings reject; reserved-binding rules remain unchanged.
 
-URI length is checked before lookup. The shared cumulative URI-work budget now
-charges each visited scope, mapping and prefix length, including shadowed and
+URI length is checked before lookup. QName emission charges the shared cumulative
+URI-work budget for each visited scope, mapping and prefix length, including shadowed and
 reference-equal mappings, as well as existing non-reference-equal URI comparison
 charges. Search runs from the current element toward the root and stops at the
 first visible match; no inherited mapping snapshots or repeated ancestor scans
-are added. Repeated public lookups consume the same budget. Temporary visited
+are added. Standalone `LookupPrefix` retains its prior work accounting. During QName emission, temporary visited
 prefix tracking is bounded by those charges; this is not a total-memory or
 hash-collision guarantee.
 
