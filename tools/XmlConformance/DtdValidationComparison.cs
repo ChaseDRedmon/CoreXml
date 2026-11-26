@@ -32,6 +32,8 @@ internal static class DtdValidationComparison
     private const string GroupDtd = "xmlconf/ibm/invalid/P49/ibm49i01.dtd";
     private const string GroupRepairHash = "4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85";
     private const int GroupRepairLength = 241;
+    private const string IdDefaultHash = "64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a";
+    private const string IdDefaultRepairHash = "a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0";
     private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         string? RepairedMember = null);
@@ -160,6 +162,17 @@ internal static class DtdValidationComparison
         string classification = "schema-validity", stage = "reader-create", detail = "";
         try
         {
+            // Qualify this declaration-only control independently of mutable oracle metadata.
+            if (fixture.Pin.Id == "id05")
+            {
+                bool repairedControl = validating && !runControls;
+                if (fixture.Pin.Input != new DtdFilePin("xmlconf/sun/invalid/id05.xml", IdDefaultHash, 182)
+                    || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
+                    || fixture.Pin.Expected != (runControls ? "invalid" : "valid")
+                    || fixture.Files[fixture.Pin.Input.Path].Length != (repairedControl ? 178 : 182)
+                    || Hash(fixture.Files[fixture.Pin.Input.Path]) != (repairedControl ? IdDefaultRepairHash : IdDefaultHash))
+                    throw new InvalidDataException("ID Attribute Default control qualification failed.");
+            }
             var settings = new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
@@ -229,6 +242,7 @@ internal static class DtdValidationComparison
             "o-p08fail1" => (Target: "att=\"\"", Replacement: "att=\"token\""),
             "id08" => (Target: "<root idref=\"d36d\">", Replacement: "<root id=\"d36d\" idref=\"d36d\">"),
             "id09" => (Target: "<root idrefs=\"d36 ee38\">", Replacement: "<root id=\"ee38\" idrefs=\"d36 ee38\">"),
+            "id05" => (Target: "#FIXED \"x23\"", Replacement: "#IMPLIED"),
             "ibm-invalid-P56-ibm56i01.xml" => (Target: "UniqueName = \"@c999\"", Replacement: "UniqueName = \"Ac999\""),
             "ibm-invalid-P56-ibm56i02.xml" => (Target: "<b attr = \"Ac999\">", Replacement: "<b attr = \"BC999\">"),
             "ibm-invalid-P32-ibm32i01.xml" => (Target: "<animal/>", Replacement: "<animal color=\"yellow\"/>"),
@@ -249,6 +263,8 @@ internal static class DtdValidationComparison
             byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, repair.Replacement, StringComparison.Ordinal));
             if (repairDependency && (repaired.Length != GroupRepairLength || Hash(repaired) != GroupRepairHash))
                 throw new InvalidDataException("Derived DTD hash/length mismatch.");
+            if (fixture.Pin.Id == "id05" && (repaired.Length != 178 || Hash(repaired) != IdDefaultRepairHash))
+                throw new InvalidDataException("Derived ID Attribute Default hash/length mismatch.");
             var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
             { [repairedMember] = repaired };
             controls = new($"Only {target} -> {repair.Replacement}; derived bytes, not a corpus member",
