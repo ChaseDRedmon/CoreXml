@@ -341,7 +341,13 @@ public sealed partial class Utf8XmlReader
     {
         int n = c > 0xFFFF ? 2 : 1;
         if (buffer.Length > limits.MaxOutputCharacters - n - stagedCharacters) Quota("Value limit.");
-        buffer.Append(char.ConvertFromUtf32(c));
+        if (n == 1) buffer.Append((char)c);
+        else
+        {
+            Span<char> chars = stackalloc char[2];
+            new Rune(c).EncodeToUtf16(chars);
+            buffer.Append(chars);
+        }
     }
     private string Take() { string value = buffer.ToString(); buffer.Clear(); return value; }
     private void TagDelimiter(int c, List<Token> events)
