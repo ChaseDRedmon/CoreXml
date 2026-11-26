@@ -443,13 +443,53 @@ internal sealed partial class CandidateXmlReader
 
     private void ReadDeclaration(SourceLocation origin)
     {
+        if (_input.Peek() < 0) Truncated();
         RequireSpace();
+        if (_input.Peek() < 0) Truncated(); // Whitespace may have exhausted the input.
         _input.BeginCapture();
-        var attributes = new List<AttributeNode>();
-        while (_input.Peek() != '?')
+        var attributes = new List<AttributeNode>(3);
+        ReadField("version");
+        bool separated = SkipSpace();
+        if (_input.Peek() == 'e')
+        {
+            if (!separated) Error("Whitespace required between declaration attributes.");
+            ReadField("encoding");
+            separated = SkipSpace();
+        }
+        if (_input.Peek() == 's')
+        {
+            if (!separated) Error("Whitespace required between declaration attributes.");
+            ReadField("standalone");
+            SkipSpace();
+        }
+        if (_input.Peek() < 0) Truncated(); // EndCapture requires an active input.
+        string text = _input.EndCapture().TrimEnd(' ', '\t', '\r', '\n');
+        Expect('?'); Expect('>');
+        string version = attributes[0].Value;
+        if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
+            version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
+        int index = 1;
+        if (index < attributes.Count && attributes[index].Name == "encoding")
+        {
+            string encoding = attributes[index++].Value;
+            if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]) ||
+                encoding.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')))
+                Error("Invalid XML encoding name.");
+        }
+        if (index < attributes.Count && attributes[index].Value is not ("yes" or "no"))
+            Error("Invalid XML standalone value.");
+        if (_input.Xml11 && version != "1.1")
+            _input.Throw(ParserErrorCode.UnsupportedXml11Profile, "The selected XML 1.1 profile requires version=1.1.");
+        _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);
+        // Do not peek here: payload bytes must not be decoded before encoding selection.
+        _input.Xml11DeclarationComplete = true;
+        Standalone = attributes[^1].Name == "standalone" ? attributes[^1].Value == "yes" : null;
+        _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
+
+        void ReadField(string name)
         {
             var location = _input.Location;
-            string name = _lexer.ReadName();
+            Expect(name);
             SkipSpace(); Expect('='); SkipSpace();
             int quote = _input.Read();
             if (quote < 0) Truncated();
@@ -464,32 +504,7 @@ internal sealed partial class CandidateXmlReader
             }
             _input.Read();
             attributes.Add(Attribute(name, value.ToString(), false, (char)quote, location));
-            bool separated = SkipSpace();
-            if (_input.Peek() != '?' && !separated) Error("Whitespace required between declaration attributes.");
         }
-        string text = _input.EndCapture().TrimEnd(' ', '\t', '\r', '\n');
-        Expect('?'); Expect('>');
-        if (attributes.Count is < 1 or > 3 || attributes[0].Name != "version") Error("XML version must come first.");
-        string version = attributes[0].Value;
-        if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
-            version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
-        int index = 1;
-        if (index < attributes.Count && attributes[index].Name == "encoding")
-        {
-            string encoding = attributes[index++].Value;
-            if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]) ||
-                encoding.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')))
-                Error("Invalid XML encoding name.");
-        }
-        if (index < attributes.Count && attributes[index].Name == "standalone" && attributes[index].Value is "yes" or "no") index++;
-        if (index != attributes.Count) Error("Invalid XML declaration attributes/order.");
-        if (_input.Xml11 && version != "1.1")
-            _input.Throw(ParserErrorCode.UnsupportedXml11Profile, "The selected XML 1.1 profile requires version=1.1.");
-        _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);
-        // Do not peek here: payload bytes must not be decoded before encoding selection.
-        _input.Xml11DeclarationComplete = true;
-        Standalone = attributes[^1].Name == "standalone" ? attributes[^1].Value == "yes" : null;
-        _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
     }
 
     private void ReadCData(SourceLocation origin)
