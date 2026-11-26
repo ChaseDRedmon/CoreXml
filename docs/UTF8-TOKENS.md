@@ -100,7 +100,7 @@ prefix declaration retains one reference, including aliases and shadowed declara
 popping its frame releases that reference and removes a non-singleton URI from the
 registry when its last declaration leaves scope. Empty and implicit `xml` bindings
 use fixed identities and need no reference counts. Namespace-free
-tags do not add registry entries. Failed pushes release their acquired references
+tags do not add registry entries. Removing a binding releases the entry, not the dictionary’s high-water capacity or strings still referenced by returned tokens. Failed pushes release their acquired references
 without publishing a frame. Same-tag declarations are resolved before ordinary
 attributes, regardless of source order; default namespaces still exclude unprefixed
 attributes. Returned namespace strings retain the same ordinal content, not a promised
