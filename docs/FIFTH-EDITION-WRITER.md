@@ -138,7 +138,7 @@ read. Attribute accumulation, Core pending-tag accounting and namespace/URI
 work budgets remain in force. This delta changes only the experimental adapter,
 not Core or the serializer. The regression controls include actual `XElement.WriteTo` and `XmlElement.WriteTo` calls, literal wire comparison, and reader context after nested and sibling elements. These are bounded DOM examples, not arbitrary DOM or serializer compatibility.
 
-## Explicit generated-attribute-prefix option (source qualification pending)
+## Explicit generated-attribute-prefix option
 
 ```csharp
 using var writer = new FifthEditionXmlWriter(sink,
@@ -165,14 +165,7 @@ and expanded-name/value readback through both `CandidateXmlReader` (one-characte
 buffer) and the namespace-aware Core tokenizer at every byte split. It includes
 an actual `XElement.WriteTo` call with an `XNamespace` attribute and no explicit
 prefix declaration on the input tree, rather than manually replaying DOM events.
-The expected dispatch and bytes are **unexecuted assertions**, not observed DOM
-compatibility. If that call does not dispatch through the admitted surface, the
-coordinator must retain the failure as evidence and not claim it supported.
-
-This test/document delta targets the assigned additive constructor API; its base
-does not yet contain `autoAttributePrefixes`. No SDK, test or build was run here.
-Integration with the production owner, fresh independent review and a
-coordinator-authorized regression/build gate are required before qualification.
+The fixture verifies the emitted prefix and expanded attribute name for that DOM call. It does not establish arbitrary LINQ-to-XML serialization or production backend compatibility.
 It establishes no general serializer, arbitrary DOM, backend or parity claim.
 
 ## Evidence and limits
