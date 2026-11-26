@@ -614,8 +614,16 @@ namespace attributes are already normalized/bound before publication; cached att
 likewise does not alter bindings. Empty/end-node context survives until the next Read. Queries perform
 no source reads, charging or entity/cursor transitions. Fault/Close reset the live manager by existing
 candidate policy; detached snapshots survive. This is not native post-fault/Close-state parity.
-Bounded native differential checks cover active scopes, aliases, undeclarations, QName conversion and
-framework subtree reconstruction. A framework XmlSubtreeReader does not copy all unused inherited
+The existing bounded native differential checks cover active scopes, aliases,
+undeclarations, common QName conversion and framework subtree reconstruction.
+The candidate now handles `ReadContentAs(typeof(XmlQualifiedName), resolver)`
+using its XML 1.0 Fifth Edition NCName predicate for both prefix and local name.
+It trims only XML S at the edges (not the pinned native converter’s Unicode
+`Trim()`), collects content once through the framework, then resolves the prefix
+with the supplied resolver or, if null, the reader. Nonempty element-content
+conversion dispatches here before leaving scope; empty-content handling and
+other types remain inherited. This is source-only scope, not new runtime evidence
+or a change to native DOM, generated contracts or the production reader. A framework XmlSubtreeReader does not copy all unused inherited
 bindings: it preserves explicit root declarations and synthesizes inherited bindings as visited names
 need them. Drain and early-close traces match; no ReadSubtree override or parser workaround was added.
 Candidate-only Fifth Edition prefix samples do not establish native helper/DOM name compatibility.
