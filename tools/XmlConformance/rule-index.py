@@ -101,7 +101,270 @@ CURATED_TRANSPORT = {
 }
 
 
+# Original ZIP/catalog review against the exact dated REC snapshots.
+NAMED_SOURCES = {
+    'XML10-ed5': 'f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec',
+    'NS10-ed3': 'b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8'
+}
+CURATED_NAMED = {
+    "rmt-ns10-029": {
+        "Member": "xmlconf/eduni/namespaces/1.0/029.xml",
+        "Catalog": "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml",
+        "CatalogAttributes": {
+            "RECOMMENDATION": "NS1.0",
+            "SECTIONS": "NE05",
+            "URI": "029.xml",
+            "ID": "rmt-ns10-029",
+            "TYPE": "not-wf"
+        },
+        "Sha256": "4290b4117adcee0ae6c0d68bd0f0d0e023a33c4146e9efade4b2de80c5b1c5c9",
+        "Profile": "NS10-ed3",
+        "Kind": "NSC",
+        "Key": "xmlReserved",
+        "Expectation": "constraint-violated",
+        "Rationale": "xml prefix bound to an incorrect URI; actual Reserved Prefixes and Namespace Names NSC, not generic reserved-name prose."
+    },
+    "rmt-ns10-035": {
+        "Member": "xmlconf/eduni/namespaces/1.0/035.xml",
+        "Catalog": "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml",
+        "CatalogAttributes": {
+            "RECOMMENDATION": "NS1.0",
+            "SECTIONS": "5.3",
+            "URI": "035.xml",
+            "ID": "rmt-ns10-035",
+            "TYPE": "not-wf"
+        },
+        "Sha256": "2cadfe2a5630e4ba7fe6a01ac33c1315bbabe801c79f87f81d93313f21941175",
+        "Profile": "NS10-ed3",
+        "Kind": "NSC",
+        "Key": "nsc-AttrsUnique",
+        "Expectation": "constraint-violated",
+        "Rationale": "Repeated attribute expanded name violates Attributes Unique."
+    },
+    "rmt-ns10-036": {
+        "Member": "xmlconf/eduni/namespaces/1.0/036.xml",
+        "Catalog": "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml",
+        "CatalogAttributes": {
+            "RECOMMENDATION": "NS1.0",
+            "SECTIONS": "5.3",
+            "URI": "036.xml",
+            "ID": "rmt-ns10-036",
+            "TYPE": "not-wf"
+        },
+        "Sha256": "5709143331c580c18181173d9581976545a85fd861dbef5eeeebd23309ac2b2a",
+        "Profile": "NS10-ed3",
+        "Kind": "NSC",
+        "Key": "nsc-AttrsUnique",
+        "Expectation": "constraint-violated",
+        "Rationale": "Repeated attribute expanded name violates Attributes Unique."
+    },
+    "rmt-ns10-037": {
+        "Member": "xmlconf/eduni/namespaces/1.0/037.xml",
+        "Catalog": "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml",
+        "CatalogAttributes": {
+            "RECOMMENDATION": "NS1.0",
+            "SECTIONS": "5.3",
+            "URI": "037.xml",
+            "ID": "rmt-ns10-037",
+            "TYPE": "invalid"
+        },
+        "Sha256": "43e727c68d00f8f7f69bb0809e5c1a4a02a1bb0dfea4c3d4b641f60fe8924c9f",
+        "Profile": "NS10-ed3",
+        "Kind": "NSC",
+        "Key": "nsc-AttrsUnique",
+        "Expectation": "constraint-satisfied",
+        "Rationale": "Equal local names with distinct namespace URIs are permitted."
+    },
+    "ibm-invalid-P56-ibm56i12.xml": {
+        "Member": "xmlconf/ibm/invalid/P56/ibm56i12.xml",
+        "Catalog": "xmlconf/ibm/ibm_oasis_invalid.xml",
+        "CatalogAttributes": {
+            "URI": "invalid/P56/ibm56i12.xml",
+            "TYPE": "invalid",
+            "ID": "ibm-invalid-P56-ibm56i12.xml",
+            "ENTITIES": "none",
+            "SECTIONS": "3.3.1",
+            "OUTPUT": "invalid/P56/out/ibm56i12.xml"
+        },
+        "Sha256": "eb4d5036a4a3f13a1a1e3a685b9ae932427375cc3f12404fbe1a692632974702",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "entname",
+        "Expectation": "constraint-violated",
+        "Rationale": "ENTITY attribute names notimage, not a declared unparsed entity. Validity-only; missing notation declaration is an additional VC, not a syntax violation."
+    },
+    "ibm-not-wf-P68-ibm68n04.xml": {
+        "Member": "xmlconf/ibm/not-wf/P68/ibm68n04.xml",
+        "Catalog": "xmlconf/ibm/ibm_oasis_not-wf.xml",
+        "CatalogAttributes": {
+            "URI": "not-wf/P68/ibm68n04.xml",
+            "TYPE": "not-wf",
+            "ID": "ibm-not-wf-P68-ibm68n04.xml",
+            "ENTITIES": "none",
+            "SECTIONS": "4.1"
+        },
+        "Sha256": "ee4199c5f500da9e7b9ea58c1f5118fad418bec73f3b40eb0ff175e49fc602bf",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "ibm-not-wf-P68-ibm68n05.xml": {
+        "Member": "xmlconf/ibm/not-wf/P68/ibm68n05.xml",
+        "Catalog": "xmlconf/ibm/ibm_oasis_not-wf.xml",
+        "CatalogAttributes": {
+            "URI": "not-wf/P68/ibm68n05.xml",
+            "TYPE": "not-wf",
+            "ID": "ibm-not-wf-P68-ibm68n05.xml",
+            "ENTITIES": "none",
+            "SECTIONS": "4.1"
+        },
+        "Sha256": "c8745c3cce99c967601fbe2e1a84db74dbcc30b30681e972607bd90df74e60b5",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "ibm-not-wf-P68-ibm68n07.xml": {
+        "Member": "xmlconf/ibm/not-wf/P68/ibm68n07.xml",
+        "Catalog": "xmlconf/ibm/ibm_oasis_not-wf.xml",
+        "CatalogAttributes": {
+            "URI": "not-wf/P68/ibm68n07.xml",
+            "TYPE": "not-wf",
+            "ID": "ibm-not-wf-P68-ibm68n07.xml",
+            "ENTITIES": "none",
+            "SECTIONS": "4.1"
+        },
+        "Sha256": "f94ef66da341326af15331a6d0ebd26cacbdfd40d340c0d5fcf34f3857b72025",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "not-wf-sa-072": {
+        "Member": "xmlconf/xmltest/not-wf/sa/072.xml",
+        "Catalog": "xmlconf/xmltest/xmltest.xml",
+        "CatalogAttributes": {
+            "TYPE": "not-wf",
+            "ENTITIES": "none",
+            "ID": "not-wf-sa-072",
+            "URI": "not-wf/sa/072.xml",
+            "SECTIONS": "4.1 [68]"
+        },
+        "Sha256": "f60dea67fd4e9ca6e320e0d56daeda0fc4612b301478910972d3d85fadc2a8d5",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "not-wf-sa-073": {
+        "Member": "xmlconf/xmltest/not-wf/sa/073.xml",
+        "Catalog": "xmlconf/xmltest/xmltest.xml",
+        "CatalogAttributes": {
+            "TYPE": "not-wf",
+            "ENTITIES": "none",
+            "ID": "not-wf-sa-073",
+            "URI": "not-wf/sa/073.xml",
+            "SECTIONS": "4.1 [68]"
+        },
+        "Sha256": "7bf6c2dd7d68c8a98dc2d5e9325839861596ec2b476224cb7f012cd0a307006c",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "not-wf-sa-076": {
+        "Member": "xmlconf/xmltest/not-wf/sa/076.xml",
+        "Catalog": "xmlconf/xmltest/xmltest.xml",
+        "CatalogAttributes": {
+            "TYPE": "not-wf",
+            "ENTITIES": "none",
+            "ID": "not-wf-sa-076",
+            "URI": "not-wf/sa/076.xml",
+            "SECTIONS": "4.1 [68]"
+        },
+        "Sha256": "caa48e307322b74dcebe20cbd28314a36bb989d7c6f9e0f1b9bc543b1842033c",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "not-wf-sa-077": {
+        "Member": "xmlconf/xmltest/not-wf/sa/077.xml",
+        "Catalog": "xmlconf/xmltest/xmltest.xml",
+        "CatalogAttributes": {
+            "TYPE": "not-wf",
+            "ENTITIES": "none",
+            "ID": "not-wf-sa-077",
+            "URI": "not-wf/sa/077.xml",
+            "SECTIONS": "41. [68]"
+        },
+        "Sha256": "fe4d6c42168ae093b85d0445a76f79e71900fa50e5e9477d9c17829c12befb21",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "not-wf-sa-078": {
+        "Member": "xmlconf/xmltest/not-wf/sa/078.xml",
+        "Catalog": "xmlconf/xmltest/xmltest.xml",
+        "CatalogAttributes": {
+            "TYPE": "not-wf",
+            "ENTITIES": "none",
+            "ID": "not-wf-sa-078",
+            "URI": "not-wf/sa/078.xml",
+            "SECTIONS": "4.1 [68]"
+        },
+        "Sha256": "e8cbbda56fcd2eca08b813c3166e7b63cf73b4c9b27a50719cb2b71526168007",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    },
+    "not-wf-sa-180": {
+        "Member": "xmlconf/xmltest/not-wf/sa/180.xml",
+        "Catalog": "xmlconf/xmltest/xmltest.xml",
+        "CatalogAttributes": {
+            "TYPE": "not-wf",
+            "ENTITIES": "none",
+            "ID": "not-wf-sa-180",
+            "URI": "not-wf/sa/180.xml",
+            "SECTIONS": "4.1"
+        },
+        "Sha256": "7336ca347c971ae9adadfd1deffde9e53fb25b01b977fff19f8d0e26924eac86",
+        "Profile": "XML10-ed5",
+        "Kind": "WFC",
+        "Key": "wf-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Undeclared general entity or reference preceding declaration in an attribute default; internal subset only, no parameter references."
+    }
+}
+
+
 def curated(case, target, rules):
+    pin = CURATED_NAMED.get(case['Id'])
+    if pin and pin['Profile'] == target:
+        require(case['InputSha256'] is None or case['InputSha256'] == pin['Sha256'],
+                'curated fixture input hash mismatch: ' + case['Id'])
+        require(all(case['Attributes'].get(k) == v for k, v in pin['CatalogAttributes'].items()),
+                'curated fixture catalog metadata mismatch: ' + case['Id'])
+        require(any((r['Kind'], r['Key']) == (pin['Kind'], pin['Key']) for r in rules),
+                'curated fixture rule missing')
+        return [{'EvidenceKind': 'curated-fixture-level-not-original-exact-SECTIONS',
+                 **{k: pin[k] for k in ('Profile', 'Kind', 'Key', 'Member', 'Catalog',
+                                       'CatalogAttributes', 'Expectation', 'Rationale')},
+                 'PinnedInputSha256': pin['Sha256'],
+                 'InputHashMatched': case['InputSha256'] == pin['Sha256'],
+                 'RequiresValidation': pin['Kind'] == 'VC',
+                 'Claim': 'Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.'}]
     if target != 'XML10-ed5' or case['Id'] not in CURATED_TRANSPORT:
         return []
     sha, key, rationale = CURATED_TRANSPORT[case['Id']]
@@ -168,6 +431,7 @@ def build(matrix, registry):
         profile = matches[0]
         require(profile['RecommendationUri'] == uri and
                 re.fullmatch('[0-9a-f]{64}', profile['SourceSha256']), 'registry provenance shape')
+        require(profile['SourceSha256'] == NAMED_SOURCES[target], 'named constraint recommendation hash mismatch')
         rules = profile['Rules']
         require(isinstance(rules, list) and 1 <= len(rules) <= 2000, 'rule bound')
         seen = set()
