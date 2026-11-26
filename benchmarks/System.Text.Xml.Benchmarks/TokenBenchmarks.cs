@@ -23,6 +23,11 @@ internal static class TokenBenchmarks
 
     public static void Run(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--calibrated")
+        {
+            RunCalibrated(args[1..]);
+            return;
+        }
         bool tinyOnly = args.Length > 0 && args[0] == "--tiny";
         if (tinyOnly) args = args[1..];
         bool verify = args.Length == 1 && args[0] == "--verify-only";
@@ -85,6 +90,111 @@ internal static class TokenBenchmarks
             }),
             Trials = trials,
             Limits = "Warm bounded base-profile span/buffer probe only; native stream wrappers included. Construction, owned Token[]/byte[] and buffers included. No segmented/stream-adapter, namespace/lexical, cold-start, calibrated 250ms/15-batch/3-process protocol, experimental baseline, confidence interval or performance acceptance claim. Thread managed allocation only; no CPU isolation."
+        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static void RunCalibrated(string[] args)
+    {
+        bool verify = args.Length == 3 && args[2] == "--verify-only";
+        if (args.Length != 2 && !verify)
+            throw new ArgumentException("Use --tokens --calibrated tiny|medium|large public-read|native-read|public-write|native-write [--verify-only].");
+        int items = args[0] switch {
+            "tiny" => 2, "medium" => 160, "large" => 10000,
+            _ => throw new ArgumentException("Unknown calibrated fixture.")
+        };
+        string name = args[1] switch {
+            "public-read" => "public read", "native-read" => "native read",
+            "public-write" => "public write", "native-write" => "native write",
+            _ => throw new ArgumentException("Unknown calibrated operation.")
+        };
+#if DEBUG
+        if (!verify) throw new InvalidOperationException("Measurements require Release.");
+#endif
+        const int batches = 15, maxIterations = 10000000, maxCalibrationBatches = 25;
+        const double targetMs = 250, batchLimitSeconds = 10, runLimitSeconds = 120;
+        var run = Stopwatch.StartNew();
+        void CheckDeadline()
+        {
+            if (run.Elapsed.TotalSeconds >= runLimitSeconds)
+                throw new InvalidOperationException("Calibrated run exceeded 120 seconds; no successful result.");
+        }
+        var fixture = Create(args[0], items);
+        var operations = Operations(fixture);
+        var op = operations.Single(o => o.Name == name);
+        // Reuse all equivalent implementations and negative controls before any warmup.
+        Validate(fixture, operations);
+        RejectMismatch(() => CheckBytes([1], [2]));
+        RejectMismatch(() => CheckEvents([new(Kind.Text, "", "a")], [new(Kind.Text, "", "b")]));
+        RejectMismatch(() => CheckEvents(fixture.Events, fixture.Events.Reverse().ToArray()));
+        var calibration = new List<Trial>();
+        var trials = new List<Trial>();
+        Trial Measure(int count, int round)
+        {
+            CheckDeadline();
+            int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+            long allocated = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < count; i++)
+            {
+                GC.KeepAlive(op.Invoke());
+                // Cooperative bounds: cannot interrupt a single synchronous operation.
+                if (Stopwatch.GetElapsedTime(start).TotalSeconds >= batchLimitSeconds)
+                    throw new InvalidOperationException("Calibrated batch exceeded 10 seconds; no successful result.");
+                CheckDeadline();
+            }
+            long ticks = Stopwatch.GetTimestamp() - start;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            return new(fixture.Name, op.Name, round, 0, count, ticks, bytes,
+                GC.CollectionCount(0) - g0, GC.CollectionCount(1) - g1, GC.CollectionCount(2) - g2);
+        }
+        int count = 0;
+        if (!verify)
+        {
+            for (int i = 0; i < Warmups; i++)
+            {
+                GC.KeepAlive(op.Invoke());
+                CheckDeadline();
+            }
+            count = 1;
+            while (true)
+            {
+                var sample = Measure(count, calibration.Count);
+                calibration.Add(sample);
+                if (sample.Ticks * 1000.0 / Stopwatch.Frequency >= targetMs) break;
+                if (count == maxIterations || calibration.Count >= maxCalibrationBatches)
+                    throw new InvalidOperationException("Could not calibrate to 250 ms within iteration/batch limits.");
+                count = (int)Math.Min(maxIterations, (long)count * 2);
+            }
+            // Freeze the calibrated count. Faster later batches are retained, not silently recalibrated.
+            for (int i = 0; i < batches; i++) trials.Add(Measure(count, i));
+        }
+        Validate(fixture, operations);
+        CheckDeadline();
+        double[] ns = trials.Select(t => t.Ticks * (1e9 / Stopwatch.Frequency) / t.Count).Order().ToArray();
+        double[] bytesPerDocument = trials.Select(t => t.AllocatedBytes / (double)t.Count).Order().ToArray();
+        double mean = verify ? 0 : ns.Average();
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
+            Profile = "equivalent-utf8-token-calibrated-v1", VerifyOnly = verify,
+            Framework = RuntimeInformation.FrameworkDescription, OS = RuntimeInformation.OSDescription,
+            Architecture = RuntimeInformation.ProcessArchitecture.ToString(), LogicalProcessors = Environment.ProcessorCount,
+            ProcessId = Environment.ProcessId, ServerGC = GCSettings.IsServerGC,
+            GCLatencyMode = GCSettings.LatencyMode.ToString(), Stopwatch.Frequency,
+            Fixture = new { fixture.Name, fixture.Items, WireBytes = fixture.Wire.Length,
+                WireSha256 = Hash(fixture.Wire), EventCount = fixture.Events.Length,
+                EventSha256 = Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(fixture.Events)) },
+            Operation = op.Name, WarmupsPerformed = verify ? 0 : Warmups,
+            TargetBatchMs = targetMs, MeasuredBatchCount = trials.Count, IterationsPerBatch = count,
+            MaxIterations = maxIterations, MaxCalibrationBatches = maxCalibrationBatches,
+            BatchLimitSeconds = batchLimitSeconds, RunLimitSeconds = runLimitSeconds,
+            CalibrationObservedMs = verify ? (double?)null : calibration[^1].Ticks * 1000.0 / Stopwatch.Frequency,
+            MeasuredBatchesBelowTarget = trials.Count(t => t.Ticks * 1000.0 / Stopwatch.Frequency < targetMs),
+            MedianNs = verify ? (double?)null : Median(ns),
+            P95Ns = verify ? (double?)null : ns[(int)Math.Ceiling(ns.Length * 0.95) - 1],
+            MedianBytes = verify ? (double?)null : Median(bytesPerDocument),
+            P95Bytes = verify ? (double?)null : bytesPerDocument[(int)Math.Ceiling(bytesPerDocument.Length * 0.95) - 1],
+            BatchCoefficientOfVariation = verify ? (double?)null :
+                Math.Sqrt(ns.Sum(n => (n - mean) * (n - mean)) / (ns.Length - 1)) / mean,
+            Calibration = calibration, Trials = trials,
+            Limits = "One warm fixture/operation/process; external runner owns fresh-process replication/order and hard timeout. Calibration observed >=250ms, not a guarantee for subsequent fixed-count batches. Deadline checks included in timings. No cold/segmented/adapter/namespace/lexical/historical-baseline execution, confidence interval or acceptance claim. Thread managed allocations only; GC deltas process-wide."
         }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     }
 

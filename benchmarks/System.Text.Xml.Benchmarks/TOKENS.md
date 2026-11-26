@@ -17,6 +17,60 @@ Keep stdout JSON and stderr separately in a new evidence directory for each invo
 retain failures. No command above was executed by the source author. Debug builds reject
 measurements but permit verify-only. The original serializer mode is unchanged.
 
+## Opt-in calibrated single-case sampling
+
+The commands above retain the original probe unchanged. The separate mode accepts exactly
+one fixture (`tiny`, `medium`, `large`) and one operation (`public-read`, `native-read`,
+`public-write`, `native-write`), optionally followed by `--verify-only`. No counts, mixed
+probe flags, defaults or multiple selections are accepted:
+
+```sh
+# Run first; validates the selected fixture's four equivalent operations and negative controls.
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --tokens --calibrated tiny public-read --verify-only
+# Only after successful preflight and coordinator authorization:
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --tokens --calibrated tiny public-read
+```
+
+Verify-only emits empty Calibration/Trials arrays and null timing/allocation summaries;
+it performs no warmup. Measurement also validates before warming and after sampling,
+using the existing fixtures, operations and literal oracles without modification.
+Only the selected operation warms (1000 invocations), then calibration starts at one
+iteration and doubles until an **observed** batch lasts at least 250 ms. Its count is
+frozen for 15 measured batches. Calibration and measurements are separate raw Trial
+arrays: counts, ticks, thread allocated bytes and process-wide GC collection deltas.
+No outliers are removed. Median and nearest-rank p95 summarize per-document ns and bytes;
+ticks convert using the emitted Stopwatch frequency. BatchCoefficientOfVariation is the
+sample standard deviation divided by mean per-document latency (not percent).
+
+Calibration is not a promise that every subsequent batch lasts 250 ms: tiering, GC and
+host noise can change speed. CalibrationObservedMs and MeasuredBatchesBelowTarget expose
+this distinction. Retain all samples; investigate short batches and variability rather
+than treating the target as proof of stability. CV above 0.05 is inconclusive under the
+proposed protocol, not a passing performance result. No confidence interval or automatic
+acceptance decision is produced.
+
+Bounds are 10,000,000 iterations per batch, 25 calibration attempts, 10 seconds per
+batch and 120 seconds for the run (including validation and warmup). Failure throws and
+produces no successful JSON. Deadline checks occur after every timed operation and are
+included in timings; warmup checks the run deadline after every invocation. These are
+cooperative bounds, not interruption of synchronous operations or serialization. The
+external runner must enforce a hard process timeout and retain stderr/exit/partial output.
+There is no allocation-volume cap. Do not interpret a timeout as a usable sample.
+
+The JSON records runtime/OS/architecture, processor count, process ID, GC mode and timer
+frequency, fixture hashes and sampling bounds. The external runner records source/head,
+SDK, CPU model, power/affinity/tiering settings, UTC start/end and exact invocation; no
+environment variables or identity/credential profiles are read by this mode. It owns at
+least three fresh processes and rotating comparison order, with one case per child.
+This implementation does not launch processes or establish cross-process independence.
+
+The contingent historical experimental source baseline remains the separate immutable
+`9429a937b37d82389e94e58e0e46cb966dbdf46f` comparison in `docs/UTF8-TOKENS.md`.
+This mode does not execute, modify or substitute for that baseline. It covers only warm
+base-profile contiguous public/native reads/writes, not all modes of the proposed protocol.
+No commands in this section have been executed by the source author; fresh independent
+review and coordinator-authorized runtime checks remain required.
+
 ## Frozen work and checks
 
 `TokenBenchmarks.Create` is the independent literal wire/event oracle, not output from
@@ -49,7 +103,7 @@ common supported grammar work, not adversarial-policy equivalence.
 Per-document costs include fresh construction, buffers and owned results. Public writer
 uses ArrayBufferWriter; native requires MemoryStream plus XmlWriter flush/dispose. Both
 copy to byte[]. Public reader feeds one final span; native reads a borrowed byte-backed
-MemoryStream. These required wrappers are included, not subtracted. Each operation warms
+MemoryStream. These required wrappers are included, not subtracted. In the original probe each operation warms
 1000 times. Six rounds rotate order; larger-case counts divide the requested count by
 10/100 with a minimum of one. KeepAlive consumes every result. Raw trials retain count,
 Stopwatch ticks, managed thread allocations and GC collection deltas; medians report
@@ -57,9 +111,10 @@ ns/document and B/document, without suppressing outliers.
 
 ## Limits
 
-This is the existing harness's bounded warm-probe methodology, NOT the complete proposed
-`docs/UTF8-TOKENS.md` performance protocol. In particular, no automatic 250ms calibration,
-15 batches/three fresh processes, cold timing, segmented sequences, stream adapters,
+Neither mode establishes the complete proposed `docs/UTF8-TOKENS.md` performance protocol.
+Only the opt-in mode implements observed 250ms calibration and 15 measured batches;
+the original probe does neither. Neither mode provides three fresh processes,
+cold timing, segmented sequences, stream adapters,
 namespace/lexical strata, deep/many-attribute coverage, historical experimental-baseline
 execution, confidence intervals, variability adjudication or migration/optimization
 threshold enforcement is provided. Repeating commands does not itself establish those
