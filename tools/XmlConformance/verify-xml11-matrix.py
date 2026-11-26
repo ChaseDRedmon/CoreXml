@@ -143,7 +143,15 @@ def dtd_axis(simple_attributes, content_models, text_entities):
     axis = (('element-content-models-and-simple-attribute-declarations' if simple_attributes
              else 'element-content-model-declarations') if content_models else
             ('element-and-simple-attribute-declarations' if simple_attributes else 'element-declarations-only'))
-    return axis + '-and-internal-text-entities' if text_entities else axis
+    return axis + '+bounded-internal-general-text-entities' if text_entities else axis
+
+
+def text_entity_policy(policy, enabled):
+    if enabled:
+        equal_fields(policy, Xml11TextEntities=True, TextEntityReplacementCharacterLimit=1024)
+    else:
+        require('Xml11TextEntities' not in policy and 'TextEntityReplacementCharacterLimit' not in policy,
+                'Unexpected text-entity policy')
 
 
 def text_entity_result(row, sha, kind, enabled, source):
@@ -181,10 +189,7 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
         equal_fields(report['DecodedPolicy'], Xml11ContentModels=True)
     else:
         require('Xml11ContentModels' not in report['DecodedPolicy'], 'Unexpected content-model policy')
-    if text_entities:
-        equal_fields(report['DecodedPolicy'], Xml11TextEntities=True)
-    else:
-        require('Xml11TextEntities' not in report['DecodedPolicy'], 'Unexpected text-entity policy')
+    text_entity_policy(report['DecodedPolicy'], text_entities)
     provenance = report['Provenance']
     equal_fields(provenance, ArchiveSha256=ARCHIVE_HASH, MatchesPinnedArchive=True,
                  ExtractedCorpusVerified=False, SelectedSnapshotVerified=True)
@@ -374,10 +379,22 @@ def main():
                     except ValueError:
                         continue
                     raise ValueError('Content-model fixed outcome/hash mutation survived: ' + suffix)
+        text_entity_policy({}, False)
+        text_entity_policy(dict(Xml11TextEntities=True, TextEntityReplacementCharacterLimit=1024), True)
+        for policy, enabled in ((dict(Xml11TextEntities=True), True),
+                                (dict(Xml11TextEntities=True, TextEntityReplacementCharacterLimit=1025), True),
+                                (dict(Xml11TextEntities=False, TextEntityReplacementCharacterLimit=1024), True),
+                                (dict(Xml11TextEntities=True), False),
+                                (dict(TextEntityReplacementCharacterLimit=1024), False)):
+            try:
+                text_entity_policy(policy, enabled)
+            except (ValueError, KeyError):
+                continue
+            raise ValueError('Text-entity policy mutation survived')
         for attributes in (False, True):
             for models in (False, True):
                 require(dtd_axis(attributes, models, True) ==
-                        dtd_axis(attributes, models, False) + '-and-internal-text-entities', 'Dtd axis')
+                        dtd_axis(attributes, models, False) + '+bounded-internal-general-text-entities', 'Dtd axis')
                 for entities in (False, True):
                     for suffix, _, pinned_sha, kind, selection in TEXT_ENTITY_PINS:
                         enabled = entities and (attributes if selection == 'attributes' else models)

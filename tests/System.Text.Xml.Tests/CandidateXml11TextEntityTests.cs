@@ -40,6 +40,8 @@ public sealed class CandidateXml11TextEntityTests
 
     [Theory]
     [InlineData("plain text", "plain text", "plain text")]
+    [InlineData("&#37;", "%", "%")]
+    [InlineData("&#37;p;", "%p;", "%p;")]
     [InlineData("a\rb", "a\nb", "a b")]
     [InlineData("a\u0085b", "a\nb", "a b")]
     [InlineData("a\r\u0085b", "a\nb", "a b")]
@@ -119,7 +121,6 @@ public sealed class CandidateXml11TextEntityTests
     [InlineData("<!ENTITY e '<child/>'>")]
     [InlineData("<!ENTITY e '&#60;child/>'>")]
     [InlineData("<!ENTITY e '&#38;'>")]
-    [InlineData("<!ENTITY e '&#37;'>")]
     [InlineData("<!ENTITY e ']]>'>")]
     [InlineData("<!ENTITY e '&#93;&#93;&#62;'>")]
     [InlineData("<!ENTITY e '&#1;'>")]
@@ -201,9 +202,9 @@ public sealed class CandidateXml11TextEntityTests
     [Theory]
     [InlineData("unused")]
     [InlineData("e")]
-    public void Declared_allowed_and_losing_replacements_are_bounded(string name)
+    public void Unused_and_losing_declarations_do_not_consume_expansion_budget(string name)
     {
-        // A duplicate loses first-declaration-wins, but is still checked at declaration time.
+        // Only the included winning replacement consumes the expansion budget.
         string xml = Document("<!ENTITY e 'abc'><!ENTITY " + name + " 'abcd'>", "<r>&e;</r>");
         foreach (bool bytes in new[] { false, true })
         foreach (int buffer in new[] { 1, 7 })
@@ -216,15 +217,40 @@ public sealed class CandidateXml11TextEntityTests
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer)
                 : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true,
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer);
-            if (limit == 3)
+            Assert.Equal("abc", ReadContent(reader));
+            Assert.NotNull(reader.Dtd);
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        }
+    }
+
+    [Theory]
+    [InlineData("first")]
+    [InlineData("unused")]
+    [InlineData("e")]
+    public void First_unused_and_losing_declarations_enforce_fixed_replacement_cap(string name)
+    {
+        foreach (int length in new[] { 1024, 1025 })
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        {
+            string subset = (name == "first" ? "" : "<!ENTITY e 'abc'>") +
+                "<!ENTITY " + name + " '" + new string('x', length) + "'>";
+            using var reader = Open(Document(subset, "<r/>"), bytes, buffer);
+            if (length == 1024)
             {
-                Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() =>
+                Assert.Equal("", ReadContent(reader));
+                Assert.NotNull(reader.Dtd);
+                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            }
+            else
+            {
+                Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() =>
                 {
                     while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
                 }).Code);
                 Assert.Null(reader.Dtd);
+                Assert.Equal(ReadState.Error, reader.ReadState);
             }
-            else Assert.Equal("abc", ReadContent(reader));
         }
     }
 
