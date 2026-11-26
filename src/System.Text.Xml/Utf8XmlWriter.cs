@@ -212,6 +212,28 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>Writes literal XML S whitespace outside the root; requires lexical mode.</summary>
+    public void DocumentWhitespace(string value)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count != 0)
+                throw new InvalidOperationException("Document whitespace requires depth zero.");
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Length == 0)
+                throw new ArgumentException("Nonempty XML whitespace is required.", nameof(value));
+            foreach (char character in value)
+            {
+                if (character is not (' ' or '\t' or '\r' or '\n'))
+                    throw new ArgumentException("Only XML S whitespace is allowed.", nameof(value));
+            }
+            Write(value);
+        }
+        catch { _faulted = true; throw; }
+    }
+
     public void Comment(string value)
     {
         EnsureActive();

@@ -56,6 +56,9 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.CharacterReference, null, null, false, null, cancellationToken, scalar);
     public ValueTask PredefinedEntityReferenceAsync(string name, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.PredefinedEntityReference, name, null, false, null, cancellationToken);
+    /// <summary>Writes literal XML S whitespace outside the root as one staged operation; requires lexical mode.</summary>
+    public ValueTask DocumentWhitespaceAsync(string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.DocumentWhitespace, value, null, false, null, cancellationToken);
     public ValueTask CommentAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Comment, value, null, false, null, cancellationToken);
     public ValueTask ProcessingInstructionAsync(string target, string value, CancellationToken cancellationToken = default) =>
@@ -98,6 +101,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.Text: _writer.Text(first!); break;
                     case Operation.CharacterReference: _writer.CharacterReference(scalar); break;
                     case Operation.PredefinedEntityReference: _writer.PredefinedEntityReference(first!); break;
+                    case Operation.DocumentWhitespace: _writer.DocumentWhitespace(first!); break;
                     case Operation.Comment: _writer.Comment(first!); break;
                     case Operation.PI: _writer.ProcessingInstruction(first!, second!); break;
                     case Operation.CData: _writer.CData(first!); break;
@@ -126,7 +130,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
