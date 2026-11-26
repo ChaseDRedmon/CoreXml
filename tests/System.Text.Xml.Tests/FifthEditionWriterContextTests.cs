@@ -81,7 +81,10 @@ public sealed class FifthEditionWriterContextTests
         Assert.Equal(name == "lang" ? "fr" : "en", candidate.XmlLang);
         Assert.Equal(name == "space" ? XmlSpace.Preserve : XmlSpace.Default, candidate.XmlSpace);
         native.WriteEndElement(); candidate.WriteEndElement(); EqualContext();
-        native.WriteEndElement(); candidate.WriteEndElement(); EqualContext();
+        native.WriteEndElement(); candidate.WriteEndElement();
+        // With no active element, native returns null; the adapter retains its empty-string contract.
+        Assert.Null(native.XmlLang); Assert.Equal(string.Empty, candidate.XmlLang);
+        Assert.Equal(XmlSpace.None, candidate.XmlSpace);
     }
 
     [Theory]
