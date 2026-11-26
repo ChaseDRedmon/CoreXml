@@ -190,6 +190,53 @@ comparison, duplicate/metadata/URI and budget-exhaustion controls, old-oracle
 regression and fresh independent review. This source handoff runs no SDK or tests;
 corpus budget suitability is not yet execution evidence.
 
+## Retained historical catalog identity (#147)
+
+Opt in with `--baseline-report <file>` on `--edition-matrix`. Only these two
+named retained artifacts are admitted (SHA-256 over exact bytes):
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| conformance-next-raw.json | 1098131 | e9067604d2eb6277c66ec725108ec2a9c863a6f773271b408756bfc190094ee6 |
+| conformance-next-overlay.json | 1097749 | 0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb |
+
+Inspected 2026-11-26 in the original local `artifacts/` directory under
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml`. Filesystem mtimes
+were 2026-11-02 19:29:52 UTC; neither report contains a run timestamp or source
+commit. Both declare .NET 10.0.8 and the XML10 Fifth / NS10 Third nonvalidating,
+internal-DTD profile. These pins identify the bytes retained now, not a signature,
+proof of original execution, or retroactive chain-of-custody authentication.
+
+[Tracked step-2 summary](evidence/conformance-step2-summary.json) corroborates
+2,585 cases, raw counts 1390 pass/319 fail/867 not-run/9 harness-error and overlay
+counts 1398 pass/320 fail/867 not-run (zero harness-error). The entire overlay
+correction and nine ordered IDs also match. The earlier
+[initial summary](evidence/conformance-summary.json) is a different stage, not
+this oracle. The tracked suite source is
+[xmlts20130923.zip](https://www.w3.org/XML/Test/xmlts20130923.zip); the retained
+report's absolute Manifest path is metadata only, never an instruction to read it.
+
+The comparator reads at most 4 MiB once, charges aggregate snapshot bytes, hashes
+and parses the same private bytes, and rejects every other digest. Thus all report
+metadata, including profile, outcome Status/Detail, and conditional overlay fields,
+is pinned exactly, not merely accepted by shape. It compares every ordered ID and
+the complete effective TEST attribute dictionaries (including DTD defaults) from
+the current parsed catalog; additions, removals and value drift fail closed.
+Raw requires no overlay; corrected requires the exact correction and ordered IDs,
+with its manifest digest matching consumed manifest bytes. No old parser is rerun.
+
+Without opt-in, baseline count reporting is unchanged and identity stays false.
+On success `Baseline.IdentityVerified` is true and `HistoricalIdentity` reports
+the retained digest/name, profile/runtime, historical counts, ordered-ID and
+effective-attribute verification. It explicitly leaves `PhysicalBaseUrisVerified`
+and `SyntaxResultsCompared` false. With no baseline, `HistoricalIdentity` is null;
+input/digest/scenario/identity failures exit 2 before report creation.
+Case identity does not establish inherited physical base URIs, case input bytes,
+whole-tree identity, or agreement with new syntax results. Archive snapshot
+verification remains a separate, consumed-files-only claim. Fresh independent
+review and coordinator-authorized behavioral tests remain required; this addition
+has not run an SDK/build/test gate.
+
 ## Archive-bound consumed snapshot provenance (#147)
 
 `--edition-matrix ... --archive <xmlts20130923.zip>` now requires the pinned
@@ -213,7 +260,8 @@ are fatal input errors (exit 2); they do not reclassify parser behavior.
 `SelectedSnapshot` reports scope, exact member names, per-member byte lengths
 and SHA-256, verified file/byte counts, archive member count and bounds.
 Without `--archive`, this field is false and the selected snapshot metadata is
-null. `ExtractedCorpusVerified` and baseline `IdentityVerified` remain false.
+null. `ExtractedCorpusVerified` remains false. Baseline `IdentityVerified` is
+independent and remains false unless the opt-in comparison below succeeds.
 Inventory-only runs authenticate catalog inputs, not unread test cases. External
 case resources not consumed by the existing engine are not authenticated either.
 The overlay JSON is an intentionally excluded local control (reported separately

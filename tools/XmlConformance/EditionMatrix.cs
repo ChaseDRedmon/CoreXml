@@ -24,7 +24,7 @@ internal static class EditionMatrix
             if (args.Length < 3) throw new ArgumentException(Usage);
             string manifest = Path.GetFullPath(args[1]);
             string root = Path.GetDirectoryName(manifest)!;
-            string? overlayPath = null, archivePath = null, engine = null;
+            string? overlayPath = null, archivePath = null, engine = null, baselinePath = null;
             var selected = new HashSet<string>(StringComparer.Ordinal);
             bool allApplicable = false;
             for (int i = 3; i < args.Length; i++)
@@ -37,6 +37,7 @@ internal static class EditionMatrix
                 switch (option)
                 {
                     case "--overlay" when overlayPath is null: overlayPath = value; break;
+                    case "--baseline-report" when baselinePath is null: baselinePath = value; break;
                     case "--archive" when archivePath is null: archivePath = value; break;
                     case "--engine" when engine is null && value is "production" or "experimental" or "decoded": engine = value; break;
                     case "--case" when selected.Count < 32 && !string.IsNullOrWhiteSpace(value) && selected.Add(value): break;
@@ -105,6 +106,11 @@ internal static class EditionMatrix
                 snapshot.Charge(checked((int)size));
             }
             var overlay = overlayPath is null ? null : CatalogOverlay.Apply(document, manifest, overlayPath);
+            if (baselinePath is not null && overlay is not null
+                && !string.Equals(overlay.Correction.ManifestSha256, Hash(manifestBytes), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Historical overlay does not match consumed manifest bytes.");
+            object? historicalIdentity = baselinePath is null ? null
+                : HistoricalCatalogIdentity.Verify(baselinePath, snapshot, attributes, overlay);
             string? archiveHash = archiveVerification?.Sha256;
             var duplicateIds = cases.GroupBy(t => (string?)t.Attribute("ID"), StringComparer.Ordinal)
                 .Where(g => g.Count() > 1).Select(g => g.Key!).ToHashSet(StringComparer.Ordinal);
@@ -191,6 +197,7 @@ internal static class EditionMatrix
             JsonSerializer.Serialize(boundedReport, new
             {
                 Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? "Stream" : engine == "decoded" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : "UTF8 byte chunks (4096)",
+                EngineIdentity = MatrixEngineIdentity.Capture(engine),
                 DecodedPolicy = engine == "decoded" ? new {
                     Reader = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
                     Input = "Unmodified snapshot bytes including BOM and encoding declaration",
@@ -208,7 +215,9 @@ internal static class EditionMatrix
                     SelectedSnapshot = consumedVerification,
                     Detail = "With a pinned archive, only actual consumed snapshot bytes are bound to exact xmlconf/ archive members. Overlay control is intentionally excluded. Unread cases/resources, the entire extracted tree and historical identities are not verified." },
                 Baseline = new { ExpectedCases = 2585, ActualCases = cases.Count, CountMatches = cases.Count == 2585,
-                    IdentityVerified = false, Detail = "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle." },
+                    IdentityVerified = historicalIdentity is not null, HistoricalIdentity = historicalIdentity,
+                    Detail = historicalIdentity is null ? "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle."
+                        : "Ordered effective TEST identity verified against named retained bytes; not physical input or syntax-result identity." },
                 BehaviorSelection = allApplicable ? "all-applicable" : engine is null ? "inventory" : "selected-ids",
                 SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
                 CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions, ReservedWork = reservedWork,
@@ -328,5 +337,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--baseline-report <file>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";
 }
