@@ -137,10 +137,14 @@ Add `--xml11-simple-attributes` only to the archive-required
 other engines, missing archive, baseline comparison and historical comparison
 are invalid combinations. This is not a new engine or baseline mode: execution,
 identity, eligibility, quotas and profile labels are reused. The refinement enables
-bounded internal CDATA/NMTOKENS attribute declarations in addition to ELEMENT;
+bounded internal CDATA/ID/IDREF/IDREFS/NMTOKEN/NMTOKENS attribute declarations in addition to ELEMENT;
 it does not enable arbitrary DTD processing or external resolution.
 `ProcessingAxes.Dtd` becomes `element-and-simple-attribute-declarations` and
-`DecodedPolicy.Xml11SimpleAttributes` is true, while AllowDtd remains false.
+`DecodedPolicy.Xml11SimpleAttributes` and `DecodedPolicy.Xml11TokenizedNames`
+are true, while AllowDtd remains false. The Dtd label is retained for backward
+compatibility. Historical reports lacking Xml11TokenizedNames describe only the
+older CDATA/NMTOKENS refinement. Named token types receive normalization only:
+no lexical validity, ID uniqueness or IDREF lookup is performed.
 Without the flag, the old fields/labels and element-only policy are unchanged;
 the retained baseline report remains the comparison oracle.
 Matching coordinator regression evidence is required, not inference from source.

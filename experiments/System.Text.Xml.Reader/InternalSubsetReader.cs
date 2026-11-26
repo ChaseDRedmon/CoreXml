@@ -382,7 +382,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         "The XML 1.1 text-entity profile permits only internal general text entities up to 1024 UTF-16 units, without named references, markup, literal restricted controls or predefined redeclarations.");
 
     private void RejectSimpleAttributesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
-        "The XML 1.1 simple-attribute profile permits only CDATA/NMTOKENS and numeric or predefined references.");
+        "The XML 1.1 simple-attribute profile permits only CDATA/ID/IDREF/IDREFS/NMTOKEN/NMTOKENS and numeric or predefined references.");
 
     private void RejectElementOnlyProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
         "The XML 1.1 element-declaration profile permits comments, processing instructions and only explicitly selected declaration kinds and content models.");
