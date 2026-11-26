@@ -71,6 +71,31 @@ public sealed class FifthEditionXmlWriterTests
         }
     }
 
+    [Theory]
+    [InlineData("\u037F")]
+    [InlineData("\U00010000")]
+    public void Native_metadata_rejects_names_that_token_routes_preserve(string name)
+    {
+        Assert.Throws<System.Xml.XmlException>(() => System.Xml.XmlConvert.VerifyNCName(name));
+        Assert.Throws<System.Xml.XmlException>(() => new System.Text.Xml.Serialization.Metadata.XmlTypeInfo(
+            typeof(object), name, () => new object(), []));
+        foreach (var kind in new[] { System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element,
+            System.Text.Xml.Serialization.Metadata.XmlMemberKind.Attribute })
+            Assert.Throws<System.Xml.XmlException>(() => new System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(
+                name, typeof(int), _ => 1, null, kind));
+
+        using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
+            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
+        using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
+        {
+            native.WriteStartElement("r");
+            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartAttribute(name));
+        }
+
+        // Same literal names, no native validation/normalization as the positive oracle.
+        Literal_wire_and_both_readers_preserve_element_and_attribute_spelling(name, name);
+    }
+
     [Fact]
     public void Native_rejection_is_a_negative_control_not_the_name_oracle()
     {
