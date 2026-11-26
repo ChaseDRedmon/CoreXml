@@ -81,6 +81,28 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition sections 3.2, 3.3.1, 3.3.2 and 4.2.2, attribute types/defaults and declared unparsed entities (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-external-ent)",
             new DtdFilePin("xmlconf/ibm/valid/P54/ibm54v01.xml",
                 "dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370", 1857),
-            System.Array.Empty<DtdFilePin>())
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "valid-not-sa-007", "valid",
+            "XML 1.0 Fifth Edition sections 3.3 and 3.3.2, external attribute declaration and default (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-attlist)",
+            new DtdFilePin("xmlconf/xmltest/valid/not-sa/007.xml",
+                "8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511", 46),
+            new[]
+            {
+                new DtdFilePin("xmlconf/xmltest/valid/not-sa/007.ent",
+                    "cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851", 56)
+            }),
+        new DtdCasePin(
+            "valid-not-sa-005", "valid",
+            "XML 1.0 Fifth Edition sections 4.1 and 3.3.2, external parameter entity declaration and attribute default (https://www.w3.org/TR/2008/REC-xml-20081126/#PEReference)",
+            new DtdFilePin("xmlconf/xmltest/valid/not-sa/005.xml",
+                "0b1a5f842a0debc4f027c3e16662a9e19a5bfa053f554ffb73ff3e92fca879a8", 48),
+            new[]
+            {
+                new DtdFilePin("xmlconf/xmltest/valid/not-sa/005-1.ent",
+                    "40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113", 61),
+                new DtdFilePin("xmlconf/xmltest/valid/not-sa/005-2.ent",
+                    "ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b", 30)
+            })
     });
 }
