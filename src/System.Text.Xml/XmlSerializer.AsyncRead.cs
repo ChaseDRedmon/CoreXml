@@ -65,13 +65,8 @@ public static partial class XmlSerializer
             if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
         }
         if (reader.NodeType == XmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
-        if (reader.NodeType == XmlNodeType.XmlDeclaration)
-        {
-            string version = reader.GetAttribute("version") ?? "";
-            if (version.Length < 3 || !version.StartsWith("1.", StringComparison.Ordinal) ||
-                version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
-                throw Error(reader, "An XML version must match '1.' followed by ASCII digits.");
-        }
+        if (reader.NodeType == XmlNodeType.XmlDeclaration && DepthLimitedXmlReader.DeclarationError(reader) is string error)
+            throw Error(reader, error);
         return true;
     }
 

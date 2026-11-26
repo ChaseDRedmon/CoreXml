@@ -9,7 +9,9 @@ internal static class HistoricalCatalogIdentity
     internal const string RawSha256 = "e9067604d2eb6277c66ec725108ec2a9c863a6f773271b408756bfc190094ee6";
     internal const string OverlaySha256 = "0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb";
 
-    internal static object Verify(string path, MatrixSnapshot snapshot,
+    internal sealed record VerifiedBaseline(object Identity, JsonElement Report);
+
+    internal static VerifiedBaseline Verify(string path, MatrixSnapshot snapshot,
         IReadOnlyList<Dictionary<string, string>> attributes, AppliedCatalogOverlay? overlay)
     {
         // Explicit CLI input only. Never follow Manifest or any other path in the report.
@@ -58,13 +60,13 @@ internal static class HistoricalCatalogIdentity
         if (retainedCounts.EnumerateObject().Count() != counts.Count
             || retainedCounts.EnumerateObject().Any(c => !counts.TryGetValue(c.Name, out int count) || count != c.Value.GetInt32()))
             throw new InvalidDataException("Historical outcome counts mismatch.");
-        return new
+        return new VerifiedBaseline(new
         {
             ReportSha256 = hash, RetainedArtifact = corrected ? "conformance-next-overlay.json" : "conformance-next-raw.json",
             Runtime = report.GetProperty("Runtime").GetString(), Profile = report.GetProperty("Profile").GetString(),
             Counts = counts, IdentityVerified = true, OrderedIdsVerified = true, EffectiveTestAttributesVerified = true,
             OutcomeMetadataPinned = true, PhysicalBaseUrisVerified = false, SyntaxResultsCompared = false,
             Detail = "Exact retained bytes and ordered effective TEST attributes only. Outcome metadata is pinned, not rerun or compared to matrix behavior. Physical bases, input bytes and whole-tree identity are not established; custody is not historical execution authentication."
-        };
+        }, report.Clone());
     }
 }
