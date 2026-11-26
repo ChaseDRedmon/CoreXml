@@ -74,7 +74,7 @@ emitted declaration. Lookup returns an in-scope alias, the empty prefix for an
 available default/empty binding, or null for a missing URI; callers must not
 rely on a particular alias when several prefixes map to the same URI.
 
-The contract rejects explicit declarations, reserved prefix/URI misuse,
+Without the separate explicit-declaration option below, the contract rejects explicit declarations, reserved prefix/URI misuse,
 nonempty prefixes with empty URIs, conflicting uses of a prefix on one tag
 (including an inherited mapping already used by that tag's element), and
 duplicate expanded attribute names even with different prefix aliases. Expanded-name
@@ -220,6 +220,49 @@ exception propagation and UTF-8 byte quotas remain unchanged. Existing literal
 model/native oracles are preserved; the three positive model cases select both
 options. Additional tests cover the default-off framework failure, token grammar,
 64/65-character bounds, context rejection, quotas and sink failures. The framework consumer test verifies literal output and typed deserialization for that flat model; it is not evidence of general serializer or AOT compatibility.
+
+## Optional explicit namespace declarations and reader copy (source only)
+
+```csharp
+using var writer = new FifthEditionXmlWriter(sink,
+    namespaceAware: true, explicitNamespaceDeclarations: true);
+using var reader = new CandidateXmlReader(new StringReader(originalXml), bufferSize: 1);
+reader.Read();
+writer.WriteNode(reader, false);
+```
+
+This separate, default-off option admits structured `xmlns` attributes, including
+unused aliases and default namespace resets. It requires namespace-aware mode.
+Matching explicit declarations coalesce with automatically emitted bindings on
+that tag, consuming one serialized declaration slot. A second explicit declaration
+of the same prefix still rejects, even with the same value. Declarations cannot
+contradict the element or an attribute's already-used binding. Reserved namespace
+rules, empty named-prefix rejection, attribute state rules and terminal failures
+remain in force. This does not enable raw namespace markup or arbitrary raw XML.
+Older namespace-free and automatic-binding modes retain their old declaration
+rejections and literal oracles. Earlier sections describing declaration rejection
+apply when this separate option is off, regardless of the other options.
+
+`FifthEditionWriterCopyTests.cs` calls the real inherited
+`XmlWriter.WriteNode(reader, false)` against original structured XML consumed by
+`CandidateXmlReader`, not a manually reconstructed event stream. BMP and
+supplementary Fifth Edition prefixes qualify both elements and attributes;
+readback checks actual qualified names, namespace URIs, declarations and decoded
+values through nested shadowing, siblings and default resets. A separate stable
+ASCII case pins exact UTF-8 output, unused alias serialization and coalescing of
+an element's automatic declaration. Declaration order is not inferred from
+namespace equivalence. The explicit equivalence control excludes declarations
+and compares expanded names/values, demonstrating that equivalent namespace
+content does not establish identical prefix spelling or literal bytes.
+
+Negative controls cover duplicate explicit declarations, conflicting element and
+attribute bindings, reserved/empty named bindings, declaration-shape and attribute
+state misuse, raw writes and serialized count/UTF-8 byte limits. Coalesced bindings
+count once; unused declarations count and emit. A one-byte-short multibyte/escaped
+URI fixture must fail without emitting its pending tag; a failed child preserves
+only previously committed parent bytes. Close never retries the rejected tag.
+
+Copying a selected element leaves the reader at its next sibling. A DTD-defaulted ordinary attribute is included only when requested by `WriteNode`'s `defattr` argument. Explicit aliases on the copied element are retained even when used only in values such as `q:T`. A detached subtree does not reconstruct ancestral bindings used only inside opaque text or attribute values. These checks establish neither general DOM compatibility nor serializer-backend adoption.
 
 ## Evidence and limits
 

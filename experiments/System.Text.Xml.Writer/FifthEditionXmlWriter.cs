@@ -12,6 +12,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
+    private readonly bool _explicitNamespaceDeclarations;
+    private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+    private readonly HashSet<string> _generatedDeclarations = new(StringComparer.Ordinal);
+    private string? _declarationPrefix;
     private int _generatedPrefixNumber;
     // Only active depth and the current tag are retained.
     private readonly List<Dictionary<string, string>> _scopes = new();
@@ -29,8 +33,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
-        bool scalarRawText = false)
+        bool scalarRawText = false, bool explicitNamespaceDeclarations = false)
     {
+        if (explicitNamespaceDeclarations && !namespaceAware)
+            throw new ArgumentException("Explicit namespace declarations require namespace-aware mode.", nameof(explicitNamespaceDeclarations));
+        _explicitNamespaceDeclarations = explicitNamespaceDeclarations;
         if (scalarRawText && !documentOperations)
             throw new ArgumentException("Scalar raw text requires document operations.", nameof(scalarRawText));
         _scalarRawText = scalarRawText;
@@ -105,7 +112,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
     }
 
-    private void ClearAttribute() { _attribute = null; _value = null; }
+    private void ClearAttribute() { _attribute = null; _value = null; _declarationPrefix = null; }
     private void NoAttribute()
     {
         if (_attribute is not null) throw new InvalidOperationException("An attribute is still open.");
@@ -206,6 +213,40 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (inherited is not null && SameUri(inherited, uri)) return;
         Reserve(uri.Length);
         _writer.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
+        if (_explicitNamespaceDeclarations) _generatedDeclarations.Add(prefix);
+    }
+
+    private bool DeclarationName(string? prefix, string localName, string? ns)
+    {
+        if (!_explicitNamespaceDeclarations) return false;
+        bool defaultName = string.IsNullOrEmpty(prefix) && localName == "xmlns";
+        bool named = prefix == "xmlns";
+        if (!defaultName && !named && ns != XmlnsNamespace) return false;
+        if ((!defaultName && !named) || (!string.IsNullOrEmpty(ns) && ns != XmlnsNamespace))
+            throw new ArgumentException("Invalid namespace declaration name or namespace URI.");
+        NcName(localName);
+        if (QName(prefix, localName).Length > _maxNameLength)
+            throw new ArgumentException("QName exceeds the name quota.");
+        _declarationPrefix = defaultName ? string.Empty : localName;
+        return true;
+    }
+
+    private void EndDeclaration(string uri)
+    {
+        string prefix = _declarationPrefix!;
+        CheckUri(uri);
+        ChargeUriWork(uri.Length);
+        if (prefix == "xmlns" || uri == XmlnsNamespace ||
+            (prefix == "xml" ? uri != XmlNamespace : uri == XmlNamespace) ||
+            (prefix.Length != 0 && uri.Length == 0))
+            throw new ArgumentException("Illegal reserved namespace binding.");
+        var current = _scopes[^1];
+        if (current.TryGetValue(prefix, out string? used) && !SameUri(used, uri))
+            throw new ArgumentException("Conflicting prefix use on one start tag.");
+        // An automatic declaration is already pending in Core. An inherited use is not:
+        // explicit redundant declarations must still be preserved on this tag.
+        if (!_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
+        current[prefix] = uri;
     }
 
     public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
@@ -215,6 +256,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _writer.StartElement(QName(prefix, localName));
         _depth++;
         _attributes.Clear();
+        if (_explicitNamespaceDeclarations) _generatedDeclarations.Clear();
         _stagedCharacters = 0;
         if (_namespaceAware)
         {
@@ -273,9 +315,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteStartAttribute(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
-        Name(prefix, localName, ns, true);
+        bool declaration = DeclarationName(prefix, localName, ns);
+        if (!declaration) Name(prefix, localName, ns, true);
         if (!_startOpen) throw new InvalidOperationException("Attributes require an open start tag.");
-        if (_autoAttributePrefixes && string.IsNullOrEmpty(prefix) && !string.IsNullOrEmpty(ns))
+        if (!declaration && _autoAttributePrefixes && string.IsNullOrEmpty(prefix) && !string.IsNullOrEmpty(ns))
         {
             prefix = AttributePrefix(ns);
             Name(prefix, localName, ns, true); // Enforce the complete inferred QName quota too.
@@ -284,7 +327,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (_attributes.Count == _maxAttributes || !_attributes.Add(name))
             throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
         Reserve(name.Length);
-        if (_namespaceAware && !string.IsNullOrEmpty(prefix))
+        if (!declaration && _namespaceAware && !string.IsNullOrEmpty(prefix))
         {
             // Core hashes every ordinary attribute's resolved URI on tag commit,
             // including identical-reference inherited bindings that SameUri skips.
@@ -308,6 +351,13 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         if (_attribute is null) throw new InvalidOperationException("No attribute is open.");
         string value = _value!.ToString();
+        if (_declarationPrefix is not null)
+        {
+            EndDeclaration(value);
+            ClearAttribute();
+            _state = WriteState.Element;
+            return;
+        }
         bool language = _namespaceAware && _attribute == "xml:lang";
         bool space = _namespaceAware && _attribute == "xml:space";
         XmlSpace acceptedSpace = XmlSpace.None;
