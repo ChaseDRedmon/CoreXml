@@ -4,7 +4,7 @@ using System.Xml;
 namespace XmlConformance;
 
 // Tool-only: caller authenticates the finite grammar and validates through EOF.
-// Not a general DTD canonicalizer (no declaration-dependent output).
+// Not a general DTD canonicalizer; declaration output is a finite singleton profile.
 internal sealed class ThirdFormWriter
 {
     private const int Limit = 1024 * 1024;
@@ -16,6 +16,48 @@ internal sealed class ThirdFormWriter
     internal ThirdFormWriter(IReadOnlyDictionary<string, bool> mixed)
     {
         this.mixed = mixed ?? throw new ArgumentNullException(nameof(mixed));
+    }
+
+    // Caller admits only authenticated valid-sa-091 bytes. Never copy InternalSubset.
+    internal void ObserveDeclarations(byte[] bytes)
+    {
+        if (finished || failed || output.Length != 0 || root)
+            throw new InvalidOperationException("Declaration metadata must precede events.");
+        try
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Parse, XmlResolver = new RejectAllResolver(),
+                MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 4096
+            };
+            using var input = new MemoryStream(bytes, false);
+            using var reader = XmlReader.Create(input, settings);
+            var document = new XmlDocument { XmlResolver = null };
+            document.Load(reader);
+            var dtd = document.DocumentType;
+            if (dtd is null || dtd.Name != "doc" || !string.IsNullOrEmpty(dtd.PublicId)
+                || !string.IsNullOrEmpty(dtd.SystemId) || dtd.Notations.Count != 1 || dtd.Entities.Count != 1
+                || dtd.Notations.Item(0) is not XmlNotation notation
+                || dtd.Entities.Item(0) is not XmlEntity entity
+                || notation.Name != "n" || entity.Name != "e" || entity.NotationName != notation.Name
+                || !string.IsNullOrEmpty(notation.PublicId) || !string.IsNullOrEmpty(entity.PublicId)
+                || notation.SystemId != "http://www.w3.org/" || entity.SystemId != notation.SystemId)
+                throw new NotSupportedException("Declaration metadata outside finite profile.");
+            // Each declaration class has one name, so ordinal name ordering is trivial.
+            Write("<!DOCTYPE " + dtd.Name + " [\n");
+            Write("<!NOTATION " + notation.Name + " SYSTEM '" + notation.SystemId + "'>\n");
+            Write("<!ENTITY " + entity.Name + " SYSTEM '" + entity.SystemId + "' NDATA " + entity.NotationName + ">\n]>\n");
+        }
+        catch { failed = true; throw; }
+    }
+
+    private sealed class RejectAllResolver : XmlResolver
+    {
+        public override System.Net.ICredentials? Credentials { set { } }
+        public override Uri ResolveUri(Uri? baseUri, string? relativeUri) =>
+            throw new NotSupportedException("Metadata external resolution forbidden.");
+        public override object GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn) =>
+            throw new NotSupportedException("Metadata external retrieval forbidden.");
     }
 
     internal void Observe(XmlReader reader)
