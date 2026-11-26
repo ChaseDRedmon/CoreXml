@@ -1,0 +1,209 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Experimental.Writer;
+using System.Xml;
+
+namespace XmlConformance;
+
+internal static class NameEventRoundtrip
+{
+    private const string ArchiveHash = "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb";
+    private const string PinsHash = "9285c904addeaf708a3c595d39dd54458b67768815ca4f676176d422bec0000c";
+    private const int FileLimit = 1024 * 1024;
+    private sealed record Pin(string Id, string Path, string Sha256);
+    private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
+        string Namespace, string Value, int Depth);
+    private sealed record Witness(string Placement, string Name);
+
+    internal static int Run(string[] args)
+    {
+        if (args.Length != 4)
+        {
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json>");
+            return 2;
+        }
+        try
+        {
+            // Refuse an existing report before parsing XML; CreateNew below also closes the race.
+            Require(!File.Exists(args[3]) && !Directory.Exists(args[3]), "Report destination already exists.");
+            byte[] pinsBytes = Snapshot(args[2], FileLimit);
+            Require(Hash(pinsBytes) == PinsHash, "Pins SHA-256 mismatch.");
+            using var pinsDocument = JsonDocument.Parse(pinsBytes);
+            var pins = pinsDocument.RootElement.GetProperty("Cases").EnumerateArray()
+                .Select(p => new Pin(p.GetProperty("Id").GetString()!, p.GetProperty("Path").GetString()!,
+                    p.GetProperty("Sha256").GetString()!)).ToArray();
+            Require(pins.Length == 313, "Expected exactly 313 pins.");
+            Require(pins.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() == pins.Length
+                && pins.Select(p => p.Path).Distinct(StringComparer.Ordinal).Count() == pins.Length,
+                "Duplicate pin ID or path.");
+            foreach (var pin in pins) Require(SafePath(pin.Path) && pin.Id.Length != 0, "Unsafe pin.");
+            // Reuse the complete bounded ZIP layout and exact archive authentication checks.
+            using var authenticated = new MatrixArchiveVerification(args[1], ArchiveHash);
+            var inputs = new List<(Pin Pin, byte[] Bytes)>();
+            long total = 0;
+            foreach (var pin in pins)
+            {
+                var entry = authenticated.GetFile("xmlconf/" + pin.Path);
+                Require(entry.Length <= FileLimit, "Member exceeds limit.");
+                using var stream = entry.Open();
+                byte[] bytes = new byte[checked((int)entry.Length)];
+                stream.ReadExactly(bytes);
+                Require(stream.ReadByte() == -1 && Hash(bytes) == pin.Sha256, "Member size/SHA mismatch: " + pin.Id);
+                total += bytes.Length;
+                Require(total <= 32 * FileLimit, "Selected inputs exceed aggregate limit.");
+                inputs.Add((pin, bytes));
+            }
+            // Authenticate and bound every selected input before any XML processing.
+            var results = inputs.Select(x => Execute(x.Pin, x.Bytes)).ToArray();
+            var report = new
+            {
+                Schema = "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
+                StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal.",
+                Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification.",
+                Results = results
+            };
+            using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
+            return results.Any(r => r.Status == "fail") ? 1 : 0;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException or XmlException)
+        {
+            Console.Error.WriteLine(e.Message);
+            return 2;
+        }
+    }
+
+    private sealed record Result(string Id, string Path, string InputSha256, string Status,
+        string Detail, Witness[] ObservedLocations,
+        Event[] SourceEvents, Event[] OutputEvents, string? OutputSha256, string? OutputBase64);
+
+    private static Result Execute(Pin pin, byte[] bytes)
+    {
+        var source = new List<Event>();
+        var observed = new List<Witness>();
+        var emitted = new List<Event>();
+        try
+        {
+            // Independent observation pass, not events manufactured from writer calls.
+            using (var input = new MemoryStream(bytes, false))
+            using (var reader = Reader(input))
+            {
+                reader.InternalSubsetProcessingInstruction = (name, value) =>
+                {
+                    source.Add(new("PI", name, name, "", "", value, 0));
+                    if (NonNative(name)) observed.Add(new("internal-subset-pi", name));
+                };
+                while (reader.Read()) Capture(reader, source, observed);
+                Require(reader.EOF, "Source did not reach EOF.");
+            }
+            var sink = new ArrayBufferWriter<byte>();
+            using (var writer = new FifthEditionXmlWriter(sink, maxDepth: 128, maxNameLength: 4096,
+                maxAttributes: 256, maxDocumentBytes: 4 * FileLimit, namespaceAware: true,
+                documentOperations: true, explicitNamespaceDeclarations: true))
+            using (var input = new MemoryStream(bytes, false))
+            using (var reader = Reader(input))
+            {
+                reader.InternalSubsetProcessingInstruction = writer.WriteProcessingInstruction;
+                bool current = reader.Read();
+                while (current)
+                {
+                    if (reader.NodeType == XmlNodeType.Element)
+                    {
+                        writer.WriteNode(reader, true);
+                        current = !reader.EOF;
+                    }
+                    else
+                    {
+                        if (reader.NodeType == XmlNodeType.ProcessingInstruction)
+                            writer.WriteProcessingInstruction(reader.Name, reader.Value);
+                        current = reader.Read();
+                    }
+                }
+                Require(reader.EOF, "Copy source did not reach EOF.");
+                writer.Flush();
+            }
+            byte[] outputBytes = sink.WrittenSpan.ToArray();
+            Require(outputBytes.Length <= 4 * FileLimit, "Output exceeds limit.");
+            using (var output = new MemoryStream(outputBytes, false))
+            using (var reader = Reader(output))
+            {
+                while (reader.Read()) Capture(reader, emitted, null);
+                Require(reader.EOF, "Output did not reach EOF.");
+            }
+            Require(source.SequenceEqual(emitted), "Projected source/output events differ.");
+            return new(pin.Id, pin.Path, pin.Sha256, observed.Count == 0 ? "no target witness" : "pass",
+                observed.Count == 0 ? "No non-native PI/element/attribute name in the projected events; not a writer success."
+                    : "Projected events and actual non-native names preserved.", observed.ToArray(),
+                source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes));
+        }
+        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
+        {
+            return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
+                source.ToArray(), emitted.ToArray(), null, null);
+        }
+    }
+
+    private static CandidateXmlReader Reader(Stream stream) => new(stream, allowDtd: true,
+        documentLimit: FileLimit, entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32);
+
+    private static void Capture(XmlReader reader, List<Event> events, List<Witness>? witnesses)
+    {
+        void Add(string kind)
+        {
+            events.Add(new(kind, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI,
+                reader.Value, reader.Depth));
+            if (witnesses is not null && (kind is "PI" or "element" or "attribute") && NonNative(reader.Name))
+                witnesses.Add(new(kind == "PI" ? "document-pi" : kind, reader.Name));
+        }
+        switch (reader.NodeType)
+        {
+            case XmlNodeType.ProcessingInstruction: Add("PI"); break;
+            case XmlNodeType.Element:
+                Add("element");
+                bool empty = reader.IsEmptyElement;
+                if (reader.MoveToFirstAttribute())
+                {
+                    do { Add("attribute"); } while (reader.MoveToNextAttribute());
+                    reader.MoveToElement();
+                }
+                if (empty) events.Add(new("end", reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, "", reader.Depth));
+                break;
+            case XmlNodeType.EndElement: Add("end"); break;
+            case XmlNodeType.Text:
+            case XmlNodeType.CDATA:
+            case XmlNodeType.SignificantWhitespace:
+            case XmlNodeType.Whitespace:
+                // Outside-root whitespace is intentionally not in this projection.
+                if (reader.Depth > 0) events.Add(new("text", "", "", "", "", reader.Value, reader.Depth));
+                break;
+            case XmlNodeType.EntityReference:
+                reader.ResolveEntity();
+                break;
+        }
+    }
+
+    private static bool NonNative(string name)
+    {
+        try { XmlConvert.VerifyName(name); return false; }
+        catch (XmlException) { return true; }
+    }
+    private static bool SafePath(string path) => path.Length > 0 && !path.Contains('\\') && !path.Contains(':')
+        && !path.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.Any(char.IsControl));
+    private static byte[] Snapshot(string path, int limit)
+    {
+        using var input = File.OpenRead(path);
+        Require(input.Length <= limit, "Input exceeds snapshot limit.");
+        byte[] bytes = new byte[checked((int)input.Length)];
+        input.ReadExactly(bytes);
+        Require(input.ReadByte() == -1, "Input changed while snapshotting.");
+        return bytes;
+    }
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+}
