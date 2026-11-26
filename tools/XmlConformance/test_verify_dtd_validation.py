@@ -46,8 +46,10 @@ class OracleTests(unittest.TestCase):
                 row('id08', 'invalid'), row('id09', 'invalid'),
                 row('ibm-invalid-P56-ibm56i01.xml', 'invalid'),
                 row('ibm-invalid-P56-ibm56i02.xml', 'invalid'),
-                row('ibm-valid-P56-ibm56v04.xml'), row('sa01'), row('valid-sa-091'), row('ibm-valid-P54-ibm54v01.xml'), row('valid-not-sa-007'), row('valid-not-sa-005')]
-        for r in (rows[1], rows[3], rows[4], rows[5], rows[6]):
+                row('ibm-valid-P56-ibm56v04.xml'), row('sa01'), row('valid-sa-091'), row('ibm-valid-P54-ibm54v01.xml'), row('valid-not-sa-007'), row('valid-not-sa-005'),
+                row('ibm-invalid-P32-ibm32i01.xml', 'invalid'),
+                row('ibm-invalid-P32-ibm32i03.xml', 'invalid')]
+        for r in (rows[1], rows[3], rows[4], rows[5], rows[6], rows[13], rows[14]):
             identity = r['Id']
             target, replacement, _ = v.REPAIRS[identity]
             r['Controls'] = dict(Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
@@ -67,6 +69,14 @@ class OracleTests(unittest.TestCase):
         for r, literal in ((rows[11], b'<doc a1="v1"></doc>'), (rows[12], b'<doc a1="v1"></doc>'), (rows[0], b'<doc a="v"></doc>'), (rows[2], b'<doc>Data&#10;</doc>'), (rows[8], SA01), (rows[9], SA091), (rows[10], P54)):
             r['ThirdForm'] = dict(Classification='actual-third-form-utf8', Detail='Bounded finite subset only; not compared to OUTPUT3.',
                                   Utf8Base64=base64.b64encode(literal).decode(), Sha256=v.digest(literal), Bytes=len(literal))
+        for ordinal, number, length, sha in (
+                (13, '01', 45, '64e55647c7ac58ac8a735caa4ccc2eac9f797de71aacfddd33577dbb864d1ce1'),
+                (14, '03', 40, '81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9')):
+            r = rows[ordinal]
+            for witness in (r, r['Controls']['Syntax'], r['Controls']['Repaired']):
+                witness['Requests'] = [dict(
+                    Uri=f'https://dtd-fixture-{ordinal}.invalid/xmlconf/ibm/invalid/P32/ibm32i{number}.dtd',
+                    Status='served-authenticated-bytes', Bytes=length, Sha256=sha)]
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
                            Authentication=[], Results=rows)
@@ -76,6 +86,74 @@ class OracleTests(unittest.TestCase):
 
     def test_positive_report(self):
         self.verify(self.report)
+
+    def test_p32_falsifications(self):
+        for index in (13, 14):
+            for route in (None, 'Syntax', 'Repaired'):
+                def witness(report):
+                    r = report['Results'][index]
+                    return r if route is None else r['Controls'][route]
+                mutations = [
+                    lambda r: witness(r).update(Requests=[]),
+                    lambda r: witness(r)['Requests'].append(copy.deepcopy(witness(r)['Requests'][0])),
+                    lambda r: witness(r).update(Requests=copy.deepcopy(r['Results'][27-index]['Requests'])),
+                    lambda r: witness(r)['Requests'][0].update(Uri='https://dtd-fixture-99.invalid/wrong.dtd'),
+                    lambda r: witness(r)['Requests'][0].update(Sha256='0' * 64),
+                    lambda r: witness(r)['Requests'][0].update(Bytes=0),
+                    lambda r: witness(r)['Requests'][0].update(Status='rejected'),
+                    lambda r: witness(r).update(Eof=False),
+                    lambda r: witness(r).update(Classification='harness'),
+                    lambda r: witness(r).update(Status='fail'),
+                    lambda r: witness(r).update(Expected='invalid' if route else 'valid'),
+                    lambda r: witness(r)['Diagnostics'].append(dict(Severity='Warning')),
+                    lambda r: witness(r).update(ThirdForm=copy.deepcopy(r['Results'][0]['ThirdForm'])),
+                    lambda r: witness(r).update(DefaultAttribute=dict(Name='color', Value='yellow', IsDefault=True)),
+                ]
+                if route is None:
+                    mutations.append(lambda r: witness(r)['Diagnostics'][0].update(Severity='Warning'))
+                else:
+                    mutations.append(lambda r: witness(r).update(Controls={}))
+                for number, mutate in enumerate(mutations):
+                    with self.subTest(index=index, route=route, mutation=number):
+                        report = copy.deepcopy(self.report)
+                        mutate(report)
+                        with self.assertRaises((RuntimeError, KeyError, TypeError)):
+                            self.verify(report)
+            for key, value in (('Repair', 'Only standalone="yes" -> standalone="no"; derived bytes, not a corpus member'),
+                               ('RepairedSha256', '0' * 64)):
+                report = copy.deepcopy(self.report)
+                report['Results'][index]['Controls'][key] = value
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
+
+    def test_p32_independent_repairs(self):
+        # Independent source literals: standalone=yes and every DTD byte survive.
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.is_file():
+            self.skipTest('original pinned archive unavailable')
+        authentication, hashes = v.authenticate(archive)
+        self.assertEqual(len(authentication), 21)
+        with zipfile.ZipFile(archive) as source:
+            for number, before, after, sha in (
+                    ('01', b'<animal/>', b'<animal color="yellow"/>',
+                     '2efaa789fec3c848a70b3bc596644815dc35f73a6287db387d0c85db7e8b8e40'),
+                    ('03', b'class="   NMTOKEN_with_leading_and_trailing_space\t "',
+                     b'class="NMTOKEN_with_leading_and_trailing_space"',
+                     'bf91c1f16c19996489649da304a4844c45c7fc1e4753ce5d4727129fc784fca7')):
+                identity = f'ibm-invalid-P32-ibm32i{number}.xml'
+                original = source.read(f'xmlconf/ibm/invalid/P32/ibm32i{number}.xml')
+                repaired = original.replace(before, after)
+                self.assertEqual(original.count(before), 1)
+                self.assertIn(b'standalone="yes"', repaired)
+                self.assertEqual(v.digest(repaired), sha)
+                self.assertEqual(hashes[identity], sha)
+                changed_standalone = v.digest(repaired.replace(b'standalone="yes"', b'standalone="no"'))
+                self.assertNotEqual(changed_standalone, sha)
+                report = copy.deepcopy(self.report)
+                report['Results'][13 if number == '01' else 14]['Controls']['RepairedSha256'] = changed_standalone
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
 
     def test_sa01_form_confusion(self):
         original_output = SA01.replace(b'<root>', b'<root>&#10;    ').replace(b'</root>', b'&#10;</root>')

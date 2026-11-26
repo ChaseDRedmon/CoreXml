@@ -66,7 +66,23 @@ PINS += (
     ('valid-not-sa-005', 'xmlconf/xmltest/valid/not-sa/005-2.ent', 30,
      'ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b'),
 )
+PINS += (
+    ('ibm-invalid-P32-ibm32i01.xml', 'xmlconf/ibm/invalid/P32/ibm32i01.xml', 434,
+     'cb07173bc18c649c7ea949f2ec15b96ddcff3175fa90e6004bbb303a6c1fc3b0'),
+    ('ibm-invalid-P32-ibm32i01.xml', 'xmlconf/ibm/invalid/P32/ibm32i01.dtd', 45,
+     '64e55647c7ac58ac8a735caa4ccc2eac9f797de71aacfddd33577dbb864d1ce1'),
+    ('ibm-invalid-P32-ibm32i03.xml', 'xmlconf/ibm/invalid/P32/ibm32i03.xml', 416,
+     '948502a42d43a8021639d2bb860125ef90a53518e2eeaef5274f0d53e7acf99e'),
+    ('ibm-invalid-P32-ibm32i03.xml', 'xmlconf/ibm/invalid/P32/ibm32i03.dtd', 40,
+     '81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9'),
+)
 REPAIRS = {
+    'ibm-invalid-P32-ibm32i01.xml': (b'<animal/>', b'<animal color="yellow"/>',
+        '2efaa789fec3c848a70b3bc596644815dc35f73a6287db387d0c85db7e8b8e40'),
+    'ibm-invalid-P32-ibm32i03.xml': (
+        b'class="   NMTOKEN_with_leading_and_trailing_space\t "',
+        b'class="NMTOKEN_with_leading_and_trailing_space"',
+        'bf91c1f16c19996489649da304a4844c45c7fc1e4753ce5d4727129fc784fca7'),
     'ibm-invalid-P56-ibm56i01.xml': (b'UniqueName = "@c999"', b'UniqueName = "Ac999"',
         'd5169ef34ded5ec528cbb9b9576d9b9c4d9ca175f4db439bc60ca9592cdf02fd'),
     'ibm-invalid-P56-ibm56i02.xml': (b'<b attr = "Ac999">', b'<b attr = "BC999">',
@@ -136,7 +152,7 @@ def authenticate(path):
             data = source.read(member)
             require(len(data) == length and digest(data) == sha, f'Pin: {member}')
             authentication.append(dict(Case=identity, Member=member, Bytes=length, Sha256=sha))
-            if identity in REPAIRS:
+            if identity in REPAIRS and member.endswith('.xml'):
                 target, replacement, pinned = REPAIRS[identity]
                 require(data.count(target) == 1, 'Repair target not unique')
                 sha = digest(data.replace(target, replacement))
@@ -176,6 +192,12 @@ def authenticate(path):
         entry = (b'<TEST URI="valid/P54/ibm54v01.xml" TYPE="valid" '
                  b'ID="ibm-valid-P54-ibm54v01.xml" ENTITIES="none" SECTIONS="3.3.1">')
         require(catalog.count(entry) == 1, 'Unique original IBM P54 catalog entry')
+        catalog = source.read('xmlconf/ibm/ibm_oasis_invalid.xml')
+        for number in ('01', '03'):
+            entry = (f'<TEST URI="invalid/P32/ibm32i{number}.xml" TYPE="invalid" '
+                     f'ID="ibm-invalid-P32-ibm32i{number}.xml" ENTITIES="parameter" '
+                     f'SECTIONS="2.9" OUTPUT="invalid/P32/out/ibm32i{number}.xml">').encode()
+            require(catalog.count(entry) == 1, 'Unique original IBM P32 catalog entry')
     return authentication, repaired_hashes
 
 
@@ -188,8 +210,10 @@ def validate_report(report, authentication, repaired_hashes):
     require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
-            'valid-not-sa-007', 'valid-not-sa-005'], 'Exact ordered thirteen-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid', 'valid', 'valid', 'valid')):
+            'valid-not-sa-007', 'valid-not-sa-005',
+            'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml'],
+            'Exact ordered fifteen-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid', 'valid', 'valid', 'valid', 'invalid', 'invalid')):
         result(row, row['Id'], expected, int(expected == 'invalid'))
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
@@ -199,7 +223,7 @@ def validate_report(report, authentication, repaired_hashes):
             'valid-sa-091: original valid row has no controls or resolver requests')
     require(rows[10]['Controls'] is None and rows[10]['Requests'] == [],
             'IBM P54: original valid row has no controls or resolver requests')
-    for ordinal, pins in ((11, PINS[-4:-3]), (12, PINS[-2:])):
+    for ordinal, pins in ((11, PINS[13:14]), (12, PINS[15:17])):
         row = rows[ordinal]
         require(row['Controls'] is None, f"{row['Id']}: unexpected controls")
         require(row['DefaultAttribute'] == dict(Name='a1', Value='v1', IsDefault=True)
@@ -275,6 +299,28 @@ def validate_report(report, authentication, repaired_hashes):
             Detail='Bounded finite subset only; not compared to OUTPUT3.',
             Utf8Base64=base64.b64encode(expected).decode('ascii'),
             Sha256=sha, Bytes=len(expected)), f"{row['Id']}: exact Third Form bytes/hash")
+    # P32 originals and both controls must retrieve the very same authenticated
+    # external declaration. Neither default observations nor rendering is credit.
+    for ordinal, pin in ((13, PINS[18]), (14, PINS[20])):
+        row = rows[ordinal]
+        identity = row['Id']
+        _, member, length, sha = pin
+        requests = [dict(Uri=f'https://dtd-fixture-{ordinal}.invalid/{member}',
+                         Status='served-authenticated-bytes', Bytes=length, Sha256=sha)]
+        controls = row['Controls']
+        target, replacement, pinned = REPAIRS[identity]
+        require(controls['Repair'] == 'Only ' + target.decode() + ' -> ' +
+                replacement.decode() + '; derived bytes, not a corpus member'
+                and controls['RepairedSha256'] == pinned == repaired_hashes[identity],
+                'Exact standalone-preserving P32 repair')
+        result(controls['Syntax'], identity, 'valid', classification='nonvalidating-syntax')
+        result(controls['Repaired'], identity, 'valid')
+        for witness in (row, controls['Syntax'], controls['Repaired']):
+            require(witness['Requests'] == requests, f'{identity}: exact P32 DTD request')
+            require(witness.get('DefaultAttribute') is None, 'P32 default evidence excluded')
+        require(controls['Syntax']['Controls'] is None and controls['Repaired']['Controls'] is None,
+                'Unexpected nested P32 controls')
+        excluded.extend((row, controls['Syntax'], controls['Repaired']))
     for row in excluded:
         require(row['ThirdForm'] == dict(
             Classification='excluded',
