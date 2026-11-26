@@ -4,8 +4,10 @@ namespace XmlConformance;
 
 internal sealed record EditionProfile(string Id, string RecommendationUri, string Status)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool Xml11EngineSelected { get; init; }
     // Availability describes selectable processing, not suite applicability or certification.
-    public string Availability => Id switch
+    public string Availability => Xml11EngineSelected ? "experimental-bounded-subset" : Id switch
     {
         "XML10-ed5" or "NS10-ed3" => "supported-processing-combination",
         "XML11-ed1" or "XML11-ed2" or "NS11-ed1" or "NS11-ed2" => "unsupported-deferred",
@@ -13,6 +15,7 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
     };
     public string AvailabilityReason => Availability switch
     {
+        "experimental-bounded-subset" => "Opt-in XML11-ed2/NS11-ed2 original-byte syntax subset only; not complete conformance or exclusive edition attribution.",
         "supported-processing-combination" => "Bounded syntax execution targets XML 1.0 Fifth / Namespaces 1.0 Third together; complete edition conformance is unverified.",
         "unsupported-deferred" => "XML 1.1 / Namespaces 1.1 processing is not implemented; separate opt-in version handling and integration evidence are deferred. Existing 1.x lexical acceptance is not XML 1.1 support.",
         _ => "Historical compatibility is not established: no selectable historical edition semantics exist. Shared suite cases or current-mode results do not prove this edition."
@@ -35,9 +38,9 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
     };
     public string HistoricalBinarySupport => "unverified";
     public string CompleteConformance => "unverified";
-    public string ExecutionPolicy => Availability == "supported-processing-combination"
+    public string ExecutionPolicy => Xml11EngineSelected ? "explicit-selection-bounded-xml11-subset" : Availability == "supported-processing-combination"
         ? "explicit-selection-and-legacy-policy-only" : "inventory-only";
-    public string? ProcessingCombination => Availability == "supported-processing-combination"
+    public string? ProcessingCombination => Xml11EngineSelected ? "XML11-ed2/NS11-ed2" : Availability == "supported-processing-combination"
         ? "XML10-ed5/NS10-ed3" : null;
 }
 
@@ -58,6 +61,24 @@ internal static class EditionProfiles
         new EditionProfile("NS11-ed1", "https://www.w3.org/TR/2004/REC-xml-names11-20040204/", "unsupported"),
         new EditionProfile("NS11-ed2", "https://www.w3.org/TR/2006/REC-xml-names11-20060816/", "unsupported")
     });
+
+    // Conservative execution subset; applicability inventory remains unchanged.
+    internal static string? Xml11SkipReason(XElement test)
+    {
+        string Get(string name) => (string?)test.Attribute(name) ?? "";
+        // Classify is authoritative for edition applicability; provenance is a separate gate.
+        if (!All.Where(p => p.Id is "XML11-ed2" or "NS11-ed2")
+            .Any(p => Classify(p, test).Status == "applicable"))
+            return "No applicable XML11-ed2/NS11-ed2 classification.";
+        if (Get("RECOMMENDATION") is not ("XML1.1" or "NS1.1" or "XML1.0-errata2e"))
+            return "XML 1.1 execution requires known XML11/NS11 or XML1.0-errata2e provenance.";
+        if (Get("VERSION") != "1.1")
+            return "XML 1.1 execution requires unambiguous VERSION=1.1 metadata; XML 1.0 documents are ineligible.";
+        if (Get("NAMESPACE") == "no") return "Namespace-disabled processing is unavailable.";
+        if (Get("ENTITIES") is not ("" or "none")) return "External entity profile is unavailable.";
+        if (Get("TYPE") == "error") return "Optional error case is not executed.";
+        return null;
+    }
 
     internal static (string Status, string Reason) Classify(EditionProfile profile, XElement test)
     {
