@@ -472,8 +472,7 @@ emitted-byte quotas, borrowed-sink ownership, reentry fences, sticky failure and
 no-rollback behavior remain unchanged; a quota or sink failure can retain prior
 advances and is never retried by close.
 
-This adapter delta is source-only: no SDK, test or build execution was performed.
-Fresh independent review and coordinator-authorized verification remain due.
+Focused checks compare the adapter's numeric references with native `XmlWriter` output for the tested characters and read the resulting content with native `XmlReader`. A referenced carriage return survives readback rather than normalizing to line feed.
 It does not change the serializer backend or establish general writer parity,
 XML certification or AOT compatibility.
 
