@@ -12,9 +12,12 @@ namespace XmlConformance;
 // Original bytes only. No rewritten probes or inferred W3C diagnostic coordinates.
 internal static class SelectedDiagnostics
 {
+    private sealed record PublishedElements(int Count, string? LastName, string? RootNamespaceA, string? RootNamespaceB);
+
     private sealed record Observation(string Engine, string Outcome, string? Category,
         string? ExceptionType, string? Code, int? HResult, string? Message,
-        int? Line, int? Column, string? SourceUri, long? EntityId);
+        int? Line, int? Column, string? SourceUri, long? EntityId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublishedElements? PublishedElements = null);
 
     private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
         long ReadCalls, Observation Observation, bool MatchesBaseline);
@@ -160,6 +163,7 @@ internal static class SelectedDiagnostics
     private static Observation Observe(Stream input, DiagnosticCase oracle, bool experimental)
     {
         string engine = experimental ? "decoded-experimental" : "production-secure";
+        PublishedElements? published = oracle.Id == "rmt-ns10-012" ? new(0, null, null, null) : null;
         try
         {
             using XmlReader reader = experimental
@@ -168,11 +172,18 @@ internal static class SelectedDiagnostics
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
             while (reader.Read())
             {
+                if (published is not null && reader.NodeType == XmlNodeType.Element)
+                {
+                    published = published with { Count = published.Count + 1, LastName = reader.Name };
+                    if (published.Count == 1 && reader.Depth == 0)
+                        published = published with { RootNamespaceA = reader.GetAttribute("xmlns:a"),
+                            RootNamespaceB = reader.GetAttribute("xmlns:b") };
+                }
                 // Candidate unresolved references are observations, never successful EOF acceptance.
                 if (reader.NodeType == XmlNodeType.EntityReference)
-                    return new(engine, "unadjudicated-unresolved-reference", null, null, null, null, null, null, null, null, null);
+                    return new(engine, "unadjudicated-unresolved-reference", null, null, null, null, null, null, null, null, null, published);
             }
-            return new(engine, "accepted", null, null, null, null, null, null, null, null, null);
+            return new(engine, "accepted", null, null, null, null, null, null, null, null, null, published);
         }
         catch (XmlException e)
         {
@@ -187,6 +198,7 @@ internal static class SelectedDiagnostics
                 {
                     if (HasGuardMessage(e, "Invalid XML version.")) category = "invalid-version-number";
                     else if (HasGuardMessage(e, "The xmlns prefix cannot name an element.")) category = "reserved-xmlns-element-prefix";
+                    else if (HasGuardMessage(e, "Duplicate expanded attribute name.")) category = "duplicate-expanded-attribute";
                 }
                 if (failure.Code == ParserErrorCode.MalformedSubset
                     && HasGuardMessage(e, "DTD entity and notation declaration names must not contain a colon."))
@@ -208,22 +220,28 @@ internal static class SelectedDiagnostics
                 category = "reserved-xmlns-element-prefix";
             else if (HasGuardMessage(e, "DTD entity and notation declaration names must not contain a colon."))
                 category = "colon-in-dtd-declaration-name";
+            else if (HasGuardMessage(e, "Duplicate expanded XML attribute name."))
+                category = "duplicate-expanded-attribute";
             else if (Selection.PolicyReason(e) is { } policy)
                 outcome = policy == "resource-limit-policy" ? "quota-error" : "policy-error";
             if (category is not null) outcome = category == oracle.Category
                 ? "normative-rejection-corroborated" : "rejection-wrong-category";
+            if (outcome == "normative-rejection-corroborated" && published is not null
+                && published is not { Count: 1, LastName: "foo", RootNamespaceA: "urn:xyzzy", RootNamespaceB: "urn:xyzzy" })
+                outcome = "rejection-publication-mismatch";
             return new(engine, outcome, category, e.GetType().FullName, failure?.Code.ToString(), e.HResult,
-                e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId);
+                e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId, published);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, e is NotSupportedException ? "policy-error" : "harness-error", null,
-            e.GetType().FullName, null, e.HResult, e.Message, null, null, null, null); }
+            e.GetType().FullName, null, e.HResult, e.Message, null, null, null, null, published); }
     }
 
     private static bool Matches(Observation baseline, Observation actual) =>
         baseline.Outcome == actual.Outcome && baseline.Category == actual.Category
         && baseline.Code == actual.Code && baseline.ExceptionType == actual.ExceptionType
-        && baseline.Line == actual.Line && baseline.Column == actual.Column;
+        && baseline.Line == actual.Line && baseline.Column == actual.Column
+        && baseline.PublishedElements == actual.PublishedElements;
 
     // XmlException appends runtime/localized location text; only the owned phrase is matched.
     private static bool HasGuardMessage(XmlException error, string phrase) =>
@@ -234,6 +252,7 @@ internal static class SelectedDiagnostics
         "not-wf-sa-102" or "o-p26fail1" or "o-p26fail2" => "invalid-version-number",
         "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
         "rmt-ns10-043" or "rmt-ns10-044" => "colon-in-dtd-declaration-name",
+        "rmt-ns10-012" => "duplicate-expanded-attribute",
         _ => null };
 
     private static Uri Resolve(MatrixSnapshot snapshot, string manifest, IEnumerable<XElement> ancestors)
