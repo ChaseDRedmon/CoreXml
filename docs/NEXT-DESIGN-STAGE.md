@@ -1961,6 +1961,13 @@ Design/research outputs, followed by implementation acceptance in #9:
   across sizes/Unicode/collections against the existing paths. JSON performance is an architecture
   reference, not an equivalent-wire benchmark. Zero-copy, speedup and AOT claims require measurements.
 
+The finite experimental `CandidateUtf8XmlTokenReader` (#141) consumes an optional
+UTF-8 BOM only at byte zero, including when its bytes span feeds. Any later U+FEFF
+is an ordinary XML scalar: legal as NameStart/name content, text and attribute
+values, but not XML whitespace before or after the root. Numeric references retain
+U+FEFF as character data. This source contract is not verification or approval of
+the public token APIs or a replacement backend.
+
 Current UTF-8 stream output and copying span deserialization do not implement these token APIs.
 [Parser feasibility](PARSER-FEASIBILITY.md) already shows reader-only changes cannot provide whole-library
 Fifth Edition name support; native writers and metadata validation also need coordinated work.

@@ -1,0 +1,370 @@
+# Edition registry and catalog selection (#147 / #149 / #150)
+
+Source-only contract, based on `eef2e37c28da35377d92a566b64d1294d2d4bfb7`.
+This is not a conformance result, processor certification or execution approval.
+`EditionProfiles.All` contains exactly these twelve recommendation editions, not
+an XML-version × namespace-version × edition cross product. IDs are stable,
+case-sensitive registry keys. Recommendation URLs are dated normative editions,
+not mutable latest-edition aliases.
+
+| ID | Normative recommendation | Registry status |
+|---|---|---|
+| XML10-ed1 | https://www.w3.org/TR/1998/REC-xml-19980210 | unverified |
+| XML10-ed2 | https://www.w3.org/TR/2000/REC-xml-20001006 | unverified |
+| XML10-ed3 | https://www.w3.org/TR/2004/REC-xml-20040204/ | unverified |
+| XML10-ed4 | https://www.w3.org/TR/2006/REC-xml-20060816/ | unverified |
+| XML10-ed5 | https://www.w3.org/TR/2008/REC-xml-20081126/ | unverified |
+| XML11-ed1 | https://www.w3.org/TR/2004/REC-xml11-20040204/ | unsupported |
+| XML11-ed2 | https://www.w3.org/TR/2006/REC-xml11-20060816/ | unsupported |
+| NS10-ed1 | https://www.w3.org/TR/1999/REC-xml-names-19990114/ | unverified |
+| NS10-ed2 | https://www.w3.org/TR/2006/REC-xml-names-20060816/ | unverified |
+| NS10-ed3 | https://www.w3.org/TR/2009/REC-xml-names-20091208/ | unverified |
+| NS11-ed1 | https://www.w3.org/TR/2004/REC-xml-names11-20040204/ | unsupported |
+| NS11-ed2 | https://www.w3.org/TR/2006/REC-xml-names11-20060816/ | unsupported |
+
+Registry status is harness capability/evidence disposition, **not catalog metadata**.
+XML/Namespaces 1.1 are intentionally unsupported on the current System.Xml route.
+Every XML/Namespaces 1.0 edition remains unverified as a complete edition, including
+the editions named by the legacy harness banner. A recommendation's publication or
+availability does not establish its implementation. Unsupported rows remain in the
+registry and retain applicable cases; their status never turns rejection into a pass.
+Execution scheduling must independently refuse unsupported runs and retain their
+applicable/not-executed records. `Classify` does not execute or report pass/fail.
+
+## Pinned catalog authority
+
+Inspected local inputs:
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/xmlconf/testcases.dtd`,
+`xmlconf.xml`, and the component catalogs referenced there, notably
+`eduni/xml-1.1/xml11.xml`, `eduni/errata-2e/errata2e.xml`,
+`eduni/errata-4e/errata4e.xml`, and the Namespaces catalogs.
+The pinned DTD, not directory names or descriptive `PROFILE` text, defines selection:
+
+- `RECOMMENDATION` is a declared recommendation/provenance category. Its allowed
+  values are `XML1.0`, `XML1.1`, `NS1.0`, `NS1.1`, `XML1.0-errata2e`,
+  `XML1.0-errata3e`, `XML1.0-errata4e`, and `NS1.0-errata1e`.
+  Its actual DTD default is `XML1.0`.
+- `VERSION` lists **XML versions** to which the test applies. Absent means all
+  versions; multiple XML-whitespace-separated tokens mean shared applicability.
+  It is not inferred from `RECOMMENDATION`.
+- `EDITION` lists **XML editions**, not Namespaces editions. Absent means all
+  editions. The DTD says VERSION *should* have a single value when EDITION is
+  present; actual catalog entries omit VERSION with `EDITION="1 2 3 4"`.
+  Such cases are `unresolved` for matching recommendation-family rows, not
+  applicable across versions. No VERSION is invented. Multiple VERSION values
+  with EDITION are likewise unresolved: edition numbers need one explicit version.
+- Other actual defaults used here are `ENTITIES="none"` and `NAMESPACE="yes"`.
+  The attribute name is singular `NAMESPACE`; the prose's `NAMESPACES` spelling
+  is not a second attribute. There are no ancestor VERSION/EDITION/RECOMMENDATION
+  defaults. `TESTCASES`/`TESTSUITE` PROFILE descriptions are not inherited selectors.
+  `xml:base` resolution belongs to the catalog loader, not this classifier.
+
+Examples demonstrating why recommendation and version cannot be conflated:
+`rmt-014`, `rmt-016`, and `rmt-019` declare `RECOMMENDATION="XML1.1"` but
+`VERSION="1.0" EDITION="1 2 3 4"`; they target XML 1.0 editions 1–4, not XML 1.1.
+`rmt-e2e-50` declares `XML1.0-errata2e` with `VERSION="1.1"`.
+Errata labels are preserved provenance, not fabricated minimum-edition thresholds.
+The suite's descriptive title still says Second Edition despite containing later
+edition and XML 1.1 cases; it cannot supply a global edition default.
+
+## Classification contract
+
+`Classify(EditionProfile, XElement)` returns `(Status, Reason)` and never changes
+catalog attributes. It accepts registry rows only (record equality includes URI
+and status). Invalid element, unknown recommendation or unsupported selector tokens,
+empty declared VERSION/EDITION, and invalid TYPE/ENTITIES/NAMESPACE yield
+`harness-error`. VERSION tokens are `1.0`/`1.1`; EDITION tokens are `1`–`5`.
+Required ID/URI/SECTIONS and catalog structure remain the loader's responsibility;
+this helper does not replace catalog validation or path/resource checks.
+
+Selection order after metadata validation:
+
+1. Separate XML and Namespaces recommendation families. XML rows adjudicate XML
+   recommendation cases, including XML errata; Namespaces rows adjudicate NS cases.
+   Different family is `not-applicable`, not a parser result.
+2. For XML rows, EDITION without exactly one VERSION is `unresolved` before
+   edition intersection: there is no cross-version edition assumption. Otherwise
+   intersect the selectors with the row. Absent selectors are shared only when
+   EDITION does not require version attribution. RECOMMENDATION does not override VERSION.
+3. For NS rows, match the declared NS recommendation version (including NS1.0
+   errata), except the three verified shared NE13 cases below. Do **not** compare XML EDITION with the NS edition number or invent an
+   XML/NS edition pairing. The catalog has no namespace-edition selector: cases
+   are shared across the matching namespace recommendation's editions. Their XML
+   VERSION/EDITION constraints remain independent execution constraints; an
+   applicable result is conditional on a compatible XML processing configuration.
+4. Under the existing namespace-aware, internal-DTD-only harness policy,
+   `NAMESPACE="no"` and external ENTITIES declarations are `policy-excluded`.
+   These are not normative non-applicability or successful parser rejections.
+5. Remaining `TYPE="error"` cases are `optional`: the DTD does not require their
+   reporting. Others are `applicable`. This includes unsupported registry rows.
+
+A case excluded by a selector is `not-applicable` before processing policy is
+considered. A policy-excluded optional case remains policy-excluded. Unknown
+metadata is not silently dropped as an irrelevant case. Reasons distinguish these
+outcomes; none is a behavioral pass. Actual runtime resource/quota rejections and
+missing-input/path errors must be recorded by the execution layer, not inferred here.
+
+### Exact shared namespace errata
+
+The pinned archive `https://www.w3.org/XML/Test/xmlts20130923.zip` (SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`),
+member `xmlconf/eduni/namespaces/errata-1e/errata1e.xml`, explicitly states:
+“These tests are for the erratum to Namespaces in XML 1.0 and 1.1 first edition.
+The erratum is the same for both 1.0 and 1.1.” Only `rmt-ns-e1.0-13a`,
+`rmt-ns-e1.0-13b`, and `rmt-ns-e1.0-13c` are shared with NS1.1 rows.
+The classifier requires the original `RECOMMENDATION=NS1.0-errata1e`,
+`SECTIONS=NE13`, `TYPE=not-wf`, corresponding `URI=NE13a.xml`/`NE13b.xml`/
+`NE13c.xml`, and absent VERSION/EDITION. It does not rewrite any attributes
+or generalize all NS1.0 errata to NS1.1. Archive digest and member metadata
+were independently read for this fix; source review is not execution evidence.
+
+## Independent processing and evidence axes
+
+Edition applicability does not choose validating versus nonvalidating processing,
+DTD enablement, external entity access, namespace enablement, quotas, reader versus
+writer coverage, canonical output or a backend. The present policy is
+namespace-aware and nonvalidating with internal DTDs only and bounded resources.
+A nonvalidating processor accepts well-formed `invalid` cases; a validating one
+has a different expectation. External-entity-dependent negative cases cannot be
+counted as passes merely because policy prevents reading their resources.
+OUTPUT/OUTPUT3 and canonical comparison remain separate obligations.
+
+For Namespaces rows especially, record the independently chosen XML version/edition
+and verify its compatibility before execution; this registry supplies no default
+pairing and does not authorize a cross-product claim. Shared cases do not establish
+edition-specific rule coverage. Missing rules, unresolved oracle attribution,
+unsupported profiles, skipped cases and absent execution evidence remain visible
+limits, never inferred successes. Existing legacy selection and old oracles are
+unchanged by this new helper; integration is a separate owned change.
+
+## Bounded all-applicable behavior (#147)
+
+Source change atop `aa3e8b4a783d540a1e6cf09bcfc8f2fdfcefc3d2`:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --all-applicable
+--edition-matrix <manifest> <new-report.json> --engine experimental --all-applicable
+```
+
+The explicit flag is mutually exclusive with the existing 1–32 `--case` IDs.
+Omitting both engine and selection remains inventory-only. Exactly one engine is
+selected per invocation: production uses the actual production Stream reader;
+experimental feeds the actual `Utf8XmlReader` UTF8 chunks, not a System.Xml
+substitute. Neither changes the serializer backend.
+
+All twelve rows and every catalog ordinal/ID/attribute record remain in the
+report. `CoverageStatus`/`CoverageReason` retain classifier disposition even when
+`Status`/`Reason` contain behavior, missing-file, duplicate-ID or URI errors.
+Only XML10-ed5 and NS10-ed3 may execute, under the existing independent XML10
+Fifth / NS10 Third semantics and legacy selector. Historical/unsupported rows
+stay inventory-only (`not-evaluated` for requested applicable entries); no
+historical semantics are simulated. Other coverage categories remain visible.
+One invocation caches behavior by case ordinal under its single engine and
+implemented semantics; distinct IDs sharing a URI retain distinct expectations.
+No case is parsed again for another row with identical semantics.
+
+Limits are finite, not wall-clock guarantees: 4 MiB per snapshot file, 64 MiB
+aggregate retained input/metadata, 1 MiB catalog attribute text, 10,000 catalog
+cases and executions, 64 MiB serialized report. Each execution reserves 16 MiB
+of character allowance against a global 167,772,160,000-character allowance.
+This permits all 2,585 corpus cases without an artificial 32-ID selection cap.
+Production retains its 16 MiB document/1 MiB entity-character and depth-1024
+quotas. Experimental retains depth 64, 256 attributes, 1,024 name characters,
+1,048,576 token scalars/tokens and 16 MiB output characters, with an explicit
+4 MiB document-byte ceiling. Snapshot limits fail as harness errors; global
+reservation exhaustion records `not-evaluated` and makes the exit nonzero.
+Parser quota/unsupported-policy results remain `policy-excluded` with their
+specific reason, never negative-case passes. Aggregate input exhaustion remains
+visible for subsequent uncached inputs; existing cached results are reusable.
+
+Duplicate IDs, invalid metadata, missing inputs and malformed/unsafe URIs remain
+errors, including on otherwise irrelevant rows. Mismatches/errors exit nonzero;
+input/report failure exits 2. Reports use exclusive creation. Syntax expectations
+are nonvalidating: well-formed `invalid` cases expect acceptance. No validity,
+canonical-output, rejection-diagnostic, edition-certification or adoption claim.
+The historical 1,398/320/867 oracle is unchanged and is not a matrix oracle.
+
+Acceptance still requires coordinator-authorized compilation, full pinned-corpus
+runs for both engines, exact 2,585 identities/attributes and all-row coverage
+comparison, duplicate/metadata/URI and budget-exhaustion controls, old-oracle
+regression and fresh independent review. This source handoff runs no SDK or tests;
+corpus budget suitability is not yet execution evidence.
+
+## Retained historical catalog identity (#147)
+
+Opt in with `--baseline-report <file>` on `--edition-matrix`. Only these two
+named retained artifacts are admitted (SHA-256 over exact bytes):
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| conformance-next-raw.json | 1098131 | e9067604d2eb6277c66ec725108ec2a9c863a6f773271b408756bfc190094ee6 |
+| conformance-next-overlay.json | 1097749 | 0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb |
+
+Inspected 2026-11-26 in the original local `artifacts/` directory under
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml`. Filesystem mtimes
+were 2026-11-02 19:29:52 UTC; neither report contains a run timestamp or source
+commit. Both declare .NET 10.0.8 and the XML10 Fifth / NS10 Third nonvalidating,
+internal-DTD profile. These pins identify the bytes retained now, not a signature,
+proof of original execution, or retroactive chain-of-custody authentication.
+
+[Tracked step-2 summary](evidence/conformance-step2-summary.json) corroborates
+2,585 cases, raw counts 1390 pass/319 fail/867 not-run/9 harness-error and overlay
+counts 1398 pass/320 fail/867 not-run (zero harness-error). The entire overlay
+correction and nine ordered IDs also match. The earlier
+[initial summary](evidence/conformance-summary.json) is a different stage, not
+this oracle. The tracked suite source is
+[xmlts20130923.zip](https://www.w3.org/XML/Test/xmlts20130923.zip); the retained
+report's absolute Manifest path is metadata only, never an instruction to read it.
+
+The comparator reads at most 4 MiB once, charges aggregate snapshot bytes, hashes
+and parses the same private bytes, and rejects every other digest. Thus all report
+metadata, including profile, outcome Status/Detail, and conditional overlay fields,
+is pinned exactly, not merely accepted by shape. It compares every ordered ID and
+the complete effective TEST attribute dictionaries (including DTD defaults) from
+the current parsed catalog; additions, removals and value drift fail closed.
+Raw requires no overlay; corrected requires the exact correction and ordered IDs,
+with its manifest digest matching consumed manifest bytes. No old parser is rerun.
+
+Without opt-in, baseline count reporting is unchanged and identity stays false.
+On success `Baseline.IdentityVerified` is true and `HistoricalIdentity` reports
+the retained digest/name, profile/runtime, historical counts, ordered-ID and
+effective-attribute verification. It explicitly leaves `PhysicalBaseUrisVerified`
+and `SyntaxResultsCompared` false. With no baseline, `HistoricalIdentity` is null;
+input/digest/scenario/identity failures exit 2 before report creation.
+Case identity does not establish inherited physical base URIs, case input bytes,
+whole-tree identity, or agreement with new syntax results. Archive snapshot
+verification remains a separate, consumed-files-only claim. Fresh independent
+review and coordinator-authorized behavioral tests remain required; this addition
+has not run an SDK/build/test gate.
+
+## Archive-bound consumed snapshot provenance (#147)
+
+`--edition-matrix ... --archive <xmlts20130923.zip>` now requires the pinned
+SHA-256 above before constructing a ZIP reader. The archive is read once into a
+private buffer (64 MiB maximum); hashing and ZIP reads use that same buffer.
+Nothing is extracted, and the archive path is never reopened for verification.
+The ZIP layout is checked for duplicate exact member names, unsafe paths,
+non-regular entries and file/directory conflicts, with at most 100,000 members
+and 256 MiB aggregate declared expanded bytes. Selected decompression is bounded
+by each retained snapshot length and an EOF check.
+
+Before report creation, every file actually retained by `MatrixSnapshot` is
+compared byte-for-byte with the exact ordinal archive member
+`xmlconf/<path relative to the manifest directory>`. This covers the original
+manifest, all catalog entities read by its resolver, and each case actually
+read for execution. It uses the original cached bytes, not a second local read.
+Missing members, changed bytes/lengths, malformed ZIPs and layout/bounds failures
+are fatal input errors (exit 2); they do not reclassify parser behavior.
+
+`Provenance.SelectedSnapshotVerified` is true only after that comparison;
+`SelectedSnapshot` reports scope, exact member names, per-member byte lengths
+and SHA-256, verified file/byte counts, archive member count and bounds.
+Without `--archive`, this field is false and the selected snapshot metadata is
+null. `ExtractedCorpusVerified` remains false. Baseline `IdentityVerified` is
+independent and remains false unless the opt-in comparison below succeeds.
+Inventory-only runs authenticate catalog inputs, not unread test cases. External
+case resources not consumed by the existing engine are not authenticated either.
+The overlay JSON is an intentionally excluded local control (reported separately
+as `AppliedOverlay`), not a pinned archive input. This does not establish the
+entire extracted tree, historical identity, certification or broader engine scope.
+
+Coordinator gate controls (not executed in this source handoff): unchanged pinned
+archive and catalog with selected/all-applicable cases must report exact consumed
+member hashes/counts; changing a catalog entity or selected case must exit 2 even
+if parsing would otherwise succeed. Missing members, wrong archive digest,
+truncated/oversized archives and unsafe/duplicate layouts must fail closed.
+An unselected case mutation must not be presented as verified: it is outside the
+reported consumed scope. Overlay changes remain separately attributed, and old
+behavior/status and historical oracle regressions must remain unchanged.
+
+## Separate decoded engine (#4 / #7 / #147)
+
+Source addition at `f1726be161fc4f221986fff43c319da803c758df`:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine decoded --all-applicable
+--edition-matrix <manifest> <new-report.json> --engine decoded --case <exact-id>
+```
+
+`decoded` is the experimental `CandidateXmlReader` Stream constructor, not the
+production reader or the existing experimental UTF8 token engine. Both existing
+engine names and implementations remain unchanged. The input is the original
+bounded snapshot byte array, including any BOM and encoding declaration, wrapped
+in a read-only MemoryStream. No decoding/re-encoding, normalization, reconstruction
+or System.Xml substitute is used by this engine. The candidate owns decoding.
+The report identifies the reader, original-byte transport, detected encoding in
+each executed result reason (or `undetermined`), input hash and explicit budgets.
+
+The existing applicability, legacy selector, two executable rows, ordinal cache,
+input/report limits and execution reservations are unchanged. Decoded processing
+is nonvalidating, namespace-aware, internal-DTD-enabled with no resolver: 16 MiB
+document characters, 1 MiB entity characters, element/entity/content-model depths
+64 and a 4096-character parser buffer. Reads continue to EOF, including trailing
+content. Content and attribute-value navigation both inspect unresolved entity
+references; their presence, or a ParserFailure carrying unresolved-reference
+metadata, normally yields `unverified`, never normative acceptance or rejection.
+The narrowly evidenced missing-binding exception below applies before that fallback.
+Parsing continues after surfaced references so EOF or a subsequent failure remains visible.
+
+Only ParserFailure codes `MalformedDocument`, `MalformedSubset`, `TruncatedToken`,
+`RecursiveEntity` and `InvalidEncoding` are syntax rejections. Quota, external
+resource, prohibited DTD, unsupported encoding/profile, navigation/capacity and
+unknown future codes are `policy-excluded`, not negative-case passes. An otherwise
+unclassified XmlException is `unverified`. Decoded exception detail is capped at
+2048 characters plus the short transport/encoding prefix. The existing bounded
+report remains authoritative. `unverified` does not by itself make the exit
+nonzero; it must be inspected separately from pass counts.
+
+No SDK/build/test was run for this source addition. Coordinator gates must cover
+original UTF8/UTF16 BOM and declaration bytes, unsupported and malformed encodings,
+trailing malformed content, positive and negative syntax, every quota/policy code,
+and unresolved references in content and attribute values (including later errors).
+Run the pinned corpus and old-engine regression independently; this source change
+is not execution approval, certification, backend adoption or XML 1.1 support.
+
+## Decoded missing-binding attribution (#148)
+
+Only `MalformedSubset` with an attached missing-reference occurrence can establish
+this rejection: no earlier unresolved observation, no PE-reference history at the
+occurrence, neither occurrence nor expansion in a PE, a positively known absent
+external subset, and Content, AttributeValue or direct AttributeDefault context. IDs,
+messages and final DTD history are not attribution evidence. The nine direct
+cases are those three contexts with standalone absent, `no`, or `yes`.
+
+XML §4.1 Entity Declared makes missing bindings a WFC in a document without an
+external subset or PE references (and separately for standalone=yes). Attribute
+default references additionally require the entity declaration to precede the
+reference. That direct declaration-order WFC supports the default rejection even
+before subset completion; it does not pretend later PE history was known then.
+The parser failure records nullable throw-site evidence of whether it is inside a
+general entity replacement; unknown evidence fails closed. The original unresolved
+occurrence record and returned events are unchanged. Indirect
+attribute defaults remain unverified even without PE history so far: §4.1's VC
+explicitly includes indirect references, while the declaration-order WFC's direct
+wording does not establish that rejection before final history is available.
+After-publication content/attribute attribution is unchanged.
+EntityValue bypass, deferred/final-history inferences, PE-origin/expansion and
+unknown evidence remain outside this exception, including unresolved E13 cases.
+The rule intentionally does not broaden standalone=yes attribution through PE
+history. A normative rejection passes not-wf cases and fails valid/invalid cases;
+nonvalidating processing does not turn invalid into an expected rejection.
+
+`CandidateXmlReader.HasExternalSubset` is a header fact independent of published
+`Dtd`: initially false for no DOCTYPE, unknown while reading its header, true
+when an external identifier is encountered, and false after the header proves
+only `[` or `>` follows. Thus a direct default failure before Dtd publication
+has actual no-external-subset evidence, not an inference from null Dtd. External
+identifiers still trigger the same resource denial. No parser acceptance changes.
+
+Dedicated `DecodedMissingBindingAttributionTests.cs` specifies nine positives,
+PE-history and bypass negatives, declaration-order controls, each missing-evidence
+guard and external denial. Source-only: no SDK/build/test execution; fresh review,
+corpus/E13 comparison and unchanged old-oracle regression remain coordinator gates.
+
+## Source handoff evidence
+
+On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles
+were inspected (the 1998 document required Latin-1 decoding rather than UTF-8).
+Pinned DTD and catalog metadata were inspected directly. No SDK, build, test or
+processor run was performed for this source handoff. Compilation, integration,
+behavioral classification checks and fresh independent review remain coordinator gates.

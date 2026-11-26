@@ -70,6 +70,320 @@ Missing/invalid catalog data and missing test files are harness errors, never pa
 Catalog entity resolution is local-file-only, contained beneath the corpus root, with symlinks rejected.
 This assumes trusted, stable local corpus files: it is NOT a race-proof filesystem sandbox.
 
+## Opt-in experimental canonical comparison (#153)
+
+The separate CLI mode requires exact catalog ID/output-attribute pairs; it never scans for
+eligible cases or substitutes OUTPUT for OUTPUT3. Existing syntax-runner invocations and
+historical results below are unchanged. Example (source implementation; SDK gates pending):
+
+```sh
+dotnet run --project tools/XmlConformance -c Release -- --canonical \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/canonical-selected.json \
+  --case valid-sa-001 OUTPUT --case valid-sa-002 OUTPUT
+```
+
+Repeat `--case <exact-id> <OUTPUT|OUTPUT3>` at most 32 times, with no duplicate pair.
+Each ID must identify exactly one TEST. Optional `--overlay <paths.json>` uses the existing
+explicit overlay contract. Selected input and expected paths use the same overlay-aware
+base. Every intermediate base, the manifest, catalog entities and selected paths must be
+existing contained local paths without queries, fragments, UNC paths or symlinks (including
+corpus-root ancestors). No silent path repair, eligibility retry or alternate backend is used.
+
+Per-file snapshots and generated output are capped at 4 MiB; unique catalog/input/expected
+snapshots, overlay size and all generated outputs share a 64 MiB aggregate limit. Catalog
+entity expansion also has a 64 Mi-character limit. Files are snapshotted before evaluation;
+expected output is compared as raw bytes, never parsed, decoded or normalized. Reports include
+selected attributes and paths, manifest/input/expected/actual SHA-256 and byte lengths, and the
+zero-based first differing byte (including a differing EOF). Reports are exclusively created,
+not overwritten. Stable trusted local files are required; these checks are not a race-proof sandbox.
+
+The pinned v20130923 `testcases.dtd` defines OUTPUT as Second Canonical Form, including
+NOTATION declarations, and OUTPUT3 as validating Third Form, additionally including unparsed
+entities and removing ignorable whitespace. This evaluator only calls the experimental token
+emitter for XML1.0, namespace-aware, DTD-free UTF-8 OUTPUT cases with explicit TYPE=valid.
+TYPE=invalid, missing TYPE and other categories are never counted as valid comparisons. DTDs and other
+unsupported input are not retried with the catalog resolver or a validating reader.
+OUTPUT3 is explicitly `output3-not-evaluated`, never a Second Form pass.
+A case-sensitive lexical `<!DOCTYPE` keyword followed by XML whitespace produces
+`unsupported`; this recognizes the keyword, not the validity of the unparsed DTD.
+Malformed declaration openers and DOCTYPE substrings inside comments/CDATA do not trigger
+that category. Syntactically complete XML declarations with version `1.[0-9]+` other
+than 1.0 or a valid encoding name other than UTF-8 also produce `unsupported`.
+Declaration grammar is checked before reporting those unsupported values. Non-UTF-8
+transport signatures are not identified by this UTF-8-only reader; their decoding failures
+do not establish that the document is malformed XML in its intended encoding.
+Candidate policy errors subclass FormatException, retain exact prior messages, and expose
+resource-limit versus unsupported kinds. Snapshot, generated-output and candidate parser
+quotas report `resource-limit`, not malformed XML or invalid input; catalog-level quota
+failures print that category and exit 2 without a per-case report.
+
+`unsupported`, `resource-limit`, `invalid-selection`, `invalid-input`, `parse-error` and `mismatch` are distinct
+non-success outcomes. Exit 0 requires every selected comparison to pass; per-case non-success
+returns 1 and command/catalog/report errors return 2. Missing expected attributes/files never pass.
+
+This tool-only experiment reference does not change the production backend or establish
+canonical certification, validating-profile support or parser adoption. Independent source review,
+hand-pinned golden/traversal/quota controls and coordinator-authorized execution remain required.
+
+## Finite DTD-aware canonical OUTPUT (#148)
+
+Separate source-only opt-in mode (no execution or pass claim):
+
+```sh
+dotnet run --project tools/XmlConformance -c Release -- --canonical-dtd \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/canonical-dtd-selected.json \
+  --case valid-sa-001 OUTPUT --case valid-sa-016 OUTPUT --case valid-sa-018 OUTPUT
+```
+
+This mode retains the exact selection, snapshot, raw-byte comparison, report and exit
+contracts above. `--canonical` (#153) remains the DTD-free token route. The new mode
+uses the actual experimental `CandidateXmlReader(Stream)` decoder, not System.Xml
+for candidate input. Only the catalog uses the existing contained local resolver;
+candidate DTD/entity processing has no external resolver or external I/O.
+Internal declarations, internal general entity expansion, character references,
+normalized tokenized attributes and supplied default attributes use candidate APIs.
+Document/entity character limits are 16 Mi/1 Mi; element/entity/content-model depth
+limits are 64. Existing file/aggregate/output byte caps still apply. Output stays
+private until successful EOF. No unsupported/skipped selection counts as a match.
+
+Before flattening each attribute (including ordinary attributes such as `key`), all
+`ReadAttributeValue` segments are inspected for unresolved references. Content
+references are likewise rejected, with name, context and location in the diagnostic.
+Parameter-entity-reference documents are conservatively unsupported because declaration
+and default-attribute completeness is not established. External-resource attempts and
+unsupported candidate profiles/encodings report unsupported; quota failures report
+resource-limit, not a match. This is nonvalidating and does not compare OUTPUT3.
+
+The shared emitter supplies lexical Unicode-sorted attributes, explicit end tags,
+UTF-8 text/reference escaping, PI separators and comment/declaration omission.
+The pinned `sun/cxml.html` requires **all** notation declarations, normalized public IDs,
+relative/absolute URI normalization, fragment removal and non-ASCII URI escaping.
+This finite mode emits all internal notations, sorted by Unicode scalar ordinal name,
+inside `<!DOCTYPE declared-name [\n...]>\n` **before** all prolog PIs, as required
+by `CanonXML2 ::= DTD2? CanonXML` (not at the original DTD's PI-relative position).
+The declared DOCTYPE name is retained. Without notations no DTD is emitted.
+PUBLIC whitespace is trimmed/collapsed; absent system identifiers remain absent.
+Both identifier literals use single quotes, as the actual canonical grammar requires;
+a public identifier containing an apostrophe is explicitly unsupported, not XML-escaped
+or silently switched to double quotes.
+
+No input base URI is available to the emitter. System identifiers are therefore eligible
+only when already-normalized ASCII absolute HTTP(S) authority-root URIs (for example
+`http://www.w3.org/`), with no credentials, percent escapes, query or fragment, and
+exact equality to `Uri.AbsoluteUri`. Relative identifiers, non-root paths, other schemes,
+non-ASCII and noncanonical spellings are explicitly unsupported, never guessed or fetched.
+Existing candidate syntax errors (including forbidden system fragments) remain unchanged.
+PUBLIC-only declarations require no invented system ID. PUBLIC plus eligible SYSTEM
+uses `PUBLIC 'public' 'system'`; SYSTEM-only uses `SYSTEM 'system'`.
+No identifier is dereferenced. This is not complete Second Canonical Form support.
+
+Original corpus candidate identities below were obtained by hashing local files,
+not by executing the evaluator. Paths are relative to pinned v20130923 `xmlconf/`;
+input is `xmltest/valid/sa/NNN.xml`, expected OUTPUT is `xmltest/valid/sa/out/NNN.xml`.
+
+| Original ID | Input SHA-256 | Expected OUTPUT SHA-256 |
+|---|---|---|
+| valid-sa-001 | `de65b0aef0514bd49ec2b2a415b0cc77c5af509ae0292111bb539f008a71fa0b` | `cb80096267f115dc1bf811dc7a6297fa988cd00e80124eee3afbdf366f8be191` |
+| valid-sa-016 | `5d5c7afef797d84876ee6275566f977dd87f1d1bb70be31404928041bf9f837f` | `bb34b16a5dcbfa2d7b9553cfd81c77d38c621aff73d751f38e312e1049595a84` |
+| valid-sa-018 | `6439222060b97bb670285371dcbd0259c263e01eb2d37a1d766c1c0739f607e2` | `b8f9f3c5f7f3442003452390eb8233f2fa48e521dae5db0f33dcd10c2aabda80` |
+
+Original notation samples inspected directly (input / expected bytes and SHA-256):
+
+| ID | Bytes input / OUTPUT | Input SHA-256 | OUTPUT SHA-256 |
+|---|---|---|---|
+| valid-sa-069 | 93 / 62 | `66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2` | `c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007` |
+| valid-sa-076 | 192 / 116 | `92e3fdfc55940f38c1fab2e5c8fa982c97d62161df38e2a708c6744df2aab738` | `4e6d5789a7013d88efe65ba0dc08c28ca2a2959d18df4c44fc3d7790cd5f5b16` |
+| valid-sa-090 | 150 / 62 | `793f6032c33f4fafa13f93e20568172147c80590b74aca8f020447f47ad06804` | `c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007` |
+| valid-sa-091 | 181 / 78 | `c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278` | `ee16ad8c52f9962cba4e388546d63de7c45c6e79f12aa322b1597544822cb5a9` |
+
+The inspected `sun/cxml.html` is 5683 bytes, SHA-256
+`a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc`.
+These are file identities, not evaluator passes. Notation output uses the same byte-capped
+writer as every other emitted byte (4 MiB/file and 64 MiB aggregate in the harness;
+64 MiB direct-render input cap). Decoded limits remain 16 Mi document / 1 Mi entity
+characters and depth 64. OUTPUT3 remains unrun and #153 UTF8 emission is unchanged.
+
+No SDK, test, build or candidate execution evidence is asserted here. Fresh independent
+source review and coordinator-authorized verification remain required, including
+unresolved content/attribute references, defaults, quotas, PI ordering, sorting,
+identifier normalization and explicit unsupported identifier controls.
+
+## Opt-in edition matrix (#147)
+
+Source-only CLI (execution gates pending):
+
+```sh
+# Inventory, no parser passes:
+dotnet run --project tools/XmlConformance -- --edition-matrix \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/edition-inventory.json \
+  --overlay tools/XmlConformance/overlays/w3c-20130923-paths.json
+# Bounded actual syntax evaluation, at most 32 unique exact IDs:
+dotnet run --project tools/XmlConformance -- --edition-matrix \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/edition-selected.json \
+  --engine production --case valid-sa-001
+```
+
+`--engine experimental` selects the real public experimental UTF8 token parser, with
+namespace and lexical modes, 4096-byte feeds and final EOF. It is not CandidateXmlReader
+(the decoded reader remains internal), not the production factory, and not backend adoption.
+The production engine uses the existing secure Stream factory with internal DTDs enabled.
+Behavior is restricted to the XML10 Fifth/NS10 Third recommendation rows; other rows remain
+inventory. Only explicit selected applicable cases receive syntax pass/fail. Optional, excluded,
+not-applicable, unresolved and unselected cases never become passes.
+`unresolved` has its own per-row count/reason, not an applicable or excluded count;
+VERSION-less (or multi-VERSION) EDITION cannot imply cross-version applicability. Unsupported candidate transport/features
+and quotas are policy-excluded, not negative-test passes. Reasons are parser observations, not
+certified rejection diagnostics. No canonical output or validity comparison occurs.
+
+Every profile has exactly one result per manifest case, with original ID, ordinal, attributes,
+status, reason, counts and reason totals. Missing inputs and directories used as inputs are
+harness errors even during inventory. Duplicate catalog IDs are preserved by ordinal; selected
+IDs must resolve uniquely. Reports use exclusive creation. Exit 1 indicates any fail/harness-error;
+exit 2 indicates command/catalog/report errors. Exit 0 for inventory means no harness errors,
+not conformance. Case order is catalog order; no timestamps are emitted.
+
+Catalog snapshots use contained local paths, reject linked ancestors and intermediate bases,
+and cap each file at 4 MiB and aggregate snapshots plus overlay size at 64 MiB. Expansion is
+capped at 64 Mi characters; expanded catalogs are capped at 10000 cases (120000
+matrix records). A streaming preflight caps expanded element attribute names plus values
+at 1 Mi UTF-16 code units before retaining the XML tree; case attributes are also checked
+before dictionary retention. One attribute dictionary per case is shared across
+rows. Serialized UTF-8 reports are capped at 64 MiB in memory before exclusive creation
+of the destination. These are bounded snapshot/catalog/report scopes, not a total RAM
+or parser-allocation guarantee: XML trees, expansion, serializer buffers and object overhead
+remain additional allocations. These checks assume trusted stable files, not a race-proof
+filesystem sandbox. `--archive <file>` hashes at most 64 MiB and fails closed with exit 2
+before report creation if it differs from the pinned digest. Absence is explicitly not
+authenticated (`MatchesPinnedArchive=null`). Even a matching archive does **not** bind extracted files
+to that archive. Manifest/overlay hash agreement alone does not verify included entities or corpus
+provenance. `ExtractedCorpusVerified` remains false. The 2585 baseline comparison is explicitly
+count-only, separate from historical syntax outcomes; a matching count is not identity verification.
+
+## Opt-in finite schema validation (#152)
+
+Source-only implementation; no SDK execution or acceptance evidence is asserted:
+
+```sh
+# suite-root is an existing local extraction of w3c/xsdtests at the pin below.
+dotnet run --project tools/XmlConformance -- --schema-matrix suite-root new-schema-report.json \
+  --version 1.0 --edition 2 --schema addA003 addA003 \
+  --schema abstract00101m abstract00101m \
+  --instance abstract00101m abstract00101m1_p \
+  --instance abstract00101m abstract00101m1_n
+```
+
+This is a tool-only System.Xml XSD validator, not a serializer API, schema export,
+backend adoption, complete suite runner or certification. The authenticated pin is
+`w3c/xsdtests@7bc3365c652a322f3d762021b3879eb92dae7e30`. Bounded HTTPS reads of
+`suite.xml`, `common/introspection.testSet`, and `msMeta/Additional_w3c.xml`
+established the real testSet/testGroup/schemaTest/instanceTest structure and
+xlink document references. Runtime performs no network access. Exact reviewed group names map uniquely to
+metadata: `addA003`/`addA005` to `msMeta/Additional_w3c.xml`, and
+`abstract00101m` to `sunMeta/ElemDecl.testSet`. Metadata is authenticated and loaded
+only after that mapping, so a SUN-only selection does not require MS metadata.
+The MS and SUN metadata and all six selected fixture files use SHA-256
+identities from the embedded `schema-suite-provenance.json`, selected by exact pinned
+upstream URL. There is no separate manual hash inventory to drift. Missing/duplicate pins,
+invalid digests or a different upstream commit fail closed. The four MS files were
+reacquired over immutable raw HTTPS; receipts and historical comparisons are retained
+in `/var/tmp/stx-p3-xsd-ms01` and summarized in that embedded provenance record.
+Arbitrary local XML or caller-supplied digests cannot impersonate pinned metadata.
+This authenticates only selected files, not the entire extraction.
+
+Only groups `addA003` (expected-invalid schema), `addA005` (valid schema and
+instance), and SUN `abstract00101m` (valid schema, explicit positive and negative
+instances) are reviewed and admitted. Other uniquely selected tests fail closed as
+policy, not passes. Selection is exact and unique within the explicit group and
+schema/instance kind. Each durable result includes Group, Kind (schemaTest or
+instanceTest), and Test, including unsupported and error results; together with the
+report pin/version/edition these identify the selection without schema/instance name
+collisions. See [Second Edition adjudication](XSD-PROFILES.md#selected-second-edition-adjudication)
+for historical expectations and actual fixture features. Every invocation requires a version and edition; only XSD
+1.0 Second Edition executes. Valid version/edition combinations are 1.0/1,
+1.0/2 and 1.1/1; all other combinations are command errors. XSD 1.0 First Edition
+and XSD 1.1 are explicitly unsupported, never passes. Applicable expected
+records must be unique, have valid/invalid validity, and be unqualified or match
+the explicitly selected version/edition exactly; missing/ambiguous outcomes never
+receive an invented default. More complex qualifier syntax is not interpreted.
+
+Schemas compile independently before any instance evaluation. Expected-invalid
+schema success is reported in the schema phase, never as an invalid-instance
+witness. An invalid or expected-invalid schema prevents instance evaluation.
+Instances receive a separate well-formedness preflight and XSD validation with
+fixed `ProcessIdentityConstraints | ReportValidationWarnings` flags. Inline schemas,
+instance schemaLocation fetching, DTDs and external entities are disabled. Warnings
+are policy failures, not validity failures. Missing files are harness errors with a
+missing-dependency diagnostic; unsupported, policy and harness-error results cannot
+become negative passes. All schema documents are authenticated and preflighted before any are admitted
+to the schema set. Dependency graphs (include/import/redefine) fail closed, even
+local ones: no dependency bytes have been approved. A future
+extension must explicitly authenticate and bound the entire local graph before
+compilation, without enabling general resolver access.
+
+System.Xml schema compilation has no reliable in-process CPU/memory deadline.
+Therefore only the exact trusted, reviewed finite fixtures above execute; this is
+not an arbitrary-schema sandbox. Do not broaden the approval map without complexity
+review (or a separately designed isolated resource-limited worker). Files and linked
+ancestors use MatrixSnapshot containment checks: no out-of-root paths or links,
+4 MiB/file, 64 MiB aggregate snapshots. At most 16 unique selections are allowed;
+selection names are bounded to 128 characters, edition to 32, and XML document
+characters to 4 Mi. Reports are capped at 64 MiB before exclusive creation; existing
+reports are never overwritten. These are not total process allocation guarantees.
+Trusted stable files are required; filesystem races are not sandboxed. Exit 0 means
+all selected results passed, 1 means a selected result did not pass, and 2 means
+command/authentication/catalog/report failure. No schema-export, full W3C suite,
+invalid-instance execution evidence or readiness claim follows from this source.
+Fresh independent source review and coordinator-authorized execution remain required.
+
+## Opt-in original selected diagnostics (#4/#148)
+
+Source-only CLI; SDK execution and independent acceptance remain pending:
+
+```sh
+dotnet run --project tools/XmlConformance -- --diagnostics \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/selected-diagnostics.json \
+  --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
+```
+
+An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
+catalog root. At most 32 unique IDs must each resolve once in both the catalog
+and the separately owned `DiagnosticOracle`. The manifest digest, resolved relative
+input path, original byte length/hash and oracle byte-span bounds must agree before
+execution. Catalog attributes are retained verbatim and checked against the supported
+negative profile (`not-wf`, namespace-aware XML 1.0 Fifth target, no required external
+entities). The runner also checks the digest of the selected test's effective
+attributes, including catalog DTD defaults. Included catalog entities are
+bounded local snapshots, not independently authenticated corpus provenance.
+
+Both engines consume the same immutable original-byte snapshot independently:
+production secure Stream reader and decoded experimental `CandidateXmlReader`, not
+the UTF8 token API. No input rewriting or synthetic diagnostic probes occur.
+Results distinguish acceptance, corroborated normative rejection, wrong-category
+rejection, unclassified rejection, unresolved references, policy, quota and harness
+errors. Actual exception type, structured code when available, HResult, message and
+reported line/column/source/entity coordinates are retained. Production exposes no
+structured syntax code here; its generic XML rejection remains unclassified.
+Oracle offsets/spans describe original bytes, not an invented parser location.
+
+Category matching is deliberately narrow: the first three originals target invalid
+version numbers, the fourth a reserved `xmlns` element prefix. Only an identified
+library guard message (and the matching structured code on the decoded reader)
+can corroborate a category. A generic parser rejection, including unknown or
+localized platform wording, does not establish which rule was enforced. Policy and quota outcomes
+never count as normative rejection. This conservative report can therefore remain
+unadjudicated even when both parsers reject. No W3C location or wording is assumed.
+
+Catalog snapshots use the shared 4 MiB/file and 64 MiB aggregate limits, checked
+local bases and linked-ancestor rejection. Expanded catalog cases/attribute text
+are preflight-capped at 10000/1 Mi UTF-16 units; XML expansion is capped at 64 Mi
+characters. Reports are capped at 64 MiB before exclusive creation. Trusted stable
+files remain required; this is not a race-proof filesystem or process-memory sandbox.
+Exit 0 requires every engine observation to corroborate the selected normative
+category; exit 1 preserves all other observations, including unadjudicated rejection;
+exit 2 means command/catalog/authentication/report failure. Existing reports are
+never overwritten. Historical oracles/counts are unchanged. No certification,
+readiness, backend adoption or executed-test claim follows from this source.
+
 ## Latest results (.NET 10.0.8, Linux x64)
 
 Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.
@@ -128,7 +442,8 @@ for executed author results, retained attempts, source hashes and independent ac
 ## What this does NOT establish
 
 This is a syntax accept/reject harness, not full XML certification.
-Canonical OUTPUT/OUTPUT3 comparisons, DTD validity checking, external-entity conformance, complete
+Full canonical OUTPUT/OUTPUT3 conformance (the bounded opt-in evaluator above is not certification),
+DTD validity checking, external-entity conformance, complete
 encoding coverage, namespace-disabled parsing, XML1.1 and full recommendation-rule traceability remain open.
 A negative rejection can still be for the wrong syntax reason; diagnostics need individual triage.
 Focused xUnit tests cover binding/security behavior and the harness itself, not the entire specification.

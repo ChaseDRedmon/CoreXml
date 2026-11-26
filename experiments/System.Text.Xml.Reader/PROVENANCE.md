@@ -1,7 +1,19 @@
 # Controlled reader/DTD adaptation: encoded input, DTD model and document-reader milestones
 
-Experimental only; NOT wired into System.Text.Xml or a complete XmlReader/DTD implementation.
-All types are internal. Only the test project references this assembly; it is not packable.
+The DTD/document-reader candidate remains internal, experimental, nonpackable and unwired
+into the System.Text.Xml serializer; tests and conformance tooling reference this assembly.
+The standalone UTF-8 token reader/writer and stream wrappers have moved to Core as public
+System.Text.Xml.Utf8XmlReader, Utf8XmlWriter, Utf8XmlStreamReader and Utf8XmlStreamWriter.
+Their XmlNamespaceScope helper also moved; XmlNameCharacters is maintained in Core and
+source-linked here under the experimental namespace. This is not serializer backend adoption
+or a complete XmlReader/DTD implementation. The original DOTNET-LICENSE.txt remains here;
+Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPolicy separately
+adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
+under that MIT notice; the XML name intervals come from the XML specification as noted below.
+
+## Current P3 standalone decision (restricted experimental profile)
+
+Per [#7 P3 decision](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-7178641748), retain eager final-binding checks for raw syntactic general references in EntityValue in the restricted standalone=yes profile, including unused/losing declarations. Name checking is not expansion: §4.1 includes standalone=yes; §§4.4.7/4.5 leave bypassed references unexpanded. This is a compatibility decision, not a definitive W3C ruling or certification. CharRef-generated ampersands are not rescanned as raw references. Actual content inclusion (including CDATA/comment/PI recognition) and explicit attribute/default inclusion remain context-sensitive. Keep the empty-internal-PE-only profile and external denial. Historical A3-P controls remain historical; distinguish raw from generated ampersands and retain used/unused/losing/relayed, attribute/default and buffer 1/7/64 checks. E13 and valid-sa-114 do not decide this policy.
 
 ## Current preceding-PE unresolved-reference profile
 

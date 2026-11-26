@@ -1,7 +1,14 @@
-// Licensed under the MIT license. See DOTNET-LICENSE.txt and PROVENANCE.md.
+// Licensed under the MIT license. See DOTNET-LICENSE.txt in this directory and the package.
+// Originally maintained in experiments/System.Text.Xml.Reader; provenance:
+// ../../experiments/System.Text.Xml.Reader/PROVENANCE.md (pinned upstream basis).
+// The intervals below come from the XML specification, not native Unicode tables.
 // XML 1.0 Fifth Edition productions [4] and [4a], not Unicode-category approximations.
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal;
+#endif
 
 internal static class XmlNameCharacters
 {

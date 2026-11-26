@@ -1,0 +1,445 @@
+using System.Buffers;
+using System.Collections.Generic;
+using System.Text.Xml.Internal;
+
+namespace System.Text.Xml;
+
+/// <summary>
+/// Synchronous XML 1.0 Fifth Edition document writer. Names are namespace-free
+/// NCNames by default; opt-in namespace mode accepts explicit lexical QNames and declarations.
+/// Independent opt-in lexical mode permits validated comments, PIs, CDATA and a typed XML declaration.
+/// The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
+/// Sink callback reentry is rejected before mutation; a sink may catch that rejection and continue.
+/// Other failed operations, including escaping sink errors, make this instance terminal;
+/// already advanced bytes cannot be rolled back.
+/// </summary>
+public sealed class Utf8XmlWriter
+{
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private readonly IBufferWriter<byte> _sink;
+    private readonly bool _lexicalMode;
+    private bool _operationStarted;
+    private readonly int _maxDepth;
+    private readonly int _maxNameLength;
+    private readonly int _maxAttributes;
+    private readonly long _maxDocumentBytes;
+    private readonly long _maxPendingTagBytes;
+    private readonly List<string> _elements = new();
+    private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
+    private readonly Utf8XmlNamespaceScope? _namespaceScope;
+    private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
+    private long _pendingTagBytes;
+    private long _bytesWritten;
+    private bool _startOpen;
+    private bool _rootStarted;
+    private bool _completed;
+    private bool _faulted;
+    private bool _inSinkCallback;
+
+    /// <param name="maxNameLength">Maximum name length in UTF-16 code units.</param>
+    /// <param name="maxAttributes">Maximum attributes on each element (zero is allowed).</param>
+    /// <param name="maxDocumentBytes">Maximum emitted UTF-8 bytes, including all markup and escaping.</param>
+    public Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode: false)
+    {
+    }
+
+    /// <summary>
+    /// Namespace mode buffers only the current start tag, bounded by the remaining document
+    /// byte quota (including escaped values), name length and attribute count limits.
+    /// Bindings must be supplied explicitly as xmlns attributes; no prefixes are synthesized.
+    /// </summary>
+    public Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode, lexicalMode: false)
+    {
+    }
+
+    /// <summary>Lexical mode independently enables validated comments, PIs, CDATA and a typed declaration.</summary>
+    public Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode,
+            lexicalMode, long.MaxValue)
+    {
+    }
+
+    internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
+        long maxPendingTagBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNameLength);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxAttributes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
+        _sink = sink;
+        _lexicalMode = lexicalMode;
+        _maxDepth = maxDepth;
+        _maxNameLength = maxNameLength;
+        _maxAttributes = maxAttributes;
+        _maxDocumentBytes = maxDocumentBytes;
+        _maxPendingTagBytes = maxPendingTagBytes;
+        _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope() : null;
+    }
+
+    public long BytesWritten => _bytesWritten;
+
+    public void StartElement(string name)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateName(name);
+            if (_elements.Count == _maxDepth)
+                throw new InvalidOperationException("Element depth quota exceeded.");
+            if (_rootStarted && _elements.Count == 0)
+                throw new InvalidOperationException("Only one root element is allowed.");
+            CloseStart();
+            if (_namespaceScope is null)
+            {
+                Write("<");
+                Write(name);
+            }
+            else
+            {
+                _pendingTagBytes = 0;
+                ReservePendingBytes(1L + Utf8.GetByteCount(name) + 2); // <name plus />
+            }
+            _elements.Add(name);
+            _rootStarted = true;
+            _startOpen = true;
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void Attribute(string name, string value)
+    {
+        EnsureActive();
+        try
+        {
+            if (!_startOpen)
+                throw new InvalidOperationException("Attributes require an open start tag.");
+            ValidateName(name);
+            if (_namespaceScope is null && name == "xmlns")
+                throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
+            ArgumentNullException.ThrowIfNull(value);
+            ValidateCharacters(value);
+            if (_attributes.Count == _maxAttributes)
+                throw new InvalidOperationException("Attribute quota exceeded.");
+            if (_attributes.Contains(name))
+                throw new ArgumentException("Duplicate attribute name.", nameof(name));
+            if (_namespaceScope is not null)
+            {
+                ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
+                ReservePendingValue(value);
+                _pendingAttributes.Add(new(name, value));
+            }
+            else
+            {
+                Write(" ");
+                Write(name);
+                Write("=\"");
+                WriteEscaped(value, attribute: true);
+                Write("\"");
+            }
+            _attributes.Add(name);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void Text(string value)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Text requires an element.");
+            ArgumentNullException.ThrowIfNull(value);
+            ValidateCharacters(value);
+            CloseStart();
+            WriteEscaped(value, attribute: false);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void Comment(string value)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateLiteral(value);
+            if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith("-", StringComparison.Ordinal))
+                throw new ArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
+            CloseStart();
+            Write("<!--");
+            Write(value);
+            Write("-->");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void ProcessingInstruction(string target, string value)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateLiteral(value);
+            ValidateName(target, allowQName: false);
+            if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("The PI target xml is reserved.", nameof(target));
+            if (value.Contains("?>", StringComparison.Ordinal) ||
+                (value.Length != 0 && value[0] is ' ' or '\t' or '\n' or '\r'))
+                throw new ArgumentException("PI data cannot contain ?> or start with XML whitespace.", nameof(value));
+            CloseStart();
+            Write("<?");
+            Write(target);
+            if (value.Length != 0)
+            {
+                Write(" ");
+                Write(value);
+            }
+            Write("?>");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void CData(string value)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateLiteral(value);
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("CDATA requires an element.");
+            if (value.Contains("]]>", StringComparison.Ordinal))
+                throw new ArgumentException("CDATA cannot contain ]]>.", nameof(value));
+            CloseStart();
+            Write("<![CDATA[");
+            Write(value);
+            Write("]]>");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void XmlDeclaration(bool includeEncoding, bool? standalone)
+    {
+        EnsureActive(declaration: true);
+        try
+        {
+            EnsureLexicalMode();
+            if (_operationStarted)
+                throw new InvalidOperationException("The declaration must be the first operation.");
+            _operationStarted = true;
+            Write("<?xml version=\"1.0\"");
+            if (includeEncoding) Write(" encoding=\"UTF-8\"");
+            if (standalone.HasValue) Write(standalone.Value ? " standalone=\"yes\"" : " standalone=\"no\"");
+            Write("?>");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    private void EnsureLexicalMode()
+    {
+        if (!_lexicalMode)
+            throw new InvalidOperationException("Lexical mode is not enabled.");
+    }
+
+    private void ValidateLiteral(string value)
+    {
+        EnsureLexicalMode();
+        ArgumentNullException.ThrowIfNull(value);
+        ValidateCharacters(value);
+        if (value.Contains('\r'))
+            throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
+    }
+
+    public void EndElement()
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("There is no element to close.");
+            if (_startOpen)
+            {
+                CommitStart();
+                Write("/>");
+                _startOpen = false;
+                _attributes.Clear();
+            }
+            else
+            {
+                Write("</");
+                Write(_elements[^1]);
+                Write(">");
+            }
+            _namespaceScope?.Pop();
+            _elements.RemoveAt(_elements.Count - 1);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>Checks that exactly one root was closed; does not close elements implicitly.</summary>
+    public void Complete()
+    {
+        EnsureActive();
+        if (!_rootStarted || _elements.Count != 0)
+        {
+            _faulted = true;
+            throw new InvalidOperationException("A complete root element is required.");
+        }
+        _completed = true;
+    }
+
+    private void EnsureActive(bool declaration = false)
+    {
+        if (_inSinkCallback)
+            throw new InvalidOperationException("Sink callbacks cannot reenter the writer.");
+        if (_faulted || _completed)
+            throw new InvalidOperationException("The writer is faulted or completed.");
+        if (!declaration) _operationStarted = true;
+    }
+
+    private void CloseStart()
+    {
+        if (!_startOpen) return;
+        CommitStart();
+        Write(">");
+        _startOpen = false;
+        _attributes.Clear();
+    }
+
+    private void CommitStart()
+    {
+        if (_namespaceScope is null) return;
+        // Push validates the entire tag before the first current-tag sink callback.
+        _namespaceScope.Push(_elements[^1], _pendingAttributes);
+        Write("<");
+        Write(_elements[^1]);
+        foreach (KeyValuePair<string, string> attribute in _pendingAttributes)
+        {
+            Write(" ");
+            Write(attribute.Key);
+            Write("=\"");
+            WriteEscaped(attribute.Value, attribute: true);
+            Write("\"");
+        }
+        _pendingAttributes.Clear();
+        _pendingTagBytes = 0;
+    }
+
+    private void ReservePendingBytes(long bytes)
+    {
+        if (bytes > _maxPendingTagBytes - _pendingTagBytes ||
+            bytes > _maxDocumentBytes - _bytesWritten - _pendingTagBytes)
+            throw new InvalidOperationException("Pending start tag byte quota exceeded.");
+        _pendingTagBytes += bytes;
+    }
+
+    private void ReservePendingValue(string value)
+    {
+        // Count the eventual wire representation without allocating an escaped copy.
+        for (int i = 0; i < value.Length;)
+        {
+            int scalar = ReadScalar(value, ref i);
+            ReservePendingBytes(scalar switch
+            {
+                '&' => 5,
+                '<' or '>' => 4,
+                '"' => 6,
+                '\r' or '\n' or '\t' => 5,
+                <= 0x7F => 1,
+                <= 0x7FF => 2,
+                <= 0xFFFF => 3,
+                _ => 4
+            });
+        }
+    }
+
+    private void ValidateName(string name, bool allowQName = true)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length == 0 || name.Length > _maxNameLength)
+            throw new ArgumentException("Empty name or name length quota exceeded.", nameof(name));
+        for (int i = 0; i < name.Length;)
+        {
+            bool first = i == 0;
+            int scalar = ReadScalar(name, ref i);
+            if (scalar == ':' && allowQName && _namespaceScope is not null) continue; // Full QName validation at commit.
+            if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
+                throw new ArgumentException("An XML 1.0 Fifth Edition NCName is required.", nameof(name));
+        }
+    }
+
+    private static void ValidateCharacters(string value)
+    {
+        for (int i = 0; i < value.Length;)
+        {
+            int scalar = ReadScalar(value, ref i);
+            if (!(scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF
+                or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF))
+                throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+        }
+    }
+
+    private static int ReadScalar(string value, ref int index)
+    {
+        char first = value[index++];
+        if (!char.IsSurrogate(first)) return first;
+        if (!char.IsHighSurrogate(first) || index == value.Length || !char.IsLowSurrogate(value[index]))
+            throw new ArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
+        return char.ConvertToUtf32(first, value[index++]);
+    }
+
+    private void WriteEscaped(string value, bool attribute)
+    {
+        int start = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            string? escape = value[i] switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;", // Also prevents a literal ]]> across successive Text calls.
+                '"' when attribute => "&quot;",
+                '\r' => "&#xD;",
+                '\n' when attribute => "&#xA;",
+                '\t' when attribute => "&#x9;",
+                _ => null
+            };
+            if (escape is null) continue;
+            Write(value.AsSpan(start, i - start));
+            Write(escape);
+            start = i + 1;
+        }
+        Write(value.AsSpan(start));
+    }
+
+    // Encode bounded string runs directly into the borrowed sink; retain no sink memory.
+    private void Write(ReadOnlySpan<char> value)
+    {
+        while (!value.IsEmpty)
+        {
+            int length = Math.Min(value.Length, 1024);
+            if (char.IsHighSurrogate(value[length - 1])) length--;
+            ReadOnlySpan<char> run = value[..length];
+            int bytes = Utf8.GetByteCount(run);
+            if (bytes > _maxDocumentBytes - _bytesWritten)
+                throw new InvalidOperationException("Document byte quota exceeded.");
+            _inSinkCallback = true;
+            try
+            {
+                Span<byte> destination = _sink.GetSpan(bytes);
+                if (destination.Length < bytes)
+                    throw new InvalidOperationException("The sink returned an undersized buffer.");
+                int written = Utf8.GetBytes(run, destination);
+                _sink.Advance(written);
+                _bytesWritten += written;
+            }
+            finally { _inSinkCallback = false; }
+            value = value[length..];
+        }
+    }
+}
