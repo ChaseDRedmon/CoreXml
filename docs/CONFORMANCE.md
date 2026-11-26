@@ -423,6 +423,29 @@ dotnet run --project tools/XmlConformance -- --diagnostics \
   --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
 ```
 
+Add the standalone `--transport-parity` flag to the command above to retain the
+usual MemoryStream baseline and additionally run each engine on independent,
+nonseekable streams capped at 1 and 7 bytes per read. Without this flag the CLI
+and report shape are unchanged. Duplicate flags are rejected.
+
+Only selected reports add per-case `TransportParity`: four records with `Engine`,
+`MaxReadSize`, `BytesDelivered`, `ReadCalls`, `Observation` (the existing schema),
+and `MatchesBaseline`. Matching compares outcome, category, structured code,
+exception type, line and column exactly, not message, HResult, source URI or entity
+ID. Exit 0 additionally requires every transport observation to be exactly
+`normative-rejection-corroborated` and match its same-engine baseline. Matching
+policy/quota/harness errors or unclassified native rejection cannot pass.
+Counters include read requests (including zero-length and EOF requests) and actual
+bytes delivered; rejection may stop before all bytes are consumed. The original
+authenticated bytes are unchanged. Array, span and single-byte reads share the
+cap; inherited read helpers cannot access an uncapped backing stream. Seeking is
+unsupported and positive-length reads return zero only at actual EOF.
+
+This is finite synchronous transport/diagnostic evidence, not genuine async I/O,
+cancellation, every possible split, performance, UTF8 token API, backend adoption
+or certification evidence. SDK execution and independent acceptance remain pending.
+Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
+
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
 and the separately owned `DiagnosticOracle`. The manifest digest, resolved relative
