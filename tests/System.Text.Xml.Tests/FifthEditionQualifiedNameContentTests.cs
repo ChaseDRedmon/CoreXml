@@ -91,7 +91,6 @@ public sealed class FifthEditionQualifiedNameContentTests
     [InlineData("<evil/>")]
     [InlineData("a&b")]
     [InlineData("\u0001")]
-    [InlineData("\uD800")]
     public void Invalid_local_names_are_terminal_without_committing_tag(string? local) =>
         Reject(w => w.WriteStartElement("p", "r", "urn:n"), w => w.WriteQualifiedName(local!, "urn:n"));
 
@@ -99,18 +98,25 @@ public sealed class FifthEditionQualifiedNameContentTests
     [InlineData(Xmlns)]
     [InlineData("urn:missing")]
     [InlineData("urn:\u0001")]
-    [InlineData("urn:\uD800")]
     public void Invalid_or_unbound_namespace_never_creates_a_binding(string uri) =>
         Reject(w => w.WriteStartElement("r"), w => w.WriteQualifiedName("Value", uri));
+
+    [Fact]
+    public void Unpaired_surrogates_are_constructed_without_attribute_metadata_transcoding()
+    {
+        string invalid = new((char)0xd800, 1);
+        Reject(w => w.WriteStartElement("r"), w => w.WriteQualifiedName(invalid, ""));
+        Reject(w => w.WriteStartElement("r"), w => w.WriteQualifiedName("Value", "urn:" + invalid));
+    }
 
     [Fact]
     public void Quota_counts_complete_lexical_qname_not_only_local_name()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using (var w = Create(sink, name: 4))
-        { w.WriteStartElement("p", "r", "u"); w.WriteQualifiedName("ab", "u"); w.WriteEndElement(); }
-        Wire(sink, "<p:r xmlns:p=\"u\">p:ab</p:r>");
-        Reject(w => w.WriteStartElement("p", "r", "u"), w => w.WriteQualifiedName("abc", "u"), name: 4);
+        using (var w = Create(sink, name: 7))
+        { w.WriteStartElement("p", "r", "u"); w.WriteQualifiedName("abcde", "u"); w.WriteEndElement(); }
+        Wire(sink, "<p:r xmlns:p=\"u\">p:abcde</p:r>");
+        Reject(w => w.WriteStartElement("p", "r", "u"), w => w.WriteQualifiedName("abcdef", "u"), name: 7);
         Reject(w => w.WriteStartElement("r"), w => w.WriteQualifiedName("abcde", ""), name: 4);
         Reject(w => w.WriteStartElement("r"), w => w.WriteQualifiedName("v", new string('u', 129)), bytes: 128);
     }
@@ -214,7 +220,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         var rejected = new FifthEditionXmlWriter(limited, maxDocumentBytes: 8,
             namespaceAware: true, qualifiedNameContent: true);
         rejected.WriteStartElement("r");
-        Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName(new string('x', 32), ""));
+        Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName(new string('x', 8), ""));
         Assert.Equal(WriteState.Error, rejected.WriteState);
         byte[] before = limited.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName("Late", ""));
