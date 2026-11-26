@@ -50,7 +50,9 @@ The pinned DTD, not directory names or descriptive `PROFILE` text, defines selec
 - `EDITION` lists **XML editions**, not Namespaces editions. Absent means all
   editions. The DTD says VERSION *should* have a single value when EDITION is
   present; actual catalog entries omit VERSION with `EDITION="1 2 3 4"`.
-  This guidance is not enforced as a fatal requirement and no VERSION is invented.
+  Such cases are `unresolved` for matching recommendation-family rows, not
+  applicable across versions. No VERSION is invented. Multiple VERSION values
+  with EDITION are likewise unresolved: edition numbers need one explicit version.
 - Other actual defaults used here are `ENTITIES="none"` and `NAMESPACE="yes"`.
   The attribute name is singular `NAMESPACE`; the prose's `NAMESPACES` spelling
   is not a second attribute. There are no ancestor VERSION/EDITION/RECOMMENDATION
@@ -80,10 +82,12 @@ Selection order after metadata validation:
 1. Separate XML and Namespaces recommendation families. XML rows adjudicate XML
    recommendation cases, including XML errata; Namespaces rows adjudicate NS cases.
    Different family is `not-applicable`, not a parser result.
-2. For XML rows, intersect VERSION and EDITION with the row. Absent selectors are
-   shared. RECOMMENDATION's version digits do not override VERSION.
+2. For XML rows, EDITION without exactly one VERSION is `unresolved` before
+   edition intersection: there is no cross-version edition assumption. Otherwise
+   intersect the selectors with the row. Absent selectors are shared only when
+   EDITION does not require version attribution. RECOMMENDATION does not override VERSION.
 3. For NS rows, match the declared NS recommendation version (including NS1.0
-   errata). Do **not** compare XML EDITION with the NS edition number or invent an
+   errata), except the three verified shared NE13 cases below. Do **not** compare XML EDITION with the NS edition number or invent an
    XML/NS edition pairing. The catalog has no namespace-edition selector: cases
    are shared across the matching namespace recommendation's editions. Their XML
    VERSION/EDITION constraints remain independent execution constraints; an
@@ -99,6 +103,20 @@ considered. A policy-excluded optional case remains policy-excluded. Unknown
 metadata is not silently dropped as an irrelevant case. Reasons distinguish these
 outcomes; none is a behavioral pass. Actual runtime resource/quota rejections and
 missing-input/path errors must be recorded by the execution layer, not inferred here.
+
+### Exact shared namespace errata
+
+The pinned archive `https://www.w3.org/XML/Test/xmlts20130923.zip` (SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`),
+member `xmlconf/eduni/namespaces/errata-1e/errata1e.xml`, explicitly states:
+“These tests are for the erratum to Namespaces in XML 1.0 and 1.1 first edition.
+The erratum is the same for both 1.0 and 1.1.” Only `rmt-ns-e1.0-13a`,
+`rmt-ns-e1.0-13b`, and `rmt-ns-e1.0-13c` are shared with NS1.1 rows.
+The classifier requires the original `RECOMMENDATION=NS1.0-errata1e`,
+`SECTIONS=NE13`, `TYPE=not-wf`, corresponding `URI=NE13a.xml`/`NE13b.xml`/
+`NE13c.xml`, and absent VERSION/EDITION. It does not rewrite any attributes
+or generalize all NS1.0 errata to NS1.1. Archive digest and member metadata
+were independently read for this fix; source review is not execution evidence.
 
 ## Independent processing and evidence axes
 

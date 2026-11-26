@@ -1,0 +1,226 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Xml;
+using System.Text.Xml.Experimental.Tokens;
+using System.Xml;
+using System.Xml.Linq;
+
+namespace XmlConformance;
+
+internal static class EditionMatrix
+{
+    private const string PinnedArchive = "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb";
+    private sealed record Result(int Ordinal, string Id, string Status, string Reason,
+        Dictionary<string, string> Attributes, string? InputSha256);
+
+    internal static int Run(string[] args)
+    {
+        try
+        {
+            if (args.Length < 3) throw new ArgumentException(Usage);
+            string manifest = Path.GetFullPath(args[1]);
+            string root = Path.GetDirectoryName(manifest)!;
+            string? overlayPath = null, archivePath = null, engine = null;
+            var selected = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 3; i < args.Length; i += 2)
+            {
+                if (i + 1 == args.Length) throw new ArgumentException(Usage);
+                string value = args[i + 1];
+                switch (args[i])
+                {
+                    case "--overlay" when overlayPath is null: overlayPath = value; break;
+                    case "--archive" when archivePath is null: archivePath = value; break;
+                    case "--engine" when engine is null && value is "production" or "experimental": engine = value; break;
+                    case "--case" when selected.Count < 32 && !string.IsNullOrWhiteSpace(value) && selected.Add(value): break;
+                    default: throw new ArgumentException(Usage);
+                }
+            }
+            if ((engine is null) != (selected.Count == 0))
+                throw new ArgumentException("Behavior requires both --engine and 1–32 unique --case IDs.");
+            var snapshot = new MatrixSnapshot(root);
+            byte[] manifestBytes = snapshot.Read(new Uri(manifest));
+            using var source = new MemoryStream(manifestBytes, false);
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Parse, XmlResolver = snapshot,
+                MaxCharactersInDocument = MatrixSnapshot.TotalLimit,
+                MaxCharactersFromEntities = MatrixSnapshot.TotalLimit
+            };
+            // Preflight expanded element/attribute quotas before retaining an XML tree.
+            using (var preflight = XmlReader.Create(source, settings, manifest))
+            {
+                int expandedCases = 0;
+                long expandedAttributes = 0;
+                while (preflight.Read())
+                {
+                    if (preflight.NodeType != XmlNodeType.Element) continue;
+                    if (preflight.Name == "TEST" && ++expandedCases > 10000)
+                        throw new InvalidDataException("Catalog exceeds 10000 expanded cases.");
+                    if (preflight.MoveToFirstAttribute())
+                    {
+                        do
+                        {
+                            expandedAttributes += preflight.Name.Length + preflight.Value.Length;
+                            if (expandedAttributes > MatrixSnapshot.AttributeLimit)
+                                throw new InvalidDataException("Expanded catalog attribute text exceeds limit.");
+                        } while (preflight.MoveToNextAttribute());
+                        preflight.MoveToElement();
+                    }
+                }
+            }
+            source.Position = 0;
+            using var reader = XmlReader.Create(source, settings, manifest);
+            var document = XDocument.Load(reader);
+            var cases = Catalog.Validate(document);
+            if (cases.Count > 10000) throw new InvalidDataException("Catalog exceeds 10000 cases.");
+            long attributeCharacters = 0;
+            var attributes = cases.Select(test =>
+            {
+                foreach (var attribute in test.Attributes())
+                {
+                    attributeCharacters += attribute.Name.ToString().Length + attribute.Value.Length;
+                    if (attributeCharacters > MatrixSnapshot.AttributeLimit)
+                        throw new InvalidDataException("Catalog attribute text exceeds limit.");
+                }
+                return test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value);
+            }).ToArray();
+            foreach (string id in selected)
+                if (cases.Count(t => (string?)t.Attribute("ID") == id) != 1)
+                    throw new ArgumentException("Selected ID must match exactly one TEST: " + id);
+            if (overlayPath is not null)
+            {
+                long size = new FileInfo(overlayPath).Length;
+                if (size > MatrixSnapshot.FileLimit) throw new IOException("Overlay exceeds byte limit.");
+                snapshot.Charge(checked((int)size));
+            }
+            var overlay = overlayPath is null ? null : CatalogOverlay.Apply(document, manifest, overlayPath);
+            string? archiveHash = archivePath is null ? null : HashArchive(archivePath);
+            if (archiveHash is not null && archiveHash != PinnedArchive)
+                throw new InvalidDataException("Supplied archive does not match the pinned SHA-256.");
+            var rows = new List<object>();
+            bool failed = false;
+            foreach (var profile in EditionProfiles.All)
+            {
+                var results = new List<Result>();
+                int ordinal = 0;
+                foreach (var test in cases)
+                {
+                    ordinal++;
+                    string Get(string name) => (string?)test.Attribute(name) ?? "";
+                    var (status, reason) = EditionProfiles.Classify(profile, test);
+                    if (status is not ("applicable" or "not-applicable" or "policy-excluded" or "optional" or "unresolved" or "harness-error"))
+                        throw new InvalidDataException("Unknown classifier status: " + status);
+                    string? inputHash = null;
+                    // Inventory still checks paths: an absent input is never counted as applicable success.
+                    try
+                    {
+                        Uri basis = new(manifest);
+                        snapshot.Check(basis);
+                        foreach (var ancestor in test.AncestorsAndSelf().Reverse())
+                            if (ancestor.Attribute(XNamespace.Xml + "base") is { } value)
+                            { basis = new Uri(basis, value.Value); snapshot.Check(basis); }
+                        var inputUri = new Uri(basis, Get("URI"));
+                        string inputPath = snapshot.Check(inputUri);
+                        if ((File.GetAttributes(inputPath) & FileAttributes.Directory) != 0)
+                            throw new IOException("Test input must be a file.");
+                        if (selected.Contains(Get("ID")) && status == "applicable")
+                        {
+                            // The legacy selector identifies the one implemented behavior target without
+                            // assuming another worker's profile IDs. Other recommendations remain inventory.
+                            string? skip = Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"), Get("VERSION"),
+                                Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES"));
+                            bool implementedTarget = profile.RecommendationUri.Contains("REC-xml-20081126", StringComparison.Ordinal)
+                                || profile.RecommendationUri.Contains("REC-xml-names-20091208", StringComparison.Ordinal);
+                            if (!implementedTarget) { status = "not-evaluated"; reason = "Behavior target is XML10 Fifth / NS10 Third only; this row is inventory-only."; }
+                            else if (skip is not null) { status = "not-evaluated"; reason = skip; }
+                            else
+                            {
+                                byte[] input = snapshot.Read(inputUri);
+                                inputHash = Hash(input);
+                                (status, reason) = Evaluate(input, engine! , Get("TYPE"));
+                            }
+                        }
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or UriFormatException)
+                    { status = "harness-error"; reason = e.Message; }
+                    failed |= status is "fail" or "harness-error";
+                    results.Add(new(ordinal, Get("ID"), status, reason,
+                        attributes[ordinal - 1], inputHash));
+                }
+                rows.Add(new { Profile = profile, Total = results.Count,
+                    Counts = results.GroupBy(r => r.Status).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count()),
+                    Reasons = results.GroupBy(r => (r.Status, r.Reason)).OrderBy(g => g.Key.Status, StringComparer.Ordinal)
+                        .ThenBy(g => g.Key.Reason, StringComparer.Ordinal).Select(g => new { g.Key.Status, g.Key.Reason, Count = g.Count() }),
+                    Results = results });
+            }
+            using var boundedReport = new MatrixSnapshot.BoundedReport();
+            JsonSerializer.Serialize(boundedReport, new
+            {
+                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? "Stream" : "UTF8 byte chunks (4096)",
+                Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                Manifest = manifest, ManifestSha256 = Hash(manifestBytes), AppliedOverlay = overlay,
+                Provenance = new { Archive = archivePath, ArchiveSha256 = archiveHash,
+                    MatchesPinnedArchive = archiveHash is null ? (bool?)null : archiveHash == PinnedArchive,
+                    ExtractedCorpusVerified = false,
+                    Detail = "Absent archive is not authenticated. Local snapshot identities only. Archive hash does not bind extracted files; manifest/overlay hash does not verify catalog entities or corpus." },
+                Baseline = new { ExpectedCases = 2585, ActualCases = cases.Count, CountMatches = cases.Count == 2585,
+                    IdentityVerified = false, Detail = "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle." },
+                SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
+                MatrixSnapshot.FileLimit, MatrixSnapshot.TotalLimit, MatrixSnapshot.AttributeLimit, MatrixSnapshot.ReportLimit, SnapshotBytes = snapshot.Total,
+                Limitations = "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fifth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Experimental engine is not production adoption. Stable trusted files required, not a race-proof sandbox.",
+                Rows = rows
+            }, new JsonSerializerOptions { WriteIndented = true });
+            boundedReport.Position = 0;
+            using var report = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write);
+            boundedReport.CopyTo(report);
+            return failed ? 1 : 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or InvalidDataException or UriFormatException)
+        { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
+    }
+
+    private static (string, string) Evaluate(byte[] input, string engine, string kind)
+    {
+        bool accepted = true;
+        string detail = "Document consumed to EOF; syntax-only expectation.";
+        try
+        {
+            if (engine == "experimental")
+            {
+                // Invalid UTF-8 may be another XML transport, not malformed XML.
+                try { _ = new System.Text.UTF8Encoding(false, true).GetCharCount(input); }
+                catch (System.Text.DecoderFallbackException) { return ("policy-excluded", "Unsupported non-UTF8 or invalid UTF8 transport."); }
+                if (input.Contains((byte)0)) return ("policy-excluded", "Possible UTF16/32 transport; not evaluated as UTF8.");
+                var tokens = new CandidateUtf8XmlTokenReader(namespaceAware: true, lexicalMode: true);
+                for (int offset = 0; offset < input.Length; offset += 4096)
+                    tokens.Feed(input.AsSpan(offset, Math.Min(4096, input.Length - offset)), false, out _);
+                tokens.Feed([], true, out _);
+            }
+            else
+            {
+                using var stream = new MemoryStream(input, false);
+                using var parser = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 }.CreateReader(stream);
+                while (parser.Read()) { }
+            }
+        }
+        catch (XmlException e)
+        {
+            if (Selection.PolicyReason(e) is { } policy) return ("policy-excluded", policy + ": " + e.Message);
+            accepted = false; detail = e.Message;
+        }
+        catch (CandidateUtf8XmlTokenReader.PolicyException e) { return ("policy-excluded", e.Kind + ": " + e.Message); }
+        catch (FormatException e) { accepted = false; detail = e.Message; }
+        // Unsupported encodings/features are not evidence that negative XML is malformed.
+        catch (NotSupportedException e) { return ("policy-excluded", e.Message); }
+        return (accepted == (kind is "valid" or "invalid") ? "pass" : "fail", detail);
+    }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string HashArchive(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.Length > 64 * 1024 * 1024) throw new IOException("Archive exceeds 64 MiB limit.");
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental --case <exact-id> (maximum 32)]";
+}

@@ -125,6 +125,57 @@ This tool-only experiment reference does not change the production backend or es
 canonical certification, validating-profile support or parser adoption. Independent source review,
 hand-pinned golden/traversal/quota controls and coordinator-authorized execution remain required.
 
+## Opt-in edition matrix (#147)
+
+Source-only CLI (execution gates pending):
+
+```sh
+# Inventory, no parser passes:
+dotnet run --project tools/XmlConformance -- --edition-matrix \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/edition-inventory.json \
+  --overlay tools/XmlConformance/overlays/w3c-20130923-paths.json
+# Bounded actual syntax evaluation, at most 32 unique exact IDs:
+dotnet run --project tools/XmlConformance -- --edition-matrix \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/edition-selected.json \
+  --engine production --case valid-sa-001
+```
+
+`--engine experimental` selects the real public experimental UTF8 token parser, with
+namespace and lexical modes, 4096-byte feeds and final EOF. It is not CandidateXmlReader
+(the decoded reader remains internal), not the production factory, and not backend adoption.
+The production engine uses the existing secure Stream factory with internal DTDs enabled.
+Behavior is restricted to the XML10 Fifth/NS10 Third recommendation rows; other rows remain
+inventory. Only explicit selected applicable cases receive syntax pass/fail. Optional, excluded,
+not-applicable, unresolved and unselected cases never become passes.
+`unresolved` has its own per-row count/reason, not an applicable or excluded count;
+VERSION-less (or multi-VERSION) EDITION cannot imply cross-version applicability. Unsupported candidate transport/features
+and quotas are policy-excluded, not negative-test passes. Reasons are parser observations, not
+certified rejection diagnostics. No canonical output or validity comparison occurs.
+
+Every profile has exactly one result per manifest case, with original ID, ordinal, attributes,
+status, reason, counts and reason totals. Missing inputs and directories used as inputs are
+harness errors even during inventory. Duplicate catalog IDs are preserved by ordinal; selected
+IDs must resolve uniquely. Reports use exclusive creation. Exit 1 indicates any fail/harness-error;
+exit 2 indicates command/catalog/report errors. Exit 0 for inventory means no harness errors,
+not conformance. Case order is catalog order; no timestamps are emitted.
+
+Catalog snapshots use contained local paths, reject linked ancestors and intermediate bases,
+and cap each file at 4 MiB and aggregate snapshots plus overlay size at 64 MiB. Expansion is
+capped at 64 Mi characters; expanded catalogs are capped at 10000 cases (120000
+matrix records). A streaming preflight caps expanded element attribute names plus values
+at 1 Mi UTF-16 code units before retaining the XML tree; case attributes are also checked
+before dictionary retention. One attribute dictionary per case is shared across
+rows. Serialized UTF-8 reports are capped at 64 MiB in memory before exclusive creation
+of the destination. These are bounded snapshot/catalog/report scopes, not a total RAM
+or parser-allocation guarantee: XML trees, expansion, serializer buffers and object overhead
+remain additional allocations. These checks assume trusted stable files, not a race-proof
+filesystem sandbox. `--archive <file>` hashes at most 64 MiB and fails closed with exit 2
+before report creation if it differs from the pinned digest. Absence is explicitly not
+authenticated (`MatchesPinnedArchive=null`). Even a matching archive does **not** bind extracted files
+to that archive. Manifest/overlay hash agreement alone does not verify included entities or corpus
+provenance. `ExtractedCorpusVerified` remains false. The 2585 baseline comparison is explicitly
+count-only, separate from historical syntax outcomes; a matching count is not identity verification.
+
 ## Latest results (.NET 10.0.8, Linux x64)
 
 Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.
