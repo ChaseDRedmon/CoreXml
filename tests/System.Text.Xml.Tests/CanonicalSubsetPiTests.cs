@@ -14,6 +14,17 @@ namespace SystemTextXml.Tests;
 // These are not replacements for P29's original OUTPUT (which must remain unchanged).
 public sealed class CanonicalSubsetPiTests
 {
+    [Fact]
+    public void Ordinary_reader_does_not_expose_subset_PIs_as_document_nodes()
+    {
+        using var input = new StringReader("<?before?><!DOCTYPE r [<?hidden?>]><r><?inside?></r><?after?>");
+        using var reader = new System.Text.Xml.Experimental.Reader.CandidateXmlReader(input, allowDtd: true);
+        var names = new List<string>();
+        while (reader.Read())
+            if (reader.NodeType == System.Xml.XmlNodeType.ProcessingInstruction) names.Add(reader.Name);
+        Assert.Equal(new[] { "before", "inside", "after" }, names);
+    }
+
     public static TheoryData<string, string> SecondFormCases => new()
     {
         {
