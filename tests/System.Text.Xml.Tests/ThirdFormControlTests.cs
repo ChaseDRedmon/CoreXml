@@ -11,6 +11,20 @@ namespace SystemTextXml.Tests;
 // Independent literals; not historical OUTPUT3 and not renderer-generated expectations.
 public sealed class ThirdFormControlTests
 {
+    [Theory]
+    [InlineData("<!ENTITY e SYSTEM 'http://www.w3.org/'>")]
+    [InlineData("<!ENTITY e SYSTEM 'http://example.org/' NDATA n>")]
+    [InlineData("<!ENTITY e SYSTEM 'http://www.w3.org/' NDATA other>")]
+    [InlineData("<!ENTITY e SYSTEM 'http://www.w3.org/' NDATA n><!ENTITY extra 'text'>")]
+    public void Unsupported_declarations_cannot_publish_a_partial_third_form(string declarations)
+    {
+        var writer = new ThirdFormWriter(new Dictionary<string, bool> { ["doc"] = true });
+        byte[] xml = Encoding.UTF8.GetBytes("<!DOCTYPE doc [<!NOTATION n SYSTEM 'http://www.w3.org/'>" + declarations + "]><doc/>");
+        Assert.Throws<NotSupportedException>(() => writer.ObserveDeclarations(xml));
+        Assert.Throws<InvalidOperationException>(() => writer.ObserveDeclarations(xml));
+        Assert.Throws<InvalidOperationException>(() => writer.Finish());
+    }
+
     [Fact]
     public void Element_only_whitespace_is_ignorable_but_mixed_whitespace_is_content()
     {
