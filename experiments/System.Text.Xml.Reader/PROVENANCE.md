@@ -20,7 +20,7 @@ EMPTY/ANY/Children/Mixed grammar; it may coexist with simple attributes. No DTD-
 switch, instance validation or new validity checks are enabled. First declarations,
 model publication and source/ownership/quota behavior are retained. Model PE tokens
 fail UnsupportedDtdProfile before lookup, not as normative syntax evidence. ENTITY,
-external resources and subset comments/PIs remain excluded; defaults still require
+external resources remain excluded; subset comments/PIs are admitted; defaults still require
 the separate simple-attribute flag. Without this flag all previous profiles retain
 their grammar. Source review and coordinator-authorized behavioral verification are
 still required; no SDK execution or corpus result is asserted here.
@@ -34,7 +34,7 @@ source reads. Leaving it false preserves the element-only profile. The refinemen
 quoted defaults and #FIXED quoted defaults through the existing `ReadAttlistDeclaration`.
 Enumeration/group openers and all other named types (including NOTATION) fail at type dispatch,
 before their bodies. Unsupported definitions fail even when an earlier binding would win.
-ENTITY, PE, externals, subset comments/PIs and element content groups remain excluded.
+ENTITY, PE, externals and element content groups remain excluded; subset comments/PIs are admitted.
 
 The existing bounded literal reader handles numeric/predefined references; other general references
 fail UnsupportedDtdProfile before lookup or expansion, including preloaded bindings. Physical XML 1.1
@@ -65,10 +65,17 @@ Both internal `CandidateXmlReader` constructors append `bool xml11ElementDeclara
 Selection requires `xml11:true` and `allowDtd:false`; invalid combinations throw before source reads.
 This does not enable or fall back to the full DTD profile. The existing DOCTYPE dispatcher and
 single-pass internal-subset parser accept an absent, empty or whitespace-only subset, or a sequence
-of `<!ELEMENT QName ANY>` and `<!ELEMENT QName EMPTY>` declarations with optional intervening XML whitespace.
+of `<!ELEMENT QName ANY>` and `<!ELEMENT QName EMPTY>` declarations, comments and processing instructions with optional intervening XML whitespace.
 The existing XML 1.1 physical EOL normalization applies. No subset copy is reparsed.
 
-Dispatch rejects other declaration kinds before reading their bodies; subset comments/PIs and
+All explicitly selected XML 1.1 element-declaration refinements admit subset Misc without a new flag.
+Comments and PIs use ReadComment/ReadProcessingInstruction: NCName PITarget, case-insensitive xml
+reservation, restricted literal control rejection and physical EOL normalization are unchanged.
+References in their data remain literal. Subset comments never become document nodes; subset PIs
+are likewise suppressed as nodes and reach only the opt-in InternalSubsetProcessingInstruction callback.
+The DTD-free profile is unchanged. No resolver or additional resource access is enabled.
+
+Dispatch rejects other declaration kinds before reading their bodies;
 conditional sections are rejected before their readers/callbacks, parameter references before
 name lookup/expansion, and model groups/mixed content before entering their parsers. Malformed
 syntax still fails through existing grammar guards. External DOCTYPE identifiers remain unconditionally

@@ -140,6 +140,20 @@ TEXT_ENTITY_PINS = (
 )
 
 
+# Original IBM subset-misc inputs. v03 declares data but never references it;
+# acceptance is declaration admission, not evidence of actual entity inclusion.
+SUBSET_MISC_PINS = (
+    ('01', 856, 'f2df564128bbc391f05511dd37b047bdcbace0d27c86d2dcf5417906a31226de', 'misc'),
+    ('03', 656, 'd6fc7082792a3b2e7f89c3bf07397ebe0d2618616e2b58e233c93f2454e90590', 'entities'),
+    ('04', 331, 'ff4249a6f5850fa148af6a81fbac2362340cd4be4d0764ac2024f0abe505a50d', 'models-and-entities'),
+)
+
+
+def subset_misc_enabled(selection, content_models, text_entities):
+    return selection == 'misc' or (text_entities and
+            (selection == 'entities' or content_models))
+
+
 def dtd_axis(simple_attributes, content_models, text_entities):
     axis = (('element-content-models-and-simple-attribute-declarations' if simple_attributes
              else 'element-content-model-declarations') if content_models else
@@ -178,7 +192,7 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
     equal_fields(report['DecodedPolicy'],
                  Reader='System.Text.Xml.Experimental.Reader.CandidateXmlReader',
                  Input='Unmodified snapshot bytes including BOM and encoding declaration',
-                 AllowDtd=False, Resolver='none', DocumentCharacters=report['CaseCharacters'],
+                 Xml11SubsetMisc=True, AllowDtd=False, Resolver='none', DocumentCharacters=report['CaseCharacters'],
                  EntityCharacters=1024 * 1024, ElementDepth=64, EntityDepth=64,
                  ContentModelDepth=64, BufferSize=4096,
                  UnresolvedReferences='unverified; never a normative syntax verdict')
@@ -289,12 +303,16 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
             require(len(output) == 37 and digest(output) ==
                     '5d710d2abb208abdbdbfc46a7f38c8f6792701fc208cbefcdd9a81b29d4ce0fd'
                     and output == b'<?xml version="1.1"?><foo>&#12;</foo>', 'rmt-054: output pin')
-            # IBM's unused entity is followed by a DTD comment: still outside this
-            # finite declaration profile, not evidence of supported inclusion.
-            ibm = archive.read('xmlconf/ibm/xml-1.1/valid/P02/ibm02v03.xml')
-            require(len(ibm) == 656 and digest(ibm) ==
-                    'd6fc7082792a3b2e7f89c3bf07397ebe0d2618616e2b58e233c93f2454e90590', 'IBM input pin')
-            equal_fields(by_id['ibm-1-1-valid-P02-ibm02v03.xml'], Status='policy-excluded', InputSha256=digest(ibm))
+            for suffix, length, sha, selection in SUBSET_MISC_PINS:
+                identity = 'ibm-1-1-valid-P02-ibm02v' + suffix + '.xml'
+                data = archive.read('xmlconf/ibm/xml-1.1/valid/P02/ibm02v' + suffix + '.xml')
+                require(len(data) == length and digest(data) == sha and declaration(data),
+                        identity + ': independent subset-misc input pin')
+                if suffix == '03':
+                    require(b'&data;' not in data and b'<root/>' in data,
+                            'IBM v03 is unused declaration admission, not inclusion')
+                simple_attribute_result(by_id[identity], sha,
+                        subset_misc_enabled(selection, content_models, text_entities), source)
             for suffix, length, sha, kind, selection in TEXT_ENTITY_PINS:
                 identity = 'rmt-' + suffix
                 data = archive.read('xmlconf/eduni/xml-1.1/' + suffix + '.xml')
@@ -411,6 +429,22 @@ def main():
                 require(dtd_axis(attributes, models, True) ==
                         dtd_axis(attributes, models, False) + '+bounded-internal-general-text-entities', 'Dtd axis')
                 for entities in (False, True):
+                    for suffix, _, pinned_sha, selection in SUBSET_MISC_PINS:
+                        enabled = subset_misc_enabled(selection, models, entities)
+                        require(enabled == (suffix == '01' or (entities and (suffix == '03' or models))),
+                                'Subset-misc independent selection')
+                        good = dict(Status='pass' if enabled else 'policy-excluded', CoverageStatus='applicable',
+                                    InputSha256=pinned_sha,
+                                    Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', TYPE='valid'),
+                                    Reason='CandidateXmlReader; original bytes; encoding=utf-8; Document consumed to EOF; syntax-only acceptance.')
+                        simple_attribute_result(good, pinned_sha, enabled, {pinned_sha: data})
+                        for bad in (dict(good, Status='policy-excluded' if enabled else 'pass'),
+                                    dict(good, InputSha256=None), dict(good, InputSha256='wrong')):
+                            try:
+                                simple_attribute_result(bad, pinned_sha, enabled, {pinned_sha: data})
+                            except ValueError:
+                                continue
+                            raise ValueError('Subset-misc outcome/hash mutation survived: ' + suffix)
                     for suffix, _, pinned_sha, kind, selection in TEXT_ENTITY_PINS:
                         enabled = entities and (attributes if selection == 'attributes' else
                                                 models if selection == 'models' else True)
@@ -427,7 +461,7 @@ def main():
                             except ValueError:
                                 continue
                             raise ValueError('Text-entity eligibility/type/hash mutation survived: ' + suffix)
-        print('PASS: text-entity independent selection/type/hash controls; declaration, 16 pinned execution/false-pass controls, simple-attribute and content-model fixed outcome/hash controls (synthetic; not a corpus run)')
+        print('PASS: subset-misc outcomes/hash mutations across all 8 flag combinations; text-entity independent selection/type/hash controls; declaration, 16 pinned execution/false-pass controls, simple-attribute and content-model fixed outcome/hash controls (synthetic; not a corpus run)')
         return
     require(args.report is not None and args.zip is not None, '--report and --zip required')
     require(args.report.stat().st_size <= 128 * 1024 * 1024, 'Oversized report')

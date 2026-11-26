@@ -101,7 +101,7 @@ public sealed class CandidateXml11ReferencedControlTests
     }
 
     [CorpusFact]
-    public void Original_IBM_comment_after_entity_remains_policy_excluded()
+    public void Original_IBM_comment_after_unused_entity_is_admitted()
     {
         string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
         Assert.True(Path.IsPathFullyQualified(root));
@@ -116,8 +116,9 @@ public sealed class CandidateXml11ReferencedControlTests
         foreach (int buffer in new[] { 1, 7 })
         {
             using var reader = Open(xml, bytes, buffer, original: original);
-            Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() => Content(reader)).Code);
-            Assert.Null(reader.Dtd);
+            Assert.Equal("", Content(reader));
+            Assert.NotNull(reader.Dtd);
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
         }
     }
 
