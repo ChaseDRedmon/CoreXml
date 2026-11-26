@@ -99,13 +99,14 @@ identity plus local name, not the URI contents for each ordinary attribute. Ever
 prefix declaration retains one reference, including aliases and shadowed declarations;
 popping its frame releases that reference and removes a non-singleton URI from the
 registry when its last declaration leaves scope. Empty and implicit `xml` bindings
-use scope-owned singletons (explicit declarations are still counted). Namespace-free
+use fixed identities and need no reference counts. Namespace-free
 tags do not add registry entries. Failed pushes release their acquired references
 without publishing a frame. Same-tag declarations are resolved before ordinary
 attributes, regardless of source order; default namespaces still exclude unprefixed
 attributes. Returned namespace strings retain the same ordinal content, not a promised
-object identity. This adds no quota, profile or public API and establishes no measured
-throughput or allocation claim.
+object identity. This adds no quota, profile or public API.
+
+In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
 
 `lexicalMode` independently enables validated XML declarations,
 comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
