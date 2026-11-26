@@ -52,7 +52,9 @@ public sealed partial class Utf8XmlReader
     private readonly Stack<string> elements = new();
     private readonly HashSet<string> attributes = new(StringComparer.Ordinal);
     private readonly StringBuilder buffer = new();
-    private readonly StringBuilder reference = new();
+    private uint referenceName;
+    private int referenceLength, referenceValue, referenceRadix;
+    private bool referenceNumeric, referenceInvalid;
     private State state, referenceReturn;
     private string attributeName = "";
     private int quote, attributeCount, brackets, tokenScalars, output, tokens;
@@ -324,8 +326,8 @@ public sealed partial class Utf8XmlReader
                 else if (!Space(c)) Fail("Expected >.");
                 break;
             case State.Reference:
-                if (c == ';') { Append(ResolveReference()); reference.Clear(); state = referenceReturn; }
-                else { if (reference.Length == limits.MaxTokenScalars) Quota("Invalid reference."); if (c > 127 || Space(c)) Fail("Invalid reference."); reference.Append((char)c); }
+                if (c == ';') { Append(ResolveReference()); state = referenceReturn; }
+                else AccumulateReference(c);
                 break;
         }
     }
@@ -382,24 +384,54 @@ public sealed partial class Utf8XmlReader
         output += name.Length + value.Length + namespaceUri.Length; tokens++; tokenScalars = 0;
         events.Add(new Token(kind, name, value) { NamespaceUri = namespaceUri });
     }
-    private void BeginReference(State target) { referenceReturn = target; reference.Clear(); state = State.Reference; }
+    private void BeginReference(State target)
+    {
+        referenceReturn = target;
+        referenceName = 0;
+        referenceLength = referenceValue = 0;
+        referenceRadix = 10;
+        referenceNumeric = referenceInvalid = false;
+        state = State.Reference;
+    }
+    private void AccumulateReference(int c)
+    {
+        if (referenceLength == limits.MaxTokenScalars) Quota("Invalid reference.");
+        if (c > 127 || Space(c)) Fail("Invalid reference.");
+        if (referenceLength == 0) referenceNumeric = c == '#';
+        if (!referenceNumeric)
+        {
+            if (referenceLength < 4) referenceName |= (uint)c << (referenceLength * 8);
+        }
+        else if (referenceLength == 1 && c == 'x') referenceRadix = 16;
+        else if (referenceLength != 0 && !referenceInvalid)
+        {
+            int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            // Record errors now, but preserve semicolon-time reporting and quota precedence.
+            if (digit < 0 || digit >= referenceRadix || referenceValue > (0x10FFFF - digit) / referenceRadix)
+                referenceInvalid = true;
+            else referenceValue = referenceValue * referenceRadix + digit;
+        }
+        referenceLength++;
+    }
     private int ResolveReference()
     {
-        string s = reference.ToString();
-        int named = s switch { "amp" => 38, "lt" => 60, "gt" => 62, "apos" => 39, "quot" => 34, _ => -1 };
-        if (named >= 0) return named;
-        if (s.Length < 2 || s[0] != '#') { Fail("Unknown reference."); return 0; }
-        int i = 1, radix = 10, value = 0;
-        if (s[i] == 'x') { radix = 16; i++; }
-        if (i == s.Length) Fail("Empty numeric reference.");
-        for (; i < s.Length; i++)
+        if (!referenceNumeric)
         {
-            char c = s[i];
-            int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-            if (digit < 0 || digit >= radix || value > (0x10FFFF - digit) / radix) Fail("Invalid numeric reference.");
-            value = value * radix + digit;
+            int named = (referenceLength, referenceName) switch
+            {
+                (3, 'a' | ('m' << 8) | ('p' << 16)) => 38,
+                (2, 'l' | ('t' << 8)) => 60,
+                (2, 'g' | ('t' << 8)) => 62,
+                (4, 'a' | ('p' << 8) | ('o' << 16) | ('s' << 24)) => 39,
+                (4, 'q' | ('u' << 8) | ('o' << 16) | ('t' << 24)) => 34,
+                _ => -1
+            };
+            if (named >= 0) return named;
         }
-        if (!IsXmlChar(value)) Fail("Forbidden referenced character.");
-        return value;
+        if (referenceLength < 2 || !referenceNumeric) { Fail("Unknown reference."); return 0; }
+        if (referenceLength == 2 && referenceRadix == 16) Fail("Empty numeric reference.");
+        if (referenceInvalid) Fail("Invalid numeric reference.");
+        if (!IsXmlChar(referenceValue)) Fail("Forbidden referenced character.");
+        return referenceValue;
     }
 }
