@@ -11,7 +11,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
-    private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations;
+    private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
     private int _generatedPrefixNumber;
     // Only active depth and the current tag are retained.
     private readonly List<Dictionary<string, string>> _scopes = new();
@@ -28,8 +28,12 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
-        bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false)
+        bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
+        bool scalarRawText = false)
     {
+        if (scalarRawText && !documentOperations)
+            throw new ArgumentException("Scalar raw text requires document operations.", nameof(scalarRawText));
+        _scalarRawText = scalarRawText;
         if (autoAttributePrefixes && !namespaceAware)
             throw new ArgumentException("Automatic attribute prefixes require namespace-aware mode.", nameof(autoAttributePrefixes));
         _autoAttributePrefixes = autoAttributePrefixes;
@@ -440,7 +444,31 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteEntityRef(string name) => Unsupported();
     public override void WriteCharEntity(char ch) => Unsupported();
     public override void WriteSurrogateCharEntity(char lowChar, char highChar) => Unsupported();
-    public override void WriteRaw(string data) => Unsupported();
+    public override void WriteRaw(string data) => Run(() =>
+    {
+        if (!_scalarRawText)
+            throw new NotSupportedException("Scalar raw text is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Scalar raw text requires an active element.");
+        if (data is null || data.Length == 0 || data.Length > 64 || !IsScalarToken(data))
+            throw new ArgumentException("A bounded ASCII boolean or decimal token is required.", nameof(data));
+        Text(data); // Validated, escaped Core text only; never raw XML.
+    });
+
+    private static bool IsScalarToken(string data)
+    {
+        if (data is "true" or "false") return true;
+        int i = data[0] == '-' ? 1 : 0;
+        int start = i;
+        while (i < data.Length && data[i] is >= '0' and <= '9') i++;
+        if (i == start) return false;
+        if (i == data.Length) return true;
+        if (data[i++] != '.') return false;
+        start = i;
+        while (i < data.Length && data[i] is >= '0' and <= '9') i++;
+        return i > start && i == data.Length;
+    }
     public override void WriteRaw(char[] buffer, int index, int count) => Unsupported();
     public override void WriteBase64(byte[] buffer, int index, int count) => Unsupported();
     public override void WriteBinHex(byte[] buffer, int index, int count) => Unsupported();

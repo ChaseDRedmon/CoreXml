@@ -198,6 +198,35 @@ async support or general `XmlWriter`/DOM compatibility. Fresh independent review
 and coordinator-authorized verification remain required; no SDK or test changes
 are part of this task.
 
+## Optional bounded scalar raw-text compatibility
+
+Preselect both `documentOperations: true, scalarRawText: true` when constructing
+an adapter for the finite framework `System.Xml.Serialization.XmlSerializer`
+flat model (string attribute/text, int, bool and decimal elements).
+`scalarRawText` defaults to false and requires document operations; selecting it
+without document operations throws before sink access. Document operations alone
+still reject the framework model's `WriteElementStringRaw` / `WriteRaw(string)`
+route. This is separate from namespace and generated-prefix selection.
+
+With both options, `WriteRaw(string)` accepts only 1–64 ASCII characters matching
+exactly `true`, `false`, or `-?[0-9]+(\.[0-9]+)?`. The length includes the minus
+and decimal point. Leading zeroes and negative zero are allowed; no numeric
+range, precision or canonicalization is inferred. Null, empty, markup, entities,
+whitespace, Unicode digits, plus signs, exponents, NaN and infinity reject before
+sink access. Only active element text is allowed, including a pending element
+start tag: attributes, prolog, outside-root and completed-document writes reject.
+Each call validates one complete token; this is not a streaming numeric parser.
+
+Accepted tokens go through the existing escaped Core `Text` path, never raw
+output. `WriteRaw(char[], int, int)` remains unsupported even for valid tokens.
+Terminal errors, completed-document fences, sink reentry protection, primary
+exception propagation and UTF-8 byte quotas remain unchanged. Existing literal
+model/native oracles are preserved; the three positive model cases select both
+options. Additional tests cover the default-off framework failure, token grammar,
+64/65-character bounds, context rejection, quotas and sink failures. These are
+source assertions pending fresh independent review and coordinator-authorized
+verification, not executed compatibility or general serializer/AOT evidence.
+
 ## Evidence and limits
 
 The adapter shares one cumulative URI-work counter across the document. Before
