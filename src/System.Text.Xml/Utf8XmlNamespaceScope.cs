@@ -15,10 +15,12 @@ internal sealed class Utf8XmlNamespaceScope
         public string Uri { get; } = uri;
         public int References;
     }
-    private sealed record Frame(Dictionary<string, Binding> Bindings, string ElementNamespace);
+    private readonly record struct Change(string Prefix, Binding Binding, Binding? Previous);
+    private readonly record struct Frame(List<Change>? Undo, string ElementNamespace);
     private static readonly Binding Empty = new("");
     private static readonly Binding XmlBinding = new(Xml);
     private Dictionary<string, Binding>? activeUris;
+    private Dictionary<string, Binding>? activePrefixes;
     private readonly Stack<Frame> frames = new();
     public string ElementNamespace => frames.Peek().ElementNamespace;
     public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
@@ -30,7 +32,12 @@ internal sealed class Utf8XmlNamespaceScope
     {
         Split(elementName, out string prefix, out _);
         if (prefix == "xmlns") throw new FormatException("Reserved element prefix.");
-        var local = new Dictionary<string, Binding>(StringComparer.Ordinal);
+        if (attributes.Count == 0)
+        {
+            frames.Push(new Frame(null, Resolve(prefix).Uri));
+            return;
+        }
+        List<Change>? undo = null;
         try
         {
             var lexical = new HashSet<string>(StringComparer.Ordinal);
@@ -43,25 +50,29 @@ internal sealed class Utf8XmlNamespaceScope
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri))
                     throw new FormatException("Invalid namespace declaration.");
+                activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+                undo ??= new List<Change>();
+                activePrefixes.TryGetValue(declared, out Binding? previous);
                 Binding binding = Acquire(uri);
-                try { local.Add(declared, binding); }
+                try { undo.Add(new Change(declared, binding, previous)); }
                 catch { Release(binding); throw; }
+                activePrefixes[declared] = binding;
             }
-            string elementUri = Resolve(prefix, local).Uri;
+            string elementUri = Resolve(prefix).Uri;
             var expanded = new HashSet<(Binding, string)>();
             foreach (var attribute in attributes)
             {
                 if (IsDeclaration(attribute.Key)) continue;
                 Split(attribute.Key, out string p, out string name);
-                Binding binding = p.Length == 0 ? Empty : Resolve(p, local);
+                Binding binding = p.Length == 0 ? Empty : Resolve(p);
                 if (!expanded.Add((binding, name))) throw new FormatException("Duplicate expanded attribute.");
             }
             // Publish only after validation; any earlier failure releases every acquisition.
-            frames.Push(new Frame(local, elementUri));
+            frames.Push(new Frame(undo, elementUri));
         }
         catch
         {
-            foreach (Binding binding in local.Values) Release(binding);
+            Restore(undo);
             throw;
         }
     }
@@ -70,13 +81,23 @@ internal sealed class Utf8XmlNamespaceScope
     {
         Split(qname, out string prefix, out _);
         if (IsDeclaration(qname)) return Xmlns;
-        return prefix.Length == 0 ? "" : Resolve(prefix, null).Uri;
+        return prefix.Length == 0 ? "" : Resolve(prefix).Uri;
     }
     public void Pop()
     {
-        var local = frames.Pop().Bindings;
-        if (local.Count != 0)
-            foreach (Binding binding in local.Values) Release(binding);
+        Restore(frames.Pop().Undo);
+    }
+
+    private void Restore(List<Change>? undo)
+    {
+        if (undo == null) return;
+        for (int i = undo.Count - 1; i >= 0; i--)
+        {
+            Change change = undo[i];
+            if (change.Previous == null) activePrefixes!.Remove(change.Prefix);
+            else activePrefixes![change.Prefix] = change.Previous;
+            Release(change.Binding);
+        }
     }
 
     private Binding Acquire(string uri)
@@ -100,12 +121,10 @@ internal sealed class Utf8XmlNamespaceScope
             activeUris!.Remove(binding.Uri);
     }
 
-    private Binding Resolve(string prefix, Dictionary<string, Binding>? local)
+    private Binding Resolve(string prefix)
     {
         if (prefix == "xml") return XmlBinding;
-        if (local != null && local.TryGetValue(prefix, out Binding? value)) return value;
-        foreach (Frame frame in frames)
-            if (frame.Bindings.TryGetValue(prefix, out value)) return value;
+        if (activePrefixes != null && activePrefixes.TryGetValue(prefix, out Binding? value)) return value;
         if (prefix.Length == 0) return Empty;
         throw new FormatException("Unbound namespace prefix.");
     }
