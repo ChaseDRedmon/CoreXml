@@ -59,8 +59,15 @@ not a selectable runtime edition switch or an assertion that every engine implem
 every rule. XML 1.1 differs in character/reference rules, line-end normalization and
 version handling; NS 1.1 includes prefixed namespace undeclaration. Accepting a
 `1.x` declaration lexically does **not** implement those semantics. No opt-in parser
-switch is added and defaults, resource restrictions and historical evidence remain
-unchanged. Historical rows are not declared normatively inapplicable or superseded
+switch is added by this registry and defaults, resource restrictions and historical evidence remain
+unchanged. The separate internal `CandidateXmlReader(xml11: true)` selection is a
+finite DTD-off experimental profile requiring an initial XML 1.1 declaration;
+it does not change these matrix rows, their execution policy or shipping support.
+XML10 numeric `1.*` declaration acceptance retains XML10 content semantics; it
+is not automatic selection of that internal profile. In the internal NS11 profile,
+a named-prefix undeclaration makes the prefix semantically absent (null lookup,
+absent scope dictionary entry and no reverse lookup to the old URI), until the
+parent scope is restored. Historical rows are not declared normatively inapplicable or superseded
 merely because no dedicated mode exists.
 
 Each result additionally serializes `ExecutionStatus`: `not-run` when no evaluator

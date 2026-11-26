@@ -1,5 +1,43 @@
 # Verification checkpoint
 
+## Internal XML11 gate02 expectation correction (source only)
+
+Retained `/var/tmp/stx-p3-xml11-gate02/test.log` reports 12 passed / 9 failed:
+four XML10 version-rejection expectations, four empty-binding expectations and
+one corpus assertion. That corpus loop stops at `rmt-021`; it does not establish
+observed diagnostics for later IDs. No SDK command or gate replay accompanies
+this test/document correction. Fresh independent review and coordinator-run
+verification remain required; the failed root is preserved.
+
+The seven original-byte pins remain unchanged. Independently inspected pinned
+archive inputs and source paths establish the following expectations:
+
+| ID | Independent obligation | Candidate expectation |
+|---|---|---|
+| rmt-015 | Legal XML11 name `eggſ`, nonvalidating invalid case | accept |
+| rmt-017 | Legal XML11 name U+1D032, nonvalidating invalid case | accept |
+| rmt-018 | Legal XML11 name U+EFFFF, nonvalidating invalid case | accept |
+| rmt-021 | Illegal name U+F0000 | lexical `MalformedSubset` |
+| rmt-ns11-005 | Use of a prefix after its undeclaration | binding `MalformedDocument` |
+| ht-bh-ns11-007 | Reserved xmlns prefix undeclared | binding `MalformedDocument` |
+| ht-bh-ns11-008 | Reserved xml prefix undeclared | binding `MalformedDocument` |
+
+`CandidateXmlReader.ReadStartElement` calls the shared `InternalSubsetReader.ReadQName`
+/name lexer even when DTDs are disabled. `ReadNameToken` rejects U+F0000 with
+`MalformedSubset`; that enum name is not evidence of DTD processing. The namespace
+cases instead reach `ResolvePrefix` or `AddNamespace`, which reject resolved or
+reserved bindings with `MalformedDocument`. Only the first lexical result was
+observed in gate02; the remaining expectations follow source tracing, not new
+execution. Catalog TYPE/SECTIONS establish rejection obligations, not exact error
+codes or diagnostic precision; these code assertions pin implementation classes.
+
+XML10 Fifth numeric `1.*` declarations now assert acceptance while preserving
+NEL/LS in text and attributes, rejecting restricted character references and
+named-prefix undeclaration. Internal NS11 undeclaration assertions require null
+lookup, absent scope entries and no reverse lookup of the old URI, with parent
+binding restoration. This finite internal selection changes neither the edition
+matrix nor the System.Xml shipping backend/support disposition.
+
 ## P2 streaming and deployment handoff
 
 Documentation base: `3910f2d4ceee8644a8f22c51ddd287a6ada1c4c6`.
