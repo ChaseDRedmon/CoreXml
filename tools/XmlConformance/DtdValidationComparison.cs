@@ -24,7 +24,19 @@ internal static class DtdValidationComparison
         IReadOnlyList<Request> Requests, string Detail, DerivedControls? Controls = null,
         ThirdFormResult? ThirdForm = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        DefaultAttributeResult? DefaultAttribute = null);
+        DefaultAttributeResult? DefaultAttribute = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        CompoundControlResults? CompoundControls = null);
+    private sealed record CompoundControl(string Sha256, int Bytes, Result Observation);
+    private sealed record CompoundControlResults(CompoundControl Syntax, CompoundControl DefaultOnly,
+        CompoundControl RootOnly, CompoundControl Both);
+    private static readonly (string Hash, int Bytes)[] CompoundPins =
+    [
+        ("dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d", 150),
+        ("1f2b08009a10393240f09647e3a42ce378b0b43826ab36ce9ad203d775e101f4", 153),
+        ("fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f", 174),
+        ("f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81", 177)
+    ];
     private sealed record DefaultAttributeResult(string Name, string Value, bool IsDefault);
     private sealed record ThirdFormResult(string Classification, string Detail, string? Utf8Base64 = null,
         string? Sha256 = null, int? Bytes = null);
@@ -145,7 +157,7 @@ internal static class DtdValidationComparison
         return failure is not null || results.Any(r => r.Status != "pass") ? 1 : 0;
     }
 
-    private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true)
+    private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true, int compoundForm = 0)
     {
         var model = validating && runControls ? ThirdFormModel(fixture) : null;
         // Only exact authenticated originals select a finite declared-content model.
@@ -172,6 +184,17 @@ internal static class DtdValidationComparison
                     || fixture.Files[fixture.Pin.Input.Path].Length != (repairedControl ? 178 : 182)
                     || Hash(fixture.Files[fixture.Pin.Input.Path]) != (repairedControl ? IdDefaultRepairHash : IdDefaultHash))
                     throw new InvalidDataException("ID Attribute Default control qualification failed.");
+            }
+            if (fixture.Pin.Id == "id04")
+            {
+                var pin = CompoundPins[compoundForm];
+                byte[] content = fixture.Files[fixture.Pin.Input.Path];
+                if (fixture.Pin.Input != new DtdFilePin("xmlconf/sun/invalid/id04.xml", CompoundPins[0].Hash, 150)
+                    || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
+                    || content.Length != pin.Bytes || Hash(content) != pin.Hash
+                    || fixture.Pin.Expected != (!validating || compoundForm == 3 ? "valid" : "invalid")
+                    || (runControls && compoundForm != 0))
+                    throw new InvalidDataException("Compound ID control qualification failed.");
             }
             var settings = new XmlReaderSettings
             {
@@ -273,12 +296,58 @@ internal static class DtdValidationComparison
                 Validate(new(fixture.Pin with { Expected = "valid" }, files, repairDependency), ordinal, true, false),
                 repairDependency ? repairedMember : null);
         }
+        CompoundControlResults? compoundControls = null;
+        if (runControls && fixture.Pin.Id == "id04")
+        {
+            string original = Encoding.UTF8.GetString(fixture.Files[fixture.Pin.Input.Path]);
+            const string defaultTarget = "\"x23\"", rootTarget = "<!DOCTYPE root [\n";
+            foreach (string target in new[] { defaultTarget, rootTarget })
+                if (original.IndexOf(target, StringComparison.Ordinal) < 0
+                    || original.IndexOf(target, StringComparison.Ordinal) != original.LastIndexOf(target, StringComparison.Ordinal))
+                    throw new InvalidDataException("Compound repair target is not unique.");
+            CompoundControl Observe(int form)
+            {
+                string text = original;
+                if (form is 1 or 3) text = text.Replace(defaultTarget, "#IMPLIED", StringComparison.Ordinal);
+                if (form is 2 or 3) text = text.Replace(rootTarget, rootTarget + "    <!ELEMENT root ANY>\n", StringComparison.Ordinal);
+                byte[] content = Encoding.UTF8.GetBytes(text);
+                var pin = CompoundPins[form];
+                if (content.Length != pin.Bytes || Hash(content) != pin.Hash)
+                    throw new InvalidDataException("Compound derived hash/length mismatch.");
+                var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
+                { [fixture.Pin.Input.Path] = content };
+                var observation = Validate(new(fixture.Pin with { Expected = form is 0 or 3 ? "valid" : "invalid" }, files),
+                    ordinal, form != 0, false, form);
+                return new(Hash(content), content.Length, observation);
+            }
+            compoundControls = new(Observe(0), Observe(1), Observe(2), Observe(3));
+        }
         // A warning is never validity-error proof. Only i04 requires three errors (one per
         // direct whitespace group); all earlier invalid controls still require exactly one.
         // Both clean syntax EOF and a successful single-rule repair are mandatory.
         int expectedErrors = fixture.Pin.Id == "ibm-invalid-P32-ibm32i04.xml" ? 3 : 1;
         bool attributed = repair.Target.Length != 0 && errors == expectedErrors
             && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
+        if (fixture.Pin.Id == "id04")
+        {
+            // Partial controls admit exactly one actual error only for their authenticated form.
+            // Original attribution compares actual isolated diagnostics, not localized message literals.
+            bool isolated = !runControls && compoundForm is 1 or 2 && errors == 1
+                && diagnostics.Count == 1 && diagnostics[0].Severity == "Error"
+                && diagnostics[0].Line == (compoundForm == 1 ? 11 : 4)
+                && diagnostics[0].Position > 0;
+            bool pair = false;
+            if (compoundControls is { Syntax.Observation.Status: "pass", DefaultOnly.Observation.Status: "pass",
+                RootOnly.Observation.Status: "pass", Both.Observation.Status: "pass" } cc && errors == 2)
+            {
+                var root = cc.DefaultOnly.Observation.Diagnostics.Single();
+                var id = cc.RootOnly.Observation.Diagnostics.Single();
+                pair = root.Message != id.Message
+                    && diagnostics.Count(d => d.Message == root.Message && d.Line == root.Line && d.Position == root.Position) == 1
+                    && diagnostics.Count(d => d.Message == id.Message && d.Line == id.Line - 1 && d.Position == id.Position) == 1;
+            }
+            attributed = isolated || pair;
+        }
         bool matched = eof && classification == "schema-validity" && dependenciesComplete
             && diagnostics.All(d => d.Severity == "Error")
             && (fixture.Pin.Expected == "valid" ? errors == 0 : attributed);
@@ -300,7 +369,7 @@ internal static class DtdValidationComparison
         }
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
             !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
-            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute);
+            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute, compoundControls);
     }
 
     private static IReadOnlyDictionary<string, ThirdFormWriter.ContentModel>? ThirdFormModel(Fixture fixture)

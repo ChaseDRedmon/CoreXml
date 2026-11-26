@@ -92,6 +92,17 @@ PINS += (
     ('id05', 'xmlconf/sun/invalid/id05.xml', 182,
      '64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a'),
 )
+ID04_RULE = ('XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default '
+             '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default); '
+             'section 3, VC: Element Valid '
+             '(https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid)')
+ID04_PINS = {
+    'Syntax': (150, 'dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d'),
+    'DefaultOnly': (153, '1f2b08009a10393240f09647e3a42ce378b0b43826ab36ce9ad203d775e101f4'),
+    'RootOnly': (174, 'fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f'),
+    'Both': (177, 'f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81'),
+}
+PINS += (('id04', 'xmlconf/sun/invalid/id04.xml', *ID04_PINS['Syntax']),)
 REPAIRS = {
     'id05': (b'#FIXED "x23"', b'#IMPLIED',
              'a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0'),
@@ -203,10 +214,23 @@ def authenticate(path):
         require(len(catalog) == 15563 and digest(catalog) ==
                 '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132',
                 'Original Sun catalog identity')
-        for identity in ('id08', 'id09', 'id05'):
+        for identity in ('id08', 'id09', 'id05', 'id04'):
             entry = (f'<TEST URI="invalid/{identity}.xml" ID="{identity}" '
                      'SECTIONS="3.3.1" TYPE="invalid">').encode()
             require(catalog.count(entry) == 1, 'Unique original catalog entry')
+        original = source.read('xmlconf/sun/invalid/id04.xml')
+        require(original.count(b'"x23"') == 1
+                and original.count(b'<!DOCTYPE root [\n') == 1,
+                'id04: unique repair targets')
+        default = original.replace(b'"x23"', b'#IMPLIED')
+        root = original.replace(b'<!DOCTYPE root [\n', b'<!DOCTYPE root [\n    <!ELEMENT root ANY>\n')
+        both = root.replace(b'"x23"', b'#IMPLIED')
+        for name, data in (('Syntax', original), ('DefaultOnly', default),
+                           ('RootOnly', root), ('Both', both)):
+            require((len(data), digest(data)) == ID04_PINS[name], 'id04: independent derived pin')
+        defaults = source.read('xmlconf/testcases.dtd')
+        require(b'ENTITIES    \t(both|none|parameter|general)   "none"' in defaults
+                and b'"XML1.0"' in defaults, 'Catalog defaults')
         catalog = source.read('xmlconf/sun/sun-valid.xml')
         entry = (b'<TEST URI="valid/sa01.xml" ID="sa01" TYPE="valid" SECTIONS="2.9 [32]"\n'
                  b'\tOUTPUT="valid/out/sa01.xml">')
@@ -247,9 +271,9 @@ def validate_report(report, authentication, repaired_hashes):
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
             'valid-not-sa-007', 'valid-not-sa-005',
             'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml',
-            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05'],
-            'Exact ordered eighteen-case set')
-    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1)):
+            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04'],
+            'Exact ordered nineteen-case set')
+    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2)):
         # P32 i04 has three direct element-content whitespace groups; the
         # three-error expectation remains subject to the compiled gate.
         result(row, row['Id'], 'invalid' if errors else 'valid', errors)
@@ -387,7 +411,39 @@ def validate_report(report, authentication, repaired_hashes):
                     '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)'),
                 'id05: wrong rule attribution')
         require(witness.get('DefaultAttribute') is None, 'id05: unexpected default evidence')
+    require(all(r.get('CompoundControls') is None for r in rows[:18]),
+            'Old rows cannot claim compound controls')
+    row = rows[18]
+    controls = row['CompoundControls']
+    require(set(controls) == set(ID04_PINS), 'id04: exact compound routes')
+    witnesses = [row]
+    for name, (length, sha) in ID04_PINS.items():
+        proof = controls[name]
+        require(set(proof) == {'Sha256', 'Bytes', 'Observation'}
+                and proof['Sha256'] == sha and type(proof['Bytes']) is int
+                and proof['Bytes'] == length, 'id04: exact compound pin')
+        observation = proof['Observation']
+        errors = int(name in ('DefaultOnly', 'RootOnly'))
+        result(observation, 'id04', 'invalid' if errors else 'valid', errors,
+               'nonvalidating-syntax' if name == 'Syntax' else 'schema-validity')
+        witnesses.append(observation)
+    id_error, = controls['RootOnly']['Observation']['Diagnostics']
+    root_error, = controls['DefaultOnly']['Observation']['Diagnostics']
+    require(id_error['Line'] == 4 and root_error['Line'] == 11 and id_error['Message'] != root_error['Message'],
+            'id04: distinct remaining defects at their source lines')
+    # Inserting the root declaration shifts only the ID-default diagnostic down one line.
+    require(root_error in row['Diagnostics'] and dict(id_error, Line=3) in row['Diagnostics'],
+            'id04: original diagnostics must match both isolated causes and positions')
+    for witness in witnesses:
+        require(witness.get('Rule') == ID04_RULE and witness['Controls'] is None
+                and (witness is row or witness.get('CompoundControls') is None),
+                'id04: rule and nested controls')
+        require(witness['Requests'] == [] and witness.get('DefaultAttribute') is None,
+                'id04: no requests or default charges')
+    excluded.extend(witnesses)
     for row in excluded:
+        require(row is rows[18] or row.get('CompoundControls') is None,
+                'Unexpected nested or previous compound controls')
         require(row['ThirdForm'] == dict(
             Classification='excluded',
             Detail='Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.',
