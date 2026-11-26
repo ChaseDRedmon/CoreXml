@@ -167,13 +167,13 @@ public sealed class CandidateDifferentialGrammarTests
                 using var nativeInput = new Chunks(bytes, schedule);
                 using var native = XmlReader.Create(nativeInput, new XmlReaderSettings
                     { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-                Assert.True(Record.Exception(() => ReadEvents(native)) is XmlException, repro + ", native must reject");
+                Assert.True(Xunit.Record.Exception(() => ReadEvents(native)) is XmlException, repro + ", native must reject");
                 using var input = new Chunks(bytes, schedule);
                 using var candidate = new CandidateXmlReader(input, bufferSize: 7);
                 using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1);
                 foreach (XmlReader reader in new XmlReader[] { candidate, decoded })
                 {
-                    Exception? error = Record.Exception(() => ReadEvents(reader));
+                    Exception? error = Xunit.Record.Exception(() => ReadEvents(reader));
                     Assert.True(error is ParserFailure failure && failure.Code is
                         ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset or ParserErrorCode.TruncatedToken,
                         repro + $", route={(ReferenceEquals(reader, candidate) ? "stream" : "decoded")}, candidate error={error}");
@@ -186,7 +186,7 @@ public sealed class CandidateDifferentialGrammarTests
     private static void Check(List<string> expected, XmlReader reader, string repro)
     {
         List<string>? actual = null;
-        Exception? error = Record.Exception(() => actual = ReadEvents(reader));
+        Exception? error = Xunit.Record.Exception(() => actual = ReadEvents(reader));
         Assert.True(error is null, repro + $", unexpected error={error}");
         Assert.True(expected.SequenceEqual(actual!), repro + "\nexpected=" + string.Join("\n", expected) +
             "\nactual=" + string.Join("\n", actual!));
