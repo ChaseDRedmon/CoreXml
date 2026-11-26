@@ -134,11 +134,11 @@ public sealed class Utf8TokenBomConflictTests
         {
             var reader = new R(lexicalMode: true);
             int first = 0, second = 0;
-            Exception? error = Record.Exception(() => reader.Feed(bytes.AsSpan(0, split), false, out first));
+            Exception? error = Xunit.Record.Exception(() => reader.Feed(bytes.AsSpan(0, split), false, out first));
             if (error is null)
             {
                 Assert.Equal(split, first);
-                error = Record.Exception(() => reader.Feed(bytes.AsSpan(split), true, out second));
+                error = Xunit.Record.Exception(() => reader.Feed(bytes.AsSpan(split), true, out second));
             }
             AssertFailure(error, expected);
             Assert.Equal(detection, first + second);
@@ -147,7 +147,7 @@ public sealed class Utf8TokenBomConflictTests
             reader = new R(lexicalMode: true);
             var sequence = Sequence(bytes, split);
             SequencePosition consumed = default;
-            error = Record.Exception(() => reader.Feed(sequence, true, out consumed));
+            error = Xunit.Record.Exception(() => reader.Feed(sequence, true, out consumed));
             AssertFailure(error, expected);
             Assert.Equal((long)detection, sequence.Slice(0, consumed).Length);
             Assert.Throws<InvalidOperationException>(() => reader.Feed(sequence, false, out _));
@@ -167,7 +167,7 @@ public sealed class Utf8TokenBomConflictTests
         {
             using var stream = new MemoryStream(bytes, writable: false);
             using var reader = new Utf8XmlStreamReader(stream, size, lexicalMode: true);
-            var error = await Record.ExceptionAsync(async () =>
+            var error = await Xunit.Record.ExceptionAsync(async () =>
             {
                 for (int call = 0; call <= bytes.Length + 1; call++)
                     if (await reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)) is null) return;
