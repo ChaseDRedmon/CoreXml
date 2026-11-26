@@ -351,7 +351,7 @@ padding; sticky errors and reentry fences are unchanged.
 
 ## Optional BinHex element content
 
-The final constructor option `bool binHexContent = false` enables
+The constructor option `bool binHexContent = false` enables
 `WriteBinHex(byte[], index, count)` when set to true. Omitted or explicit false
 keeps the operation unsupported, before argument checks. It is independent of
 the other options. Only active element content is accepted, including a pending
@@ -373,6 +373,37 @@ markup or base64 does not promise a single valid typed binary value. Existing
 emitted-byte quotas, borrowed-sink ownership, reentry protection, sticky failures
 and no-rollback behavior remain unchanged. A later quota or sink failure can
 retain earlier output; close never retries failed output. Native `XmlReader` decoded the nonempty test slices to the original bytes. For an empty slice, both writers enter `Content`, but native `WriteEndElement` can still abbreviate the element (`<r />`); this adapter has committed `<r>` and emits `<r></r>`. This does not change the serializer backend or establish general binary/serializer compatibility.
+
+## Optional NMTOKEN element content (source only)
+
+The final constructor option `bool nmTokenContent = false` enables
+`WriteNmToken(string nmToken)`. Omitted or explicit false retains unsupported
+behavior before argument validation. This option is independent of namespace
+awareness and all other opt-ins. `WriteName` remains unsupported.
+
+Only active element text is accepted, including a pending start tag. Open
+attributes (including namespace declarations), prolog, post-root and completed
+documents reject. Each call validates the complete nonempty value before any
+tag commitment or value output. The limit is `maxNameLength` UTF-16 code units,
+not scalar count. Every Unicode scalar uses the shared XML 1.0 Fifth Edition
+NameChar rules: XML production [7] `Nmtoken ::= (NameChar)+`, with no initial
+NameStartChar requirement. Digits, combining marks, punctuation allowed by
+NameChar and colons (including repeated or leading colons) are accepted.
+Malformed surrogates, scalars above U+EFFFF, whitespace and other non-NameChar
+values reject. There is no QName/NCName validation, namespace lookup, binding,
+trimming or normalization; the exact accepted spelling is preserved.
+
+Only after full validation does the value pass through the existing escaped
+Core `Text` path and emitted-byte quota. Success commits a pending tag, seals
+attributes and sets `WriteState.Content`. Normal supported element operations
+remain allowed afterward; there is no token carry or modal state. An already
+active base64 sequence rejects the operation through the unchanged sticky
+operation fence, without finalizing padding. Reentry protection, borrowed-sink
+ownership, terminal failures and no-rollback behavior remain unchanged.
+
+This source-only delta has not been compiled or executed. It changes neither
+shipping Core nor the serializer backend and establishes no general writer,
+serializer, XML certification or AOT compatibility claim.
 
 ## Evidence and limits
 
