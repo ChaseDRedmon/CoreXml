@@ -219,9 +219,11 @@ internal sealed partial class CandidateXmlReader
                 _input.Throw(ParserErrorCode.UnsupportedDtdProfile, "Unvalidated replacement frame in XML 1.1 text-entity mode.");
             if (_input.Peek() >= 0) return true;
             if (!_input.InEntity) return false;
-            if (_entityBoundaries.Count == 0 || _entityBoundaries.Peek().Id != _input.Location.EntityId ||
-                _entityBoundaries.Peek().Depth != _elements.Count)
+            if (_entityBoundaries.Count == 0 || _entityBoundaries.Peek().Id != _input.Location.EntityId)
                 Error("Entity replacement text must contain properly nested complete markup.");
+            if (_entityBoundaries.Peek().Depth != _elements.Count)
+                _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
+                    "Entity replacement text must contain properly nested complete markup.");
             _entityBoundaries.Pop();
             _input.PopEntity();
         }
@@ -352,8 +354,11 @@ internal sealed partial class CandidateXmlReader
         SkipSpace(); Expect('>');
         if (_elements.Count == 0) Error("Unexpected end element.");
         var frame = _elements.Peek();
-        if (frame.Start.Name != name || frame.EntityId != origin.EntityId)
+        if (frame.Start.Name != name)
             Error("End element does not match its start element/entity.");
+        if (frame.EntityId != origin.EntityId)
+            _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
+                "End element does not match its start element/entity.", origin);
         _node = frame.Start with { Type = XmlNodeType.EndElement, Empty = false, Location = origin, Attributes = [] };
         _pendingPop = true;
     }
