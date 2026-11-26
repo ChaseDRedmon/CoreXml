@@ -91,7 +91,23 @@ colons and `xmlns`. Namespace mode validates complete start tags before publishi
 reader start/attribute events, preserves source attribute order, enforces reserved
 bindings and expanded-name attribute uniqueness, and does not apply the default
 namespace to unprefixed attributes. Writers require explicit declarations; they do
-not synthesize prefixes. `lexicalMode` independently enables validated XML declarations,
+not synthesize prefixes.
+
+The shared namespace scope interns declaration URI text by ordinal content into
+scope-owned binding objects. Expanded attribute-name duplicate checks hash binding
+identity plus local name, not the URI contents for each ordinary attribute. Every
+prefix declaration retains one reference, including aliases and shadowed declarations;
+popping its frame releases that reference and removes a non-singleton URI from the
+registry when its last declaration leaves scope. Empty and implicit `xml` bindings
+use scope-owned singletons (explicit declarations are still counted). Namespace-free
+tags do not add registry entries. Failed pushes release their acquired references
+without publishing a frame. Same-tag declarations are resolved before ordinary
+attributes, regardless of source order; default namespaces still exclude unprefixed
+attributes. Returned namespace strings retain the same ordinal content, not a promised
+object identity. This adds no quota, profile or public API and establishes no measured
+throughput or allocation claim.
+
+`lexicalMode` independently enables validated XML declarations,
 comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
 `EndElement`, `NamespaceDeclaration`, `XmlDeclaration`, `ProcessingInstruction`,
 `Comment`, `CData`; `Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
