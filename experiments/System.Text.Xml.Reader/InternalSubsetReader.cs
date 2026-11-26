@@ -169,7 +169,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (!_entities.TryGetValue((name, false), out var entity))
                 {
                     var reference = new UnresolvedEntityReference(name, context, location,
-                        _hasParameterEntityReferences, _input.InParameterEntity, _input.InParameterEntityExpansion);
+                        _hasParameterEntityReferences, _input.InParameterEntity, _input.InParameterEntityExpansion,
+                        _input.InEntity && !_input.InParameterEntity);
                     if (AllowUnresolvedReferences && _hasParameterEntityReferences) return reference;
                     string kind = context == EntityReferenceContext.Content ? "content" : "attribute-value";
                     _input.Throw(ParserErrorCode.MalformedSubset, $"Undefined {kind} entity '{name}'.", location,

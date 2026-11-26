@@ -296,6 +296,9 @@ internal static class EditionMatrix
         }
         catch (ParserFailure e)
         {
+            if (IsMissingBindingWfc(e, unresolved, parser.HasExternalSubset))
+                return (kind is "valid" or "invalid" ? "fail" : "pass",
+                    Evidence("Entity Declared WFC (§4.1): " + e.Code + ": " + e.Message));
             if (unresolved || e.UnresolvedReference is not null)
                 return ("unverified", Evidence("Unresolved entity reference; no normative syntax verdict. " + e.Code + ": " + e.Message));
             // Only positively identified syntax failures can adjudicate negative cases.
@@ -308,6 +311,26 @@ internal static class EditionMatrix
         catch (NotSupportedException e) { return ("policy-excluded", Evidence(e.Message)); }
         catch (XmlException e) { return ("unverified", Evidence("Unclassified XML failure: " + e.Message)); }
     }
+
+    // Content/attributes have completed DTD history. Before DTD publication only
+    // direct defaults establish the declaration-before-reference WFC (§4.1);
+    // indirect defaults require final history, which the occurrence cannot supply.
+    internal static bool IsMissingBindingWfc(ParserFailure failure, bool priorUnresolved, bool? hasExternalSubset)
+        => !priorUnresolved && hasExternalSubset == false && failure.Code == ParserErrorCode.MalformedSubset
+            && failure.UnresolvedReference is
+            {
+                HasParameterEntityReferences: false,
+                IsInParameterEntity: false,
+                IsInParameterEntityExpansion: false,
+                Context: EntityReferenceContext.Content or EntityReferenceContext.AttributeValue
+            } or
+            {
+                HasParameterEntityReferences: false,
+                IsInParameterEntity: false,
+                IsInParameterEntityExpansion: false,
+                Context: EntityReferenceContext.AttributeDefault,
+                IsInGeneralEntityReplacement: false
+            };
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";

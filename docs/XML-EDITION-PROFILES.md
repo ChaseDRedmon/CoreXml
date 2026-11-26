@@ -254,8 +254,9 @@ document characters, 1 MiB entity characters, element/entity/content-model depth
 64 and a 4096-character parser buffer. Reads continue to EOF, including trailing
 content. Content and attribute-value navigation both inspect unresolved entity
 references; their presence, or a ParserFailure carrying unresolved-reference
-metadata, yields `unverified`, never normative acceptance or rejection. Parsing
-continues after surfaced references so EOF or a subsequent failure remains visible.
+metadata, normally yields `unverified`, never normative acceptance or rejection.
+The narrowly evidenced missing-binding exception below applies before that fallback.
+Parsing continues after surfaced references so EOF or a subsequent failure remains visible.
 
 Only ParserFailure codes `MalformedDocument`, `MalformedSubset`, `TruncatedToken`,
 `RecursiveEntity` and `InvalidEncoding` are syntax rejections. Quota, external
@@ -272,6 +273,43 @@ trailing malformed content, positive and negative syntax, every quota/policy cod
 and unresolved references in content and attribute values (including later errors).
 Run the pinned corpus and old-engine regression independently; this source change
 is not execution approval, certification, backend adoption or XML 1.1 support.
+
+## Decoded missing-binding attribution (#148)
+
+Only `MalformedSubset` with an attached missing-reference occurrence can establish
+this rejection: no earlier unresolved observation, no PE-reference history at the
+occurrence, neither occurrence nor expansion in a PE, a positively known absent
+external subset, and Content, AttributeValue or direct AttributeDefault context. IDs,
+messages and final DTD history are not attribution evidence. The nine direct
+cases are those three contexts with standalone absent, `no`, or `yes`.
+
+XML §4.1 Entity Declared makes missing bindings a WFC in a document without an
+external subset or PE references (and separately for standalone=yes). Attribute
+default references additionally require the entity declaration to precede the
+reference. That direct declaration-order WFC supports the default rejection even
+before subset completion; it does not pretend later PE history was known then.
+The occurrence records whether it is inside a general entity replacement. Indirect
+attribute defaults remain unverified even without PE history so far: §4.1's VC
+explicitly includes indirect references, while the declaration-order WFC's direct
+wording does not establish that rejection before final history is available.
+After-publication content/attribute attribution is unchanged.
+EntityValue bypass, deferred/final-history inferences, PE-origin/expansion and
+unknown evidence remain outside this exception, including unresolved E13 cases.
+The rule intentionally does not broaden standalone=yes attribution through PE
+history. A normative rejection passes not-wf cases and fails valid/invalid cases;
+nonvalidating processing does not turn invalid into an expected rejection.
+
+`CandidateXmlReader.HasExternalSubset` is a header fact independent of published
+`Dtd`: initially false for no DOCTYPE, unknown while reading its header, true
+when an external identifier is encountered, and false after the header proves
+only `[` or `>` follows. Thus a direct default failure before Dtd publication
+has actual no-external-subset evidence, not an inference from null Dtd. External
+identifiers still trigger the same resource denial. No parser acceptance changes.
+
+Dedicated `DecodedMissingBindingAttributionTests.cs` specifies nine positives,
+PE-history and bypass negatives, declaration-order controls, each missing-evidence
+guard and external denial. Source-only: no SDK/build/test execution; fresh review,
+corpus/E13 comparison and unchanged old-oracle regression remain coordinator gates.
 
 ## Source handoff evidence
 
