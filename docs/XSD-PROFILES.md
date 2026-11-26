@@ -106,3 +106,51 @@ These failures are not hidden or counted as successful artifacts. Selection is
 not full dependency resolution, XML-schema validation, execution, certification,
 complete corpus coverage, or readiness approval. Independent review and any later
 execution gate remain coordinator-owned.
+
+
+## Selected Second Edition adjudication
+
+The official 2007 archive (SHA-256 `902176b25e4111cf96b08663107521a4992e8ea67aad6b815592a6a5b4b9ea06`)
+was hash-checked before reading its regular members in memory. Its
+`msMeta/Additional_w3c.xml` and `sunMeta/ElemDecl.testSet` selected forms
+have identical test names, kinds, document references, expected attributes and
+current status/date attributes to the pinned current forms. This is selected-form
+identity, not whole-metadata byte identity: historic MS metadata SHA-256 is
+`a81ad6a5813aa30ce1576c46801255f98ff863da700cf8c41b698ec064846b70`;
+historic SUN is `ea938998b322aaea3ad073fa6b15c3448c59439a199a75eba6c40cd3ad0e140b`.
+All six selected schema/instance files are byte-identical between that archive
+and the acquired current pin. This establishes bounded Second Edition source
+applicability, not observed backend behavior or applicability of other cases.
+
+- MS `addA003/schemaTest/addA003`: accepted 2006-07-16, expected invalid.
+  Actual bytes contain invalid NCName `name='foo test'`, invalid QName
+  `ref='foo test'`, and unresolved `type='myType'`. This is a schema-invalid
+  witness with multiple faults, not an isolated unresolved-type or instance witness.
+- MS `addA005/schemaTest/addA005` and `instanceTest/addA005.v`:
+  accepted 2006-07-16, both expected valid. The schema uses an abstract
+  substitution-group head, complex-content restriction (maximum x occurrences
+  reduced from ten to two, optional y removed), and a member with the derived
+  type. The instance selects that member with two unqualified x children.
+  These are XSD 1.0 constructs, not 1.1 assertions; its schemaLocation is only
+  a hint and is not fetched by this runner.
+- SUN `abstract00101m/schemaTest/abstract00101m`: accepted 2005-06-21,
+  expected valid. An abstract Head and same-type Member1 substitution group
+  use a sequence of qualified Ear/Eye children. Instance
+  `abstract00101m1_p` is expected valid (Member1); `abstract00101m1_n`
+  is expected invalid (direct abstract Head use). Both retain that accepted date.
+
+No include/import/redefine or XSD 1.1 feature appears in these schemas. Unqualified
+expected records are admitted here because of the historic Second Edition evidence,
+not because missing version/edition attributes imply universal applicability.
+First Edition, XSD 1.1, other groups and other edition-sensitive expectations
+remain unsupported/unadjudicated.
+
+Fresh evidence: `/var/tmp/stx-p3-xsd-ms01/acquire.py`, `receipts.json`,
+`historical-comparison.json`, `finalize.py`, and `source-checks.json`.
+The embedded provenance retains four MS URL/size/hash receipts and the selected
+historic/current comparisons, without fixture bytes. Each raw HTTPS request was
+limited to 1 MiB, 40 seconds (10-second connect timeout), with exclusive fixture
+outputs; all four curl exits were zero. No old evidence was written. A finalize
+script syntax error was corrected before its successful source comparison; no
+SDK, tests or fixture execution occurred. Fresh independent review and authorized
+execution remain outstanding.

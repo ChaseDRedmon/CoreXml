@@ -144,6 +144,30 @@
       "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/saxonData/Assert/assert001.n1.xml",
       "bytes": 15,
       "sha256": "efe28fe5a83aa0cb67e2bbd5e45aa4227dc7dea588e73c293690e283f828470a"
+    },
+    {
+      "path": "msMeta/Additional_w3c.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msMeta/Additional_w3c.xml",
+      "bytes": 191646,
+      "sha256": "03446f965f65351d7e70550d2f62490a89aeffee4272d88c842a327efd66d16f"
+    },
+    {
+      "path": "msData/additional/adhocAddA003e.xsd",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msData/additional/adhocAddA003e.xsd",
+      "bytes": 651,
+      "sha256": "fe4055cbb82bbe52da0fb5e2a9a8ac8b86d187befc3f7de62d06a884b3b04014"
+    },
+    {
+      "path": "msData/additional/adhocAddB001.xsd",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msData/additional/adhocAddB001.xsd",
+      "bytes": 1017,
+      "sha256": "fc5b94d44d908480220dd427244868a44d76beb538b376049c5c55a8c348aa6a"
+    },
+    {
+      "path": "msData/additional/adhocAddB001.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msData/additional/adhocAddB001.xml",
+      "bytes": 178,
+      "sha256": "d80dbae4bdcfba16ba83ed5fce64f9021773e84e310e7759248d1aa793c5cd5d"
     }
   ],
   "representativeTests": [
@@ -171,7 +195,7 @@
           "date": "2005-06-21"
         }
       ],
-      "selection": "representative source expectation only; not executed or edition-adjudicated"
+      "selection": "XSD 1.0 Second Edition source-adjudicated; not executed"
     },
     {
       "metadata": "sunMeta/ElemDecl.testSet",
@@ -197,7 +221,7 @@
           "date": "2005-06-21"
         }
       ],
-      "selection": "representative source expectation only; not executed or edition-adjudicated"
+      "selection": "XSD 1.0 Second Edition source-adjudicated; not executed"
     },
     {
       "metadata": "sunMeta/ElemDecl.testSet",
@@ -223,7 +247,7 @@
           "date": "2005-06-21"
         }
       ],
-      "selection": "representative source expectation only; not executed or edition-adjudicated"
+      "selection": "XSD 1.0 Second Edition source-adjudicated; not executed"
     },
     {
       "metadata": "saxonMeta/Assert.testSet",
@@ -308,9 +332,415 @@
         }
       ],
       "selection": "representative source expectation only; not executed or edition-adjudicated"
+    },
+    {
+      "metadata": "msMeta/Additional_w3c.xml",
+      "testGroup": {
+        "name": "addA003"
+      },
+      "kind": "schemaTest",
+      "name": "addA003",
+      "fixture": "msData/additional/adhocAddA003e.xsd",
+      "expected": [
+        {
+          "validity": "invalid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2006-07-16"
+        }
+      ],
+      "selection": "XSD 1.0 Second Edition source-adjudicated; not executed"
+    },
+    {
+      "metadata": "msMeta/Additional_w3c.xml",
+      "testGroup": {
+        "name": "addA005"
+      },
+      "kind": "schemaTest",
+      "name": "addA005",
+      "fixture": "msData/additional/adhocAddB001.xsd",
+      "expected": [
+        {
+          "validity": "valid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2006-07-16"
+        }
+      ],
+      "selection": "XSD 1.0 Second Edition source-adjudicated; not executed"
+    },
+    {
+      "metadata": "msMeta/Additional_w3c.xml",
+      "testGroup": {
+        "name": "addA005"
+      },
+      "kind": "instanceTest",
+      "name": "addA005.v",
+      "fixture": "msData/additional/adhocAddB001.xml",
+      "expected": [
+        {
+          "validity": "valid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2006-07-16"
+        }
+      ],
+      "selection": "XSD 1.0 Second Edition source-adjudicated; not executed"
     }
   ],
   "historicalOverlap": "Historical collections are not disjoint edition-specific corpora. The 2007 suite says its NIST 2004 contribution is unchanged, Sun updated/extended, and Microsoft supersedes/extends 2004. Current suite retains these and adds 1.1 contributors. Do not sum releases or count profile rows as separate suites.",
   "historicalWordingEvidence": "historical-wording.json (exact selected release/license text; 2002 collection contains contributor-specific IPR notices requiring review before redistribution)",
-  "claims": "No vendoring, fixture modifications, conformance pass, certification, full corpus coverage, or execution/readiness approval."
+  "claims": "No vendoring, fixture modifications, conformance pass, certification, full corpus coverage, or execution/readiness approval.",
+  "secondEditionAdjudication": {
+    "evidenceRoot": "/var/tmp/stx-p3-xsd-ms01",
+    "archiveSha256": "902176b25e4111cf96b08663107521a4992e8ea67aad6b815592a6a5b4b9ea06",
+    "selectedMetadataComparisons": [
+      {
+        "metadata": "sunMeta/ElemDecl.testSet",
+        "group": "abstract00101m",
+        "historicalMember": "xmlschema2006-11-06/sunMeta/ElemDecl.testSet",
+        "historicalMetadataSha256": "ea938998b322aaea3ad073fa6b15c3448c59439a199a75eba6c40cd3ad0e140b",
+        "selectedFormsIdentical": true,
+        "forms": [
+          [
+            "schemaTest",
+            "abstract00101m",
+            [
+              [
+                "schemaDocument",
+                [
+                  [
+                    "{http://www.w3.org/1999/xlink}href",
+                    "../sunData/ElemDecl/abstract/abstract00101m/abstract00101m.xsd"
+                  ]
+                ]
+              ],
+              [
+                "expected",
+                [
+                  [
+                    "validity",
+                    "valid"
+                  ]
+                ]
+              ],
+              [
+                "current",
+                [
+                  [
+                    "date",
+                    "2005-06-21"
+                  ],
+                  [
+                    "status",
+                    "accepted"
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "instanceTest",
+            "abstract00101m1_p",
+            [
+              [
+                "instanceDocument",
+                [
+                  [
+                    "{http://www.w3.org/1999/xlink}href",
+                    "../sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_p.xml"
+                  ]
+                ]
+              ],
+              [
+                "expected",
+                [
+                  [
+                    "validity",
+                    "valid"
+                  ]
+                ]
+              ],
+              [
+                "current",
+                [
+                  [
+                    "date",
+                    "2005-06-21"
+                  ],
+                  [
+                    "status",
+                    "accepted"
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "instanceTest",
+            "abstract00101m1_n",
+            [
+              [
+                "instanceDocument",
+                [
+                  [
+                    "{http://www.w3.org/1999/xlink}href",
+                    "../sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_n.xml"
+                  ]
+                ]
+              ],
+              [
+                "expected",
+                [
+                  [
+                    "validity",
+                    "invalid"
+                  ]
+                ]
+              ],
+              [
+                "current",
+                [
+                  [
+                    "date",
+                    "2005-06-21"
+                  ],
+                  [
+                    "status",
+                    "accepted"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "metadata": "msMeta/Additional_w3c.xml",
+        "group": "addA003",
+        "historicalMember": "xmlschema2006-11-06/msMeta/Additional_w3c.xml",
+        "historicalMetadataSha256": "a81ad6a5813aa30ce1576c46801255f98ff863da700cf8c41b698ec064846b70",
+        "selectedFormsIdentical": true,
+        "forms": [
+          [
+            "schemaTest",
+            "addA003",
+            [
+              [
+                "schemaDocument",
+                [
+                  [
+                    "{http://www.w3.org/1999/xlink}href",
+                    "../msData/additional/adhocAddA003e.xsd"
+                  ]
+                ]
+              ],
+              [
+                "expected",
+                [
+                  [
+                    "validity",
+                    "invalid"
+                  ]
+                ]
+              ],
+              [
+                "current",
+                [
+                  [
+                    "date",
+                    "2006-07-16"
+                  ],
+                  [
+                    "status",
+                    "accepted"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      {
+        "metadata": "msMeta/Additional_w3c.xml",
+        "group": "addA005",
+        "historicalMember": "xmlschema2006-11-06/msMeta/Additional_w3c.xml",
+        "historicalMetadataSha256": "a81ad6a5813aa30ce1576c46801255f98ff863da700cf8c41b698ec064846b70",
+        "selectedFormsIdentical": true,
+        "forms": [
+          [
+            "schemaTest",
+            "addA005",
+            [
+              [
+                "schemaDocument",
+                [
+                  [
+                    "{http://www.w3.org/1999/xlink}href",
+                    "../msData/additional/adhocAddB001.xsd"
+                  ]
+                ]
+              ],
+              [
+                "expected",
+                [
+                  [
+                    "validity",
+                    "valid"
+                  ]
+                ]
+              ],
+              [
+                "current",
+                [
+                  [
+                    "date",
+                    "2006-07-16"
+                  ],
+                  [
+                    "status",
+                    "accepted"
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "instanceTest",
+            "addA005.v",
+            [
+              [
+                "instanceDocument",
+                [
+                  [
+                    "{http://www.w3.org/1999/xlink}href",
+                    "../msData/additional/adhocAddB001.xml"
+                  ]
+                ]
+              ],
+              [
+                "expected",
+                [
+                  [
+                    "validity",
+                    "valid"
+                  ]
+                ]
+              ],
+              [
+                "current",
+                [
+                  [
+                    "date",
+                    "2006-07-16"
+                  ],
+                  [
+                    "status",
+                    "accepted"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    ],
+    "fixtures": [
+      {
+        "member": "xmlschema2006-11-06/msData/additional/adhocAddA003e.xsd",
+        "path": "msData/additional/adhocAddA003e.xsd",
+        "bytes": 651,
+        "sha256": "fe4055cbb82bbe52da0fb5e2a9a8ac8b86d187befc3f7de62d06a884b3b04014",
+        "identicalToCurrent": true
+      },
+      {
+        "member": "xmlschema2006-11-06/msData/additional/adhocAddB001.xsd",
+        "path": "msData/additional/adhocAddB001.xsd",
+        "bytes": 1017,
+        "sha256": "fc5b94d44d908480220dd427244868a44d76beb538b376049c5c55a8c348aa6a",
+        "identicalToCurrent": true
+      },
+      {
+        "member": "xmlschema2006-11-06/msData/additional/adhocAddB001.xml",
+        "path": "msData/additional/adhocAddB001.xml",
+        "bytes": 178,
+        "sha256": "d80dbae4bdcfba16ba83ed5fce64f9021773e84e310e7759248d1aa793c5cd5d",
+        "identicalToCurrent": true
+      },
+      {
+        "member": "xmlschema2006-11-06/sunData/ElemDecl/abstract/abstract00101m/abstract00101m.xsd",
+        "path": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m.xsd",
+        "bytes": 830,
+        "sha256": "70c2d8b821108aa2bad4ab2933f1e31ecd1c465102718a4d0d2e4ef94959212b",
+        "identicalToCurrent": true
+      },
+      {
+        "member": "xmlschema2006-11-06/sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_p.xml",
+        "path": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_p.xml",
+        "bytes": 385,
+        "sha256": "54006dab08e75927c16e9d9cae07f9a03d493ad778d864d715a0740ec1a90f11",
+        "identicalToCurrent": true
+      },
+      {
+        "member": "xmlschema2006-11-06/sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_n.xml",
+        "path": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_n.xml",
+        "bytes": 415,
+        "sha256": "e1ed03564d0269323a69c30791ff7b38d18cb36ed1c17000bb3d3749818436e7",
+        "identicalToCurrent": true
+      }
+    ],
+    "scope": "Only addA003, addA005, abstract00101m; historic accepted expectations and selected document references unchanged; all six fixture bytes identical. No first-edition, XSD 1.1 or execution claim."
+  },
+  "msAcquisition": {
+    "evidenceRoot": "/var/tmp/stx-p3-xsd-ms01",
+    "startUtc": "2026-11-26T01:05:38.006723+00:00",
+    "endUtc": "2026-11-26T01:06:21.991313+00:00",
+    "maxBytesPerRequest": 1048576,
+    "deadlineSecondsPerRequest": 40,
+    "connectDeadlineSeconds": 10,
+    "exclusiveFixtureOutputs": true,
+    "artifacts": [
+      {
+        "path": "msMeta/Additional_w3c.xml",
+        "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msMeta/Additional_w3c.xml",
+        "bytes": 191646,
+        "sha256": "03446f965f65351d7e70550d2f62490a89aeffee4272d88c842a327efd66d16f",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "path": "msData/additional/adhocAddA003e.xsd",
+        "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msData/additional/adhocAddA003e.xsd",
+        "bytes": 651,
+        "sha256": "fe4055cbb82bbe52da0fb5e2a9a8ac8b86d187befc3f7de62d06a884b3b04014",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "path": "msData/additional/adhocAddB001.xsd",
+        "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msData/additional/adhocAddB001.xsd",
+        "bytes": 1017,
+        "sha256": "fc5b94d44d908480220dd427244868a44d76beb538b376049c5c55a8c348aa6a",
+        "exit": 0,
+        "stderr": ""
+      },
+      {
+        "path": "msData/additional/adhocAddB001.xml",
+        "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/msData/additional/adhocAddB001.xml",
+        "bytes": 178,
+        "sha256": "d80dbae4bdcfba16ba83ed5fce64f9021773e84e310e7759248d1aa793c5cd5d",
+        "exit": 0,
+        "stderr": ""
+      }
+    ]
+  }
 }

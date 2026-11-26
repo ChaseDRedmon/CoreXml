@@ -227,6 +227,82 @@ to that archive. Manifest/overlay hash agreement alone does not verify included 
 provenance. `ExtractedCorpusVerified` remains false. The 2585 baseline comparison is explicitly
 count-only, separate from historical syntax outcomes; a matching count is not identity verification.
 
+## Opt-in finite schema validation (#152)
+
+Source-only implementation; no SDK execution or acceptance evidence is asserted:
+
+```sh
+# suite-root is an existing local extraction of w3c/xsdtests at the pin below.
+dotnet run --project tools/XmlConformance -- --schema-matrix suite-root new-schema-report.json \
+  --version 1.0 --edition 2 --schema addA003 addA003 \
+  --schema abstract00101m abstract00101m \
+  --instance abstract00101m abstract00101m1_p \
+  --instance abstract00101m abstract00101m1_n
+```
+
+This is a tool-only System.Xml XSD validator, not a serializer API, schema export,
+backend adoption, complete suite runner or certification. The authenticated pin is
+`w3c/xsdtests@7bc3365c652a322f3d762021b3879eb92dae7e30`. Bounded HTTPS reads of
+`suite.xml`, `common/introspection.testSet`, and `msMeta/Additional_w3c.xml`
+established the real testSet/testGroup/schemaTest/instanceTest structure and
+xlink document references. Runtime performs no network access. Exact reviewed group names map uniquely to
+metadata: `addA003`/`addA005` to `msMeta/Additional_w3c.xml`, and
+`abstract00101m` to `sunMeta/ElemDecl.testSet`. Metadata is authenticated and loaded
+only after that mapping, so a SUN-only selection does not require MS metadata.
+The MS and SUN metadata and all six selected fixture files use SHA-256
+identities from the embedded `schema-suite-provenance.json`, selected by exact pinned
+upstream URL. There is no separate manual hash inventory to drift. Missing/duplicate pins,
+invalid digests or a different upstream commit fail closed. The four MS files were
+reacquired over immutable raw HTTPS; receipts and historical comparisons are retained
+in `/var/tmp/stx-p3-xsd-ms01` and summarized in that embedded provenance record.
+Arbitrary local XML or caller-supplied digests cannot impersonate pinned metadata.
+This authenticates only selected files, not the entire extraction.
+
+Only groups `addA003` (expected-invalid schema), `addA005` (valid schema and
+instance), and SUN `abstract00101m` (valid schema, explicit positive and negative
+instances) are reviewed and admitted. Other uniquely selected tests fail closed as
+policy, not passes. Selection is exact and unique within the explicit group and
+schema/instance kind. Each durable result includes Group, Kind (schemaTest or
+instanceTest), and Test, including unsupported and error results; together with the
+report pin/version/edition these identify the selection without schema/instance name
+collisions. See [Second Edition adjudication](XSD-PROFILES.md#selected-second-edition-adjudication)
+for historical expectations and actual fixture features. Every invocation requires a version and edition; only XSD
+1.0 Second Edition executes. Valid version/edition combinations are 1.0/1,
+1.0/2 and 1.1/1; all other combinations are command errors. XSD 1.0 First Edition
+and XSD 1.1 are explicitly unsupported, never passes. Applicable expected
+records must be unique, have valid/invalid validity, and be unqualified or match
+the explicitly selected version/edition exactly; missing/ambiguous outcomes never
+receive an invented default. More complex qualifier syntax is not interpreted.
+
+Schemas compile independently before any instance evaluation. Expected-invalid
+schema success is reported in the schema phase, never as an invalid-instance
+witness. An invalid or expected-invalid schema prevents instance evaluation.
+Instances receive a separate well-formedness preflight and XSD validation with
+fixed `ProcessIdentityConstraints | ReportValidationWarnings` flags. Inline schemas,
+instance schemaLocation fetching, DTDs and external entities are disabled. Warnings
+are policy failures, not validity failures. Missing files are harness errors with a
+missing-dependency diagnostic; unsupported, policy and harness-error results cannot
+become negative passes. All schema documents are authenticated and preflighted before any are admitted
+to the schema set. Dependency graphs (include/import/redefine) fail closed, even
+local ones: no dependency bytes have been approved. A future
+extension must explicitly authenticate and bound the entire local graph before
+compilation, without enabling general resolver access.
+
+System.Xml schema compilation has no reliable in-process CPU/memory deadline.
+Therefore only the exact trusted, reviewed finite fixtures above execute; this is
+not an arbitrary-schema sandbox. Do not broaden the approval map without complexity
+review (or a separately designed isolated resource-limited worker). Files and linked
+ancestors use MatrixSnapshot containment checks: no out-of-root paths or links,
+4 MiB/file, 64 MiB aggregate snapshots. At most 16 unique selections are allowed;
+selection names are bounded to 128 characters, edition to 32, and XML document
+characters to 4 Mi. Reports are capped at 64 MiB before exclusive creation; existing
+reports are never overwritten. These are not total process allocation guarantees.
+Trusted stable files are required; filesystem races are not sandboxed. Exit 0 means
+all selected results passed, 1 means a selected result did not pass, and 2 means
+command/authentication/catalog/report failure. No schema-export, full W3C suite,
+invalid-instance execution evidence or readiness claim follows from this source.
+Fresh independent source review and coordinator-authorized execution remain required.
+
 ## Latest results (.NET 10.0.8, Linux x64)
 
 Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.
