@@ -76,7 +76,16 @@ PINS += (
     ('ibm-invalid-P32-ibm32i03.xml', 'xmlconf/ibm/invalid/P32/ibm32i03.dtd', 40,
      '81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9'),
 )
+PINS += (
+    ('ibm-invalid-P32-ibm32i04.xml', 'xmlconf/ibm/invalid/P32/ibm32i04.xml', 493,
+     'b5abd4e775d8e021478a075a01266184712d6059107b78105c2feeed6fa3fabe'),
+    ('ibm-invalid-P32-ibm32i04.xml', 'xmlconf/ibm/invalid/P32/ibm32i04.dtd', 83,
+     'cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654'),
+)
 REPAIRS = {
+    'ibm-invalid-P32-ibm32i04.xml': (
+        b'</a> <b/>\r\n<c/>\r\n\r\n</animal>', b'</a><b/><c/></animal>',
+        'e2b034fda7aa64e810445050cad6bbbb4a8cf1fa0333506aba005925eec4f020'),
     'ibm-invalid-P32-ibm32i01.xml': (b'<animal/>', b'<animal color="yellow"/>',
         '2efaa789fec3c848a70b3bc596644815dc35f73a6287db387d0c85db7e8b8e40'),
     'ibm-invalid-P32-ibm32i03.xml': (
@@ -193,7 +202,7 @@ def authenticate(path):
                  b'ID="ibm-valid-P54-ibm54v01.xml" ENTITIES="none" SECTIONS="3.3.1">')
         require(catalog.count(entry) == 1, 'Unique original IBM P54 catalog entry')
         catalog = source.read('xmlconf/ibm/ibm_oasis_invalid.xml')
-        for number in ('01', '03'):
+        for number in ('01', '03', '04'):
             entry = (f'<TEST URI="invalid/P32/ibm32i{number}.xml" TYPE="invalid" '
                      f'ID="ibm-invalid-P32-ibm32i{number}.xml" ENTITIES="parameter" '
                      f'SECTIONS="2.9" OUTPUT="invalid/P32/out/ibm32i{number}.xml">').encode()
@@ -211,10 +220,13 @@ def validate_report(report, authentication, repaired_hashes):
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
             'valid-not-sa-007', 'valid-not-sa-005',
-            'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml'],
-            'Exact ordered fifteen-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid', 'valid', 'valid', 'valid', 'invalid', 'invalid')):
-        result(row, row['Id'], expected, int(expected == 'invalid'))
+            'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml',
+            'ibm-invalid-P32-ibm32i04.xml'],
+            'Exact ordered sixteen-case set')
+    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3)):
+        # P32 i04 has three direct element-content whitespace groups; the
+        # three-error expectation remains subject to the compiled gate.
+        result(row, row['Id'], 'invalid' if errors else 'valid', errors)
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
     require(rows[8]['Controls'] is None and rows[8]['Requests'] == [],
@@ -301,7 +313,7 @@ def validate_report(report, authentication, repaired_hashes):
             Sha256=sha, Bytes=len(expected)), f"{row['Id']}: exact Third Form bytes/hash")
     # P32 originals and both controls must retrieve the very same authenticated
     # external declaration. Neither default observations nor rendering is credit.
-    for ordinal, pin in ((13, PINS[18]), (14, PINS[20])):
+    for ordinal, pin in ((13, PINS[18]), (14, PINS[20]), (15, PINS[22])):
         row = rows[ordinal]
         identity = row['Id']
         _, member, length, sha = pin
