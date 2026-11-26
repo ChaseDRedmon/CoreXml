@@ -475,12 +475,13 @@ Fresh independent source review and coordinator-authorized execution remain requ
 
 ## Opt-in original selected diagnostics (#4/#148)
 
-Run the pinned four-case diagnostic comparison against a fresh report path:
+Run the pinned six-case diagnostic comparison against a fresh report path:
 
 ```sh
 dotnet run --project tools/XmlConformance -- --diagnostics \
   corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/selected-diagnostics.json \
-  --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
+  --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c \
+  --case rmt-ns10-043 --case rmt-ns10-044
 ```
 
 Add the standalone `--transport-parity` flag to the command above to retain the
@@ -527,7 +528,21 @@ structured syntax code here; its generic XML rejection remains unclassified.
 Oracle offsets/spans describe original bytes, not an invented parser location.
 
 Category matching is deliberately narrow: the first three originals target invalid
-version numbers, the fourth a reserved `xmlns` element prefix. Only an identified
+version numbers, the fourth a reserved `xmlns` element prefix. The two added NS1.0
+originals (043/044) target `colon-in-dtd-declaration-name`. Their actual ENTITY
+and NOTATION declaration Names contain `a:b`: one-byte raw colon spans are 97/1
+and 99/1 respectively. The 044 comment and catalog prose incorrectly say entity;
+its markup is NOTATION, not an NDATA reference. Oracle pins cover original bytes
+and effective TEST attributes (NS1.0, NE08, not-wf, default ENTITIES=none and
+NAMESPACE=yes, no VERSION/EDITION). Existing admission filters admit both IDs.
+Candidate classification requires `MalformedSubset` and the owned phrase
+`DTD entity and notation declaration names must not contain a colon.`; it fails
+at the leading or embedded colon before consuming it, only in declaration Names.
+Production classification requires that same owned declaration guard, never a
+generic native error or the distinct NDATA-reference guard. Its native DTD event
+coordinates are not the declaration token location. These additions preserve the
+previous four oracles and observation/report schema; no new execution is claimed.
+Only an identified
 library guard message (and the matching structured code on the decoded reader)
 can corroborate a category. A generic parser rejection, including unknown or
 localized platform wording, does not establish which rule was enforced. Policy and quota outcomes
