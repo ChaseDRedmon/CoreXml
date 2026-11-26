@@ -2,8 +2,10 @@
 
 Issue [#151](https://github.com/ChaseDRedmon/System.Text.Xml/issues/151),
 coordinating #4, #6 and #147–150. Source baseline: `3c2096c63aa2899b8e7a256e881837d3ffc09d1b`.
-This is documentation only. **Every execution row below is unrun.** No MSXML
-runtime, Windows host, .NET validation or managed-library comparison was executed.
+A source-only opt-in Windows comparator now lives in
+[`tools/MsxmlInterop/windows`](../tools/MsxmlInterop/windows/).
+**Every execution row below is unrun.** No MSXML runtime, Windows host,
+.NET validation or managed-library comparison was executed.
 No compatibility profile is advertised. MSXML is an implementation family, not
 another XML standard. This document neither adds COM dependencies nor supplies
 installation/deployment instructions.
@@ -95,14 +97,74 @@ defaults (in a separate fresh object) and the effective comparison settings.
 | Inline | 6.0 `UseInlineSchema=false` baseline; only a separately authorized trusted inline row sets it true. Do not enable inline processing globally to mimic Office 5.0. Unsupported settings in 3.0 are not failures of XSD compliance. |
 | Depth | Proposed finite cap 32; request/read back `MaxElementDepth` where supported. DOM Security lists 3.0 default 0 versus 6.0 default 256 and scopes effective support to 6.0: do not assume equivalent enforcement on 3.0. Enforce a harness guard where unavailable and label that distinction. |
 | Size / entities | Proposed raw input cap 16,384 bytes per XML or XSD; MSXML `MaxXMLSize=16` where supported (units: 1,024 characters, not bytes; default 0 is unlimited). .NET `MaxCharactersInDocument=16384`, finite `MaxCharactersFromEntities=1024` even with DTD prohibited. These limits are not equivalent accounting units. Record managed-library effective depth/document/entity limits separately; do not weaken its defaults. |
-| Work / output | Proposed 5-second per-case deadline plus bounded process memory (128 MiB) under an authorized isolated harness; record actual enforcement/termination. Bound diagnostics/output; no untrusted XPath/XSLT, script or document-function access. No HTTP timeouts are a CPU/memory quota. |
+| Work / output | Required external 5-second per-case deadline, 30-second process deadline and 256-MiB process/job memory cap under an authorized isolated supervisor; record actual enforcement/termination. Bound diagnostics/output; no untrusted XPath/XSLT, script or document-function access. No HTTP timeouts are a CPU/memory quota. |
 
 Missing native quota support must be reported, not silently represented as parser
 protection. Use only these tiny benign fixtures; do not generate entity bombs or
 resource-exhaustion samples. Quota boundary probes require their own bounded
 approval and must distinguish harness rejection from native parser rejection.
 
-## Benign fixtures (proposed bytes, not executed artifacts)
+## Standalone installed-runtime comparator (source only)
+
+`windows/MsxmlInterop.csproj` is a standalone net10.0 executable, deliberately
+not added to the solution or production dependencies. It uses late-bound COM,
+not a COM typelib, NuGet dependency or production serializer route. No installation,
+registration change, HTTP API, COM file load, inline experiment, arbitrary ProgID
+or user-supplied fixture path is exposed. Only `Msxml2.DOMDocument.6.0`,
+`Msxml2.XMLSchemaCache.6.0` and `Msxml2.DOMDocument.3.0` are selected.
+
+After a separately authorized SDK gate builds the project, the fixed executable
+arguments are `6.0 --authorized-external-containment` or
+`3.0 --authorized-external-containment`. Any other arguments reject. On Linux,
+the authorized-form invocation reports `unavailable` without COM activation.
+This is a proposed control, not an executed Linux result.
+
+**The flag is an operator attestation, not a sandbox.** Before Windows launch,
+the coordinator must authorize an existing supported host and an external
+supervisor with a 5-second per-case deadline, 30-second process deadline and
+256-MiB process/job memory cap, forced termination and bounded output capture.
+Do not invoke directly without those controls; the program cannot verify them.
+Record supervisor configuration, Windows edition/build/support status, runtime,
+architecture, exact candidate and stdout/stderr/exit/timestamps. Redirect JSONL
+to a fresh evidence root, never overwrite completed or failed evidence. No
+Windows run or network operation is authorized by this documentation.
+
+The five shared files must be in `tools/MsxmlInterop/fixtures/`, with exactly the
+names and literal block bytes below: UTF-8 without BOM, LF, terminal newline.
+The standard project output layout is required (`bin/<configuration>/net10.0`);
+relocation/publishing is not supported. All five SHA-256 pins are checked before
+COM activation; input is bounded at 16,384 bytes and depth 32 with a managed
+DTD-prohibiting preflight, then passed to `loadXML` as a Unicode string. These
+harness checks are not evidence of native quota enforcement.
+
+| Fixture | SHA-256 |
+|---|---|
+| order.xsd | `f53adf37c2fa6023cb37ff7a520fda7d204cccfaf64f2342c89fb79339c4cdd8` |
+| valid.xml | `b13daf90892c6b17a6aa248ec1afe66c30fcbd49b69b7710b5ef14c15d944b20` |
+| invalid-order.xml | `e4ece243c6f3178d661577db526f8876a5bcbbb15feb5dc2bf83968fec237450` |
+| invalid-value.xml | `a9624afb5d0d35f15487cacc41461a068efff64f15aababdac01a2ef6b642716` |
+| bad-schema.xsd | `739d6eb22cb5644569e8d273c636bb774933c68b5126a96df6295cf018f3bd5b` |
+
+JSONL records include UTC stages, version-specific activation identity, loaded
+loaded expected-basename DLL path/file/product version/hash (not proof that the activated COM object uses that module, nor binary authentication), defaults from an unloaded fresh DOM,
+effective policy readbacks, load returns/parse-error HRESULT and positions,
+expanded names and ordered child text, and before/after schema cache snapshots.
+Required policy assignment/readback failure stops before `loadXML`; optional
+default inspection failures are explicitly `unsupported`, not `unavailable`.
+Missing DOM or schema-cache activation is `unavailable` (exit 3), never a fallback to another version.
+3.0 only runs grammar controls and labels XSD/inline unsupported; 6.0 runs the
+good-cache, valid, sequence-invalid, value-invalid, failed-add/compilation and
+preserved-cache revalidation controls. Successful loads require zero parse-error codes; rejected loads require nonzero codes. Grammar and valid-instance controls verify expanded root/child names, literal text and exact child order. Every terminal aggregate reports qualification and exit code.
+
+A false `loadXML` return is only an observed rejection, not a qualified schema-invalid result. COM exceptions are not schema-invalid evidence either. No independently verified sequence, datatype or unresolved-type HRESULT oracle is currently pinned: these negative observations are **inconclusive**, including an exception during bad-schema add/validation. No numeric oracle is inferred from an observed failure. Cache preservation and positive revalidation are separate controls and cannot qualify an unknown error. Thus a 6.0 run cannot currently qualify all implemented controls or exit zero. Exit 0 means the implemented controls were qualified (currently possible only for the 3.0 grammar subset), not compatibility certification. Exit 1 records failure, 2 rejects prerequisites/arguments, 3 reports unavailable activation/host, and 4 reports inconclusive observations after otherwise successful controls. Failure takes precedence over inconclusive. Inline,
+System.Xml validation, managed-library comparisons and all other release rows
+remain unimplemented/unrun; no old oracle is changed.
+
+`python3 tools/MsxmlInterop/windows/check-source.py` checks literal-document pins
+without SDK or COM; it fails if any shared fixture is absent or differs (fixtures arrive at integration). Compilation and actual native behavior still require the
+coordinator's separate gates and fresh independent source review.
+
+## Benign fixtures (fixed literal bytes; runtime execution unrun)
 
 `order.xsd` — XSD 1.0, no imports, includes, defaults or external resources:
 
