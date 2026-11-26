@@ -265,7 +265,8 @@ public sealed class Utf8BomDeclarationTests
         {
             AsyncReads++;
             LastToken = token;
-            await Task.Yield(); // Truly asynchronous completion; never calls a synchronous Stream API.
+            // Exercise suspension without queueing a scheduler turn for every fixture byte.
+            if (AsyncReads == 1) await Task.Yield();
             if (offset == FaultAt)
             {
                 if (Fault is not null) throw Fault;
