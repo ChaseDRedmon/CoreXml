@@ -439,6 +439,43 @@ errors/warnings, failed controls and syntax/policy/harness failures fail closed.
 Third Form stays excluded and DefaultAttribute stays omitted for all three runs;
 no observed default provenance is claimed or synthesized. In the compiled run the original reached EOF with one Error at line 4, position 21: the ID default must be `#IMPLIED` or `#REQUIRED`. The syntax-only original and validating repair both reached EOF without diagnostics. None of the three runs requested an external resource. These are observations for this fixture, not a production parser change or general validation claim.
 
+## Nineteenth original: Sun id04, compound validity control (source only)
+
+Append `id04` after `id05` at ordinal 18. This is not an isolated ID-default
+witness: the original also lacks a root element declaration. Its independent
+oracle is invalid under XML 1.0 Fifth Edition §3.1 [Element Valid](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid)
+and §3.3.1 [ID Attribute Default](https://www.w3.org/TR/2008/REC-xml-20081126/#id-default).
+The authenticated archive SHA-256 remains the pin above. No dependencies or
+resolver requests are allowed, including in all controls.
+
+| Form | Bytes | SHA-256 |
+|---|---:|---|
+| original `xmlconf/sun/invalid/id04.xml` / syntax | 150 | `dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d` |
+| default-only repair | 153 | `1f2b08009a10393240f09647e3a42ce378b0b43826ab36ce9ad203d775e101f4` |
+| root-only repair | 174 | `fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f` |
+| both repairs | 177 | `f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81` |
+
+Default-only replaces the unique `"x23"` with `#IMPLIED`. Root-only replaces
+`<!DOCTYPE root [\n` with `<!DOCTYPE root [\n    <!ELEMENT root ANY>\n`.
+Both combines exactly those replacements; no instance or comment bytes change.
+All variants authenticate before reader creation. The original metadata pin,
+empty dependency set, single input and expected validity are independently checked.
+
+Only id04 adds optional `CompoundControls: {Syntax,DefaultOnly,RootOnly,Both}`;
+each value contains `Sha256`, `Bytes`, and `Observation` (the actual Result).
+Normal `Controls` remains null. The prior eighteen result schemas are unchanged.
+Original syntax-only and both-repaired validating runs must reach clean EOF.
+Each single repair must reach validating EOF with exactly one Error and no
+warnings, at the remaining defect's source line (root line 11 for default-only,
+ID default line 4 for root-only). Only these authenticated partial forms may pass
+with Expected invalid without normal Controls. They retain `schema-validity`.
+The original must reach EOF with exactly two distinct Errors matching the actual
+isolated diagnostic messages and positions, adjusting the ID diagnostic line by
+one for the inserted declaration. No localized message literals are assumed.
+Missing, merged, relocated or indistinguishable native diagnostics fail closed;
+no observations are synthesized. Third Form stays excluded. Runtime behavior,
+compilation and independent review are unrun here and remain coordinator gates.
+
 ## Resolver boundary and verification limits
 
 Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`,
@@ -468,7 +505,7 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 26
+assert len(pins) == 27
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
@@ -489,7 +526,17 @@ with zipfile.ZipFile(archive) as z:
     assert len(derived) == 178
     assert hashlib.sha256(derived).hexdigest() == 'a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0'
     assert b'<!ELEMENT root ANY>' in derived and b'<root/>' in derived
-print('PASS: archive, twenty-six exact member pins, derived DTD and id05 pins')
+    original = z.read('xmlconf/sun/invalid/id04.xml')
+    assert original.count(b'"x23"') == original.count(b'<!DOCTYPE root [\n') == 1
+    default = original.replace(b'"x23"', b'#IMPLIED')
+    root = original.replace(b'<!DOCTYPE root [\n', b'<!DOCTYPE root [\n    <!ELEMENT root ANY>\n')
+    both = root.replace(b'"x23"', b'#IMPLIED')
+    for data, length, digest in [
+        (default, 153, '1f2b08009a10393240f09647e3a42ce378b0b43826ab36ce9ad203d775e101f4'),
+        (root, 174, 'fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f'),
+        (both, 177, 'f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81')]:
+        assert len(data) == length and hashlib.sha256(data).hexdigest() == digest
+print('PASS: archive, twenty-seven exact member pins, derived DTD, id05 and id04 pins')
 PY
 ```
 
