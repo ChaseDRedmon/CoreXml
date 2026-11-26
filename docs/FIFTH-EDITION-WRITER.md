@@ -312,7 +312,7 @@ failures, sink fences, emitted-byte quotas and no-rollback semantics apply.
 No generic/raw QName, attribute-value QName, shipping backend or general
 serializer compatibility is enabled. `FifthEditionQualifiedNameContentTests` checks emitted bytes and native typed QName readback using the element’s captured namespace scope. Fifth Edition-only names use the experimental reader instead; this is not a native name-admission claim.
 
-## Optional finite base64 element content (source only)
+## Optional base64 element content
 
 The final constructor option `base64Content: true` enables only
 `WriteBase64(byte[], index, count)` for active element content, never attribute
@@ -345,10 +345,9 @@ idempotent. After ending a child, ordinary parent content is allowed again.
 Encoded text uses Core's escaped `Text` path, never raw output. Markup, encoded
 characters and final padding all consume the existing emitted-byte quota. Quota
 or sink failure can retain earlier advances, with no rollback, retry or later
-padding; sticky errors and reentry fences are unchanged. This source-only delta
-adds no shipping API or general binary/serializer compatibility. No tests or SDK
-gates were run for it; fresh independent review and coordinator-authorized
-verification remain required.
+padding; sticky errors and reentry fences are unchanged.
+
+`FifthEditionBase64ContentTests` uses the framework `System.Xml.Serialization.XmlSerializer` to serialize a model with a `byte[]` element, then deserialize and compare the bytes. That finite integration does not change the shipping serializer or enable binary attributes, asynchronous writes, or arbitrary raw XML.
 
 ## Evidence and limits
 
