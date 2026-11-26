@@ -264,6 +264,55 @@ only previously committed parent bytes. Close never retries the rejected tag.
 
 Copying a selected element leaves the reader at its next sibling. A DTD-defaulted ordinary attribute is included only when requested by `WriteNode`'s `defattr` argument. Explicit aliases on the copied element are retained even when used only in values such as `q:T`. A detached subtree does not reconstruct ancestral bindings used only inside opaque text or attribute values. These checks establish neither general DOM compatibility nor serializer-backend adoption.
 
+## Optional qualified-name element content (source only)
+
+The final constructor option `bool qualifiedNameContent = false` enables
+`WriteQualifiedName(localName, ns)` only with `namespaceAware: true`; selecting
+it without namespace awareness throws before sink access. Omitted/false keeps
+this operation unsupported. It is independent of the other opt-ins.
+
+```csharp
+using var writer = new FifthEditionXmlWriter(sink,
+    namespaceAware: true, qualifiedNameContent: true);
+writer.WriteStartElement("p", "root", "urn:example");
+writer.WriteQualifiedName("Type", "urn:example");
+writer.WriteEndElement();
+// <p:root xmlns:p="urn:example">p:Type</p:root>
+```
+
+Only an active element's text content is admitted, including a pending start
+tag. Ordinary attributes, namespace-declaration values, prolog, post-root and
+completed documents reject before value output. The local name uses the existing
+bounded Fifth Edition NCName validator, including supplementary characters and
+malformed-surrogate rejection. The complete lexical QName must fit both the
+name and document character ceilings before concatenation.
+
+Resolution shares the internal lookup path with `LookupPrefix`, without nested
+operation fences. It uses only a currently visible, nonshadowed binding,
+including a default namespace or predefined `xml`. It never allocates a new
+prefix or emits a declaration for the value, even with automatic attribute
+prefixes enabled. Multiple aliases have no promised selection order. Null and
+empty namespace mean no namespace: an unprefixed value is accepted only when
+the current default is empty (including an implicit empty default). A nonempty
+default cannot silently qualify a no-namespace value. The `xmlns` namespace URI
+and missing bindings reject; reserved-binding rules remain unchanged.
+
+URI length is checked before lookup. The shared cumulative URI-work budget now
+charges each visited scope, mapping and prefix length, including shadowed and
+reference-equal mappings, as well as existing non-reference-equal URI comparison
+charges. Search runs from the current element toward the root and stops at the
+first visible match; no inherited mapping snapshots or repeated ancestor scans
+are added. Repeated public lookups consume the same budget. Temporary visited
+prefix tracking is bounded by those charges; this is not a total-memory or
+hash-collision guarantee.
+
+After validation, output uses escaped Core text, committing a pending start tag
+and leaving `WriteState.Content`; later attributes reject. Existing sticky
+failures, sink fences, emitted-byte quotas and no-rollback semantics apply.
+No generic/raw QName, attribute-value QName, shipping backend or general
+serializer compatibility is enabled. This source-only delta has not been
+compiled or executed; tests and the coordinator-authorized gate remain pending.
+
 ## Evidence and limits
 
 The adapter shares one cumulative URI-work counter across the document. Before
@@ -281,7 +330,7 @@ remain subject to existing staging, attribute-count and serialized-byte quotas.
 
 This bounds the cumulative URI lengths admitted for ordinary attribute hashing
 through this adapter, not every hash-table collision/equality probe or Core use
-outside it. Dictionary collisions, scope scans, name processing, allocation,
+outside it. Dictionary collisions, other scope scans, name processing, allocation,
 callbacks and total CPU/memory are not bounded by this counter. It is not a
 worst-case linear-time or denial-of-service guarantee. Core is unchanged.
 
