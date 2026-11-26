@@ -427,15 +427,13 @@ def validate_report(report, authentication, repaired_hashes):
         result(observation, 'id04', 'invalid' if errors else 'valid', errors,
                'nonvalidating-syntax' if name == 'Syntax' else 'schema-validity')
         witnesses.append(observation)
-    def messages(witness):
-        return {d['Message'] for d in witness['Diagnostics']}
-    default_errors = messages(controls['RootOnly']['Observation'])
-    root_errors = messages(controls['DefaultOnly']['Observation'])
-    require(default_errors != root_errors and messages(row) == default_errors | root_errors,
-            'id04: distinct original diagnostics must match the corresponding partial')
-    require(all('default' in m.lower() and 'id' in m.lower() for m in default_errors)
-            and all('root' in m.lower() and 'declar' in m.lower() for m in root_errors),
-            'id04: native diagnostic causes')
+    id_error, = controls['RootOnly']['Observation']['Diagnostics']
+    root_error, = controls['DefaultOnly']['Observation']['Diagnostics']
+    require(id_error['Line'] == 4 and root_error['Line'] == 11 and id_error['Message'] != root_error['Message'],
+            'id04: distinct remaining defects at their source lines')
+    # Inserting the root declaration shifts only the ID-default diagnostic down one line.
+    require(root_error in row['Diagnostics'] and dict(id_error, Line=3) in row['Diagnostics'],
+            'id04: original diagnostics must match both isolated causes and positions')
     for witness in witnesses:
         require(witness.get('Rule') == ID04_RULE and witness['Controls'] is None
                 and (witness is row or witness.get('CompoundControls') is None),
