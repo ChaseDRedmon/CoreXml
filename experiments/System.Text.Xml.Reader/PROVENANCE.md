@@ -282,8 +282,11 @@ This is bounded provenance documentation, not legal assurance for a future full 
 - XmlStreamTextReader uses strict public BCL Decoder.Convert, retaining partial byte sequences until
   completion and flushing at physical EOF. It supports UTF8/UTF16LEBE/UTF32LEBE/Latin1/ASCII only.
   Encoding names are case-insensitive, exact allowlist: utf-8,utf-16,utf-16le,utf-16be,utf-32,utf-32le,
-  utf-32be,iso-10646-ucs-4,iso-8859-1,us-ascii. No arbitrary provider discovery/registration, code-page
-  dependency, permissive replacement or parser retry. Latin1/ASCII clone fixed standard encodings.
+  utf-32be,iso-10646-ucs-4; Latin-1: iso-8859-1, iso_8859-1, latin1, l1, ibm819, cp819, csisolatin1;
+  ASCII: us-ascii, ascii. Aliases select the same strict decoder after a complete declaration;
+  `EncodingName` describes the selected encoding, not the spelling in the declaration.
+  No arbitrary provider discovery/registration, code-page dependency, permissive replacement or parser retry.
+  The alias extension is source-only; it does not make malformed IBM P23 declarations well formed.
   Unknown names and unusual UCS4/EBCDIC signatures fail UnsupportedEncoding; malformed bytes and
   BOM/signature/declaration contradictions fail InvalidEncoding (both real public XmlException-derived).
 - Initial four-byte detection distinguishes UTF32 BOMs before UTF16. Generic UTF16 requires a matching
