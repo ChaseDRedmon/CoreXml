@@ -233,15 +233,16 @@ public sealed class FifthEditionQualifiedNameContentTests
             w => w.WriteQualifiedName("v", "urn:old"));
 
     [Fact]
-    public void Repeated_no_namespace_values_charge_empty_ancestor_visits()
+    public void Repeated_inherited_name_values_charge_shadowed_mapping_visits()
     {
         var sink = new ArrayBufferWriter<byte>();
         using var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 128);
-        for (int i = 0; i < 8; i++) w.WriteStartElement("r");
-        w.WriteQualifiedName("v", "");
+        w.WriteStartElement("p", "root", "u");
+        for (int i = 0; i < 7; i++) w.WriteStartElement("r");
+        w.WriteQualifiedName("v", "u");
         var failure = Assert.Throws<InvalidOperationException>(() =>
         {
-            for (int i = 0; i < 32; i++) w.WriteQualifiedName("v", "");
+            for (int i = 0; i < 32; i++) w.WriteQualifiedName("v", "u");
         });
         Assert.Contains("Namespace work quota", failure.Message);
         Assert.True(sink.WrittenCount < 128);
