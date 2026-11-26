@@ -44,6 +44,18 @@ internal static class DiagnosticOracle
 
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
+        // Original ZIP SHA256 f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb.
+        // ht-bh.xml SHA256 ef18c32b7867c63ab08caf6e8fd6ce7cad08939378b3fc161443b6e34ae986c3.
+        // Effective defaults: ENTITIES=none, NAMESPACE=yes, RECOMMENDATION=XML1.0;
+        // explicit ID/URI/SECTIONS/TYPE below, no VERSION/EDITION. Physical BOM EF BB BF.
+        // Raw manifest base eduni/namespaces/misc/ is wrong; explicit custody overlay required.
+        new DiagnosticCase(
+            "hst-lhs-007", "eduni/misc/007.xml",
+            "0fcc1fc486096eda1651958a907dfaa8c10c9602ba2c0e506dd4db19853d68ce", 51,
+            "cca210e0893de76af4258a8e5d940985cd95e007a4ca9f15dfd2d6d73253d153",
+            "XML 1.0 section 4.3.3 (https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding)",
+            "encoding-bom-conflict", 33, 10,
+            "Catalog XML1.0 SECTIONS=4.3.3 TYPE=not-wf URI=007.xml: physical UTF-8 BOM EF BB BF contradicts the declared encoding value iso-8859-1. The span pins that value, not encoding declaration grammar or parser coordinates. Decoded TextReader controls cannot establish byte parity or corpus acceptance."),
         new DiagnosticCase(
             "rmt-ns10-012", "eduni/namespaces/1.0/012.xml",
             "4dede8c9498eadf6d39dbec5f1afa489d5ef6df95b9a1bdc4d453bb99344671b", 472,
