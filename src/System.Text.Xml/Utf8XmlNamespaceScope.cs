@@ -9,7 +9,16 @@ internal sealed class Utf8XmlNamespaceScope
 {
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
-    private sealed record Frame(Dictionary<string, string> Bindings, string ElementNamespace);
+    // A plain class deliberately retains reference equality/hash identity.
+    private sealed class Binding(string uri)
+    {
+        public string Uri { get; } = uri;
+        public int References;
+    }
+    private sealed record Frame(Dictionary<string, Binding> Bindings, string ElementNamespace);
+    private static readonly Binding Empty = new("");
+    private static readonly Binding XmlBinding = new(Xml);
+    private Dictionary<string, Binding>? activeUris;
     private readonly Stack<Frame> frames = new();
     public string ElementNamespace => frames.Peek().ElementNamespace;
     public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
@@ -21,46 +30,83 @@ internal sealed class Utf8XmlNamespaceScope
     {
         Split(elementName, out string prefix, out _);
         if (prefix == "xmlns") throw new FormatException("Reserved element prefix.");
-        var local = new Dictionary<string, string>(StringComparer.Ordinal);
-        var lexical = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var attribute in attributes)
+        var local = new Dictionary<string, Binding>(StringComparer.Ordinal);
+        try
         {
-            Split(attribute.Key, out string p, out string name);
-            if (!lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
-            if (!IsDeclaration(attribute.Key)) continue;
-            string declared = p.Length == 0 ? "" : name;
-            string uri = attribute.Value;
-            if (InvalidBinding(declared, uri))
-                throw new FormatException("Invalid namespace declaration.");
-            local.Add(declared, uri);
+            var lexical = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var attribute in attributes)
+            {
+                Split(attribute.Key, out string p, out string name);
+                if (!lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
+                if (!IsDeclaration(attribute.Key)) continue;
+                string declared = p.Length == 0 ? "" : name;
+                string uri = attribute.Value;
+                if (InvalidBinding(declared, uri))
+                    throw new FormatException("Invalid namespace declaration.");
+                Binding binding = Acquire(uri);
+                try { local.Add(declared, binding); }
+                catch { Release(binding); throw; }
+            }
+            string elementUri = Resolve(prefix, local).Uri;
+            var expanded = new HashSet<(Binding, string)>();
+            foreach (var attribute in attributes)
+            {
+                if (IsDeclaration(attribute.Key)) continue;
+                Split(attribute.Key, out string p, out string name);
+                Binding binding = p.Length == 0 ? Empty : Resolve(p, local);
+                if (!expanded.Add((binding, name))) throw new FormatException("Duplicate expanded attribute.");
+            }
+            // Publish only after validation; any earlier failure releases every acquisition.
+            frames.Push(new Frame(local, elementUri));
         }
-        string elementUri = Resolve(prefix, local);
-        var expanded = new HashSet<(string, string)>();
-        foreach (var attribute in attributes)
+        catch
         {
-            if (IsDeclaration(attribute.Key)) continue;
-            Split(attribute.Key, out string p, out string name);
-            string uri = p.Length == 0 ? "" : Resolve(p, local);
-            if (!expanded.Add((uri, name))) throw new FormatException("Duplicate expanded attribute.");
+            foreach (Binding binding in local.Values) Release(binding);
+            throw;
         }
-        frames.Push(new Frame(local, elementUri));
     }
 
     public string AttributeNamespace(string qname)
     {
         Split(qname, out string prefix, out _);
         if (IsDeclaration(qname)) return Xmlns;
-        return prefix.Length == 0 ? "" : Resolve(prefix, null);
+        return prefix.Length == 0 ? "" : Resolve(prefix, null).Uri;
     }
-    public void Pop() => frames.Pop();
-
-    private string Resolve(string prefix, Dictionary<string, string>? local)
+    public void Pop()
     {
-        if (prefix == "xml") return Xml;
-        if (local != null && local.TryGetValue(prefix, out string? value)) return value;
+        var local = frames.Pop().Bindings;
+        if (local.Count != 0)
+            foreach (Binding binding in local.Values) Release(binding);
+    }
+
+    private Binding Acquire(string uri)
+    {
+        if (uri.Length == 0) return Empty;
+        if (uri == Xml) return XmlBinding;
+        activeUris ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+        if (!activeUris.TryGetValue(uri, out var binding))
+        {
+            binding = new Binding(uri);
+            activeUris.Add(uri, binding);
+        }
+        binding.References++;
+        return binding;
+    }
+
+    private void Release(Binding binding)
+    {
+        if (binding == Empty || binding == XmlBinding) return;
+        if (--binding.References == 0)
+            activeUris!.Remove(binding.Uri);
+    }
+
+    private Binding Resolve(string prefix, Dictionary<string, Binding>? local)
+    {
+        if (prefix == "xml") return XmlBinding;
+        if (local != null && local.TryGetValue(prefix, out Binding? value)) return value;
         foreach (Frame frame in frames)
             if (frame.Bindings.TryGetValue(prefix, out value)) return value;
-        if (prefix.Length == 0) return "";
+        if (prefix.Length == 0) return Empty;
         throw new FormatException("Unbound namespace prefix.");
     }
 
