@@ -170,15 +170,17 @@ It establishes no general serializer, arbitrary DOM, backend or parity claim.
 
 ## Optional document operations
 
-The appended constructor option `documentOperations: true` enables only
-`WriteStartDocument()`, `WriteStartDocument(bool standalone)` and
-`WriteEndDocument`. Omitted or explicit `false` keeps all three unsupported.
+The existing constructor option `documentOperations: true` enables
+`WriteStartDocument()`, `WriteStartDocument(bool standalone)`,
+`WriteEndDocument` and depth-zero `WriteWhitespace`. Omitted or explicit
+`false` keeps the three document methods unsupported and preserves the prior
+depth-zero whitespace refusal, including empty input.
 This option is independent of the namespace options.
 
 Start-document emits `<?xml version="1.0" encoding="UTF-8"?>` through Core's
 `XmlDeclaration(true, standalone)`; the bool overload adds `standalone="yes"`
 or `standalone="no"`. It must precede all logical document events, including
-comments and processing instructions, and cannot be repeated. `Flush` is not a
+comments, processing instructions and document whitespace, and cannot be repeated. `Flush` is not a
 logical document event. Successful declaration sets `WriteState.Prolog`.
 
 End-document requires one already explicitly closed root and no open attribute
@@ -192,7 +194,29 @@ never retries output or masks the primary failure. A rejected operation is still
 terminal, and all declaration bytes consume the existing UTF-8 byte quota and
 pass through the same synchronous, reentrant-sink fences.
 
-Document operations do not enable raw XML, DTDs, explicit `xmlns`, async writes, or general `XmlWriter`/DOM compatibility. They do not change shipping Core.
+### Depth-zero whitespace (source only)
+
+With `documentOperations: true`, depth-zero `WriteWhitespace` forwards directly
+to Core `DocumentWhitespace(string)` before or after the explicitly closed root,
+but before completion. Core requires a nonempty string containing only exact
+XML S characters: space, tab, CR and LF. Null still becomes empty and rejects.
+Accepted characters are emitted literally, including CR; there is no trimming,
+normalization or character-reference substitution. Literal document CR may
+normalize on XML readback. Core supplies validation, logical-event ordering and
+byte-quota accounting.
+
+Success sets `WriteState.Prolog`, following the adapter's existing depth-zero
+comment/PI convention even in the epilog, not claiming native state parity.
+Element and attribute whitespace retain their existing validated text paths,
+including escaping CR to preserve its value. The common `Run` fence still
+rejects busy, completed and active-base64 writes; borrowed-sink fencing, terminal
+failure and no rollback/retry remain unchanged. No constructor flag or other
+write route is added. This adapter change has not been compiled or executed;
+coordinator-authorized verification remains pending.
+
+Document operations do not enable raw XML, DTDs, explicit `xmlns`, async writes,
+general DOM/declaration copying or general `XmlWriter`/DOM compatibility. They
+do not change the serializer backend.
 
 ## Optional bounded scalar raw-text compatibility
 
