@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent, _splitCDataSections;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
@@ -39,8 +39,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
         bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false,
-        bool predefinedEntityReferenceContent = false)
+        bool predefinedEntityReferenceContent = false, bool splitCDataSections = false)
     {
+        _splitCDataSections = splitCDataSections;
         _predefinedEntityReferenceContent = predefinedEntityReferenceContent;
         _characterReferenceContent = characterReferenceContent;
         _nameContent = nameContent;
@@ -451,7 +452,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
     });
     public override void WriteComment(string? text) => Lexical(() => _writer.Comment(text ?? string.Empty));
-    public override void WriteCData(string? text) => Lexical(() => _writer.CData(text ?? string.Empty));
+    public override void WriteCData(string? text) => Lexical(() =>
+    {
+        if (_splitCDataSections) _writer.CDataSections(text ?? string.Empty);
+        else _writer.CData(text ?? string.Empty);
+    });
     public override void WriteProcessingInstruction(string name, string? text) => Run(() =>
     {
         NoAttribute();
