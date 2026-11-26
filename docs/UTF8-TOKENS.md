@@ -137,11 +137,12 @@ error precedence. Only ordinary prefixed attributes need a second pass, after al
 same-tag declarations and element-prefix resolution. Every such prefix is resolved,
 even for a singleton attribute. Unprefixed attributes always use the empty binding;
 ordinary prefixes cannot bind an empty URI, so their expanded names cannot collide
-with unprefixed attributes. The expanded-name set is allocated lazily for prefixed
-attributes only when the total attribute count exceeds one. Tags without ordinary
+with unprefixed attributes. The expanded-name set is needed only when at least two ordinary attributes
+are prefixed. Tags without ordinary
 prefixed attributes skip that pass entirely. Indexed iteration avoids interface
 enumerator allocations on the single ordinary-attribute, declaration-free path.
-These are source-level changes, not new measured allocation or throughput results.
+The allocation regression check compares warmed scope pushes with one unprefixed
+attribute against empty pushes. It is not an end-to-end throughput measurement.
 
 In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
 
