@@ -227,6 +227,39 @@ public sealed class FifthEditionQualifiedNameContentTests
         rejected.Close(); Assert.Equal(before, limited.WrittenSpan.ToArray());
     }
 
+    [Fact]
+    public void Hidden_binding_cannot_qualify_content() =>
+        Reject(w => { w.WriteStartElement("p", "r", "urn:old"); w.WriteStartElement("p", "s", "urn:new"); },
+            w => w.WriteQualifiedName("v", "urn:old"));
+
+    [Fact]
+    public void Repeated_no_namespace_values_charge_empty_ancestor_visits()
+    {
+        var sink = new ArrayBufferWriter<byte>();
+        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 128);
+        for (int i = 0; i < 8; i++) w.WriteStartElement("r");
+        w.WriteQualifiedName("v", "");
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+        {
+            for (int i = 0; i < 32; i++) w.WriteQualifiedName("v", "");
+        });
+        Assert.Contains("Namespace work quota", failure.Message);
+        Assert.True(sink.WrittenCount < 128);
+        Assert.Equal(WriteState.Error, w.WriteState);
+    }
+
+    [Fact]
+    public void Multi_byte_value_respects_exact_wire_budget()
+    {
+        var sink = new ArrayBufferWriter<byte>();
+        using (var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 9))
+        { w.WriteStartElement("r"); w.WriteQualifiedName("é", ""); w.WriteEndElement(); }
+        Wire(sink, "<r>é</r>");
+        using var shortWriter = new FifthEditionXmlWriter(new ArrayBufferWriter<byte>(), namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 8);
+        shortWriter.WriteStartElement("r"); shortWriter.WriteQualifiedName("é", "");
+        Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
+    }
+
     private static FifthEditionXmlWriter Create(ArrayBufferWriter<byte> sink, int name = 256) =>
         new(sink, maxNameLength: name, namespaceAware: true, qualifiedNameContent: true);
 
