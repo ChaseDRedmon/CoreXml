@@ -376,10 +376,10 @@ retain earlier output; close never retries failed output. Native `XmlReader` dec
 
 ## Optional NMTOKEN element content
 
-The final constructor option `bool nmTokenContent = false` enables
+The constructor option `bool nmTokenContent = false` enables
 `WriteNmToken(string nmToken)`. Omitted or explicit false retains unsupported
 behavior before argument validation. This option is independent of namespace
-awareness and all other opt-ins. `WriteName` remains unsupported.
+awareness and all other opt-ins. `WriteName` requires its separate opt-in below.
 
 Only active element text is accepted, including a pending start tag. Open
 attributes (including namespace declarations), prolog, post-root and completed
@@ -404,6 +404,43 @@ ownership, terminal failures and no-rollback behavior remain unchanged.
 The focused checks compare common spellings with native `XmlWriter.WriteNmToken`, native text readback and the BCL XSD NMTOKEN datatype. Separate Fifth Edition boundary checks compare literal bytes, not native typed acceptance. This changes neither
 shipping Core nor the serializer backend and establishes no general writer,
 serializer, XML certification or AOT compatibility claim.
+
+## Optional lexical name element content (source only)
+
+The final constructor option `bool nameContent = false` enables
+`WriteName(string name)`. Omitted or explicit false keeps it unsupported before
+argument validation. It is independent of namespace awareness and all other
+options, including `qualifiedNameContent` and `nmTokenContent`.
+
+Only active element text is accepted, including a pending start tag. Open
+attributes (including namespace declarations), prolog, post-root and completed
+documents reject. Each call validates the complete nonempty lexical QName:
+one NCName, or two NCNames separated by exactly one colon. Both components use
+the existing XML 1.0 Fifth Edition NCName validator, including supplementary
+characters and malformed-surrogate rejection. Empty components, additional
+colons, invalid initial characters and invalid continuation characters reject.
+The entire spelling, including the colon, must fit `maxNameLength` UTF-16 code
+units, not scalar count.
+
+This is XML Namespaces lexical QName validation, not the unqualified XML `Name`
+production or namespace binding resolution. The pinned .NET `XmlWriter` base
+`WriteName` implementation (`sourcepins/XmlWriter.cs`, line 221) calls
+`XmlConvert.VerifyQName` and then `WriteString`; it does not look up bindings.
+That motivates the lexical shape, not universal native grammar parity: this
+adapter uses Fifth Edition name rules, not native name-admission rules.
+
+Only after complete validation does the exact spelling pass to the existing
+escaped Core `Text` path. There is no lookup, declaration, prefix generation,
+rewriting, trimming, normalization or raw output; unbound prefixes are accepted
+as lexical text. Success commits a pending tag, seals attributes and sets
+`WriteState.Content`. Normal supported element operations remain allowed.
+An active base64 sequence rejects through the existing sticky operation fence,
+without finalizing padding. Emitted-byte quotas, reentry protection, terminal
+failures, borrowed-sink ownership and no-rollback behavior remain unchanged.
+
+This source-only delta has not been compiled or executed. It changes only the
+experimental adapter, not shipping Core or the serializer backend, and implies
+no general writer, serializer, XML certification or AOT compatibility.
 
 ## Evidence and limits
 
