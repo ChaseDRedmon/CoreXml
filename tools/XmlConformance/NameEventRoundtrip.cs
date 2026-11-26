@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
@@ -19,9 +20,12 @@ internal static class NameEventRoundtrip
 
     internal static int Run(string[] args)
     {
-        if (args.Length != 4)
+        // Options are positional and opt-in: never interpret an option as a file path.
+        bool dependencyPaths = args.Length == 5 && args[4] == "--dependency-paths";
+        if ((args.Length != 4 && !dependencyPaths) || args[0] != "--name-event-roundtrip"
+            || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json>");
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths]");
             return 2;
         }
         try
@@ -56,18 +60,27 @@ internal static class NameEventRoundtrip
                 inputs.Add((pin, bytes));
             }
             // Authenticate and bound every selected input before any XML processing.
-            var results = inputs.Select(x => Execute(x.Pin, x.Bytes)).ToArray();
+            var results = inputs.Select(x =>
+            {
+                // Observe the authenticated original, even when the writer projection fails.
+                var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes) : null;
+                Require(!dependencyPaths || paths is not null, "Dependency-path observation returned no report.");
+                return Execute(x.Pin, x.Bytes) with { DependencyPaths = paths };
+            }).ToArray();
             var report = new
             {
-                Schema = "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Schema = dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
-                StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal.",
-                Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification.",
+                StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
+                    + (dependencyPaths ? " Explicit dependency-path harness/harness-error labels also force exit 1; route rejection is observation only and earns no pass credit." : ""),
+                Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
+                    + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over production reader, and System.Xml.XmlDocument over candidate reader. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : ""),
                 Results = results
             };
             using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
-            return results.Any(r => r.Status == "fail") ? 1 : 0;
+            return results.Any(r => r.Status == "fail"
+                || (r.DependencyPaths is not null && HasHarnessFailure(JsonSerializer.SerializeToElement(r.DependencyPaths)))) ? 1 : 0;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException or XmlException)
         {
@@ -78,7 +91,20 @@ internal static class NameEventRoundtrip
 
     private sealed record Result(string Id, string Path, string InputSha256, string Status,
         string Detail, Witness[] ObservedLocations,
-        Event[] SourceEvents, Event[] OutputEvents, string? OutputSha256, string? OutputBase64);
+        Event[] SourceEvents, Event[] OutputEvents, string? OutputSha256, string? OutputBase64)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public NameDependencyPaths.Report? DependencyPaths { get; init; }
+    }
+
+    // Inspect only explicit harness labels, never infer a native/DOM rejection cause.
+    private static bool HasHarnessFailure(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => value.EnumerateObject().Any(p => HasHarnessFailure(p.Value)),
+        JsonValueKind.Array => value.EnumerateArray().Any(HasHarnessFailure),
+        JsonValueKind.String => value.GetString() is "harness" or "harness-error",
+        _ => false
+    };
 
     private static Result Execute(Pin pin, byte[] bytes)
     {
