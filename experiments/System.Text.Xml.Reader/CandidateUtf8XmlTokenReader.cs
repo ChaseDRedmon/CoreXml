@@ -152,7 +152,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
 
     private void ConsumeByte(byte b, List<Token> events)
     {
-        if (bytes == limits.MaxDocumentBytes) Fail("Document byte limit.");
+        if (bytes == limits.MaxDocumentBytes) Quota("Document byte limit.");
         bytes++;
         if (utfRemaining == 0)
         {
@@ -188,6 +188,15 @@ public sealed partial class CandidateUtf8XmlTokenReader
     private static bool Space(int c) => c is 9 or 10 or 13 or 32;
     private bool Name(int c, bool start) => (c == ':' && namespaces != null) || c != ':' &&
         (start ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c));
+    /// <summary>Structured policy failures remain compatible with existing FormatException callers.</summary>
+    public enum FailureKind { ResourceLimit, Unsupported }
+    public sealed class PolicyException : FormatException
+    {
+        public FailureKind Kind { get; }
+        public PolicyException(FailureKind kind, string message) : base(message) => Kind = kind;
+    }
+    private static void Quota(string message) => throw new PolicyException(FailureKind.ResourceLimit, message);
+    private static void Unsupported(string message) => throw new PolicyException(FailureKind.Unsupported, message);
     private static void Fail(string message) => throw new FormatException(message);
 
     private void Scalar(int c, List<Token> events)
@@ -196,7 +205,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
         if (!IsXmlChar(c)) Fail("Forbidden XML character.");
         // The markup opener belongs to the next physical token, not completed text.
         if (lexicalState == LexicalState.None && state == State.Content && c == '<') FlushText(events);
-        if (tokenScalars == limits.MaxTokenScalars) Fail("Token scalar limit.");
+        if (tokenScalars == limits.MaxTokenScalars) Quota("Token scalar limit.");
         tokenScalars++;
         if (skipLf) { skipLf = false; if (c == 10) return; }
         if (c == 13) { skipLf = true; c = 10; }
@@ -228,7 +237,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
                 {
                     if (!Space(c) && c != '/' && c != '>') Fail("Invalid start tag.");
                     if (elements.Count == 0 && rootSeen) Fail("Multiple roots.");
-                    if (elements.Count == limits.MaxDepth) Fail("Depth limit.");
+                    if (elements.Count == limits.MaxDepth) Quota("Depth limit.");
                     string name = Take(); elements.Push(name); rootSeen = true;
                     attributes.Clear(); attributeCount = 0;
                     if (namespaces == null) Emit(events, TokenKind.StartElement, name, "");
@@ -246,7 +255,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
                 else
                 {
                     attributeName = Take();
-                    if (attributeCount == limits.MaxAttributes) Fail("Attribute limit.");
+                    if (attributeCount == limits.MaxAttributes) Quota("Attribute limit.");
                     if ((namespaces == null && attributeName == "xmlns") || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
                     attributeCount++;
                     if (c == '=') state = State.BeforeValue;
@@ -269,7 +278,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
                     else
                     {
                         if (attributeName.Length > limits.MaxOutputCharacters - stagedCharacters - value.Length)
-                            Fail("Staged tag limit.");
+                            Quota("Staged tag limit.");
                         stagedCharacters += attributeName.Length + value.Length;
                         stagedAttributes.Add(new(attributeName, value));
                     }
@@ -304,7 +313,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
                 break;
             case State.Reference:
                 if (c == ';') { Append(ResolveReference()); reference.Clear(); state = referenceReturn; }
-                else { if (reference.Length == limits.MaxTokenScalars || c > 127 || Space(c)) Fail("Invalid reference."); reference.Append((char)c); }
+                else { if (reference.Length == limits.MaxTokenScalars) Quota("Invalid reference."); if (c > 127 || Space(c)) Fail("Invalid reference."); reference.Append((char)c); }
                 break;
         }
     }
@@ -313,13 +322,13 @@ public sealed partial class CandidateUtf8XmlTokenReader
     private void AppendName(int c)
     {
         int n = c > 0xFFFF ? 2 : 1;
-        if (buffer.Length > limits.MaxNameCharacters - n) Fail("Name limit.");
+        if (buffer.Length > limits.MaxNameCharacters - n) Quota("Name limit.");
         Append(c);
     }
     private void Append(int c)
     {
         int n = c > 0xFFFF ? 2 : 1;
-        if (buffer.Length > limits.MaxOutputCharacters - n - stagedCharacters) Fail("Value limit.");
+        if (buffer.Length > limits.MaxOutputCharacters - n - stagedCharacters) Quota("Value limit.");
         buffer.Append(char.ConvertFromUtf32(c));
     }
     private string Take() { string value = buffer.ToString(); buffer.Clear(); return value; }
@@ -351,7 +360,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
     {
         if (tokens == limits.MaxTokens || name.Length > limits.MaxOutputCharacters - output ||
             value.Length > limits.MaxOutputCharacters - output - name.Length ||
-            namespaceUri.Length > limits.MaxOutputCharacters - output - name.Length - value.Length) Fail("Output limit.");
+            namespaceUri.Length > limits.MaxOutputCharacters - output - name.Length - value.Length) Quota("Output limit.");
         output += name.Length + value.Length + namespaceUri.Length; tokens++; tokenScalars = 0;
         events.Add(new Token(kind, name, value) { NamespaceUri = namespaceUri });
     }

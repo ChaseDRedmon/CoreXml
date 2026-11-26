@@ -70,6 +70,61 @@ Missing/invalid catalog data and missing test files are harness errors, never pa
 Catalog entity resolution is local-file-only, contained beneath the corpus root, with symlinks rejected.
 This assumes trusted, stable local corpus files: it is NOT a race-proof filesystem sandbox.
 
+## Opt-in experimental canonical comparison (#153)
+
+The separate CLI mode requires exact catalog ID/output-attribute pairs; it never scans for
+eligible cases or substitutes OUTPUT for OUTPUT3. Existing syntax-runner invocations and
+historical results below are unchanged. Example (source implementation; SDK gates pending):
+
+```sh
+dotnet run --project tools/XmlConformance -c Release -- --canonical \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/canonical-selected.json \
+  --case valid-sa-001 OUTPUT --case valid-sa-002 OUTPUT
+```
+
+Repeat `--case <exact-id> <OUTPUT|OUTPUT3>` at most 32 times, with no duplicate pair.
+Each ID must identify exactly one TEST. Optional `--overlay <paths.json>` uses the existing
+explicit overlay contract. Selected input and expected paths use the same overlay-aware
+base. Every intermediate base, the manifest, catalog entities and selected paths must be
+existing contained local paths without queries, fragments, UNC paths or symlinks (including
+corpus-root ancestors). No silent path repair, eligibility retry or alternate backend is used.
+
+Per-file snapshots and generated output are capped at 4 MiB; unique catalog/input/expected
+snapshots, overlay size and all generated outputs share a 64 MiB aggregate limit. Catalog
+entity expansion also has a 64 Mi-character limit. Files are snapshotted before evaluation;
+expected output is compared as raw bytes, never parsed, decoded or normalized. Reports include
+selected attributes and paths, manifest/input/expected/actual SHA-256 and byte lengths, and the
+zero-based first differing byte (including a differing EOF). Reports are exclusively created,
+not overwritten. Stable trusted local files are required; these checks are not a race-proof sandbox.
+
+The pinned v20130923 `testcases.dtd` defines OUTPUT as Second Canonical Form, including
+NOTATION declarations, and OUTPUT3 as validating Third Form, additionally including unparsed
+entities and removing ignorable whitespace. This evaluator only calls the experimental token
+emitter for XML1.0, namespace-aware, DTD-free UTF-8 OUTPUT cases with explicit TYPE=valid.
+TYPE=invalid, missing TYPE and other categories are never counted as valid comparisons. DTDs and other
+unsupported input are not retried with the catalog resolver or a validating reader.
+OUTPUT3 is explicitly `output3-not-evaluated`, never a Second Form pass.
+A case-sensitive lexical `<!DOCTYPE` keyword followed by XML whitespace produces
+`unsupported`; this recognizes the keyword, not the validity of the unparsed DTD.
+Malformed declaration openers and DOCTYPE substrings inside comments/CDATA do not trigger
+that category. Syntactically complete XML declarations with version `1.[0-9]+` other
+than 1.0 or a valid encoding name other than UTF-8 also produce `unsupported`.
+Declaration grammar is checked before reporting those unsupported values. Non-UTF-8
+transport signatures are not identified by this UTF-8-only reader; their decoding failures
+do not establish that the document is malformed XML in its intended encoding.
+Candidate policy errors subclass FormatException, retain exact prior messages, and expose
+resource-limit versus unsupported kinds. Snapshot, generated-output and candidate parser
+quotas report `resource-limit`, not malformed XML or invalid input; catalog-level quota
+failures print that category and exit 2 without a per-case report.
+
+`unsupported`, `resource-limit`, `invalid-selection`, `invalid-input`, `parse-error` and `mismatch` are distinct
+non-success outcomes. Exit 0 requires every selected comparison to pass; per-case non-success
+returns 1 and command/catalog/report errors return 2. Missing expected attributes/files never pass.
+
+This tool-only experiment reference does not change the production backend or establish
+canonical certification, validating-profile support or parser adoption. Independent source review,
+hand-pinned golden/traversal/quota controls and coordinator-authorized execution remain required.
+
 ## Latest results (.NET 10.0.8, Linux x64)
 
 Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.
@@ -128,7 +183,8 @@ for executed author results, retained attempts, source hashes and independent ac
 ## What this does NOT establish
 
 This is a syntax accept/reject harness, not full XML certification.
-Canonical OUTPUT/OUTPUT3 comparisons, DTD validity checking, external-entity conformance, complete
+Full canonical OUTPUT/OUTPUT3 conformance (the bounded opt-in evaluator above is not certification),
+DTD validity checking, external-entity conformance, complete
 encoding coverage, namespace-disabled parsing, XML1.1 and full recommendation-rule traceability remain open.
 A negative rejection can still be for the wrong syntax reason; diagnostics need individual triage.
 Focused xUnit tests cover binding/security behavior and the harness itself, not the entire specification.
