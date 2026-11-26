@@ -21,6 +21,15 @@ public sealed class Utf8XmlStreamReader : IDisposable
     private int operating;
     private bool disposed, faulted, eof;
 
+    /// <summary>
+    /// The parser's cumulative physical bytes admitted by its document-byte quota before
+    /// decoding; see <see cref="Utf8XmlReader.BytesProcessed"/>. Excludes transport read-ahead
+    /// and bytes canceled before feeding. Observe only between settled operations, including
+    /// after EOF, failure or disposal. Concurrent access is unsupported; this is not a live
+    /// progress or stream-position counter. Disposal does not reset the value.
+    /// </summary>
+    public long BytesProcessed => parser.BytesProcessed;
+
     public Utf8XmlStreamReader(Stream stream, int bufferSize = 4096,
         Utf8XmlReader.Limits? limits = null,
         bool namespaceAware = false, bool lexicalMode = false)

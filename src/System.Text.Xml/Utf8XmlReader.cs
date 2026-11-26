@@ -62,6 +62,15 @@ public sealed partial class Utf8XmlReader
     private long bytes;
     private bool firstScalar = true, initialUtf8Bom, skipLf, rootSeen, finished, invalid, feeding;
 
+    /// <summary>
+    /// Cumulative physical input bytes admitted by the document-byte quota before decoding,
+    /// including BOM and incomplete UTF-8/token bytes. A byte exceeding the document-byte limit is excluded,
+    /// although the Feed out position includes it. Other failures after charging include
+    /// the detecting byte; EOF-only failures add nothing. Available after success or failure.
+    /// Concurrent access, including observation during Feed, is unsupported.
+    /// </summary>
+    public long BytesProcessed => bytes;
+
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
         : this(limits, namespaceAware, lexicalMode, false) { }
 

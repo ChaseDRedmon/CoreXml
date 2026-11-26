@@ -291,6 +291,28 @@ bytes in a segment reports that segment's start. Positions are not token-start l
 line/column diagnostics or stream delivery receipts; normalization prevents interpreting
 UTF-16 value lengths as byte offsets.
 
+Both readers expose `public long BytesProcessed`: cumulative physical bytes admitted
+by the existing document-byte quota before decoding. The push reader exposes its
+existing counter directly; the stream adapter forwards that value. BOM bytes and
+incomplete UTF-8/token bytes count. A document-quota-rejected byte does **not** count,
+although the per-call `Feed` out count/position includes that byte. Malformed UTF-8,
+syntax and other failures after charging include the detecting byte; EOF-only failures
+add nothing. This is neither a token boundary nor a successful-parse count.
+
+For example, feeding the four ASCII bytes `<r/>` with `MaxDocumentBytes: 3` throws
+on `>`: the span overload reports `consumed == 4`, but `BytesProcessed == 3`.
+With a stream adapter using a four-byte buffer and a stream that returns all four
+bytes in one read, the same quota failure leaves `BytesProcessed == 3` even though
+the borrowed stream has advanced four bytes. Transport read-ahead is not parser
+progress. Bytes read but canceled before feeding also do not count; bytes already
+charged before cancellation remain counted.
+
+Concurrent access is unsupported. Observe the push reader between feeds and the
+adapter only between settled operations, not while a read or disposal is in flight.
+The value remains observable after successful EOF, terminal failure and adapter
+disposal; disposal neither drains input nor resets the count. No synchronization or
+live-progress guarantee is provided.
+
 `finalBlock=true`, including an empty final feed, validates complete UTF-8, closed grammar
 and exactly one root. Success seals the reader; later feeds reject. A failed feed returns
 no events from that call and permanently invalidates the reader, including allocation
