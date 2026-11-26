@@ -161,6 +161,18 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.2, VC: Fixed Attribute Default (https://www.w3.org/TR/2008/REC-xml-20081126/#FixedAttr)",
             new DtdFilePin("xmlconf/ibm/invalid/P60/ibm60i02.xml",
                 "b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9", 443),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-invalid-P58-ibm58i01.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: Notation Attributes (https://www.w3.org/TR/2008/REC-xml-20081126/#notatn)",
+            new DtdFilePin("xmlconf/ibm/invalid/P58/ibm58i01.xml",
+                "0c8573d3eb53d4f55a70744ed0dc96a94776d7898b807c52afc67931be2b615d", 560),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-invalid-P58-ibm58i02.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: Notation Attributes (https://www.w3.org/TR/2008/REC-xml-20081126/#notatn)",
+            new DtdFilePin("xmlconf/ibm/invalid/P58/ibm58i02.xml",
+                "33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00", 547),
             System.Array.Empty<DtdFilePin>())
     });
 }

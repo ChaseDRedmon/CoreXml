@@ -39,6 +39,15 @@ internal static class DtdValidationComparison
         ("fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f", 174),
         ("f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81", 177)
     ];
+    private const string NotationValueCase = "ibm-invalid-P58-ibm58i01.xml";
+    private const string NotationNamesCase = "ibm-invalid-P58-ibm58i02.xml";
+    private static readonly (string Original, int Bytes, string Repaired, int RepairedBytes)[] NotationPins =
+    [
+        ("0c8573d3eb53d4f55a70744ed0dc96a94776d7898b807c52afc67931be2b615d", 560,
+            "33b6dc6ed16a3be4f3dbf6d4123de32b61788e70db6718c3be4ab6e2aadd3c80", 563),
+        ("33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00", 547,
+            "a10def18e01cc6ad62820f5d3727dd15b26d66e1f91890c1d850d55ec7f12be6", 613)
+    ];
     private const string FixedCase = "ibm-invalid-P60-ibm60i02.xml";
     private static readonly (string Hash, int Bytes)[] FixedPins =
     [
@@ -185,6 +194,20 @@ internal static class DtdValidationComparison
         string classification = "schema-validity", stage = "reader-create", detail = "";
         try
         {
+            if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
+            {
+                var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
+                bool repaired = validating && !runControls;
+                byte[] content = fixture.Files[fixture.Pin.Input.Path];
+                if (fixture.Pin.Input != new DtdFilePin(
+                        fixture.Pin.Id == NotationValueCase ? "xmlconf/ibm/invalid/P58/ibm58i01.xml" : "xmlconf/ibm/invalid/P58/ibm58i02.xml",
+                        pin.Original, pin.Bytes)
+                    || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
+                    || fixture.Pin.Expected != (runControls ? "invalid" : "valid")
+                    || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
+                    || Hash(content) != (repaired ? pin.Repaired : pin.Original))
+                    throw new InvalidDataException("Notation Attributes control qualification failed.");
+            }
             if (fixedCase)
             {
                 var pin = FixedPins[fixedForm];
@@ -302,6 +325,8 @@ internal static class DtdValidationComparison
             "o-p08fail1" => (Target: "att=\"\"", Replacement: "att=\"token\""),
             "id08" => (Target: "<root idref=\"d36d\">", Replacement: "<root id=\"d36d\" idref=\"d36d\">"),
             "id09" => (Target: "<root idrefs=\"d36 ee38\">", Replacement: "<root id=\"ee38\" idrefs=\"d36 ee38\">"),
+            NotationValueCase => (Target: "<blob content-encoding = \"raw\">", Replacement: "<blob content-encoding = \"base64\">"),
+            NotationNamesCase => (Target: " <!ATTLIST blob", Replacement: " <!NOTATION raw SYSTEM \"raw\">\r\n <!NOTATION ascii SYSTEM \"ascii\">\r\n <!ATTLIST blob"),
             FixedCase => (Target: "<one chapter=\"JavaBeans\">", Replacement: "<one chapter=\"Introduction\">"),
             "id05" => (Target: "#FIXED \"x23\"", Replacement: "#IMPLIED"),
             "ibm-invalid-P56-ibm56i01.xml" => (Target: "UniqueName = \"@c999\"", Replacement: "UniqueName = \"Ac999\""),
@@ -326,6 +351,12 @@ internal static class DtdValidationComparison
                 throw new InvalidDataException("Derived DTD hash/length mismatch.");
             if (fixture.Pin.Id == "id05" && (repaired.Length != 178 || Hash(repaired) != IdDefaultRepairHash))
                 throw new InvalidDataException("Derived ID Attribute Default hash/length mismatch.");
+            if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
+            {
+                var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
+                if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
+                    throw new InvalidDataException("Derived Notation Attributes hash/length mismatch.");
+            }
             var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
             { [repairedMember] = repaired };
             controls = new($"Only {target} -> {repair.Replacement}; derived bytes, not a corpus member",
@@ -374,6 +405,18 @@ internal static class DtdValidationComparison
         int expectedErrors = fixture.Pin.Id == "ibm-invalid-P32-ibm32i04.xml" ? 3 : 1;
         bool attributed = repair.Target.Length != 0 && errors == expectedErrors
             && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
+        if (fixture.Pin.Id == NotationNamesCase)
+        {
+            // Count alone cannot establish two independently undeclared notation names.
+            var actual = diagnostics.Where(d => d.Severity == "Error").ToArray();
+            attributed = repair.Target.Length != 0 && errors == 2 && actual.Length == 2
+                && actual.Count(d => d.Message.Contains("'raw'", StringComparison.Ordinal)
+                    && !d.Message.Contains("'ascii'", StringComparison.Ordinal)) == 1
+                && actual.Count(d => d.Message.Contains("'ascii'", StringComparison.Ordinal)
+                    && !d.Message.Contains("'raw'", StringComparison.Ordinal)) == 1
+                && actual[0].Message != actual[1].Message
+                && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
+        }
         if (fixedCase) attributed &= omittedControl is { Observation.Status: "pass" };
         if (fixture.Pin.Id == "id04")
         {
