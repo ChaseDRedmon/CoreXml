@@ -140,7 +140,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (_xml11TextEntities) RejectTextEntitiesProfile();
             _input.Read(); RequireWhitespace(); SkipWhitespace(); parameter = true;
         }
-        var name = ReadName();
+        var name = ReadNameToken(false, declarationName: true);
         if (_xml11TextEntities && PredefinedCharacter(name) is not null) RejectTextEntitiesProfile();
         RequireWhitespace(); SkipWhitespace();
         int quote = _input.Peek();
@@ -318,7 +318,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
     internal string ReadName() => ReadNameToken(false);
 
-    private string ReadNameToken(bool nmtoken)
+    private string ReadNameToken(bool nmtoken, bool declarationName = false)
     {
         var name = new System.Text.StringBuilder();
         while (true)
@@ -330,6 +330,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (name.Length == 0) Truncated("Truncated XML name.");
                 return name.ToString();
             }
+            if (declarationName && scalar == ':')
+                _input.Throw(ParserErrorCode.MalformedSubset,
+                    "DTD entity and notation declaration names must not contain a colon.");
             int high = -1;
             if (scalar is >= 0xD800 and <= 0xDBFF)
             {

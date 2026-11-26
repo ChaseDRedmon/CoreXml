@@ -9,8 +9,10 @@ python3 -I verify-diagnostic-transport.py --host /absolute/dotnet \
 Run only at the coordinator-authorized gate against a trusted compiled CLI.
 """
 import argparse
+import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,6 +25,17 @@ PINS = {
     'o-p26fail2': ('oasis/p26fail2.xml', 32, '26d605e9456b1a5cd9b76e0348c9b00a30489b8754564f33fbf4e32bde220097'),
     'rmt-ns-e1.0-13c': ('eduni/namespaces/errata-1e/NE13c.xml', 131, '16569bc38e866ff0c49d7c8534efac7193ff5f85dc7b0b4fde7663db8d73bcaa'),
 }
+PINS.update({
+    'rmt-ns10-043': ('eduni/namespaces/1.0/043.xml', 119, '8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7'),
+    'rmt-ns10-044': ('eduni/namespaces/1.0/044.xml', 131, '47555bc24bcb1b73f0c01d060614b4d994296ef9d225860ab8261748a7511ed2'),
+})
+CATEGORIES = {identity: ('colon-in-dtd-declaration-name' if identity.startswith('rmt-ns10-')
+                         else 'reserved-xmlns-element-prefix' if identity == 'rmt-ns-e1.0-13c'
+                         else 'invalid-version-number') for identity in PINS}
+# Raw source addresses, deliberately NOT required parser line/column coordinates.
+SPANS = {'not-wf-sa-102': (18, 1), 'o-p26fail1': (18, 1), 'o-p26fail2': (18, 1),
+         'rmt-ns-e1.0-13c': (119, 5), 'rmt-ns10-043': (97, 1), 'rmt-ns10-044': (99, 1)}
+DTD_KINDS = {'rmt-ns10-043': 'ENTITY', 'rmt-ns10-044': 'NOTATION'}
 FIELDS = {'Engine', 'Outcome', 'Category', 'ExceptionType', 'Code', 'HResult',
           'Message', 'Line', 'Column', 'SourceUri', 'EntityId'}
 MATCH = ('Outcome', 'Category', 'Code', 'ExceptionType', 'Line', 'Column')
@@ -38,21 +51,54 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_observation(identity, observation):
+    require(set(observation) == FIELDS, identity + ': observation fields')
+    require(observation['Outcome'] == 'normative-rejection-corroborated' and
+            observation['Category'] == CATEGORIES[identity], identity + ': exact normative category')
+    require(isinstance(observation['Message'], str) and observation['Message'] and
+            isinstance(observation['ExceptionType'], str) and observation['ExceptionType'],
+            identity + ': nonvacuous diagnostic')
+    require(all(type(observation[k]) is int and observation[k] >= 0 for k in ('Line', 'Column')),
+            identity + ': reported coordinates')
+    if identity in DTD_KINDS:
+        require('DTD entity and notation declaration names must not contain a colon.' in
+                observation['Message'], identity + ': owned declaration guard')
+        if observation['Engine'] == 'decoded-experimental':
+            require(observation['Code'] == 'MalformedSubset', identity + ': candidate code')
+
+
+def check_oracle(row):
+    identity = row['Oracle']['Id']
+    oracle = row['Oracle']
+    path, length, sha = PINS[identity]
+    require((oracle['RelativePath'], oracle['Length'], oracle['Sha256']) == (path, length, sha)
+            and row['InputSha256'] == sha, identity + ': report input identity')
+    require((oracle['Offset'], oracle['SpanLength']) == SPANS[identity] and
+            oracle['Category'] == CATEGORIES[identity], identity + ': independent source span/category')
+    attributes = row['Attributes']
+    require(digest(''.join(k + '=' + attributes[k] + '\n' for k in sorted(attributes)).encode()) ==
+            oracle['AttributesSha256'], identity + ': metadata digest')
+    if identity in DTD_KINDS:
+        require(attributes == {'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
+                'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08', 'TYPE': 'not-wf',
+                'URI': identity[-3:] + '.xml'}, identity + ': exact catalog metadata')
+
+
 def check_parity(baseline, report):
+    require(bool(baseline['Results']), 'Nonempty selection required')
     require(len(report['Results']) == len(baseline['Results']), 'Selected result count')
     # Only the opt-in per-case TransportParity property may change the baseline.
     stripped = dict(report, Results=[{k: v for k, v in row.items() if k != 'TransportParity'}
                                      for row in report['Results']])
     require(stripped == baseline, 'Opt-in changed baseline report')
     for row in report['Results']:
+        check_oracle(row)
         identity = row['Oracle']['Id']
         observations = {o['Engine']: o for o in row['Observations']}
         require(set(observations) == ENGINES and len(row['Observations']) == 2,
                 identity + ': baseline engines')
         for observation in observations.values():
-            require(set(observation) == FIELDS, identity + ': observation fields')
-            require(observation['Outcome'] == 'normative-rejection-corroborated',
-                    identity + ': normative rejection')
+            check_observation(identity, observation)
         parity = row['TransportParity']
         require(len(parity) == 4, identity + ': four extra rows')
         require({(p['Engine'], p['MaxReadSize']) for p in parity} ==
@@ -69,6 +115,7 @@ def check_parity(baseline, report):
                 require(p['BytesDelivered'] > 1 and p['ReadCalls'] >= p['BytesDelivered'],
                         identity + ': physical one-byte evidence')
             actual = p['Observation']
+            check_observation(identity, actual)
             expected = observations[p['Engine']]
             require(set(actual) == FIELDS and actual['Engine'] == p['Engine'],
                     identity + ': same observation schema/engine')
@@ -77,7 +124,67 @@ def check_parity(baseline, report):
                     and matches, identity + ': outcome/category/code/type/line/column parity')
 
 
+def self_test():
+    rows = []
+    for identity, (path, length, sha) in PINS.items():
+        attributes = ({'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
+                       'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08', 'TYPE': 'not-wf',
+                       'URI': identity[-3:] + '.xml'} if identity in DTD_KINDS else {})
+        oracle = dict(Id=identity, RelativePath=path, Length=length, Sha256=sha,
+                      Offset=SPANS[identity][0], SpanLength=SPANS[identity][1],
+                      Category=CATEGORIES[identity], AttributesSha256=digest(''.join(
+                          k + '=' + attributes[k] + '\n' for k in sorted(attributes)).encode()))
+        observations = [dict.fromkeys(FIELDS) for _ in ENGINES]
+        for engine, observation in zip(sorted(ENGINES), observations):
+            observation.update(Engine=engine, Outcome='normative-rejection-corroborated',
+                Category=CATEGORIES[identity], ExceptionType='synthetic', Code='MalformedSubset',
+                Message='DTD entity and notation declaration names must not contain a colon.',
+                Line=3, Column=2)
+        rows.append(dict(Oracle=oracle, InputSha256=sha, Attributes=attributes,
+                         Observations=observations))
+    baseline = dict(Results=rows)
+    report = copy.deepcopy(baseline)
+    for row in report['Results']:
+        row['TransportParity'] = [dict(Engine=o['Engine'], MaxReadSize=size,
+            BytesDelivered=7, ReadCalls=7, Observation=copy.deepcopy(o), MatchesBaseline=True)
+            for o in row['Observations'] for size in (1, 7)]
+    check_parity(baseline, report)  # Coordinates intentionally differ from oracle addresses.
+
+    def rejected(base, candidate):
+        try:
+            check_parity(base, candidate)
+        except RuntimeError:
+            return
+        raise RuntimeError('Self-test accepted a mutated report')
+
+    rejected(dict(Results=[]), dict(Results=[]))
+    for field, value in (('Category', 'wrong-category'), ('Category', None),
+                         ('Outcome', 'rejection-unclassified'), ('Message', ''),
+                         ('Code', 'MalformedDocument')):
+        base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+        # Mutate every route together: agreement alone must never pass.
+        for target in (base['Results'][-1], candidate['Results'][-1]):
+            for observation in target['Observations']:
+                observation[field] = value
+        for route in candidate['Results'][-1]['TransportParity']:
+            route['Observation'][field] = value
+        rejected(base, candidate)
+    candidate = copy.deepcopy(report)
+    candidate['Results'][-1]['TransportParity'][0]['Observation']['Column'] += 1
+    rejected(baseline, candidate)
+    for field, value in (('Offset', 98), ('SpanLength', 2)):
+        base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+        base['Results'][-1]['Oracle'][field] = value
+        candidate['Results'][-1]['Oracle'][field] = value
+        rejected(base, candidate)
+    print('PASS: synthetic diagnostic verifier controls (not parser execution)')
+
+
 def main():
+    if sys.argv[1:] == ['--self-test']:
+        require(sys.flags.isolated, 'Use python3 -I')
+        self_test()
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('host', 'dll', 'corpus', 'zip', 'overlay', 'evidence'):
         parser.add_argument('--' + name, required=True, type=Path)
@@ -99,6 +206,11 @@ def main():
             original = (args.corpus / relative).read_bytes()
             require(original == archive.read(member) and len(original) == length
                     and digest(original) == sha, identity + ': original bytes')
+            if identity in DTD_KINDS:
+                declaration = re.search(rb'<!' + DTD_KINDS[identity].encode() + rb'\s+(a:b)\s', original)
+                require(declaration is not None and declaration.start(1) + 1 == SPANS[identity][0]
+                        and original[SPANS[identity][0]:SPANS[identity][0] + 1] == b':',
+                        identity + ': actual declaration kind and original colon address')
     # Negative controls operate only on this private copy, never the original corpus.
     corpus = evidence / 'xmlconf'
     shutil.copytree(args.corpus, corpus)
