@@ -2,7 +2,7 @@
 """Verify a saved, trusted decoded-xml11 --all-applicable --archive report.
 
   python3 -I tools/XmlConformance/verify-xml11-matrix.py \
-    --report /absolute/matrix.json --zip /absolute/original.zip [--simple-attributes] [--content-models]
+    --report /absolute/matrix.json --zip /absolute/original.zip [--simple-attributes] [--content-models] [--text-entities]
   python3 -I tools/XmlConformance/verify-xml11-matrix.py --self-test
 
 Read-only, Python stdlib only: never launches the SDK, parser, or a timing run.
@@ -129,7 +129,29 @@ CONTENT_MODEL_PINS = (
 )
 
 
-def verify(report, archive, simple_attributes=False, content_models=False):
+# Frozen finite scope: safe internal text only; no implicit ATTLIST/model selection,
+# validation, generated markup, external resolution or complete DTD support.
+TEXT_ENTITY_PINS = (
+    ('035', 376, 'bc35339f2c81ef9c9719a99bde53d2d8a21b833570936b7e57a6e62d0fe838d7', 'valid', 'attributes'),
+    ('037', 442, 'd887c03f6a728f7d44b5666809251353d9c69cf9782d333a93241d4c82d4308b', 'invalid', 'attributes'),
+    ('051', 333, '5c00deed8d4bad65ac02dbf30b71b94f14cd888fbb76b6e02b1f10f24e33aa15', 'valid', 'models'),
+    ('053', 405, 'c71c1f42216ba60644721c728ec3ac67df3dbc98ea0975606bc427395227a323', 'invalid', 'models'),
+)
+
+
+def dtd_axis(simple_attributes, content_models, text_entities):
+    axis = (('element-content-models-and-simple-attribute-declarations' if simple_attributes
+             else 'element-content-model-declarations') if content_models else
+            ('element-and-simple-attribute-declarations' if simple_attributes else 'element-declarations-only'))
+    return axis + '-and-internal-text-entities' if text_entities else axis
+
+
+def text_entity_result(row, sha, kind, enabled, source):
+    equal_fields(row['Attributes'], TYPE=kind, VERSION='1.1', RECOMMENDATION='XML1.1')
+    simple_attribute_result(row, sha, enabled, source)
+
+
+def verify(report, archive, simple_attributes=False, content_models=False, text_entities=False):
     equal_fields(report, Mode='edition-matrix', Engine='decoded-xml11', BehaviorSelection='all-applicable',
                  SelectedCases=[], ManifestSha256=MANIFEST_HASH, HistoricalEditionAdjudication=None)
     identity = report['EngineIdentity']
@@ -142,9 +164,7 @@ def verify(report, archive, simple_attributes=False, content_models=False):
                 and component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image', 'Missing component identity')
     equal_fields(report['ProcessingAxes'], Xml='XML11-ed2', Namespaces='NS11-ed2',
                  PairingAuthority='harness-choice-not-w3c-required', NamespaceProcessing='aware',
-                 Validation='nonvalidating', Dtd=('element-content-models-and-simple-attribute-declarations' if simple_attributes
-                     else 'element-content-model-declarations') if content_models else
-                     ('element-and-simple-attribute-declarations' if simple_attributes else 'element-declarations-only'), ExternalResolution='denied',
+                 Validation='nonvalidating', Dtd=dtd_axis(simple_attributes, content_models, text_entities), ExternalResolution='denied',
                  Source='retained-local-snapshot-bytes', Transport='original-byte-stream-bom-and-declaration', CompleteProfile=False)
     equal_fields(report['DecodedPolicy'],
                  Reader='System.Text.Xml.Experimental.Reader.CandidateXmlReader',
@@ -161,6 +181,10 @@ def verify(report, archive, simple_attributes=False, content_models=False):
         equal_fields(report['DecodedPolicy'], Xml11ContentModels=True)
     else:
         require('Xml11ContentModels' not in report['DecodedPolicy'], 'Unexpected content-model policy')
+    if text_entities:
+        equal_fields(report['DecodedPolicy'], Xml11TextEntities=True)
+    else:
+        require('Xml11TextEntities' not in report['DecodedPolicy'], 'Unexpected text-entity policy')
     provenance = report['Provenance']
     equal_fields(provenance, ArchiveSha256=ARCHIVE_HASH, MatchesPinnedArchive=True,
                  ExtractedCorpusVerified=False, SelectedSnapshotVerified=True)
@@ -252,11 +276,16 @@ def verify(report, archive, simple_attributes=False, content_models=False):
             else:
                 pinned_result(row, profile, None, profile == 'XML11-ed1', source)
         if profile == 'XML11-ed2':
-            for suffix in ('051', '053'):
-                row = by_id['rmt-' + suffix]
-                sha = digest(archive.read('xmlconf/eduni/xml-1.1/' + suffix + '.xml'))
-                equal_fields(row, Status='policy-excluded', InputSha256=sha, CoverageStatus='applicable')
-                require(sha in source, 'Entity exclusion missing authenticated original')
+            for suffix, length, sha, kind, selection in TEXT_ENTITY_PINS:
+                identity = 'rmt-' + suffix
+                data = archive.read('xmlconf/eduni/xml-1.1/' + suffix + '.xml')
+                require(len(data) == length and digest(data) == sha and declaration(data),
+                        identity + ': independent text-entity input pin')
+                row = by_id[identity]
+                require(all(row['Attributes'].get(k) == v for k, v in catalogs[identity].items()),
+                        identity + ': original catalog attributes')
+                enabled = text_entities and (simple_attributes if selection == 'attributes' else content_models)
+                text_entity_result(row, sha, kind, enabled, source)
             for suffix in ('046', '048'):
                 row = by_id['rmt-' + suffix]
                 data = archive.read('xmlconf/eduni/xml-1.1/' + suffix + '.xml')
@@ -278,6 +307,8 @@ def main():
                         help='Require the explicit XML 1.1 simple-attribute refinement policy')
     parser.add_argument('--content-models', action='store_true',
                         help='Require the independent grouped/mixed XML 1.1 content-model refinement')
+    parser.add_argument('--text-entities', action='store_true',
+                        help='Require safe internal text entities; attributes/models remain independent')
     args = parser.parse_args()
     require(sys.flags.isolated, 'Run with python3 -I')
     if args.self_test:
@@ -343,7 +374,27 @@ def main():
                     except ValueError:
                         continue
                     raise ValueError('Content-model fixed outcome/hash mutation survived: ' + suffix)
-        print('PASS: declaration, 16 pinned execution/false-pass controls, simple-attribute and content-model fixed outcome/hash controls (synthetic; not a corpus run)')
+        for attributes in (False, True):
+            for models in (False, True):
+                require(dtd_axis(attributes, models, True) ==
+                        dtd_axis(attributes, models, False) + '-and-internal-text-entities', 'Dtd axis')
+                for entities in (False, True):
+                    for suffix, _, pinned_sha, kind, selection in TEXT_ENTITY_PINS:
+                        enabled = entities and (attributes if selection == 'attributes' else models)
+                        good = dict(Status='pass' if enabled else 'policy-excluded', CoverageStatus='applicable',
+                                    InputSha256=pinned_sha,
+                                    Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', TYPE=kind),
+                                    Reason='CandidateXmlReader; original bytes; encoding=iso-8859-1; Document consumed to EOF; syntax-only acceptance.')
+                        text_entity_result(good, pinned_sha, kind, enabled, {pinned_sha: data})
+                        for bad in (dict(good, Status='policy-excluded' if enabled else 'pass'),
+                                    dict(good, InputSha256='wrong'),
+                                    dict(good, Attributes=dict(good['Attributes'], TYPE='not-wf'))):
+                            try:
+                                text_entity_result(bad, pinned_sha, kind, enabled, {pinned_sha: data})
+                            except ValueError:
+                                continue
+                            raise ValueError('Text-entity eligibility/type/hash mutation survived: ' + suffix)
+        print('PASS: text-entity independent selection/type/hash controls; declaration, 16 pinned execution/false-pass controls, simple-attribute and content-model fixed outcome/hash controls (synthetic; not a corpus run)')
         return
     require(args.report is not None and args.zip is not None, '--report and --zip required')
     require(args.report.stat().st_size <= 128 * 1024 * 1024, 'Oversized report')
@@ -352,7 +403,7 @@ def main():
     require(digest(data) == ARCHIVE_HASH, 'Archive SHA-256 mismatch')
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         require(len(archive.namelist()) == len(set(archive.namelist())), 'Duplicate ZIP members')
-        count = verify(json.loads(args.report.read_bytes()), archive, args.simple_attributes, args.content_models)
+        count = verify(json.loads(args.report.read_bytes()), archive, args.simple_attributes, args.content_models, args.text_entities)
     print(f'PASS: saved XML11 matrix; {len(PINS)} independent original pins; {count} unique executions; not certification')
 
 
