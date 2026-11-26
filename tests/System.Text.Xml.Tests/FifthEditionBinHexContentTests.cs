@@ -99,7 +99,8 @@ public sealed class FifthEditionBinHexContentTests
         else { writer.WriteEndElement(); native.WriteEndElement(); }
         native.Flush();
         AssertWire(sink, "<r></r>");
-        Assert.Equal(text.ToString(), Encoding.UTF8.GetString(sink.Buffer.WrittenSpan));
+        // Both enter Content, but the native writer can still abbreviate the empty element.
+        Assert.Equal(fullEnd ? "<r></r>" : "<r />", text.ToString());
         AssertDecoded(sink, Array.Empty<byte>());
         AssertBorrowed(writer, sink);
     }

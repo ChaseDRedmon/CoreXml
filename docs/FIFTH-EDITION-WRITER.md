@@ -349,7 +349,7 @@ padding; sticky errors and reentry fences are unchanged.
 
 `FifthEditionBase64ContentTests` uses the framework `System.Xml.Serialization.XmlSerializer` to serialize a model with a `byte[]` element, then deserialize and compare the bytes. That finite integration does not change the shipping serializer or enable binary attributes, asynchronous writes, or arbitrary raw XML.
 
-## Optional BinHex element content (source only)
+## Optional BinHex element content
 
 The final constructor option `bool binHexContent = false` enables
 `WriteBinHex(byte[], index, count)` when set to true. Omitted or explicit false
@@ -372,9 +372,7 @@ allowed. Consecutive hex slices concatenate, but mixing hex with text, child
 markup or base64 does not promise a single valid typed binary value. Existing
 emitted-byte quotas, borrowed-sink ownership, reentry protection, sticky failures
 and no-rollback behavior remain unchanged. A later quota or sink failure can
-retain earlier output; close never retries failed output. This source-only delta
-has not been compiled or executed and does not change the serializer backend or
-establish general binary/serializer compatibility.
+retain earlier output; close never retries failed output. Native `XmlReader` decoded the nonempty test slices to the original bytes. For an empty slice, both writers enter `Content`, but native `WriteEndElement` can still abbreviate the element (`<r />`); this adapter has committed `<r>` and emits `<r></r>`. This does not change the serializer backend or establish general binary/serializer compatibility.
 
 ## Evidence and limits
 
