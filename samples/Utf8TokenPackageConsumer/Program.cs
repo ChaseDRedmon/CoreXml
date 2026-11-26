@@ -76,7 +76,16 @@ using (var streamReader = new Utf8XmlStreamReader(source, bufferSize: 1,
 Check(source.CanRead && source.Position == source.Length, "input remains borrowed/open at EOF");
 Check(actual.SequenceEqual(expected), "stream tokens through validated EOF");
 Check(tokens.SequenceEqual(expected), "owned sequence tokens survive later operations");
-Console.WriteLine("PASS: four public UTF-8 token APIs; package-only sequence/namespace/lexical/borrowed-stream consumer.");
+byte[] versioned = "<?xml version='1.7'?><r/>"u8.ToArray();
+var versionReader = new Utf8XmlReader(null, false, true, allowXml10VersionNumbers: true);
+var versionTokens = versionReader.Feed(versioned, true, out int versionConsumed);
+Check(versionConsumed == versioned.Length && versionTokens[0] == new Token(TokenKind.XmlDeclaration, "xml", "version='1.7'"), "literal 1.7 declaration");
+using var versionStream = new MemoryStream(versioned);
+using var versionAdapter = new Utf8XmlStreamReader(versionStream, 1, null, false, true, allowXml10VersionNumbers: true);
+actual.Clear();
+while (await versionAdapter.ReadAsync() is { } batch) actual.AddRange(batch);
+Check(actual.SequenceEqual(versionTokens), "opt-in versioned stream through EOF");
+Console.WriteLine("PASS: four public UTF-8 token APIs; package-only sequence/namespace/lexical/borrowed-stream consumer; opt-in VersionNum.");
 
 static void Check(bool condition, string name)
 {

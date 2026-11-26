@@ -61,7 +61,15 @@ public sealed partial class Utf8XmlReader
     private bool firstScalar = true, initialUtf8Bom, skipLf, rootSeen, finished, invalid, feeding;
 
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
+        : this(limits, namespaceAware, lexicalMode, false) { }
+
+    /// <summary>With lexicalMode, allow any VersionNum 1.[0-9]+ under XML 1.0 Fifth
+    /// Edition §2.8. This never enables XML 1.1 body semantics or rewrites input.</summary>
+    public Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers)
     {
+        if (allowXml10VersionNumbers && !lexicalMode)
+            throw new ArgumentException("XML version-number opt-in requires lexical mode.", nameof(allowXml10VersionNumbers));
+        this.allowXml10VersionNumbers = allowXml10VersionNumbers;
         this.lexicalMode = lexicalMode;
         namespaces = namespaceAware ? new Utf8XmlNamespaceScope() : null;
         this.limits = limits ?? new Limits();
