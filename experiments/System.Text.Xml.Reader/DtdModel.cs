@@ -14,7 +14,42 @@ internal sealed record DtdElementDefinition(string Name, DtdContentKind ContentK
     string ContentModel, DeclarationOrigin Origin);
 
 internal sealed record DtdNotationDefinition(string Name, string? PublicId, string? SystemId,
-    DeclarationOrigin Origin);
+    DeclarationOrigin Origin)
+{
+    internal string? NormalizedPublicId => PublicIdNormalization.Normalize(PublicId);
+}
+
+// For parsed PubidLiteral values only; character validation remains in the scanner.
+internal static class PublicIdNormalization
+{
+    internal static string? Normalize(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return value;
+        int i = 0;
+        for (; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c is '\r' or '\n' || c == ' ' &&
+                (i == 0 || i == value.Length - 1 || value[i - 1] == ' ')) break;
+        }
+        if (i == value.Length) return value;
+
+        var result = new System.Text.StringBuilder(value.Length);
+        bool pendingSpace = false;
+        foreach (char c in value)
+        {
+            if (c is ' ' or '\r' or '\n')
+                pendingSpace = result.Length != 0;
+            else
+            {
+                if (pendingSpace) result.Append(' ');
+                result.Append(c);
+                pendingSpace = false;
+            }
+        }
+        return result.ToString();
+    }
+}
 
 internal sealed record DtdAttributeDefinition(string ElementName, string Name, DtdAttributeType Type,
     DtdDefaultKind DefaultKind, string? DefaultValue, IReadOnlyList<string> AllowedValues, DeclarationOrigin Origin)

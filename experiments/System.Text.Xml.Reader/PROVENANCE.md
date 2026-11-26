@@ -369,8 +369,17 @@ This is bounded provenance documentation, not legal assurance for a future full 
   bound raw/replacement admission and token-string growth.
 - NOTATION accepts SYSTEM, PUBLIC-only and PUBLIC-plus-system IDs as inert strings, without URI creation,
   escaping, matching, resolution or I/O. Shared XML-character/EOL checks apply, references remain literal.
-  Public IDs enforce PubidChar (no TAB/double quote); parsed spacing is retained. Public-ID whitespace
-  normalization before matching is deferred because matching/resolution is not implemented.
+  Public IDs enforce PubidChar (no TAB/double quote); PublicId retains parsed literal spacing
+  (after shared EOL handling). NormalizedPublicId is a computed companion on notation and entity
+  definitions: null stays null; only #x20/#xD/#xA are trimmed/collapsed to one ASCII space, with
+  empty/all-Pubid-whitespace values becoming empty. Tabs and non-XML whitespace are not normalized;
+  this helper does not validate synthetic values. One shared linear helper returns already-normalized
+  strings unchanged, without per-word Split arrays or permanently retaining a second value.
+  Canonical Second Form notation output uses NormalizedPublicId and still refuses apostrophes.
+  The original p12pass1 public-ID spacing example motivates this literal-versus-normalized distinction;
+  normalizing that identifier does not imply whole-original-document canonical eligibility. Existing
+  finite canonical-profile limits, character validation, system IDs, resolver and standalone policy
+  remain unchanged; matching/resolution is not implemented.
   Both system-bearing paths reject literal '#' fragments. Public '#' and system '%23' remain literal.
 - CandidateXmlReader derives from the real public XmlReader/IXmlLineInfo; its implementation type stays
   internal/nonpackable. It emits synchronous decoded-document nodes (elements/end elements, attributes/
@@ -405,7 +414,8 @@ This is bounded provenance documentation, not legal assurance for a future full 
   empty Text rather than replacement data. Empty strings remain external by nullness. SYSTEM and
   PUBLIC (which requires a system literal) and general-only whitespace-separated NDATA reuse the
   notation literal/fragment scanners. Identifiers remain literal strings: no URI creation, escaping,
-  resolution, matching or I/O. Public spacing is retained; literal '#' in system IDs is rejected,
+  resolution, matching or I/O. PublicId literal spacing is retained; NormalizedPublicId supplies the
+  computed companion described above. Literal '#' in system IDs is rejected,
   while '%23' stays literal. General/parameter namespaces are separate; first binding wins across
   internal/parsed-external/unparsed kinds, but ignored duplicates still parse completely. All five
   predefined general entities must be internal even on duplicates; same-named PEs are unaffected.
