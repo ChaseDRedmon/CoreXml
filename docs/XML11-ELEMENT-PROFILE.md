@@ -15,7 +15,7 @@ invalid combinations must fail before reading either source kind.
 - Untouched original streams, plus independently Latin-1/strict UTF-8 decoded
   TextReader inputs, each at character buffer sizes 1 and 7.
 - A published DocumentType/model and root element before the C1/DEL body failures.
-  `MalformedDocument`, not policy rejection, is the pinned implementation class.
+  The shared character lexer reports `MalformedSubset` with “Invalid XML character.” in body text. This is neither a DTD policy exclusion nor a failure to parse the subset.
 - Actual body values, not merely successful completion: NEL and LS become LF,
   CR+NEL becomes one LF, CR+LS becomes **two** LFs. Numeric references retain
   their referenced characters, including XML 1.1 restricted characters.

@@ -80,7 +80,8 @@ public sealed class CandidateXml11ElementProfileTests
                 if (pin.Value is null)
                 {
                     var error = Assert.Throws<ParserFailure>(ReadAll);
-                    Assert.Equal(ParserErrorCode.MalformedDocument, error.Code);
+                    Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); // Shared character lexer, here reading body text.
+                    Assert.StartsWith("Invalid XML character.", error.Message);
                     Assert.True(doctype); Assert.True(element); // Body, not DTD policy or decoding rejection.
                     Assert.Equal(ReadState.Error, reader.ReadState);
                 }
