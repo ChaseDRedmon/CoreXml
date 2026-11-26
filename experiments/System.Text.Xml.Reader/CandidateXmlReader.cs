@@ -45,17 +45,19 @@ internal sealed partial class CandidateXmlReader
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
-        bool xml11ElementDeclarations = false)
+        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false)
         : this(new XmlStreamTextReader(source), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
-            xml11ElementDeclarations) { }
+            xml11ElementDeclarations, xml11SimpleAttributes) { }
 
     internal CandidateXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
-        bool xml11ElementDeclarations = false)
+        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false)
     {
+        if (xml11SimpleAttributes && (!xml11 || !xml11ElementDeclarations || allowDtd))
+            throw new ArgumentException("XML 1.1 simple attributes require xml11:true, xml11ElementDeclarations:true and allowDtd:false.", nameof(xml11SimpleAttributes));
         if (xml11ElementDeclarations && (!xml11 || allowDtd))
             throw new ArgumentException("XML 1.1 element declarations require xml11:true and allowDtd:false.", nameof(xml11ElementDeclarations));
         if (allowDtd && xml11) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
@@ -75,7 +77,7 @@ internal sealed partial class CandidateXmlReader
                 else _node = new Node(XmlNodeType.ProcessingInstruction,
                     Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location);
             },
-            contentModelDepthLimit, xml11ElementDeclarations);
+            contentModelDepthLimit, xml11ElementDeclarations, xml11SimpleAttributes);
     }
 
     // Opt-in canonical capture only; subset PIs are not XmlReader nodes.

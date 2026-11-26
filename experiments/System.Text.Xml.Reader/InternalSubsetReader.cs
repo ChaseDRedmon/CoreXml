@@ -10,7 +10,7 @@ namespace System.Text.Xml.Experimental.Reader;
 internal sealed partial class InternalSubsetReader(ParserInput input,
     Action<string, SourceLocation>? onComment = null,
     Action<string, string, SourceLocation>? onProcessingInstruction = null,
-    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false)
+    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
@@ -23,6 +23,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
     private readonly bool _xml11ElementDeclarations = xml11ElementDeclarations;
+    private readonly bool _xml11SimpleAttributes = !xml11SimpleAttributes || (input.Xml11 && xml11ElementDeclarations)
+        ? xml11SimpleAttributes : throw new ArgumentException("Simple attributes require the XML 1.1 element-declaration profile.", nameof(xml11SimpleAttributes));
     private bool _read, _hasParameterEntityReferences;
 
     // Only the whole-document reader can establish the supported non-standalone profile.
@@ -104,7 +106,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
         if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = ReadName();
-        if (_xml11ElementDeclarations && keyword != "ELEMENT") RejectElementOnlyProfile();
+        if (_xml11ElementDeclarations && keyword != "ELEMENT" && !(_xml11SimpleAttributes && keyword == "ATTLIST"))
+            RejectElementOnlyProfile();
         var declarationOrigin = new DeclarationOrigin(markupOrigin, _input.InParameterEntity);
         if (keyword == "ATTLIST") { ReadAttlistDeclaration(declarationOrigin); return; }
         if (keyword == "ELEMENT") { ReadElementDeclaration(declarationOrigin); return; }
@@ -174,6 +177,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             else if (PredefinedCharacter(name) is char character) value.Append(character);
             else
             {
+                // Reject before lookup/expansion, even for preloaded or losing declarations.
+                if (_xml11SimpleAttributes) RejectSimpleAttributesProfile();
                 if (!_entities.TryGetValue((name, false), out var entity))
                 {
                     var reference = new UnresolvedEntityReference(name, context, location,
@@ -329,6 +334,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (actual != expected) _input.Throw(ParserErrorCode.MalformedSubset, $"Expected '{expected}'.");
         _input.Read();
     }
+
+    private void RejectSimpleAttributesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+        "The XML 1.1 simple-attribute profile permits only CDATA/NMTOKENS and numeric or predefined references.");
 
     private void RejectElementOnlyProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
         "The XML 1.1 element-only profile permits only ELEMENT declarations with ANY or EMPTY content.");
