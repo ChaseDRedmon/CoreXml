@@ -41,7 +41,7 @@ internal sealed class Utf8XmlNamespaceScope
         try
         {
             var lexical = attributes.Count > 1 ? new HashSet<string>(StringComparer.Ordinal) : null;
-            bool hasPrefixedAttributes = false;
+            int prefixedAttributes = 0;
             for (int i = 0; i < attributes.Count; i++)
             {
                 var attribute = attributes[i];
@@ -49,7 +49,7 @@ internal sealed class Utf8XmlNamespaceScope
                 if (lexical != null && !lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
                 if (!IsDeclaration(attribute.Key))
                 {
-                    hasPrefixedAttributes |= p.Length != 0;
+                    if (p.Length != 0) prefixedAttributes++;
                     continue;
                 }
                 string declared = p.Length == 0 ? "" : name;
@@ -65,9 +65,9 @@ internal sealed class Utf8XmlNamespaceScope
                 activePrefixes[declared] = binding;
             }
             string elementUri = Resolve(prefix).Uri;
-            if (hasPrefixedAttributes)
+            if (prefixedAttributes != 0)
             {
-                HashSet<(Binding, string)>? expanded = null;
+                var expanded = prefixedAttributes > 1 ? new HashSet<(Binding, string)>() : null;
                 for (int i = 0; i < attributes.Count; i++)
                 {
                     var attribute = attributes[i];
@@ -75,7 +75,7 @@ internal sealed class Utf8XmlNamespaceScope
                     Split(attribute.Key, out string p, out string name);
                     Binding binding = Resolve(p);
                     // Unprefixed duplicates are lexical; ordinary prefixes cannot bind Empty.
-                    if (attributes.Count > 1 && !(expanded ??= new HashSet<(Binding, string)>()).Add((binding, name)))
+                    if (expanded != null && !expanded.Add((binding, name)))
                         throw new FormatException("Duplicate expanded attribute.");
                 }
             }
