@@ -49,6 +49,17 @@ internal static class DiagnosticOracle
         // Effective defaults: ENTITIES=none, NAMESPACE=yes, RECOMMENDATION=XML1.0;
         // explicit ID/URI/SECTIONS/TYPE below, no VERSION/EDITION. Physical BOM EF BB BF.
         // Raw manifest base eduni/namespaces/misc/ is wrong; explicit custody overlay required.
+        // Ninth original shares the authenticated ht-bh.xml catalog and explicit overlay.
+        // Effective attributes: ID=hst-lhs-008, URI=008.xml, SECTIONS=4.3.3,
+        // TYPE=not-wf, defaults above, no VERSION/EDITION. Physical BOM FE FF;
+        // declaration value is UTF-16BE, not UTF-8 bytes or an unmarked signature.
+        new DiagnosticCase(
+            "hst-lhs-008", "eduni/misc/008.xml",
+            "b79f9e33fed1756114406089b89d7dd77edd7d5e10512703c6d35cd1281f8783", 86,
+            "7789453dd3ec42363a55e640dae4e8cec8f4c1a5925b1cd1b5b5d9de5ff10084",
+            "XML 1.0 section 4.3.3 (https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding)",
+            "encoding-bom-conflict", 62, 10,
+            "Catalog XML1.0 SECTIONS=4.3.3 TYPE=not-wf URI=008.xml: physical UTF-16BE BOM FE FF contradicts the declared encoding value utf-8 encoded in UTF-16BE. The span pins that value, not declaration grammar or parser coordinates. Strict UTF-16BE TextReader controls exclude exactly the two BOM bytes and cannot establish byte parity or corpus acceptance."),
         new DiagnosticCase(
             "hst-lhs-007", "eduni/misc/007.xml",
             "0fcc1fc486096eda1651958a907dfaa8c10c9602ba2c0e506dd4db19853d68ce", 51,

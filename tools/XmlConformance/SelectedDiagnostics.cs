@@ -118,9 +118,9 @@ internal static class SelectedDiagnostics
                 if (Get("TYPE") != "not-wf" || Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"),
                     Get("VERSION"), Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES")) is not null)
                     throw new InvalidDataException("Selected attributes outside original negative profile: " + id);
-                if (id == "hst-lhs-007" && (overlay is null
+                if (id is "hst-lhs-007" or "hst-lhs-008" && (overlay is null
                     || overlay.FromBaseUri != "eduni/namespaces/misc/" || overlay.ToBaseUri != "eduni/misc/"))
-                    throw new InvalidDataException("007 requires an explicit correct catalog-base overlay.");
+                    throw new InvalidDataException(id + " requires an explicit correct catalog-base overlay.");
                 Uri basis = Resolve(snapshot, manifest, test.AncestorsAndSelf().Reverse());
                 var uri = new Uri(basis, Get("URI"));
                 string path = snapshot.Check(uri);
@@ -134,6 +134,10 @@ internal static class SelectedDiagnostics
                     || pin.Offset != 33 || pin.SpanLength != 10
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("iso-8859-1"u8)))
                     throw new InvalidDataException("007 BOM/declaration span mismatch.");
+                if (id == "hst-lhs-008" && (!HasUtf16BeBom(bytes)
+                    || pin.Offset != 62 || pin.SpanLength != 10
+                    || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual(new byte[] { 0, 0x75, 0, 0x74, 0, 0x66, 0, 0x2d, 0, 0x38 })))
+                    throw new InvalidDataException("008 BOM/declaration span mismatch.");
                 selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
             }
             var results = selected.Select(s => {
@@ -145,8 +149,8 @@ internal static class SelectedDiagnostics
                         return new TransportObservation(observation.Engine, cap, input.BytesDelivered,
                             input.ReadCalls, observation, Matches(baseline[experimental ? 1 : 0], observation));
                     })).ToArray() : null;
-                var controls = s.Oracle.Id == "hst-lhs-007"
-                    ? new[] { ObserveDecodedControl(s.Bytes, false), ObserveDecodedControl(s.Bytes, true) } : null;
+                var controls = s.Oracle.Id is "hst-lhs-007" or "hst-lhs-008"
+                    ? new[] { ObserveDecodedControl(s.Bytes, s.Oracle.Id, false), ObserveDecodedControl(s.Bytes, s.Oracle.Id, true) } : null;
                 return new CaseResult(s.Oracle, s.Path, Hash(s.Bytes), s.Attributes, baseline, transports, controls);
             }).ToArray();
             using var buffer = new MatrixSnapshot.BoundedReport();
@@ -163,7 +167,7 @@ internal static class SelectedDiagnostics
                 && (r.TransportParity is null || r.TransportParity.All(t => t.MatchesBaseline
                     && t.Observation.Outcome == "normative-rejection-corroborated"))
                 && (r.DecodedControls is null || r.DecodedControls.All(c => c.Outcome == "accepted-decoded-control"
-                    && c.DeclaredEncoding == "iso-8859-1" && c.RootName == "x" && c.Eof))) ? 0 : 1;
+                    && c.DeclaredEncoding == ControlEncoding(r.Oracle.Id) && c.RootName == "x" && c.Eof))) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
@@ -172,15 +176,24 @@ internal static class SelectedDiagnostics
     private static bool HasUtf8Bom(byte[] bytes) => bytes.Length >= 3
         && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
 
-    private static DecodedControl ObserveDecodedControl(byte[] bytes, bool experimental)
+    private static bool HasUtf16BeBom(byte[] bytes) => bytes.Length >= 2
+        && bytes[0] == 0xfe && bytes[1] == 0xff;
+
+    private static string ControlEncoding(string id) => id == "hst-lhs-008" ? "utf-8" : "iso-8859-1";
+
+    private static DecodedControl ObserveDecodedControl(byte[] bytes, string id, bool experimental)
     {
         string engine = experimental ? "decoded-experimental" : "production-secure";
         string? declaration = null, root = null;
         bool eof = false;
         try
         {
-            if (!HasUtf8Bom(bytes)) throw new InvalidDataException("007 requires exact UTF-8 BOM.");
-            using var input = new StringReader(new UTF8Encoding(false, true).GetString(bytes, 3, bytes.Length - 3));
+            bool wide = id == "hst-lhs-008";
+            if (wide ? !HasUtf16BeBom(bytes) : !HasUtf8Bom(bytes))
+                throw new InvalidDataException("Decoded control requires exact fixture BOM.");
+            Encoding encoding = wide ? new UnicodeEncoding(true, false, true) : new UTF8Encoding(false, true);
+            int skip = wide ? 2 : 3;
+            using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
             using XmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
                 : new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
@@ -192,7 +205,7 @@ internal static class SelectedDiagnostics
             }
             eof = reader.EOF;
             return new(engine, declaration, root, eof,
-                declaration == "iso-8859-1" && root == "x" && eof ? "accepted-decoded-control" : "decoded-control-mismatch");
+                declaration == ControlEncoding(id) && root == "x" && eof ? "accepted-decoded-control" : "decoded-control-mismatch");
         }
         catch (Exception e) when (e is XmlException or IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, declaration, root, eof, "decoded-control-error"); }
@@ -269,7 +282,10 @@ internal static class SelectedDiagnostics
                 category = "colon-in-dtd-declaration-name";
             else if (HasGuardMessage(e, "Duplicate expanded XML attribute name."))
                 category = "duplicate-expanded-attribute";
-            else if (HasGuardMessage(e, "The XML encoding declaration conflicts with the UTF-8 byte order mark."))
+            else if ((oracle.Id != "hst-lhs-008"
+                    && HasGuardMessage(e, "The XML encoding declaration conflicts with the UTF-8 byte order mark."))
+                || (oracle.Id == "hst-lhs-008"
+                    && HasGuardMessage(e, "The XML encoding declaration conflicts with the byte order mark.")))
                 category = "encoding-bom-conflict";
             else if (Selection.PolicyReason(e) is { } policy)
                 outcome = policy == "resource-limit-policy" ? "quota-error" : "policy-error";
@@ -302,7 +318,7 @@ internal static class SelectedDiagnostics
         "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
         "rmt-ns10-043" or "rmt-ns10-044" => "colon-in-dtd-declaration-name",
         "rmt-ns10-012" => "duplicate-expanded-attribute",
-        "hst-lhs-007" => "encoding-bom-conflict",
+        "hst-lhs-007" or "hst-lhs-008" => "encoding-bom-conflict",
         _ => null };
 
     private static Uri Resolve(MatrixSnapshot snapshot, string manifest, IEnumerable<XElement> ancestors)
