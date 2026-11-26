@@ -52,12 +52,26 @@ internal static class NameDependencyPaths
             XmlDocument? document = null;
             try
             {
-                stage = dom ? "load-reader-dom-pipeline" : "read-production-reader";
+                stage = dom ? "read-to-document-element" : "read-production-reader";
                 if (dom)
                 {
+                    // Never offer a DocumentType to XmlDocument: its internal-subset reparse
+                    // would not inherit the source reader's expansion budget.
+                    if (reader.MoveToContent() != XmlNodeType.Element || reader.Depth != 0)
+                        return new("harness-error", stage, reader.EOF, null, null, null);
+                    stage = "load-root-subtree-dom-pipeline";
                     document = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
-                    document.Load(reader);
-                    root = ObserveRoot(document.DocumentElement);
+                    using (var subtree = reader.ReadSubtree())
+                    {
+                        document.Load(subtree);
+                        root = ObserveRoot(document.DocumentElement);
+                        if (!subtree.EOF || root is null)
+                            return new("harness-error", stage, reader.EOF, root, null, null);
+                    }
+                    stage = "read-after-root-subtree";
+                    while (reader.Read())
+                        if (reader.NodeType == XmlNodeType.Element)
+                            return new("harness-error", stage, reader.EOF, root, null, null);
                 }
                 else
                 {
@@ -65,7 +79,7 @@ internal static class NameDependencyPaths
                         if (root is null && reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
                             root = new(reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI);
                 }
-                // Do not drain a partially consumed pipeline to manufacture success.
+                // DOM subtree completion and source-document EOF are separate requirements.
                 if (!reader.EOF || root is null)
                     return new("harness-error", stage, reader.EOF, root, null, null);
                 return new("accepted", stage, reader.EOF, root, null, null);
