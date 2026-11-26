@@ -4,7 +4,13 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 No replacement parser was adopted; production still uses native System.Xml. Later wrapper/API changes are recorded below.
 
-## Current follow-up: M23 A3-P — context-aware deferral and restricted standalone profile (#7)
+## Current P3 decision update — restricted standalone EntityValue policy (#7)
+
+Per [P3 issue decision](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-7178641748), superseding the earlier A3-P preference only for the restricted experimental standalone=yes profile: retain the eager final-binding check for raw syntactic general references in EntityValue before DTD publication, including unused/losing declarations. This checks names, not expansion. §4.1 expressly includes standalone=yes; §§4.4.7/4.5 require bypassed references remain unexpanded. This compatibility decision is not a definitive W3C interpretation, broader profile, certification or adoption approval. Do not rescan CharRef-generated ampersands. Actual content/CDATA/comment/PI and attribute/default inclusion remain context-sensitive. Preserve old A3-P controls as historical; verify raw versus CharRef-generated ampersands, used/unused/losing/relayed owners, attributes/defaults and buffers 1/7/64. Neither valid-sa-114 nor E13 alone decides this policy.
+
+The E13 discovery reader already preserves unresolved content events and attribute/default segments. `DepthLimitedXmlReader` rejects unresolved values at the serializer boundary; these are not proposed new features. Neither representation nor rejection establishes production adoption.
+
+## Historical follow-up: M23 A3-P — context-aware deferral and restricted standalone profile (#7)
 
 Mapper [A3-P](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-6596755580) selects
 compatibility-oriented deferral, not adoption of the eager M21/M22/M23 predicates. Raw general EntityValue

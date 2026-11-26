@@ -3,6 +3,10 @@
 Experimental only; NOT wired into System.Text.Xml or a complete XmlReader/DTD implementation.
 All types are internal. Only the test project references this assembly; it is not packable.
 
+## Current P3 standalone decision (restricted experimental profile)
+
+Per [#7 P3 decision](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-7178641748), retain eager final-binding checks for raw syntactic general references in EntityValue in the restricted standalone=yes profile, including unused/losing declarations. Name checking is not expansion: §4.1 includes standalone=yes; §§4.4.7/4.5 leave bypassed references unexpanded. This is a compatibility decision, not a definitive W3C ruling or certification. CharRef-generated ampersands are not rescanned as raw references. Actual content inclusion (including CDATA/comment/PI recognition) and explicit attribute/default inclusion remain context-sensitive. Keep the empty-internal-PE-only profile and external denial. Historical A3-P controls remain historical; distinguish raw from generated ampersands and retain used/unused/losing/relayed, attribute/default and buffer 1/7/64 checks. E13 and valid-sa-114 do not decide this policy.
+
 ## Current preceding-PE unresolved-reference profile
 
 The whole-document candidate now preserves an absent general binding only when standalone is omitted
