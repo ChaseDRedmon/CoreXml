@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.Xml.Experimental.Reader;
+
+namespace System.Text.Xml.Experimental.Tokens;
+
+/// <summary>Finite experimental XML 1.0 Fifth Edition, namespace-free UTF-8 push reader.
+/// Not a Core API, replacement backend, general XML parser, or conformance claim.
+/// Feed consumes each byte once, retaining only owned decoder/grammar state. Only an initial
+/// UTF-8 BOM at byte zero is consumed; UTF-16/32 are rejected. Otherwise U+FEFF is
+/// an ordinary XML scalar, legal in names, text and attribute values, but not XML
+/// whitespace outside the root. Numeric references to U+FEFF remain character data.
+/// One root; NCNames, attributes, text and empty elements only. No xmlns attributes,
+/// colons, declarations, DTD, comments, PI, CDATA or external entities.
+/// Literal CR/CRLF become LF; literal attribute XML whitespace becomes space. References
+/// retain their referenced characters. Text events are emitted at markup boundaries, not
+/// feed boundaries; empty text is omitted. Empty elements emit StartElement and EndElement.
+/// Returned arrays and immutable strings are owned and remain valid across later calls.
+/// No application callbacks are invoked. Instances are not thread-safe.
+/// </summary>
+public sealed class CandidateUtf8XmlTokenReader
+{
+    public enum TokenKind { StartElement, Attribute, Text, EndElement }
+    public sealed record Token(TokenKind Kind, string Name, string Value);
+
+    /// <summary>All limits are positive. Character limits count UTF-16 code units; document
+    /// limit counts physical bytes including BOM. Token limit counts physical Unicode scalars
+    /// since the preceding event (including syntax); output counts all event name/value units.
+    /// Bounds are checked before growth; storage is bounded by these limits, not input chunks.
+    /// </summary>
+    public sealed record Limits(int MaxDepth = 64, int MaxAttributes = 256,
+        int MaxNameCharacters = 1024, int MaxTokenScalars = 1048576,
+        int MaxOutputCharacters = 16777216, int MaxTokens = 1048576,
+        long MaxDocumentBytes = 67108864);
+
+    private enum State { Content, Open, StartName, Between, AttributeName, BeforeEquals,
+        BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
+    private readonly Limits limits;
+    private readonly Stack<string> elements = new();
+    private readonly HashSet<string> attributes = new(StringComparer.Ordinal);
+    private readonly StringBuilder buffer = new();
+    private readonly StringBuilder reference = new();
+    private State state, referenceReturn;
+    private string attributeName = "";
+    private int quote, attributeCount, brackets, tokenScalars, output, tokens;
+    private int utfRemaining, utfScalar, utfMinimum;
+    private long bytes;
+    private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
+
+    public CandidateUtf8XmlTokenReader(Limits? limits = null)
+    {
+        this.limits = limits ?? new Limits();
+        if (this.limits.MaxDepth <= 0 || this.limits.MaxAttributes <= 0 ||
+            this.limits.MaxNameCharacters <= 0 || this.limits.MaxTokenScalars <= 0 ||
+            this.limits.MaxOutputCharacters <= 0 || this.limits.MaxTokens <= 0 ||
+            this.limits.MaxDocumentBytes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limits));
+    }
+
+    /// <summary>Consumes all supplied bytes on success, including incomplete UTF-8 or tokens.
+    /// consumed is updated per byte, including the byte detecting an error. On EOF errors it
+    /// equals input length. finalBlock requires complete UTF-8, grammar and exactly one closed
+    /// root; empty final calls are supported. Success with finalBlock seals the instance.
+    /// Any parsing/quota/allocation failure invalidates it permanently; no events from that
+    /// failed call are returned. Earlier events are provisional until successful final EOF.
+    /// Later calls after EOF/error throw. No rollback, reset, transport or async semantics.
+    /// </summary>
+    public Token[] Feed(ReadOnlySpan<byte> input, bool finalBlock, out int consumed)
+    {
+        consumed = 0;
+        if (feeding || invalid || finished) throw new InvalidOperationException("Reader is terminal or busy.");
+        feeding = true;
+        try
+        {
+            var events = new List<Token>();
+            foreach (byte b in input)
+            {
+                consumed++;
+                if (bytes == limits.MaxDocumentBytes) Fail("Document byte limit.");
+                bytes++;
+                if (utfRemaining == 0)
+                {
+                    if (b < 0x80) Scalar(b, events);
+                    else if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; utfMinimum = 0x80; }
+                    else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; utfMinimum = 0x800; }
+                    else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; utfMinimum = 0x10000; }
+                    else Fail("Invalid UTF-8 lead byte.");
+                }
+                else
+                {
+                    if ((b & 0xC0) != 0x80) Fail("Invalid UTF-8 continuation.");
+                    utfScalar = (utfScalar << 6) | (b & 63);
+                    if (--utfRemaining == 0)
+                    {
+                        if (utfScalar < utfMinimum || !IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
+                        Scalar(utfScalar, events);
+                    }
+                }
+            }
+            if (finalBlock)
+            {
+                if (utfRemaining != 0 || state != State.Content || elements.Count != 0 || !rootSeen)
+                    Fail("Incomplete XML document.");
+                FlushText(events);
+                finished = true;
+            }
+            return events.ToArray();
+        }
+        catch { invalid = true; throw; }
+        finally { feeding = false; }
+    }
+
+    private static bool IsXmlChar(int c) => c is 9 or 10 or 13 || c >= 0x20 && c <= 0xD7FF ||
+        c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF;
+    private static bool Space(int c) => c is 9 or 10 or 13 or 32;
+    private static bool Name(int c, bool start) => c != ':' &&
+        (start ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c));
+    private static void Fail(string message) => throw new FormatException(message);
+
+    private void Scalar(int c, List<Token> events)
+    {
+        if (firstScalar) { firstScalar = false; if (c == 0xFEFF) return; }
+        if (!IsXmlChar(c)) Fail("Forbidden XML character.");
+        if (tokenScalars == limits.MaxTokenScalars) Fail("Token scalar limit.");
+        tokenScalars++;
+        if (skipLf) { skipLf = false; if (c == 10) return; }
+        if (c == 13) { skipLf = true; c = 10; }
+        switch (state)
+        {
+            case State.Content:
+                if (c == '<') { FlushText(events); brackets = 0; state = State.Open; }
+                else if (elements.Count == 0) { if (!Space(c)) Fail("Text outside root."); }
+                else if (c == '&') { brackets = 0; BeginReference(State.Content); }
+                else
+                {
+                    if (c == '>' && brackets >= 2) Fail("Raw ]]> is forbidden.");
+                    brackets = c == ']' ? Math.Min(2, brackets + 1) : 0;
+                    Append(c);
+                }
+                break;
+            case State.Open:
+                if (c == '/') { state = State.EndName; }
+                else { if (!Name(c, true)) Fail("Unsupported markup."); StartName(c); state = State.StartName; }
+                break;
+            case State.StartName:
+                if (Name(c, false)) AppendName(c);
+                else
+                {
+                    if (!Space(c) && c != '/' && c != '>') Fail("Invalid start tag.");
+                    if (elements.Count == 0 && rootSeen) Fail("Multiple roots.");
+                    if (elements.Count == limits.MaxDepth) Fail("Depth limit.");
+                    string name = Take(); elements.Push(name); rootSeen = true;
+                    attributes.Clear(); attributeCount = 0;
+                    Emit(events, TokenKind.StartElement, name, "");
+                    TagDelimiter(c, events);
+                }
+                break;
+            case State.Between:
+                if (Space(c)) break;
+                if (c == '/' || c == '>') TagDelimiter(c, events);
+                else { StartName(c); state = State.AttributeName; }
+                break;
+            case State.AttributeName:
+                if (Name(c, false)) AppendName(c);
+                else
+                {
+                    attributeName = Take();
+                    if (attributeCount == limits.MaxAttributes) Fail("Attribute limit.");
+                    if (attributeName == "xmlns" || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
+                    attributeCount++;
+                    if (c == '=') state = State.BeforeValue;
+                    else if (Space(c)) state = State.BeforeEquals;
+                    else Fail("Expected equals.");
+                }
+                break;
+            case State.BeforeEquals:
+                if (c == '=') state = State.BeforeValue; else if (!Space(c)) Fail("Expected equals.");
+                break;
+            case State.BeforeValue:
+                if (c == '\'' || c == '"') { quote = c; state = State.Value; }
+                else if (!Space(c)) Fail("Expected quoted attribute.");
+                break;
+            case State.Value:
+                if (c == quote) { Emit(events, TokenKind.Attribute, attributeName, Take()); state = State.AfterValue; }
+                else if (c == '<') Fail("Literal < in attribute.");
+                else if (c == '&') BeginReference(State.Value);
+                else Append(Space(c) ? 32 : c);
+                break;
+            case State.AfterValue:
+                if (Space(c)) state = State.Between;
+                else if (c == '/' || c == '>') TagDelimiter(c, events);
+                else Fail("Expected attribute separator.");
+                break;
+            case State.EmptyClose:
+                if (c != '>') Fail("Expected >.");
+                End(events); state = State.Content; break;
+            case State.EndName:
+                if (Name(c, buffer.Length == 0)) AppendName(c);
+                else
+                {
+                    if (buffer.Length == 0 || elements.Count == 0 || Take() != elements.Peek()) Fail("Mismatched end tag.");
+                    if (c == '>') { End(events); state = State.Content; }
+                    else if (Space(c)) state = State.EndClose;
+                    else Fail("Invalid end tag.");
+                }
+                break;
+            case State.EndClose:
+                if (c == '>') { End(events); state = State.Content; }
+                else if (!Space(c)) Fail("Expected >.");
+                break;
+            case State.Reference:
+                if (c == ';') { Append(ResolveReference()); reference.Clear(); state = referenceReturn; }
+                else { if (reference.Length == limits.MaxTokenScalars || c > 127 || Space(c)) Fail("Invalid reference."); reference.Append((char)c); }
+                break;
+        }
+    }
+
+    private void StartName(int c) { if (!Name(c, true)) Fail("Expected NCName."); AppendName(c); }
+    private void AppendName(int c)
+    {
+        int n = c > 0xFFFF ? 2 : 1;
+        if (buffer.Length > limits.MaxNameCharacters - n) Fail("Name limit.");
+        Append(c);
+    }
+    private void Append(int c)
+    {
+        int n = c > 0xFFFF ? 2 : 1;
+        if (buffer.Length > limits.MaxOutputCharacters - n) Fail("Value limit.");
+        buffer.Append(char.ConvertFromUtf32(c));
+    }
+    private string Take() { string value = buffer.ToString(); buffer.Clear(); return value; }
+    private void TagDelimiter(int c, List<Token> events)
+    {
+        state = c == '/' ? State.EmptyClose : c == '>' ? State.Content : State.Between;
+    }
+    private void End(List<Token> events) => Emit(events, TokenKind.EndElement, elements.Pop(), "");
+    private void FlushText(List<Token> events)
+    {
+        if (buffer.Length != 0) Emit(events, TokenKind.Text, "", Take());
+    }
+    private void Emit(List<Token> events, TokenKind kind, string name, string value)
+    {
+        if (tokens == limits.MaxTokens || name.Length > limits.MaxOutputCharacters - output ||
+            value.Length > limits.MaxOutputCharacters - output - name.Length) Fail("Output limit.");
+        output += name.Length + value.Length; tokens++; tokenScalars = 0;
+        events.Add(new Token(kind, name, value));
+    }
+    private void BeginReference(State target) { referenceReturn = target; reference.Clear(); state = State.Reference; }
+    private int ResolveReference()
+    {
+        string s = reference.ToString();
+        int named = s switch { "amp" => 38, "lt" => 60, "gt" => 62, "apos" => 39, "quot" => 34, _ => -1 };
+        if (named >= 0) return named;
+        if (s.Length < 2 || s[0] != '#') { Fail("Unknown reference."); return 0; }
+        int i = 1, radix = 10, value = 0;
+        if (s[i] == 'x') { radix = 16; i++; }
+        if (i == s.Length) Fail("Empty numeric reference.");
+        for (; i < s.Length; i++)
+        {
+            char c = s[i];
+            int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (digit < 0 || digit >= radix || value > (0x10FFFF - digit) / radix) Fail("Invalid numeric reference.");
+            value = value * radix + digit;
+        }
+        if (!IsXmlChar(value)) Fail("Forbidden referenced character.");
+        return value;
+    }
+}
