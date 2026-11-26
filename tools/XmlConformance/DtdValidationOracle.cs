@@ -25,6 +25,16 @@ internal static class DtdValidationOracle
                 "1109ee86b5a0766b850842566d6714b72fc72bd785526fe45440c4cbfb8c3244", 187),
             System.Array.Empty<DtdFilePin>()),
         new DtdCasePin(
+            "valid-ext-sa-001", "valid",
+            "XML 1.0 Fifth Edition section 2.11 End-of-Line Handling; sections 3.2.2 and 4.3.2 (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-line-ends)",
+            new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.xml",
+                "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f", 93),
+            new[]
+            {
+                new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.ent",
+                    "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142", 6)
+            }),
+        new DtdCasePin(
             "id08", "invalid",
             "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
             new DtdFilePin("xmlconf/sun/invalid/id08.xml",
@@ -35,16 +45,6 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
             new DtdFilePin("xmlconf/sun/invalid/id09.xml",
                 "dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f", 262),
-            System.Array.Empty<DtdFilePin>()),
-        new DtdCasePin(
-            "valid-ext-sa-001", "valid",
-            "XML 1.0 Fifth Edition section 2.11 End-of-Line Handling; sections 3.2.2 and 4.3.2 (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-line-ends)",
-            new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.xml",
-                "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f", 93),
-            new[]
-            {
-                new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.ent",
-                    "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142", 6)
-            })
+            System.Array.Empty<DtdFilePin>())
     });
 }
