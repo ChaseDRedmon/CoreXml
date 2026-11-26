@@ -120,5 +120,5 @@ public sealed class DecodedMissingBindingAttributionTests
 
     private static string Evaluate(string xml, string kind)
         => (((string Status, string Reason))Matrix.GetMethod("EvaluateDecoded", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object[] { Encoding.UTF8.GetBytes(xml), kind })!).Status;
+            .Invoke(null, new object[] { Encoding.UTF8.GetBytes(xml), kind, false })!).Status;
 }
