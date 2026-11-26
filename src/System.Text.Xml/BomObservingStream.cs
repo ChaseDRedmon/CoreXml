@@ -26,10 +26,13 @@ internal class BomObservingStream(Stream input) : Stream
     internal bool ConflictsWithDeclaration(string name)
     {
         var mark = Mark;
-        if (mark == ByteOrderMark.None) return false;
-        if (mark == ByteOrderMark.Utf8) return ConflictsWithUtf8(name);
+        // DeclarationError already applies the historical UTF-8 policy before this wide-only check.
+        if (mark is ByteOrderMark.None or ByteOrderMark.Utf8) return false;
 
+        // Longest admitted wide-policy alias; do not allocate a folded copy of unbounded names.
+        if (name.Length > "iso_8859-1:1987".Length) return false;
         // Only finite, unambiguous aliases; unknown/provider-defined names stay native.
+        // unicode/unicodeFFFE remain native until their decoder-switch semantics are qualified.
         if (name.Equals("utf-16", StringComparison.OrdinalIgnoreCase))
             return mark is not (ByteOrderMark.Utf16LE or ByteOrderMark.Utf16BE);
         if (name.Equals("utf-32", StringComparison.OrdinalIgnoreCase))
@@ -38,8 +41,8 @@ internal class BomObservingStream(Stream input) : Stream
         var declared = normalized switch
         {
             "utf-8" => ByteOrderMark.Utf8,
-            "utf-16le" or "unicode" => ByteOrderMark.Utf16LE,
-            "utf-16be" or "unicodefffe" => ByteOrderMark.Utf16BE,
+            "utf-16le" => ByteOrderMark.Utf16LE,
+            "utf-16be" => ByteOrderMark.Utf16BE,
             "utf-32le" => ByteOrderMark.Utf32LE,
             "utf-32be" => ByteOrderMark.Utf32BE,
             _ => ByteOrderMark.None

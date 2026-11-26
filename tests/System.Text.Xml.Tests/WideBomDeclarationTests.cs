@@ -58,6 +58,41 @@ public sealed class WideBomDeclarationTests
         }
     }
 
+    [Fact]
+    public async Task Mixed_encoding_document_native_accepts_is_rejected_by_bom_guard_on_all_routes()
+    {
+        // One real byte document: UTF-16LE BOM/prolog, then UTF-8 ASCII body.
+        // Native switches decoders after the declaration and consumes the whole document.
+        for (int route = 0; route < 4; route++)
+        {
+            string body = route == 3 ? "<List><Item>witness</Item></List>" : "<String>witness</String>";
+            byte[] bytes = Wire(0, Declaration("utf-8"))
+                .Concat(body.Select(c => checked((byte)c))).ToArray();
+            using (var source = new MemoryStream(bytes))
+            using (var native = XmlReader.Create(source))
+            {
+                Assert.True(native.Read());
+                Assert.Equal(XmlNodeType.XmlDeclaration, native.NodeType);
+                Assert.Equal("utf-8", native.GetAttribute("encoding"));
+                native.MoveToContent();
+                if (route == 3) { native.ReadStartElement("List"); native.MoveToContent(); }
+                Assert.Equal("witness", native.ReadElementContentAsString());
+                if (route == 3) native.ReadEndElement();
+                Assert.False(native.Read());
+                Assert.True(native.EOF);
+            }
+            foreach (int fragment in new[] { 1, 2, 4096 })
+            {
+                using var input = new Fragmented(bytes, fragment, route >= 2);
+                var error = await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
+                Assert.Contains("encoding declaration conflicts with the byte order mark", error.Message,
+                    StringComparison.OrdinalIgnoreCase);
+                Assert.False(input.Closed);
+                if (route >= 2) Assert.True(input.AsyncReads > 0);
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Matches))]
     public async Task Matched_byte_documents_follow_native_support_on_all_routes(int order, string name)
@@ -95,6 +130,65 @@ public sealed class WideBomDeclarationTests
             }
             Assert.False(input.Closed);
             if (route >= 2) Assert.True(input.AsyncReads > 0);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, "unicode")]
+    [InlineData(0, "UnIcOdE")]
+    [InlineData(0, "unicodeFFFE")]
+    [InlineData(1, "unicode")]
+    [InlineData(1, "UnIcOdE")]
+    [InlineData(1, "unicodeFFFE")]
+    public async Task Unicode_alias_byte_documents_preserve_native_outcomes_on_all_routes(int order, string name)
+    {
+        for (int route = 0; route < 4; route++)
+        foreach (int fragment in new[] { 1, 2, 4096 })
+        {
+            byte[] bytes = Wire(order, Declaration(name) + Body(route));
+            string? expected = null;
+            var nativeError = Xunit.Record.Exception(() =>
+            {
+                using var source = new Fragmented(bytes, fragment, false);
+                using var native = XmlReader.Create(source);
+                native.MoveToContent();
+                if (route == 3) { native.ReadStartElement("List"); native.MoveToContent(); }
+                expected = native.ReadElementContentAsString();
+                if (route == 3) native.ReadEndElement();
+                while (native.Read()) { }
+                Assert.True(native.EOF);
+            });
+            using var input = new Fragmented(bytes, fragment, route >= 2);
+            if (nativeError is null)
+                // Swapped aliases may change decoding: compare native output, not intended text.
+                Assert.Equal(expected, await Read(route, input));
+            else
+            {
+                var actual = await Xunit.Record.ExceptionAsync(async () => { await Read(route, input); });
+                Assert.NotNull(actual);
+                Assert.Equal(nativeError.GetType(), actual.GetType());
+                Assert.Equal(nativeError.Message, actual.Message);
+            }
+            Assert.False(input.Closed);
+            if (route >= 2) Assert.True(input.AsyncReads > 0);
+        }
+    }
+
+    [Theory]
+    [InlineData("unicode")]
+    [InlineData("UnIcOdE")]
+    [InlineData("unicodeFFFE")]
+    public void Unicode_aliases_are_not_classified_by_any_wide_mark(string name)
+    {
+        for (int order = 0; order < 4; order++)
+        {
+            using var source = new MemoryStream(Wire(order, "<String/>"));
+            using var observed = new BomObservingStream(source);
+            Drain(observed, 4096);
+            Assert.False(observed.ConflictsWithDeclaration(name));
+            Assert.False(observed.ConflictsWithDeclaration(new string('a', 100_000)));
+            // The longest admitted alias still reaches the conflict policy.
+            Assert.True(observed.ConflictsWithDeclaration("ISO_8859-1:1987"));
         }
     }
 
