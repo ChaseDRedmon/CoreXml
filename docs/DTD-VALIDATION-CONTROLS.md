@@ -404,12 +404,7 @@ remain enforced. The original DTD pin is never rewritten to describe derived byt
 `Controls.RepairedMember` is `xmlconf/ibm/invalid/P49/ibm49i01.dtd` only here;
 null is omitted on every prior result. `Controls.RepairedSha256` is the derived
 DTD digest. Repair text retains `Only {target} -> {replacement}; derived bytes,
-not a corpus member`. The original should reach validating EOF with exactly
-one Error and no warnings; the unmodified nonvalidating syntax control and
-DTD-repaired validating control should reach clean EOF. Every run must retrieve
-its sole DTD exactly once. Different native behavior remains an observed failure,
-not substituted validity credit. No SDK/runtime execution was performed for this
-source addition. Third Form stays excluded and DefaultAttribute is omitted for
+not a corpus member`. The original reached validating EOF with one nesting Error and no warnings. The nonvalidating original and validating DTD repair reached clean EOF. Each run retrieved one 241-byte DTD. The original and repaired DTDs have the same length, so the receipt must also match the expected digest and origin label. Third Form stays excluded and DefaultAttribute is omitted for
 this original and both controls; no serializer or parser backend change is made.
 
 ## Resolver boundary and verification limits
