@@ -288,7 +288,9 @@ external subset or PE references (and separately for standalone=yes). Attribute
 default references additionally require the entity declaration to precede the
 reference. That direct declaration-order WFC supports the default rejection even
 before subset completion; it does not pretend later PE history was known then.
-The occurrence records whether it is inside a general entity replacement. Indirect
+The parser failure records nullable throw-site evidence of whether it is inside a
+general entity replacement; unknown evidence fails closed. The original unresolved
+occurrence record and returned events are unchanged. Indirect
 attribute defaults remain unverified even without PE history so far: §4.1's VC
 explicitly includes indirect references, while the declaration-order WFC's direct
 wording does not establish that rejection before final history is available.

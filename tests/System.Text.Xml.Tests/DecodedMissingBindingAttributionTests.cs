@@ -63,8 +63,8 @@ public sealed class DecodedMissingBindingAttributionTests
             Assert.Equal("unverified", Evaluate(xml, kind));
         using var reader = new CandidateXmlReader(new StringReader(xml), allowDtd: true);
         var failure = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-        Assert.True(failure.UnresolvedReference!.IsInGeneralEntityReplacement);
-        Assert.False(failure.UnresolvedReference.HasParameterEntityReferences);
+        Assert.True(failure.IsInGeneralEntityReplacement);
+        Assert.False(failure.UnresolvedReference!.HasParameterEntityReferences);
         Assert.Null(reader.Dtd);
     }
 
@@ -91,6 +91,9 @@ public sealed class DecodedMissingBindingAttributionTests
     public void Structured_predicate_fails_closed_on_each_missing_fact()
     {
         var reference = new UnresolvedEntityReference("arbitrary", EntityReferenceContext.Content, default, false, false, false);
+        Assert.False(Classify(reference, replacement: null));
+        Assert.Null(new ParserFailure(ParserErrorCode.MalformedSubset, "synthetic", default,
+            unresolvedReference: reference).IsInGeneralEntityReplacement);
         Assert.True(Classify(reference));
         Assert.False(Classify(reference, prior: true));
         Assert.False(Classify(reference, external: null));
@@ -102,16 +105,18 @@ public sealed class DecodedMissingBindingAttributionTests
         Assert.False(Classify(reference with { IsInParameterEntity = true }));
         Assert.False(Classify(reference with { IsInParameterEntityExpansion = true }));
         Assert.False(Classify(reference with { Context = EntityReferenceContext.EntityValue }));
-        Assert.True(Classify(reference with { IsInGeneralEntityReplacement = true }));
+        Assert.True(Classify(reference, replacement: true));
         var directDefault = reference with { Context = EntityReferenceContext.AttributeDefault };
         Assert.True(Classify(directDefault));
-        Assert.False(Classify(directDefault with { IsInGeneralEntityReplacement = true }));
+        Assert.False(Classify(directDefault, replacement: true));
+        Assert.False(Classify(directDefault, replacement: null));
     }
 
     private static bool Classify(UnresolvedEntityReference? reference, bool prior = false,
-        bool? external = false, ParserErrorCode code = ParserErrorCode.MalformedSubset)
+        bool? external = false, ParserErrorCode code = ParserErrorCode.MalformedSubset, bool? replacement = false)
         => (bool)Matrix.GetMethod("IsMissingBindingWfc", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object?[] { new ParserFailure(code, "not an attribution oracle", default, unresolvedReference: reference), prior, external })!;
+            .Invoke(null, new object?[] { new ParserFailure(code, "not an attribution oracle", default,
+                unresolvedReference: reference, isInGeneralEntityReplacement: replacement), prior, external })!;
 
     private static string Evaluate(string xml, string kind)
         => (((string Status, string Reason))Matrix.GetMethod("EvaluateDecoded", BindingFlags.Static | BindingFlags.NonPublic)!
