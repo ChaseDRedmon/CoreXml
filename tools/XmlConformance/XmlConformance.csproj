@@ -13,6 +13,7 @@
     </ItemGroup>
   </Target>
   <ItemGroup>
+    <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <EmbeddedResource Include="schema-suite-provenance.json" LogicalName="XmlConformance.schema-suite-provenance.json" />
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />

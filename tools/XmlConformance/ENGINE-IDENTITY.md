@@ -49,6 +49,37 @@ unexecuted rows are not passes. Invalid cases remain syntax-only, not validity
 verification. Snapshot archive verification, budgets and source identity apply
 unchanged. This is neither complete XML/Namespaces 1.1 support nor certification.
 
+### Explicit simple-attribute refinement
+
+Add `--xml11-simple-attributes` only to the archive-required
+`--edition-matrix --engine decoded-xml11` behavior invocation above. Inventory,
+other engines, missing archive, baseline comparison and historical comparison
+are invalid combinations. This is not a new engine or baseline mode: execution,
+identity, eligibility, quotas and profile labels are reused. The refinement enables
+bounded internal CDATA/NMTOKENS attribute declarations in addition to ELEMENT;
+it does not enable arbitrary DTD processing or external resolution.
+`ProcessingAxes.Dtd` becomes `element-and-simple-attribute-declarations` and
+`DecodedPolicy.Xml11SimpleAttributes` is true, while AllowDtd remains false.
+Without the flag, the old fields/labels and element-only policy are unchanged;
+the retained baseline oracle remains 204 executions / 148 pass / 56 excluded.
+These baseline counts require coordinator regression confirmation, not source-only inference.
+
+At the authorized gate, write two separate new reports using identical pinned
+archive, manifest, overlay and all-applicable selection: one without the flag,
+one with it. Validate them separately (no matrix baseline-report mode):
+
+```sh
+python3 -I tools/XmlConformance/verify-xml11-matrix.py --report /absolute/element-only.json --zip /absolute/original.zip
+python3 -I tools/XmlConformance/verify-xml11-matrix.py --simple-attributes --report /absolute/simple-attributes.json --zip /absolute/original.zip
+```
+
+The verifier requires rmt-031/rmt-033 to be executed policy exclusions in the
+first report and passes in the second, and retains all 16 original pinned
+execution oracles. Compare the reports separately for unchanged input identities,
+profile labels and other outcomes; do not overwrite retained baseline evidence.
+This is syntax/normalization subset evidence, not XML canonical-output equality,
+validity, complete conformance or certification. No corpus result is asserted here.
+
 Coordinator behavioral checks (deferred; no SDK used in source authorship):
 exercise original-byte UTF8/UTF16 input and validated 1.1 declaration followed by
 valid/not-wf content; missing, malformed and 1.0 declarations must not produce
