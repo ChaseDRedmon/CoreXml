@@ -3,7 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace System.Text.Xml.Experimental.Tokens;
+namespace System.Text.Xml;
 
 /// <summary>
 /// Bounded operation-at-a-time UTF-8 output to a borrowed stream. This is not an
@@ -19,17 +19,17 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// awaited to settlement, even if it ignores cancellation; a transport fault wins over
 /// cancellation observed after that await. No stream capability probes are performed.
 /// </summary>
-internal sealed class CandidateUtf8XmlStreamWriter
+public sealed class Utf8XmlStreamWriter
 {
     private readonly Stream _destination;
     private readonly Stage _stage;
-    private readonly CandidateUtf8XmlWriter _writer;
+    private readonly Utf8XmlWriter _writer;
     private int _busy;
     private bool _faulted;
     private bool _completed;
 
     /// <param name="stagingBudget">Per-operation byte budget, from 1 through 1 MiB.</param>
-    public CandidateUtf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
+    public Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
         bool namespaceMode = false, bool lexicalMode = false)
     {
@@ -38,7 +38,7 @@ internal sealed class CandidateUtf8XmlStreamWriter
             throw new ArgumentOutOfRangeException(nameof(stagingBudget));
         _destination = destination;
         _stage = new Stage(stagingBudget);
-        _writer = new CandidateUtf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
+        _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget);
     }
 

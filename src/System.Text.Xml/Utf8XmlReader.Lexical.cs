@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal;
 
-namespace System.Text.Xml.Experimental.Tokens;
+namespace System.Text.Xml;
 
-public sealed partial class CandidateUtf8XmlTokenReader
+public sealed partial class Utf8XmlReader
 {
     private enum LexicalState { None, Bang, Prefix, DoctypeBoundary, Target, TargetClose, Separator, Pi, Comment, CData }
     private readonly bool lexicalMode;

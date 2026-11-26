@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal;
 
-namespace System.Text.Xml.Experimental.Tokens;
+namespace System.Text.Xml;
 
 // Frames retain only local declarations, never copies of inherited bindings.
-internal sealed class CandidateXmlNamespaceScope
+internal sealed class Utf8XmlNamespaceScope
 {
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";

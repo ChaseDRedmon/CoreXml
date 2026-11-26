@@ -2,12 +2,12 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal;
 
-namespace System.Text.Xml.Experimental.Tokens;
+namespace System.Text.Xml;
 
-/// <summary>Finite experimental XML 1.0 Fifth Edition, namespace-free UTF-8 push reader.
-/// Not a Core API, replacement backend, general XML parser, or conformance claim.
+/// <summary>Bounded XML 1.0 Fifth Edition UTF-8 push reader; namespace-free by default.
+/// Not a replacement serializer backend, general XML parser, or conformance claim.
 /// Feed consumes each byte once, retaining only owned decoder/grammar state. Only an initial
 /// UTF-8 BOM at byte zero is consumed; UTF-16/32 are rejected. Otherwise U+FEFF is
 /// an ordinary XML scalar, legal in names, text and attribute values, but not XML
@@ -23,7 +23,7 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// Returned arrays and immutable strings are owned and remain valid across later calls.
 /// No application callbacks are invoked. Instances are not thread-safe.
 /// </summary>
-public sealed partial class CandidateUtf8XmlTokenReader
+public sealed partial class Utf8XmlReader
 {
     public enum TokenKind { StartElement, Attribute, Text, EndElement, NamespaceDeclaration,
         XmlDeclaration, ProcessingInstruction, Comment, CData }
@@ -46,7 +46,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
     private enum State { Content, Open, StartName, Between, AttributeName, BeforeEquals,
         BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
     private readonly Limits limits;
-    private readonly CandidateXmlNamespaceScope? namespaces;
+    private readonly Utf8XmlNamespaceScope? namespaces;
     private readonly List<KeyValuePair<string, string>> stagedAttributes = new();
     private int stagedCharacters;
     private readonly Stack<string> elements = new();
@@ -60,10 +60,10 @@ public sealed partial class CandidateUtf8XmlTokenReader
     private long bytes;
     private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
 
-    public CandidateUtf8XmlTokenReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
+    public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
     {
         this.lexicalMode = lexicalMode;
-        namespaces = namespaceAware ? new CandidateXmlNamespaceScope() : null;
+        namespaces = namespaceAware ? new Utf8XmlNamespaceScope() : null;
         this.limits = limits ?? new Limits();
         if (this.limits.MaxDepth <= 0 || this.limits.MaxAttributes <= 0 ||
             this.limits.MaxNameCharacters <= 0 || this.limits.MaxTokenScalars <= 0 ||
@@ -342,7 +342,7 @@ public sealed partial class CandidateUtf8XmlTokenReader
         namespaces!.Push(elements.Peek(), stagedAttributes);
         Emit(events, TokenKind.StartElement, elements.Peek(), "", namespaces.ElementNamespace);
         foreach (var attribute in stagedAttributes)
-            Emit(events, CandidateXmlNamespaceScope.IsDeclaration(attribute.Key) ? TokenKind.NamespaceDeclaration : TokenKind.Attribute,
+            Emit(events, Utf8XmlNamespaceScope.IsDeclaration(attribute.Key) ? TokenKind.NamespaceDeclaration : TokenKind.Attribute,
                 attribute.Key, attribute.Value, namespaces.AttributeNamespace(attribute.Key));
         stagedAttributes.Clear();
         stagedCharacters = 0;

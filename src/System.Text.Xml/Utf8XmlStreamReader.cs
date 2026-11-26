@@ -3,26 +3,26 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace System.Text.Xml.Experimental.Tokens;
+namespace System.Text.Xml;
 
 /// <summary>
-/// Experimental asynchronous pull adapter for <see cref="CandidateUtf8XmlTokenReader"/>.
+/// Asynchronous pull adapter for <see cref="Utf8XmlReader"/>.
 /// Borrows a readable stream at its current position; never seeks, closes or disposes it.
 /// Each instance owns one fixed input buffer of 1..65536 bytes. Reads eagerly request that
 /// entire buffer, but stop as soon as a nonempty token batch is available. The parser's
 /// limits bound retained grammar and output independently of this input buffer.
-/// This is not a Core API, replacement backend or conformance claim.
+/// This does not replace the serializer backend or establish XML conformance.
 /// </summary>
-public sealed class CandidateUtf8XmlStreamReader : IDisposable
+public sealed class Utf8XmlStreamReader : IDisposable
 {
     private readonly Stream stream;
     private readonly byte[] buffer;
-    private readonly CandidateUtf8XmlTokenReader parser;
+    private readonly Utf8XmlReader parser;
     private int operating;
     private bool disposed, faulted, eof;
 
-    public CandidateUtf8XmlStreamReader(Stream stream, int bufferSize = 4096,
-        CandidateUtf8XmlTokenReader.Limits? limits = null,
+    public Utf8XmlStreamReader(Stream stream, int bufferSize = 4096,
+        Utf8XmlReader.Limits? limits = null,
         bool namespaceAware = false, bool lexicalMode = false)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -30,7 +30,7 @@ public sealed class CandidateUtf8XmlStreamReader : IDisposable
             throw new ArgumentOutOfRangeException(nameof(bufferSize));
         this.stream = stream;
         buffer = new byte[bufferSize];
-        parser = new CandidateUtf8XmlTokenReader(limits, namespaceAware, lexicalMode);
+        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode);
         // CanRead is virtual user code: validation is part of the protected operation.
         Enter();
         try
@@ -55,13 +55,13 @@ public sealed class CandidateUtf8XmlStreamReader : IDisposable
     /// is checked before feeding bytes or publishing tokens. No rollback is promised.
     /// A canceled token is honored even on an otherwise idempotent EOF call.
     /// </summary>
-    public async ValueTask<CandidateUtf8XmlTokenReader.Token[]?> ReadAsync(
+    public async ValueTask<Utf8XmlReader.Token[]?> ReadAsync(
         CancellationToken cancellationToken = default)
     {
         Enter();
         try
         {
-            if (disposed) throw new ObjectDisposedException(nameof(CandidateUtf8XmlStreamReader));
+            if (disposed) throw new ObjectDisposedException(nameof(Utf8XmlStreamReader));
             if (faulted) throw new InvalidOperationException("Reader is faulted.");
             try
             {
