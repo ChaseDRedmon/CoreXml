@@ -14,16 +14,18 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// One root; attributes, text and empty elements only. Default mode accepts NCNames
 /// and rejects xmlns attributes/colons. Opt-in namespace mode resolves QNames and scoped
 /// declarations, publishing complete validated start tags in source order. No XML
-/// declarations, DTD, comments, PI, CDATA or external entities.
+/// declarations, DTD, comments, PI, CDATA or external entities by default. Independent
+/// lexicalMode admits XML 1.0 UTF-8 declarations, comments, PI and CDATA; DTD remains forbidden.
 /// Literal CR/CRLF become LF; literal attribute XML whitespace becomes space. References
 /// retain their referenced characters. Text events are emitted at markup boundaries, not
 /// feed boundaries; empty text is omitted. Empty elements emit StartElement and EndElement.
 /// Returned arrays and immutable strings are owned and remain valid across later calls.
 /// No application callbacks are invoked. Instances are not thread-safe.
 /// </summary>
-public sealed class CandidateUtf8XmlTokenReader
+public sealed partial class CandidateUtf8XmlTokenReader
 {
-    public enum TokenKind { StartElement, Attribute, Text, EndElement, NamespaceDeclaration }
+    public enum TokenKind { StartElement, Attribute, Text, EndElement, NamespaceDeclaration,
+        XmlDeclaration, ProcessingInstruction, Comment, CData }
     public sealed record Token(TokenKind Kind, string Name, string Value)
     {
         public string NamespaceUri { get; init; } = "";
@@ -57,8 +59,9 @@ public sealed class CandidateUtf8XmlTokenReader
     private long bytes;
     private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
 
-    public CandidateUtf8XmlTokenReader(Limits? limits = null, bool namespaceAware = false)
+    public CandidateUtf8XmlTokenReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
     {
+        this.lexicalMode = lexicalMode;
         namespaces = namespaceAware ? new CandidateXmlNamespaceScope() : null;
         this.limits = limits ?? new Limits();
         if (this.limits.MaxDepth <= 0 || this.limits.MaxAttributes <= 0 ||
@@ -110,7 +113,7 @@ public sealed class CandidateUtf8XmlTokenReader
             }
             if (finalBlock)
             {
-                if (utfRemaining != 0 || state != State.Content || elements.Count != 0 || !rootSeen)
+                if (utfRemaining != 0 || lexicalState != LexicalState.None || state != State.Content || elements.Count != 0 || !rootSeen)
                     Fail("Incomplete XML document.");
                 FlushText(events);
                 finished = true;
@@ -132,14 +135,19 @@ public sealed class CandidateUtf8XmlTokenReader
     {
         if (firstScalar) { firstScalar = false; if (c == 0xFEFF) return; }
         if (!IsXmlChar(c)) Fail("Forbidden XML character.");
+        // The markup opener belongs to the next physical token, not completed text.
+        if (lexicalState == LexicalState.None && state == State.Content && c == '<') FlushText(events);
         if (tokenScalars == limits.MaxTokenScalars) Fail("Token scalar limit.");
         tokenScalars++;
         if (skipLf) { skipLf = false; if (c == 10) return; }
         if (c == 13) { skipLf = true; c = 10; }
+        if (lexicalState != LexicalState.None) { LexicalScalar(c, events); return; }
         switch (state)
         {
             case State.Content:
-                if (c == '<') { FlushText(events); brackets = 0; state = State.Open; }
+                declarationStart = declarationAllowed;
+                declarationAllowed = false;
+                if (c == '<') { brackets = 0; state = State.Open; }
                 else if (elements.Count == 0) { if (!Space(c)) Fail("Text outside root."); }
                 else if (c == '&') { brackets = 0; BeginReference(State.Content); }
                 else
@@ -150,7 +158,9 @@ public sealed class CandidateUtf8XmlTokenReader
                 }
                 break;
             case State.Open:
-                if (c == '/') { state = State.EndName; }
+                if (lexicalMode && c == '?') { lexicalState = LexicalState.Target; }
+                else if (lexicalMode && c == '!') { lexicalState = LexicalState.Bang; }
+                else if (c == '/') { state = State.EndName; }
                 else { if (!Name(c, true)) Fail("Unsupported markup."); StartName(c); state = State.StartName; }
                 break;
             case State.StartName:
