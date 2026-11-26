@@ -128,6 +128,23 @@ Matrix observations remain untouched: no native acceptance or rejection is
 inferred from grammar relevance. The production-engine-only matrix guard
 is unchanged; this does not admit candidate/validation matrices.
 
+### IBM P23: XML declaration grammar
+
+The six valid P23 originals, ibm23v01–06, cover VersionInfo alone, with
+EncodingDecl, with SDDecl, and with both optional fields in order, including
+permitted trailing whitespace. The six negatives, ibm23n01–06, respectively
+omit VersionInfo, put encoding first, put both optional fields first, use
+`<?XML`, omit the closing question mark, or open with `<!xml`. The uppercase
+case cannot be a processing instruction either: [17] PITarget excludes XML
+in every case combination.
+
+`XMLDECL_FIXTURES` pins the twelve original byte hashes, with individual
+rationales and the raw IBM catalog attributes. Each gets a curated XML10-ed5
+[23] XMLDecl link; only n04 gets a second link to [17]. Their original
+`SECTIONS="2.8"` remains a section citation, not an exact production citation.
+These links express grammar judgments, not parser results. Runtime and report
+verification remain pending.
+
 ## Named-constraint adjudication (original bytes, not diagnostics)
 
 The additional finite `CURATED_NAMED` pins retain original catalog attributes,
@@ -136,9 +153,9 @@ must contain every pinned original attribute unchanged; inherited attributes
 remain untouched. Non-null wrong hashes, wrong metadata and missing **kind +
 key** registry entries fail closed. Same titles or keys in WFC and VC do not
 alias: rule-level IDs are joined by both kind and key, never title alone.
-Each pin retains its primary `Kind`, `Key`, `Expectation`, `Rationale`; only
-id04 has `AdditionalRules`, a list with those same four fields. The production
-pin above shares metadata checks, not named-constraint output semantics. Links are
+Each pin retains its primary `Kind`, `Key`, `Expectation`, `Rationale`; id04 has `AdditionalRules`, a list with those same four fields; the production
+pin for IBM P23 n04 also uses it. The production pins above share metadata
+checks, not named-constraint output semantics. Links are
 emitted primary first, then additional rules in listed order. Every exact
 kind/key pair must exist before any links are returned; duplicate pairs in
 one pin are rejected. All links share the same original-byte hash, catalog
