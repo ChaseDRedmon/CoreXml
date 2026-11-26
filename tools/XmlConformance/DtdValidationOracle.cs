@@ -103,6 +103,26 @@ internal static class DtdValidationOracle
                     "40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113", 61),
                 new DtdFilePin("xmlconf/xmltest/valid/not-sa/005-2.ent",
                     "ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b", 30)
+            }),
+        new DtdCasePin(
+            "ibm-invalid-P32-ibm32i01.xml", "invalid",
+            "XML 1.0 Fifth Edition section 2.9, VC: Standalone Document Declaration, external default attribute (https://www.w3.org/TR/2008/REC-xml-20081126/#standalone)",
+            new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i01.xml",
+                "cb07173bc18c649c7ea949f2ec15b96ddcff3175fa90e6004bbb303a6c1fc3b0", 434),
+            new[]
+            {
+                new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i01.dtd",
+                    "64e55647c7ac58ac8a735caa4ccc2eac9f797de71aacfddd33577dbb864d1ce1", 45)
+            }),
+        new DtdCasePin(
+            "ibm-invalid-P32-ibm32i03.xml", "invalid",
+            "XML 1.0 Fifth Edition section 2.9, VC: Standalone Document Declaration, external tokenized attribute normalization (https://www.w3.org/TR/2008/REC-xml-20081126/#standalone)",
+            new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i03.xml",
+                "948502a42d43a8021639d2bb860125ef90a53518e2eeaef5274f0d53e7acf99e", 416),
+            new[]
+            {
+                new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i03.dtd",
+                    "81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9", 40)
             })
     });
 }
