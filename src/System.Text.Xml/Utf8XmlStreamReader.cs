@@ -24,13 +24,19 @@ public sealed class Utf8XmlStreamReader : IDisposable
     public Utf8XmlStreamReader(Stream stream, int bufferSize = 4096,
         Utf8XmlReader.Limits? limits = null,
         bool namespaceAware = false, bool lexicalMode = false)
+        : this(stream, bufferSize, limits, namespaceAware, lexicalMode, false) { }
+
+    /// <summary>Allows XML 1.0 Fifth Edition VersionNum 1.[0-9]+ only with lexicalMode.
+    /// Invalid switch combinations reject before any stream callback.</summary>
+    public Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
+        bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (bufferSize < 1 || bufferSize > 65536)
             throw new ArgumentOutOfRangeException(nameof(bufferSize));
         this.stream = stream;
         buffer = new byte[bufferSize];
-        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode);
+        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers);
         // CanRead is virtual user code: validation is part of the protected operation.
         Enter();
         try
