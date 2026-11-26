@@ -81,6 +81,19 @@ class OracleTests(unittest.TestCase):
                 witness['Requests'] = [dict(
                     Uri=f'https://dtd-fixture-{ordinal}.invalid/xmlconf/ibm/invalid/P32/ibm32i{number}.dtd',
                     Status='served-authenticated-bytes', Bytes=length, Sha256=sha)]
+        r = row(v.P49_ID, 'invalid')
+        target, replacement, sha = v.REPAIRS[v.P49_ID]
+        r['Controls'] = dict(
+            Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
+            RepairedMember=v.P49_MEMBER, RepairedSha256=sha,
+            Syntax=row(v.P49_ID, syntax=True), Repaired=row(v.P49_ID))
+        for witness in (r, r['Controls']['Syntax'], r['Controls']['Repaired']):
+            repaired = witness is r['Controls']['Repaired']
+            witness['Requests'] = [dict(
+                Uri=f'https://dtd-fixture-16.invalid/{v.P49_MEMBER}', Bytes=241,
+                Sha256=sha if repaired else v.PINS[-1][3],
+                Status='served-derived-repair-bytes' if repaired else 'served-authenticated-bytes')]
+        rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
                            Authentication=[], Results=rows)
@@ -90,6 +103,64 @@ class OracleTests(unittest.TestCase):
 
     def test_positive_report(self):
         self.verify(self.report)
+
+    def test_p49_falsifications(self):
+        for route in (None, 'Syntax', 'Repaired'):
+            for key, value in (
+                    ('Uri', 'https://dtd-fixture-16.invalid/xmlconf/ibm/invalid/P49/ibm49i01.xml'),
+                    ('Uri', 'https://dtd-fixture-15.invalid/' + v.P49_MEMBER),
+                    ('Status', 'served-authenticated-bytes' if route == 'Repaired' else 'served-derived-repair-bytes'),
+                    ('Sha256', v.PINS[-1][3] if route == 'Repaired' else self.hashes[v.P49_ID]),
+                    ('Bytes', 0)):
+                report = copy.deepcopy(self.report)
+                r = report['Results'][16]
+                witness = r if route is None else r['Controls'][route]
+                witness['Requests'][0][key] = value
+                with self.subTest(route=route, key=key), self.assertRaises(RuntimeError):
+                    self.verify(report)
+            for key, value in (('Requests', []), ('Eof', False),
+                               ('ThirdForm', self.report['Results'][0]['ThirdForm']),
+                               ('DefaultAttribute', dict(Name='a', Value='b', IsDefault=True))):
+                report = copy.deepcopy(self.report)
+                r = report['Results'][16]
+                (r if route is None else r['Controls'][route])[key] = value
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
+        for key, value in (('RepairedMember', 'xmlconf/ibm/invalid/P49/ibm49i01.xml'),
+                           ('RepairedSha256', v.PINS[-2][3]), ('Repair', 'root repair')):
+            report = copy.deepcopy(self.report)
+            report['Results'][16]['Controls'][key] = value
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
+
+    def test_p49_independent_dependency_repair(self):
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.is_file():
+            self.skipTest('original pinned archive unavailable')
+        authentication, hashes = v.authenticate(archive)
+        self.assertEqual(len(authentication), 25)
+        with zipfile.ZipFile(archive) as source:
+            original = source.read('xmlconf/ibm/invalid/P49/ibm49i01.dtd')
+            instance = source.read('xmlconf/ibm/invalid/P49/ibm49i01.xml')
+        before = b'<!ENTITY % choice1 "(a|b">\r\n<!ENTITY % choice2 "|c)">'
+        after = b'<!ENTITY % choice1 "(a|b|c)">\r\n<!ENTITY % choice2 "">'
+        self.assertEqual(original.count(before), 1)
+        repaired = original.replace(before, after)
+        self.assertIn(b'<!ELEMENT child1 %choice1;%choice2; >', repaired)
+        self.assertEqual(v.digest(instance), '661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59')
+        self.assertEqual(hashes[v.P49_ID], v.digest(repaired))
+        self.assertEqual(v.digest(repaired), '4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85')
+        for altered in (instance, original,
+                        repaired.replace(b'%choice1;%choice2;', b'(a|b|c)'),
+                        repaired.replace(b'%choice2;', b''),
+                        repaired.replace(b'(a|b|c)', b'(a|b)')):
+            report = copy.deepcopy(self.report)
+            controls = report['Results'][16]['Controls']
+            controls['RepairedSha256'] = v.digest(altered)
+            controls['Repaired']['Requests'][0].update(Sha256=v.digest(altered), Bytes=len(altered))
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
 
     def test_p32_falsifications(self):
         for index in (13, 14, 15):
@@ -137,7 +208,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 23)
+        self.assertEqual(len(authentication), 25)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, sha in (
                     ('01', b'<animal/>', b'<animal color="yellow"/>',

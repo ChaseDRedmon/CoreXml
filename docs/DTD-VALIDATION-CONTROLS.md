@@ -369,10 +369,48 @@ runs must retrieve the same authenticated original DTD exactly once. The compile
 DefaultAttribute remain excluded for this original and its derived controls;
 OUTPUT is neither a dependency nor a comparison oracle. No production change.
 
+## Seventeenth original: proper group/PE nesting
+
+Append `ibm-invalid-P49-ibm49i01.xml` at zero-based ordinal 16; all sixteen
+prior oracle rows and result shapes remain unchanged. XML 1.0 §3.2.1
+[VC: Proper Group/PE Nesting](https://www.w3.org/TR/2008/REC-xml-20081126/#vc-PEinGroup)
+requires both parentheses of a content-model group to occur in the same PE
+replacement text when either occurs there. The original external subset splits
+these parentheses across choice1 and choice2. The instance itself is unchanged.
+
+| Member under `xmlconf/ibm/invalid/P49/` | Bytes | SHA-256 |
+|---|---:|---|
+| `ibm49i01.xml` | 226 | `661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59` |
+| `ibm49i01.dtd` | 241 | `c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a` |
+| derived DTD (not a corpus member) | 241 | `4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85` |
+
+Only one exact contiguous replacement in the DTD is permitted (`\r\n` denotes
+raw CRLF); both `%choice1;%choice2;` references remain unchanged:
+
+```text
+<!ENTITY % choice1 "(a|b">\r\n<!ENTITY % choice2 "|c)">
+->
+<!ENTITY % choice1 "(a|b|c)">\r\n<!ENTITY % choice2 "">
+```
+
+The target must occur exactly once. Original archive members authenticate before
+reader creation; the derived DTD must independently match the pinned length and
+hash before reader creation and again before serving. Only this exact validating
+repaired control admits `served-derived-repair-bytes`. Its request receipt and
+completion check use the derived digest/length; originals retain
+`served-authenticated-bytes`. Case isolation and single-use ordered retrieval
+remain enforced. The original DTD pin is never rewritten to describe derived bytes.
+
+`Controls.RepairedMember` is `xmlconf/ibm/invalid/P49/ibm49i01.dtd` only here;
+null is omitted on every prior result. `Controls.RepairedSha256` is the derived
+DTD digest. Repair text retains `Only {target} -> {replacement}; derived bytes,
+not a corpus member`. The original reached validating EOF with one nesting Error and no warnings. The nonvalidating original and validating DTD repair reached clean EOF. Each run retrieved one 241-byte DTD. The original and repaired DTDs have the same length, so the receipt must also match the expected digest and origin label. Third Form stays excluded and DefaultAttribute is omitted for
+this original and both controls; no serializer or parser backend change is made.
+
 ## Resolver boundary and verification limits
 
 Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`,
-`005-2.ent`, `ibm32i01.dtd`, `ibm32i03.dtd` and `ibm32i04.dtd`, all flat relative filenames beside their input. The tenth case
+`005-2.ent`, `ibm32i01.dtd`, `ibm32i03.dtd`, `ibm32i04.dtd` and `ibm49i01.dtd`, all flat relative filenames beside their input. The tenth case
 also declares inert absolute SYSTEM identifiers. All ten other dependency arrays
 are empty; id08/id09, all three P56 IBM originals, sa01 and their controls require zero
 dependency requests. Archive and members must authenticate before reader creation.
@@ -398,14 +436,22 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 23
+assert len(pins) == 25
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and twenty-three exact member pins')
+    original = z.read('xmlconf/ibm/invalid/P49/ibm49i01.dtd')
+    target = b'<!ENTITY % choice1 "(a|b">\r\n<!ENTITY % choice2 "|c)">'
+    replacement = b'<!ENTITY % choice1 "(a|b|c)">\r\n<!ENTITY % choice2 "">'
+    assert original.count(target) == 1
+    derived = original.replace(target, replacement)
+    assert len(derived) == 241
+    assert hashlib.sha256(derived).hexdigest() == '4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85'
+    assert derived.count(b'%choice1;%choice2;') == original.count(b'%choice1;%choice2;') == 1
+print('PASS: archive, twenty-five exact member pins and derived DTD pin')
 PY
 ```
 
