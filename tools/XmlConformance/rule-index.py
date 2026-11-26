@@ -106,6 +106,29 @@ NAMED_SOURCES = {
     'XML10-ed5': 'f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec',
     'NS10-ed3': 'b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8'
 }
+# Production keys are numbers; unlike named constraint keys they are not REC anchors.
+CURATED_PRODUCTIONS = {
+    "x-rmt-008b": {
+        "Member": "xmlconf/eduni/errata-4e/008.xml",
+        "Catalog": "xmlconf/eduni/errata-4e/errata4e.xml",
+        "CatalogAttributes": {
+            "VERSION": "1.0",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "SECTIONS": "2.8 4.3.4",
+            "URI": "008.xml",
+            "ID": "x-rmt-008b",
+            "TYPE": "valid",
+            "EDITION": "5"
+        },
+        "Sha256": "47edc0a393831164e8d8003cb2581903dfd86f7d6639e4dd19a9b25fce013fbf",
+        "Profile": "XML10-ed5",
+        "Kind": "production",
+        "Key": "26",
+        "Expectation": "production-satisfied",
+        "Rationale": "The original declaration's version 1.7 matches Fifth Edition VersionNum '1.' [0-9]+. This is production relevance, not a WFC/VC or a parser execution verdict; the same member has a distinct earlier-edition catalog selection x-rmt-008."
+    }
+}
+
 CURATED_NAMED = {
     "rmt-e3e-13": {
         "Member": "xmlconf/eduni/errata-3e/E13.xml",
@@ -457,7 +480,7 @@ CURATED_NAMED = {
 
 
 def curated(case, target, rules):
-    pin = CURATED_NAMED.get(case['Id'])
+    pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
         require(case['InputSha256'] is None or case['InputSha256'] == pin['Sha256'],
                 'curated fixture input hash mismatch: ' + case['Id'])
@@ -473,8 +496,11 @@ def curated(case, target, rules):
                  **{k: link[k] for k in ('Kind', 'Key', 'Expectation', 'Rationale')},
                  'PinnedInputSha256': pin['Sha256'],
                  'InputHashMatched': case['InputSha256'] == pin['Sha256'],
-                 'RequiresValidation': link['Kind'] == 'VC',
-                 'Claim': 'Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.'}
+                 **({'RequiresValidation': link['Kind'] == 'VC'}
+                    if link['Kind'] != 'production' else {}),
+                 'Claim': ('Reviewed fixture relevance only; not general rule conformance or an execution verdict.'
+                           if link['Kind'] == 'production' else
+                           'Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.')}
                 for link in links]
     if target != 'XML10-ed5' or case['Id'] not in CURATED_TRANSPORT:
         return []
