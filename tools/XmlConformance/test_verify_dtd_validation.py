@@ -102,12 +102,79 @@ class OracleTests(unittest.TestCase):
             witness['Rule'] = ('XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default '
                                '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)')
         rows.append(r)
+        r = row('id04', 'invalid')
+        id_error = dict(Severity='Error', Message='An ID attribute must have default #IMPLIED or #REQUIRED.', Line=3, Position=9)
+        root_error = dict(Severity='Error', Message="The 'root' element is not declared.", Line=11, Position=2)
+        r.update(ValidityErrors=2, Diagnostics=[id_error, root_error], Rule=v.ID04_RULE)
+        r['CompoundControls'] = {}
+        for name, (length, sha) in v.ID04_PINS.items():
+            observation = row('id04', 'invalid' if name in ('DefaultOnly', 'RootOnly') else 'valid', name == 'Syntax')
+            observation['Rule'] = v.ID04_RULE
+            if name in ('DefaultOnly', 'RootOnly'):
+                observation['Diagnostics'] = [copy.deepcopy(root_error if name == 'DefaultOnly' else id_error)]
+            r['CompoundControls'][name] = dict(Sha256=sha, Bytes=length, Observation=observation)
+        rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
                            Authentication=[], Results=rows)
 
     def verify(self, report):
         v.validate_report(report, [], self.hashes)
+
+    def test_id04_compound_proofs(self):
+        self.verify(self.report)
+        for name in v.ID04_PINS:
+            for key, value in (('Sha256', '0' * 64), ('Bytes', False), ('Observation', {})):
+                report = copy.deepcopy(self.report)
+                report['Results'][18]['CompoundControls'][name][key] = value
+                with self.subTest(name=name, key=key), self.assertRaises((RuntimeError, KeyError, TypeError)):
+                    self.verify(report)
+            for key, value in (('Eof', False), ('Status', 'fail'), ('ValidityErrors', 9),
+                               ('Rule', 'IDREF'), ('Requests', [{}]), ('Controls', {}),
+                               ('CompoundControls', {}), ('DefaultAttribute', {}), ('ThirdForm', {})):
+                report = copy.deepcopy(self.report)
+                report['Results'][18]['CompoundControls'][name]['Observation'][key] = value
+                with self.subTest(name=name, key=key), self.assertRaises((RuntimeError, KeyError, TypeError)):
+                    self.verify(report)
+        for mutation in ('missing', 'old', 'controls', 'swap', 'causes', 'absent', 'warning'):
+            report = copy.deepcopy(self.report)
+            r = report['Results'][18]
+            c = r['CompoundControls']
+            if mutation == 'missing':
+                del r['CompoundControls']
+            elif mutation == 'old':
+                report['Results'][17]['CompoundControls'] = c
+            elif mutation == 'controls':
+                r['Controls'] = {}
+            elif mutation == 'swap':
+                c['DefaultOnly']['Sha256'], c['RootOnly']['Sha256'] = c['RootOnly']['Sha256'], c['DefaultOnly']['Sha256']
+            elif mutation == 'causes':
+                c['DefaultOnly']['Observation']['Diagnostics'], c['RootOnly']['Observation']['Diagnostics'] = c['RootOnly']['Observation']['Diagnostics'], c['DefaultOnly']['Observation']['Diagnostics']
+            elif mutation == 'absent':
+                r['Diagnostics'] = []
+            else:
+                c['Both']['Observation']['Diagnostics'] = [dict(Severity='Warning')]
+            with self.subTest(mutation=mutation), self.assertRaises((RuntimeError, KeyError, TypeError)):
+                self.verify(report)
+
+    def test_id04_independent_bytes(self):
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.is_file():
+            self.skipTest('original pinned archive unavailable')
+        authentication, _ = v.authenticate(archive)
+        with zipfile.ZipFile(archive) as source:
+            original = source.read('xmlconf/sun/invalid/id04.xml')
+        self.assertEqual(original.count(b'"x23"'), 1)
+        self.assertNotIn(b'<!ELEMENT root', original)
+        self.assertEqual(authentication[-1]['Bytes'], 150)
+        for name in v.ID04_PINS:
+            wire = original
+            if name in ('DefaultOnly', 'Both'):
+                wire = wire.replace(b'"x23"', b'#IMPLIED')
+            if name in ('RootOnly', 'Both'):
+                wire = wire.replace(b'<!DOCTYPE root [\n', b'<!DOCTYPE root [\n    <!ELEMENT root ANY>\n')
+            self.assertEqual((len(wire), v.digest(wire)), v.ID04_PINS[name])
 
     def test_id05_independent_repair(self):
         import zipfile
@@ -212,7 +279,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 26)
+        self.assertEqual(len(authentication), 27)
         with zipfile.ZipFile(archive) as source:
             original = source.read('xmlconf/ibm/invalid/P49/ibm49i01.dtd')
             instance = source.read('xmlconf/ibm/invalid/P49/ibm49i01.xml')
@@ -281,7 +348,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 26)
+        self.assertEqual(len(authentication), 27)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, sha in (
                     ('01', b'<animal/>', b'<animal color="yellow"/>',
