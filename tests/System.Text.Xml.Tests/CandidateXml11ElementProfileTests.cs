@@ -70,6 +70,7 @@ public sealed class CandidateXml11ElementProfileTests
                             Assert.True(doctype);
                             Assert.Equal("foo", reader.Name);
                             element = true;
+                            if (reader.IsEmptyElement) break; // Trailing document whitespace is not root content.
                         }
                         if (element && reader.NodeType is (XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace))
                             value.Append(reader.Value);

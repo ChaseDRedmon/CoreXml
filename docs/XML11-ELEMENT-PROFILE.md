@@ -1,6 +1,6 @@
 # Finite experimental XML 1.1 element-declaration profile
 
-## Acceptance contract (test source, execution pending)
+## Acceptance contract
 
 `CandidateXmlReader(..., xml11: true, xml11ElementDeclarations: true,
 allowDtd: false)` admits only the bounded element-declaration profile. It is
@@ -79,11 +79,4 @@ normalization controls. No excluded original was rewritten to fit the profile.
 
 ## Evidence disposition
 
-Source authored on base `faa4aef597c73edced2fdac2479e1b3d238cff1b`.
-No SDK, tests, build, package, or deployment execution was performed. At authoring
-time the new constructor flag is a pending production dependency; this fixture
-is an acceptance contract, not a compilation or readiness claim. Fresh independent
-review and coordinator-authorized regression followed by a separate build remain
-required. The original checkout corpus is not present at this worktree's
-`corpus/w3c-20130923/xmlconf`; runtime checkout authentication remains pending.
-Existing tests/oracles and all production files are unchanged by this task.
+`CandidateXml11ElementProfileTests` checks input length, digest and catalog metadata before parser observations. Supply the original corpus through `STX_XML5_CORPUS_ROOT`. This is a nonvalidating experimental reader profile, not a production parser change or a whole-edition matrix result.
