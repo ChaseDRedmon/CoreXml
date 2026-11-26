@@ -192,11 +192,7 @@ never retries output or masks the primary failure. A rejected operation is still
 terminal, and all declaration bytes consume the existing UTF-8 byte quota and
 pass through the same synchronous, reentrant-sink fences.
 
-This is a source-only experimental extension, not executed evidence. It adds no
-raw XML, DTD, explicit `xmlns`, native serializer internals, shipping Core change,
-async support or general `XmlWriter`/DOM compatibility. Fresh independent review
-and coordinator-authorized verification remain required; no SDK or test changes
-are part of this task.
+Document operations do not enable raw XML, DTDs, explicit `xmlns`, async writes, or general `XmlWriter`/DOM compatibility. They do not change shipping Core.
 
 ## Optional bounded scalar raw-text compatibility
 
@@ -223,9 +219,7 @@ Terminal errors, completed-document fences, sink reentry protection, primary
 exception propagation and UTF-8 byte quotas remain unchanged. Existing literal
 model/native oracles are preserved; the three positive model cases select both
 options. Additional tests cover the default-off framework failure, token grammar,
-64/65-character bounds, context rejection, quotas and sink failures. These are
-source assertions pending fresh independent review and coordinator-authorized
-verification, not executed compatibility or general serializer/AOT evidence.
+64/65-character bounds, context rejection, quotas and sink failures. The framework consumer test verifies literal output and typed deserialization for that flat model; it is not evidence of general serializer or AOT compatibility.
 
 ## Evidence and limits
 
