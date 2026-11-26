@@ -507,6 +507,39 @@ cancellation, every possible split, performance, UTF8 token API, backend adoptio
 or certification evidence. In the six-case run, all 24 short-read observations matched their same-engine baselines. For 043 and 044 the production guard reported line 3, column 11 (the DocumentType event); the experimental parser reported line 5, columns 11 and 13 respectively (the offending colon). These are observations, not required diagnostic positions. The compiled CLI regression also exercises overlay selection, input drift and preservation of existing reports.
 Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
 
+### Opt-in tenth original: not-wf-sa-074 (source only)
+
+Select separately with `--case not-wf-sa-074`, optionally with
+`--transport-parity`; do not add it to the existing explicit CI pass lists.
+The authenticated ZIP SHA-256 is
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Member `xmlconf/xmltest/not-wf/sa/074.xml` is 79 bytes (CRLF), SHA-256
+`71c02ff05652c206803bc2d2051fae75210bcfb5921dc6be448ef32c77051c5f`.
+Catalog member `xmlconf/xmltest/xmltest.xml` has SHA-256
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Its explicit attributes are TYPE=not-wf, ENTITIES=none, ID=not-wf-sa-074,
+URI=not-wf/sa/074.xml and SECTIONS=4.3.2; defaults add NAMESPACE=yes and
+RECOMMENDATION=XML1.0, with no VERSION/EDITION. The effective attribute hash is
+`28206d87fe9ca865bd0507b113a18be851c76fc70a3951619a814671b96aa47a`.
+
+XML 1.0 Fifth Edition section 4.3.2 requires parsed entity replacement text to
+match content. Entity `e` contains `</foo><foo>`: matching names in the combined
+document do not permit closing a caller element from inside an entity invocation.
+The oracle pins the leading `</foo>` at raw byte offset 29, length 6, not a parser
+coordinate. Category `parsed-entity-content` requires the candidate's owned
+end-element/entity guard, EntityBoundaryMismatch code, actual throw-site
+`IsInGeneralEntityReplacement=true` and positive `EntityId`. Unknown evidence,
+an ordinary document mismatch, policy rejection or generic native exception is
+not corroboration. No native entity evidence is synthesized.
+
+For this case the report includes nullable throw-site evidence when available;
+short reads compare that evidence, source URI and entity ID as well as the usual
+fields against their own engine baseline. Production EOF remains `accepted` and
+therefore exit 1, even if the candidate corroborates the normative rejection.
+No runtime result is asserted here: independent review, final milestone tests,
+selected CLI/short-read checks and separate build remain pending coordinator gates.
+The previous nine oracles and explicit CI selections are unchanged.
+
 ### Eighth original: hst-lhs-007
 
 The original `/var/tmp/stx-p3-corpuszip01/original.zip` was authenticated as SHA-256
