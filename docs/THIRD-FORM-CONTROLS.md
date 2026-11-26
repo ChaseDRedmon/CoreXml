@@ -194,10 +194,7 @@ The declarations are sorted independently by the existing Unicode scalar
 
 This is a declaration-order illustration, not a literal-output implementation
 or an archived oracle. Every byte uses the existing capped writer. Relative
-SYSTEM literals are restricted to direct ASCII filenames beginning with a
-letter, followed by letters/digits/dot/hyphen/underscore, with no doubled dots,
-terminal dot or source filename alias; the exact metadata allowlist further
-restricts them to the four shown values. No decoding, retargeting, resolution
+SYSTEM literals must be the four direct ASCII filenames shown above. No decoding, retargeting, resolution
 or general relative-URI support is introduced.
 
 Root ANY is a distinct finite `ContentModel.Any`, not mixed or element-only.
@@ -207,9 +204,7 @@ the root's LF/indentation as decimal escapes. Children a through k remain
 PCDATA/mixed; existing mixed-content inconsistent-event rejection and element-only
 whitespace removal are unchanged. No preamble/body literal is special-cased.
 Successful validating EOF, diagnostics and dependency gates still withhold
-publication on failure. Source/pin inspection only: runtime classification and
-exact output require independent coordinator-authorized verification; no SDK
-or tests were run for this addition.
+publication on failure. The compiled verifier produced the independently transcribed 758 bytes (SHA-256 `afc9652595b27166c290006baaa61fb1dba1f77db335fa07f1f68d1680609586`). A 660-byte file exists under `valid/P54/out/`, but the catalog assigns neither OUTPUT nor OUTPUT3 for this fixture.
 
 ## Independently derived expected bytes (NOT original OUTPUT3)
 
