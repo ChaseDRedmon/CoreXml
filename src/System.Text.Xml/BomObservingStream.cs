@@ -6,12 +6,56 @@ internal class BomObservingStream(Stream input) : Stream
 {
     protected Stream Input => input;
     private int prefixLength;
-    private int prefix;
-    internal bool HasUtf8Bom => prefixLength == 3 && prefix == 0xEFBBBF;
+    private uint prefix;
+    internal bool HasUtf8Bom => prefixLength >= 3 && (prefixLength == 3 ? prefix : prefix >> 8) == 0xEFBBBF;
+
+    // Wait for four delivered bytes: FF FE can still be UTF-32LE, and
+    // FE FF 00 00 / 00 00 FF FE are unsupported UCS-4 orders, not UTF-16.
+    private ByteOrderMark Mark => HasUtf8Bom ? ByteOrderMark.Utf8 : prefixLength < 4 ? ByteOrderMark.None : prefix switch
+    {
+        0xFFFE0000 => ByteOrderMark.Utf32LE,
+        0x0000FEFF => ByteOrderMark.Utf32BE,
+        0xFEFF0000 or 0x0000FFFE => ByteOrderMark.None,
+        _ when prefix >> 16 == 0xFFFE => ByteOrderMark.Utf16LE,
+        _ when prefix >> 16 == 0xFEFF => ByteOrderMark.Utf16BE,
+        _ => ByteOrderMark.None
+    };
+
+    private enum ByteOrderMark { None, Utf8, Utf16LE, Utf16BE, Utf32LE, Utf32BE }
+
+    internal bool ConflictsWithDeclaration(string name)
+    {
+        var mark = Mark;
+        // DeclarationError already applies the historical UTF-8 policy before this wide-only check.
+        if (mark is ByteOrderMark.None or ByteOrderMark.Utf8) return false;
+
+        // Longest admitted wide-policy alias; do not allocate a folded copy of unbounded names.
+        if (name.Length > "iso_8859-1:1987".Length) return false;
+        // Only finite, unambiguous aliases; unknown/provider-defined names stay native.
+        // unicode/unicodeFFFE remain native until their decoder-switch semantics are qualified.
+        if (name.Equals("utf-16", StringComparison.OrdinalIgnoreCase))
+            return mark is not (ByteOrderMark.Utf16LE or ByteOrderMark.Utf16BE);
+        if (name.Equals("utf-32", StringComparison.OrdinalIgnoreCase))
+            return mark is not (ByteOrderMark.Utf32LE or ByteOrderMark.Utf32BE);
+        string normalized = name.ToLowerInvariant();
+        var declared = normalized switch
+        {
+            "utf-8" => ByteOrderMark.Utf8,
+            "utf-16le" => ByteOrderMark.Utf16LE,
+            "utf-16be" => ByteOrderMark.Utf16BE,
+            "utf-32le" => ByteOrderMark.Utf32LE,
+            "utf-32be" => ByteOrderMark.Utf32BE,
+            _ => ByteOrderMark.None
+        };
+        if (declared != ByteOrderMark.None) return declared != mark;
+        return normalized is "iso-8859-1" or "iso_8859-1" or "iso_8859-1:1987"
+            or "latin1" or "l1" or "ibm819" or "cp819" or "csisolatin1"
+            or "us-ascii" or "ascii" or "iso-8859-2" or "windows-1252" or "utf-7";
+    }
 
     protected void Observe(ReadOnlySpan<byte> bytes)
     {
-        foreach (byte value in bytes[..Math.Min(bytes.Length, 3 - prefixLength)])
+        foreach (byte value in bytes[..Math.Min(bytes.Length, 4 - prefixLength)])
         {
             prefix = (prefix << 8) | value;
             prefixLength++;
