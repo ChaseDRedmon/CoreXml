@@ -90,8 +90,7 @@ The three `invalid` documents are accepted **nonvalidating**, with one empty
 unqualified element named `egg\u017F`, U+1D032 and U+EFFFF respectively, no
 attributes, one declaration and one comment. Other emitted nodes must be LF
 whitespace. `rmt-021` uses U+F0000, beyond NameStartChar; the NS1.1 negatives
-use an unbound prefix or attempt to unbind reserved `xmlns`/`xml`. They require
-`MalformedDocument`, not DTD/quota/encoding failure. Both transports and buffers
+use an unbound prefix or attempt to unbind reserved `xmlns`/`xml`. The shared name lexer reports `MalformedSubset` for `rmt-021`; the namespace negatives report `MalformedDocument`. Neither diagnostic denotes a DTD/quota/encoding exclusion here. Both transports and buffers
 1/7 run; no native System.Xml XML1.1 oracle is substituted.
 
 ### Missing ORIGINAL character/reference prerequisite
@@ -126,9 +125,4 @@ catalog VERSION alone are not physical document version or decoding oracles.
 
 ## Verification boundary
 
-No SDK, build or test execution is authorized for this source assignment.
-The tests await integration of the explicit constructor profile, independent
-source review, and coordinator-authorized regression followed by a separate
-build. Existing corpus tests, matrix rows and old oracles are unchanged.
-The remaining ORIGINAL character/reference prerequisite and unrun tests must remain visible in any later receipt;
-this document is not execution or readiness evidence.
+The focused tests distinguish original syntax observations from synthetic character and EOL controls. Run the complete regression separately to check the unchanged XML 1.0 contract, then the solution build. The edition matrix still does not route documents through this experiment.

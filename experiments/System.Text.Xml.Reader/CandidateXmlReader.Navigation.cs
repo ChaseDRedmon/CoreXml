@@ -200,9 +200,8 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
 
     string? IXmlNamespaceResolver.LookupPrefix(string namespaceName)
     {
-        ArgumentNullException.ThrowIfNull(namespaceName);
         // Empty named manager entries mask inherited bindings but do not bind a prefix.
-        if (_input.Xml11 && namespaceName.Length == 0)
+        if (_input.Xml11 && namespaceName == "")
             return _namespaces.LookupNamespace("") == "" ? "" : null;
         return _namespaces.LookupPrefix(namespaceName);
     }
