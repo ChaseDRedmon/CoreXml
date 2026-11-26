@@ -87,7 +87,21 @@ public sealed class CandidateXml11ProfileTests
             "<?xml version='1.2'?><r/>", "<?xml\u0085version='1.1'?><r/>",
             "<?xml\u2028version='1.1'?><r/>", "<?xml version\u0085='1.1'?><r/>",
             "<?xml version='1.1'\u0085encoding='utf-8'?><r/>",
-            "<?xml version='1.1'\u2028encoding='utf-8'?><r/>" }) Reject(xml, bytes, buffer);
+            "<?xml version='1.1'\u2028encoding='utf-8'?><r/>", "<?xml version='1.99'?><r/>",
+            "\u0085" + Declaration + "<r/>", "\u2028" + Declaration + "<r/>" })
+        {
+            using var excluded = Open(xml, bytes, buffer);
+            Assert.False(excluded.Xml11VersionEstablished);
+            Assert.Equal(ParserErrorCode.UnsupportedXml11Profile,
+                Assert.Throws<ParserFailure>(() => Drain(excluded)).Code);
+            Assert.False(excluded.Xml11VersionEstablished);
+            Assert.Equal(ReadState.Error, excluded.ReadState);
+        }
+        // Malformed version/declaration grammar is not a profile selection exclusion.
+        foreach (string xml in new[] { "<?xml version='2.0'?><r/>", "<?xml version='1.x'?><r/>",
+            "<?xml version='1.'?><r/>", "<?xml version='1.0' extra='x'?><r/>",
+            "<?xml encoding='utf-8' version='1.0'?><r/>", "<?xml version='1.0' standalone='maybe'?><r/>" })
+            Reject(xml, bytes, buffer);
         using (var reader = Open("<r>\u0085\u2028</r>", bytes, buffer, xml11: false))
         {
             Assert.True(reader.Read()); Assert.True(reader.Read());
@@ -99,6 +113,7 @@ public sealed class CandidateXml11ProfileTests
             string declaration = $"<?xml version='{version}'?>";
             using var reader = Open(declaration + "<r a='\u0085\u2028'>\u0085\u2028</r>", bytes, buffer, xml11: false);
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.False(reader.Xml11VersionEstablished);
             Assert.True(reader.Read()); Assert.Equal("\u0085\u2028", reader.GetAttribute("a"));
             Assert.True(reader.Read()); Assert.Equal("\u0085\u2028", reader.Value);
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
@@ -108,6 +123,35 @@ public sealed class CandidateXml11ProfileTests
         }
         Reject("<r>&#x1;</r>", bytes, buffer, xml11: false);
         Reject("<r xmlns:p='urn:p'><c xmlns:p=''/></r>", bytes, buffer, xml11: false);
+    }
+
+    [Theory]
+    [InlineData(false, 1)] [InlineData(true, 1)]
+    [InlineData(false, 7)] [InlineData(true, 7)]
+    public void Version_establishment_requires_declaration_and_encoding_commit(bool bytes, int buffer)
+    {
+        using (var reader = Open(Declaration + "<r><c></r>", bytes, buffer))
+        {
+            Assert.False(reader.Xml11VersionEstablished);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Xml11VersionEstablished);
+            Assert.Equal(ParserErrorCode.MalformedDocument,
+                Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+            Assert.True(reader.Xml11VersionEstablished);
+        }
+        foreach (string xml in new[] { "<?xml version='1.1'", "<?xml version='1.1' standalone='maybe'?>" })
+        {
+            using var reader = Open(xml, bytes, buffer);
+            Assert.Throws<ParserFailure>(() => Drain(reader));
+            Assert.False(reader.Xml11VersionEstablished);
+        }
+        if (bytes)
+        {
+            using var reader = Open("<?xml version='1.1' encoding='utf-16'?><r/>", true, buffer);
+            Assert.Equal(ParserErrorCode.InvalidEncoding, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+            Assert.False(reader.Xml11VersionEstablished);
+        }
     }
 
     [Theory]

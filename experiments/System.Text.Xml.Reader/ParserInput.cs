@@ -78,7 +78,7 @@ internal sealed class ParserInput : IDisposable
             }
         }
         if (!Xml11DeclarationComplete && value is '\u0085' or '\u2028')
-            Throw(ParserErrorCode.MalformedDocument, "NEL and LS are unsupported before or inside the XML declaration.");
+            Throw(ParserErrorCode.UnsupportedXml11Profile, "NEL and LS are unsupported before or inside the XML declaration.");
         return value == '\r' || (Xml11DeclarationComplete && value is '\u0085' or '\u2028') ? '\n' : value;
     }
 
