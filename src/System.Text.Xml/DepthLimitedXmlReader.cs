@@ -203,8 +203,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                 if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')) return "Invalid XML encoding name.";
             if ((hasUtf8Bom || transport?.HasUtf8Bom == true) && BomObservingStream.ConflictsWithUtf8(name))
                 return "The XML encoding declaration conflicts with the UTF-8 byte order mark.";
-            if (transport?.ConflictsWithDeclaration(name) == true)
-                return "The XML encoding declaration conflicts with the byte order mark.";
+            if (transport is not null && transport.ConflictsWithDeclaration(name, out bool isSignature))
+                return isSignature
+                    ? "The XML encoding declaration conflicts with the initial byte signature."
+                    : "The XML encoding declaration conflicts with the byte order mark.";
         }
         return null;
     }
