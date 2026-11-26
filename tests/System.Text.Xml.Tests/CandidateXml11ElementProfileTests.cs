@@ -131,8 +131,6 @@ public sealed class CandidateXml11ElementProfileTests
     [InlineData("%p;")]
     [InlineData("<!ELEMENT r (c*)>")]
     [InlineData("<!ELEMENT r (#PCDATA)>")]
-    [InlineData("<!--note-->")]
-    [InlineData("<?note ok?>")]
     public void Unadmitted_subset_fails_before_model_publication(string subset)
     {
         foreach (bool bytes in new[] { false, true })
@@ -140,6 +138,42 @@ public sealed class CandidateXml11ElementProfileTests
             using var reader = Open(Declaration + "<!DOCTYPE r [<!ELEMENT r ANY>" + subset + "]><r/>", bytes);
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
+            Assert.Null(reader.Dtd);
+            Assert.Equal(ReadState.Error, reader.ReadState);
+        }
+    }
+
+    [Fact]
+    public void Subset_misc_uses_shared_grammar_without_document_nodes()
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var reader = Open(Declaration +
+                "<!DOCTYPE r [<!-- &missing; %p; --><?note a\r\u0085b\u2028&#12;?>"
+                + "<!ELEMENT r ANY><!--end--><?empty?>]><r/>", bytes);
+            var instructions = new List<(string, string)>();
+            reader.InternalSubsetProcessingInstruction = (target, value) => instructions.Add((target, value));
+            while (reader.Read())
+                Assert.DoesNotContain(reader.NodeType, new[] { XmlNodeType.Comment, XmlNodeType.ProcessingInstruction });
+            Assert.NotNull(reader.Dtd);
+            Assert.Equal(new[] { ("note", "a\nb\n&#12;"), ("empty", "") }, instructions);
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        }
+    }
+
+    [Theory]
+    [InlineData("<!--a--b-->")]
+    [InlineData("<!--a--->")]
+    [InlineData("<?XmL data?>")]
+    [InlineData("<?a:b data?>")]
+    [InlineData("<!--\u000c-->")]
+    [InlineData("<?note \u007f?>")]
+    public void Malformed_subset_misc_is_not_a_policy_refusal(string subset)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var reader = Open(Declaration + "<!DOCTYPE r [" + subset + "]><r/>", bytes);
+            Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             Assert.Null(reader.Dtd);
             Assert.Equal(ReadState.Error, reader.ReadState);
         }
