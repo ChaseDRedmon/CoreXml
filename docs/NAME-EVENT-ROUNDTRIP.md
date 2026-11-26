@@ -1,0 +1,47 @@
+# Finite original-name report verifier
+
+```sh
+python3 tools/XmlConformance/verify-name-events.py \
+  --archive /var/tmp/stx-p3-corpuszip01/original.zip \
+  --report /path/to/name-event-roundtrip.json
+```
+
+The required report is the `name-event-roundtrip-v1` schema emitted by current
+`/var/tmp/stx-p3-nameevents01/tools/XmlConformance/NameEventRoundtrip.cs`.
+No SDK is invoked by this Python verifier. Missing or insufficient reports fail;
+provide complete ordered `Results`, `SourceEvents`, `OutputEvents`, and
+`ObservedLocations`, not merely acceptance, event hashes, or source/output equality.
+
+The 313 ID-ordered pin rows and original archive retain their immutable SHA256
+identities. Each ZIP member and report row identity is checked. The independent
+finite lexical derivation is frozen by SHA256
+`a4600bafaffe7de45b32fb5eccbcffe03c24892a13d7056b93f422997dd83093`:
+canonical JSON of the full ordered oracle rows, ASCII escaped, sorted object keys,
+compact separators, UTF8, no trailing newline. This includes pin identities,
+cohorts, ordered roles, locations, literal targets and code points. No hundreds
+of duplicated fixture literals or verbose oracle file are produced.
+
+Both event streams must independently equal literal PI targets, XML end-of-line
+normalized PI data, element/end names, depths and other projected event fields.
+The bulk fixture includes native-compatible controls. Actual observed locations
+must match roles, order and multiplicity, including end events; diagnostic
+`ExpectedLocations` is not trusted as an oracle. Native classification is finite:
+the bulk legacy NameChar controls are explicitly identified, not inferred from
+non-ASCII spelling. The two equal-byte pins remain separate identities.
+
+Cohorts: 300 internal-subset PIs (ASCII `animal` root), seven prolog PI/element
+pairs, two entity-replacement elements, one ordered bulk element fixture, and
+three single elements. Entity numeric references are expanded independently.
+The lexical method accepts only authenticated finite templates; it is not a
+general XML parser. DTD declarations are checked in the original oracle but are
+**not projected events**. Subset PIs are lifted to the prolog in this projection;
+this is not faithful full-document or canonical roundtrip verification.
+
+Archive, manifest and report snapshots are bounded at 64 MiB, 1 MiB and 32 MiB;
+selected ZIP members are bounded at 1 MiB. Duplicate members, identity drift,
+oracle drift, malformed data and event/role tampering fail nonzero. Success emits
+only a compact summary. OutputSha256 is checked for presence/shape, not output
+byte authentication: the report does not contain serialized bytes. Hashes prove
+consistency, not upstream authenticity or execution provenance. No backend
+adoption, XML certification, production readiness or independent review follows
+from this finite check.
