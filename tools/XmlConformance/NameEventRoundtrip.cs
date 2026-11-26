@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Xml.Experimental.Reader;
@@ -42,17 +41,11 @@ internal static class NameEventRoundtrip
             foreach (var pin in pins) Require(SafePath(pin.Path) && pin.Id.Length != 0, "Unsafe pin.");
             // Reuse the complete bounded ZIP layout and exact archive authentication checks.
             using var authenticated = new MatrixArchiveVerification(args[1], ArchiveHash);
-            // This second snapshot is independently authenticated: a changing file cannot substitute bytes.
-            byte[] archiveBytes = Snapshot(args[1], MatrixArchiveVerification.ArchiveLimit);
-            Require(Hash(archiveBytes) == ArchiveHash, "Archive changed or SHA-256 mismatch.");
-            using var archiveStream = new MemoryStream(archiveBytes, false);
-            using var zip = new ZipArchive(archiveStream, ZipArchiveMode.Read);
             var inputs = new List<(Pin Pin, byte[] Bytes)>();
             long total = 0;
             foreach (var pin in pins)
             {
-                var entry = zip.GetEntry("xmlconf/" + pin.Path)
-                    ?? throw new InvalidDataException("Missing pinned member: " + pin.Path);
+                var entry = authenticated.GetFile("xmlconf/" + pin.Path);
                 Require(entry.Length <= FileLimit, "Member exceeds limit.");
                 using var stream = entry.Open();
                 byte[] bytes = new byte[checked((int)entry.Length)];

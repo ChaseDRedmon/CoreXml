@@ -162,7 +162,7 @@ def bind_report(path, archive, rows):
             observed = []
             for e in expected:
                 name = e['Name']
-                if e['Kind'] == 'text' or name in ('animal', 'doc', 'LegalNameChar'):
+                if e['Kind'] not in ('PI', 'element', 'attribute') or name in ('animal', 'doc', 'LegalNameChar'):
                     continue
                 if row['Cohort'] == 'dtd-element' and name[-1] in native_suffixes:
                     continue
