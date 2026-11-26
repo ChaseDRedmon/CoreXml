@@ -50,6 +50,10 @@ PINS += (
     ('valid-sa-091', 'xmlconf/xmltest/valid/sa/091.xml', 181,
      'c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278'),
 )
+PINS += (
+    ('ibm-valid-P54-ibm54v01.xml', 'xmlconf/ibm/valid/P54/ibm54v01.xml', 1857,
+     'dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370'),
+)
 REPAIRS = {
     'ibm-invalid-P56-ibm56i01.xml': (b'UniqueName = "@c999"', b'UniqueName = "Ac999"',
         'd5169ef34ded5ec528cbb9b9576d9b9c4d9ca175f4db439bc60ca9592cdf02fd'),
@@ -103,6 +107,8 @@ def authenticate(path):
             # Historical OUTPUT is authenticated separately, never a dependency or OUTPUT3 oracle.
             ('xmlconf/sun/valid/out/sa01.xml', 156, '2dcda68d49c95653c74161aa6f51a71e1a24f63b99dfd8aef18665e369607bb4'),
             ('xmlconf/xmltest/valid/sa/out/091.xml', 78, 'ee16ad8c52f9962cba4e388546d63de7c45c6e79f12aa322b1597544822cb5a9'),
+            ('xmlconf/ibm/valid/P54/out/ibm54v01.xml', 660,
+             '1ebe45f5fb5036e72f31ae46d67ca23b4d60c2a4de6b2bfad2b1a8354584a004'),
             ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
         ):
             require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
@@ -144,6 +150,11 @@ def authenticate(path):
             entry = (f'<TEST URI="{uri}" TYPE="{kind}" ID="{identity}" '
                      f'ENTITIES="none" SECTIONS="3.3.1" OUTPUT="{kind}/P56/out/{Path(member).name}">').encode()
             require(catalog.count(entry) == 1, 'Unique original IBM catalog entry')
+        catalog = source.read('xmlconf/ibm/ibm_oasis_valid.xml')
+        # The actual catalog has no OUTPUT attribute for this case.
+        entry = (b'<TEST URI="valid/P54/ibm54v01.xml" TYPE="valid" '
+                 b'ID="ibm-valid-P54-ibm54v01.xml" ENTITIES="none" SECTIONS="3.3.1">')
+        require(catalog.count(entry) == 1, 'Unique original IBM P54 catalog entry')
     return authentication, repaired_hashes
 
 
@@ -155,8 +166,8 @@ def validate_report(report, authentication, repaired_hashes):
     rows = report['Results']
     require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
-            'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091'], 'Exact ordered ten-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid')):
+            'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml'], 'Exact ordered eleven-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid', 'valid')):
         result(row, row['Id'], expected, int(expected == 'invalid'))
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
@@ -164,6 +175,8 @@ def validate_report(report, authentication, repaired_hashes):
             'sa01: original valid row has no controls or resolver requests')
     require(rows[9]['Controls'] is None and rows[9]['Requests'] == [],
             'valid-sa-091: original valid row has no controls or resolver requests')
+    require(rows[10]['Controls'] is None and rows[10]['Requests'] == [],
+            'IBM P54: original valid row has no controls or resolver requests')
     excluded = [rows[7]]
     require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
     for row in (rows[1], rows[3], rows[4], rows[5], rows[6]):
@@ -199,6 +212,19 @@ def validate_report(report, authentication, repaired_hashes):
         (rows[9], b"<!DOCTYPE doc [\n<!NOTATION n SYSTEM 'http://www.w3.org/'>\n"
          b"<!ENTITY e SYSTEM 'http://www.w3.org/' NDATA n>\n]>\n<doc a=\"e\"></doc>",
          '04830e20373a9658bdbb0a8c351b19dbcec2150d8d96724fa50b00a9b6b6686d'),
+        # Independently transcribed from the pinned P54 source, not OUTPUT:
+        # ANY preserves root whitespace; CRLF becomes LF/decimal escapes.
+        # Sort notations and unparsed entities separately; keep direct SYSTEM
+        # filenames and NDATA even without parsed entity references.
+        (rows[10],
+         b"<!DOCTYPE root [\n"
+         b"<!NOTATION UTF-8 SYSTEM 'UTF-8'>\n"
+         b"<!NOTATION gif SYSTEM 'gif'>\n"
+         b"<!ENTITY IBMlogo SYSTEM 'IBMlogo.gif' NDATA gif>\n"
+         b"<!ENTITY xmltech SYSTEM 'xmltech.gif' NDATA gif>\n"
+         b"]>\n"
+         b"<root>&#10;  <a aattr1=\"a1\"> Element type a </a>&#10;  <b battr1=\"anyvalue\" battr2=\"good\" battr3=\"b1\"> Element type b </b>&#10;  <c c_reference=\"b1\"> Element type c </c>&#10;  <d d_reference=\"a1 b1\"> Element type d </d>&#10;  <e eattr1=\"xmltech\"> Element type e </e>&#10;  <f fattr1=\"xmltech IBMlogo\"> Element type f </f>&#10;  <g gattr1=\"xml4j3_0_0_EA3\"> Element type g </g>&#10;  <h hattr1=\"xml4j3_0_0_EA3 Xerces-J_1_0_1\"> Element type h </h>&#10;  <i iattr1=\"UTF-8\"> Element type i </i>&#10;  <j jattr1=\"anyvalue\" jattr2=\"good\" jattr3=\"fixed\"> Element type j </j>&#10;</root>",
+         'afc9652595b27166c290006baaa61fb1dba1f77db335fa07f1f68d1680609586'),
         (rows[0], b'<doc a="v"></doc>',
          '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
         (rows[2], b'<doc>Data&#10;</doc>',
