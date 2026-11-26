@@ -177,6 +177,29 @@ after the cancellation check, with the same staging and post-transport cancellat
 fences. Staging failure sends no bytes from that operation, not a rollback of earlier
 output. Constructors, defaults and ordinary text escaping are unchanged.
 
+Writer `void PredefinedEntityReference(string name)` and stream writer
+`ValueTask PredefinedEntityReferenceAsync(string name, CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and an active element, just like numeric character
+references. Only the exact case-sensitive bare names `lt`, `gt`, `amp`, `apos` and
+`quot` are accepted, emitting respectively `&lt;`, `&gt;`, `&amp;`, `&apos;` and
+`&quot;`. After state, lexical-mode and element checks, null throws
+`ArgumentNullException`; every other name throws `ArgumentException`, including
+empty, uppercase, whitespace, numeric, unknown and already-delimited names.
+Validation precedes any bytes or pending start-tag commit from this operation.
+Length-gated constant comparisons select constant wire literals without scanning
+or allocating a caller-sized string. Admitted failures remain terminal; reentry
+and terminal-state precedence match `CharacterReference`.
+
+This is element content only, not an attribute, DTD/general entity or raw-output
+API. Reader tokens still contain decoded values, not preserved entity spellings.
+The complete literal uses the existing write path and document byte quota; a
+pending start tag can already be committed when a buffer-sink quota/callback
+failure occurs. The async API dispatches inside the existing operation lease,
+after cancellation admission, using the same bounded staging, transport settlement
+and cancellation fences as numeric references. Staging failure sends no bytes from
+that operation; earlier output is not rolled back. No constructor, default, ordinary
+text escaping or serializer/backend routing changes.
+
 The original optional reader constructors and defaults are unchanged and delegate
 with `allowXml10VersionNumbers=false`. Explicit opt-in uses required arguments only:
 

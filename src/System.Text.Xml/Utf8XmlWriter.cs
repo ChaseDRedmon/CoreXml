@@ -187,6 +187,31 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>Writes one of the five XML predefined entity references in element content; requires lexical mode.</summary>
+    public void PredefinedEntityReference(string name)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Entity references require an element.");
+            ArgumentNullException.ThrowIfNull(name);
+            string reference = name.Length switch
+            {
+                2 when name == "lt" => "&lt;",
+                2 when name == "gt" => "&gt;",
+                3 when name == "amp" => "&amp;",
+                4 when name == "apos" => "&apos;",
+                4 when name == "quot" => "&quot;",
+                _ => throw new ArgumentException("An XML predefined bare entity name is required.", nameof(name))
+            };
+            CloseStart();
+            Write(reference);
+        }
+        catch { _faulted = true; throw; }
+    }
+
     public void Comment(string value)
     {
         EnsureActive();
