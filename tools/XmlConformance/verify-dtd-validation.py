@@ -11,6 +11,7 @@ in its reports are resolver identities, not permission to access the network.
 This is a finite tool regression, not XML certification or a production test.
 """
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -125,6 +126,26 @@ def main():
         Uri='https://dtd-fixture-2.invalid/xmlconf/xmltest/valid/ext-sa/001.ent',
         Status='served-authenticated-bytes', Bytes=6, Sha256=PINS[3][3])],
         'Exact six-byte dependency request/digest; no other requests')
+
+    # Independent literals, not historical OUTPUT3 or renderer-generated expectations.
+    for row, expected, sha in (
+        (rows[0], b'<doc a="v"></doc>',
+         '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
+        (rows[2], b'<doc>Data&#10;</doc>',
+         '592375cafd0333dce30d2590ac50ec5c0c5706ae3faff51449e35d0e0488617c'),
+    ):
+        require(digest(expected) == sha, 'Independent Third Form literal hash')
+        require(row['ThirdForm'] == dict(
+            Classification='actual-third-form-utf8',
+            Detail='Bounded finite subset only; not compared to OUTPUT3.',
+            Utf8Base64=base64.b64encode(expected).decode('ascii'),
+            Sha256=sha, Bytes=len(expected)), f"{row['Id']}: exact Third Form bytes/hash")
+    for row in (rows[1], controls['Syntax'], controls['Repaired']):
+        require(row['ThirdForm'] == dict(
+            Classification='excluded',
+            Detail='Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.',
+            Utf8Base64=None, Sha256=None, Bytes=None),
+            f"{row['Id']}: invalid/derived Third Form must be excluded")
 
     # A one-byte archive drift must fail authentication, before any XML validation.
     drift_path = evidence / 'drift.zip'
