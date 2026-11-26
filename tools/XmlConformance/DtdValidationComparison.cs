@@ -227,6 +227,7 @@ internal static class DtdValidationComparison
             "ibm-invalid-P56-ibm56i02.xml" => (Target: "<b attr = \"Ac999\">", Replacement: "<b attr = \"BC999\">"),
             "ibm-invalid-P32-ibm32i01.xml" => (Target: "<animal/>", Replacement: "<animal color=\"yellow\"/>"),
             "ibm-invalid-P32-ibm32i03.xml" => (Target: "class=\"   NMTOKEN_with_leading_and_trailing_space\t \"", Replacement: "class=\"NMTOKEN_with_leading_and_trailing_space\""),
+            "ibm-invalid-P32-ibm32i04.xml" => (Target: "</a> <b/>\r\n<c/>\r\n\r\n</animal>", Replacement: "</a><b/><c/></animal>"),
             _ => (Target: "", Replacement: "")
         };
         if (runControls && repair.Target.Length != 0)
@@ -244,9 +245,11 @@ internal static class DtdValidationComparison
                 Validate(fixture with { Pin = fixture.Pin with { Expected = "valid" } }, ordinal, false, false),
                 Validate(new(fixture.Pin with { Expected = "valid" }, files), ordinal, true, false));
         }
-        // A warning is never validity-error proof. This finite invalid oracle requires exactly
-        // one error plus syntax EOF and a successful single-rule repair, not arbitrary rejection.
-        bool attributed = repair.Target.Length != 0 && errors == 1
+        // A warning is never validity-error proof. Only i04 requires three errors (one per
+        // direct whitespace group); all earlier invalid controls still require exactly one.
+        // Both clean syntax EOF and a successful single-rule repair are mandatory.
+        int expectedErrors = fixture.Pin.Id == "ibm-invalid-P32-ibm32i04.xml" ? 3 : 1;
+        bool attributed = repair.Target.Length != 0 && errors == expectedErrors
             && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
         bool matched = eof && classification == "schema-validity" && dependenciesComplete
             && diagnostics.All(d => d.Severity == "Error")
