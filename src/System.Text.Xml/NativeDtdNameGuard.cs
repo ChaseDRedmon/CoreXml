@@ -66,7 +66,7 @@ internal static class NativeDtdNameGuard
             }
             else if (element)
             {
-                if (!separated || !(Take(ref subset, "EMPTY") || Take(ref subset, "ANY"))) return null;
+                if (!separated || !ContentModel(ref subset)) return null;
             }
             else if (attlist)
             {
@@ -109,6 +109,82 @@ internal static class NativeDtdNameGuard
         }
     }
 
+    private static bool ContentModel(ref ReadOnlySpan<char> text)
+    {
+        if (Take(ref text, "EMPTY") || Take(ref text, "ANY")) return true;
+        if (!Take(ref text, "(")) return false;
+        Space(ref text);
+        if (Take(ref text, "#PCDATA"))
+        {
+            bool names = false;
+            Space(ref text);
+            while (Take(ref text, "|"))
+            {
+                names = true;
+                Space(ref text);
+                if (!AlternativeToken(ref text, out _)) return false;
+                Space(ref text);
+            }
+            if (!Take(ref text, ")")) return false;
+            bool star = Take(ref text, "*");
+            return !names || star;
+        }
+
+        // XML 1.0 [47]–[50]: fixed storage includes the already consumed outer group.
+        // Native parsing owns Name syntax and validity, including particle QNames.
+        Span<char> separators = stackalloc char[64];
+        int depth = 1;
+        separators[0] = '\0';
+        bool particle = true;
+        while (true)
+        {
+            if (particle)
+            {
+                Space(ref text);
+                if (Take(ref text, "("))
+                {
+                    if (depth == separators.Length) return false;
+                    separators[depth++] = '\0';
+                    continue;
+                }
+                if (!AlternativeToken(ref text, out _)) return false;
+                Occurrence(ref text);
+                particle = false;
+            }
+            Space(ref text);
+            if (Take(ref text, ")"))
+            {
+                Occurrence(ref text);
+                if (--depth == 0) return true;
+                continue;
+            }
+            if (text.IsEmpty || text[0] is not (',' or '|')) return false;
+            char separator = text[0];
+            if (separators[depth - 1] != '\0' && separators[depth - 1] != separator) return false;
+            separators[depth - 1] = separator;
+            text = text[1..];
+            particle = true;
+        }
+    }
+
+    private static void Occurrence(ref ReadOnlySpan<char> text)
+    {
+        // No intervening S and at most one indicator; callers reject any remainder.
+        if (!text.IsEmpty && text[0] is '?' or '*' or '+') text = text[1..];
+    }
+
+    private static bool AlternativeToken(ref ReadOnlySpan<char> text, out bool colon)
+    {
+        int end = 0;
+        // Native parsing owns the full Unicode Name/Nmtoken grammar. Only scan token
+        // characters here; never cross quotes, markup or list delimiters on malformed input.
+        while (end < text.Length && (text[end] >= '\u0080' ||
+            char.IsAsciiLetterOrDigit(text[end]) || text[end] is '_' or ':' or '-' or '.')) end++;
+        colon = text[..end].Contains(':');
+        text = text[end..];
+        return end != 0;
+    }
+
     private static bool Alternatives(ref ReadOnlySpan<char> text, out bool colon)
     {
         colon = false;
@@ -116,14 +192,8 @@ internal static class NativeDtdNameGuard
         while (true)
         {
             Space(ref text);
-            int end = 0;
-            // Native parsing owns the full Unicode Name/Nmtoken grammar. Only scan token
-            // characters here; never cross quotes, markup or list delimiters on malformed input.
-            while (end < text.Length && (text[end] >= '\u0080' ||
-                char.IsAsciiLetterOrDigit(text[end]) || text[end] is '_' or ':' or '-' or '.')) end++;
-            if (end == 0) return false;
-            colon |= text[..end].Contains(':');
-            text = text[end..];
+            if (!AlternativeToken(ref text, out bool tokenColon)) return false;
+            colon |= tokenColon;
             Space(ref text);
             if (Take(ref text, ")")) return true;
             if (!Take(ref text, "|")) return false;
