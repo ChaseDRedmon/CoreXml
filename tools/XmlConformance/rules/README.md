@@ -38,8 +38,8 @@ the XML profile. Both Entity Declared constraints remain separate (WFC
 - XML appendix B, Character Classes, explicitly says its productions are
   orphaned and no longer used to determine name characters. Omit [84] Letter,
   [85] BaseChar, [86] Ideographic, [87] CombiningChar, [88] Digit and [89]
-  Extender. Appendix B is not labelled non-normative; the exclusion is its
-  explicit historical/orphaned status, not an invented designation.
+  Extender. Appendix B explicitly states that it is non-normative; these
+  historical productions are not current name-character rules.
 - NS appendix F, Orphaned Productions (Non-Normative), retains historical [5]
   NCNameChar and [6] NCNameStartChar solely for old cross-references. Omit both.
 - Do not fill XML numbering gaps [33]–[38] or [79], or reuse old-edition
