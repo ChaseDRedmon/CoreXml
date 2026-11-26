@@ -188,6 +188,9 @@ internal static class SelectedDiagnostics
                     if (HasGuardMessage(e, "Invalid XML version.")) category = "invalid-version-number";
                     else if (HasGuardMessage(e, "The xmlns prefix cannot name an element.")) category = "reserved-xmlns-element-prefix";
                 }
+                if (failure.Code == ParserErrorCode.MalformedSubset
+                    && HasGuardMessage(e, "DTD entity and notation declaration names must not contain a colon."))
+                    category = "colon-in-dtd-declaration-name";
                 outcome = failure.Code switch {
                     ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit
                         or ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit
@@ -203,6 +206,8 @@ internal static class SelectedDiagnostics
                 category = "invalid-version-number";
             else if (HasGuardMessage(e, "Element names must not have the reserved 'xmlns' prefix."))
                 category = "reserved-xmlns-element-prefix";
+            else if (HasGuardMessage(e, "DTD entity and notation declaration names must not contain a colon."))
+                category = "colon-in-dtd-declaration-name";
             else if (Selection.PolicyReason(e) is { } policy)
                 outcome = policy == "resource-limit-policy" ? "quota-error" : "policy-error";
             if (category is not null) outcome = category == oracle.Category
@@ -228,6 +233,7 @@ internal static class SelectedDiagnostics
     private static string? ExpectedCategory(string id) => id switch {
         "not-wf-sa-102" or "o-p26fail1" or "o-p26fail2" => "invalid-version-number",
         "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
+        "rmt-ns10-043" or "rmt-ns10-044" => "colon-in-dtd-declaration-name",
         _ => null };
 
     private static Uri Resolve(MatrixSnapshot snapshot, string manifest, IEnumerable<XElement> ancestors)
