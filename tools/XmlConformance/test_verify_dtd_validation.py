@@ -27,8 +27,11 @@ class OracleTests(unittest.TestCase):
     def setUp(self):
         self.hashes = {k: sha or 'original-repair-hash' for k, (_, _, sha) in v.REPAIRS.items()}
         rows = [row('valid-sa-078'), row('o-p08fail1', 'invalid'), row('valid-ext-sa-001'),
-                row('id08', 'invalid'), row('id09', 'invalid')]
-        for r in (rows[1], rows[3], rows[4]):
+                row('id08', 'invalid'), row('id09', 'invalid'),
+                row('ibm-invalid-P56-ibm56i01.xml', 'invalid'),
+                row('ibm-invalid-P56-ibm56i02.xml', 'invalid'),
+                row('ibm-valid-P56-ibm56v04.xml')]
+        for r in (rows[1], rows[3], rows[4], rows[5], rows[6]):
             identity = r['Id']
             target, replacement, _ = v.REPAIRS[identity]
             r['Controls'] = dict(Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
@@ -48,13 +51,41 @@ class OracleTests(unittest.TestCase):
     def test_positive_report(self):
         self.verify(self.report)
 
+    def test_ibm_falsifications(self):
+        mutations = [
+            # Original validity cannot be substituted for a derived repair (or vice versa).
+            lambda r: r['Results'][7].update(Controls=copy.deepcopy(r['Results'][6]['Controls'])),
+            lambda r: r['Results'][6]['Controls'].update(Repaired=copy.deepcopy(r['Results'][7])),
+            lambda r: r['Results'][7].update(**copy.deepcopy(r['Results'][6]['Controls']['Repaired'])),
+            lambda r: r['Results'][5].update(Controls=copy.deepcopy(r['Results'][6]['Controls'])),
+            lambda r: r['Results'][6].update(Controls=copy.deepcopy(r['Results'][5]['Controls'])),
+        ]
+        for index in (5, 6, 7):
+            mutations.extend([
+                lambda r, i=index: r['Results'][i].update(Expected='valid' if i < 7 else 'invalid'),
+                lambda r, i=index: r['Results'][i].update(Status='fail'),
+                lambda r, i=index: r['Results'][i].update(Eof=False),
+                lambda r, i=index: r['Results'][i]['Requests'].append(dict(Status='served-authenticated-bytes')),
+                lambda r, i=index: r['Results'][i].update(ThirdForm=copy.deepcopy(r['Results'][0]['ThirdForm'])),
+            ])
+        mutations.extend([
+            lambda r: r['Results'][7].update(ValidityErrors=1),
+            lambda r: r['Results'][7]['Diagnostics'].append(dict(Severity='Error')),
+        ])
+        for number, mutate in enumerate(mutations):
+            with self.subTest(mutation=number):
+                report = copy.deepcopy(self.report)
+                mutate(report)
+                with self.assertRaises((RuntimeError, KeyError, TypeError)):
+                    self.verify(report)
+
     def test_mutations(self):
         mutations = [
             lambda r: r['Results'].append(copy.deepcopy(r['Results'][3])),
             lambda r: r['Results'][3]['Controls'].update(RepairedSha256=self.hashes['id09']),
             lambda r: r['Results'][3].update(Controls=copy.deepcopy(r['Results'][4]['Controls'])),
         ]
-        for index in (1, 3, 4):
+        for index in (1, 3, 4, 5, 6):
             for severity in ('Warning', 'Fatal'):
                 mutations.append(lambda r, i=index, s=severity: r['Results'][i]['Diagnostics'][0].update(Severity=s))
             mutations.extend([

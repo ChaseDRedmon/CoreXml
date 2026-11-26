@@ -30,7 +30,64 @@ pub(crate) fn safe_name(name: &str) -> Result<PathBuf> {
     Ok(parts)
 }
 
+fn require_new(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(format!(
+            "Path already exists; no files overwritten: {}",
+            path.display()
+        )
+        .into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn archive_path(path: &Path, corpus: &Path) -> Result<PathBuf> {
+    if !path.is_absolute() {
+        return Err("--keep-archive requires an absolute new file path".into());
+    }
+    require_new(path)?;
+    let name = path.file_name().ok_or("Archive path must name a file")?;
+    // Resolve existing parent symlinks and '..' before checking corpus containment.
+    let resolved = path
+        .parent()
+        .ok_or("Archive path needs a parent")?
+        .canonicalize()?
+        .join(name);
+    let corpus = if corpus.try_exists()? {
+        corpus.canonicalize()?
+    } else {
+        corpus
+            .parent()
+            .ok_or("Corpus path needs a parent")?
+            .canonicalize()?
+            .join(corpus.file_name().ok_or("Corpus path needs a name")?)
+    };
+    if resolved.starts_with(&corpus) {
+        return Err("Archive must be outside the corpus directory".into());
+    }
+    require_new(&resolved)?;
+    Ok(resolved)
+}
+
 pub(crate) fn extract(bytes: Vec<u8>, destination: &Path, expected: &str) -> Result<()> {
+    extract_with_archive(bytes, destination, expected, None)
+}
+
+pub(crate) fn extract_with_archive(
+    bytes: Vec<u8>,
+    destination: &Path,
+    expected: &str,
+    keep_archive: Option<&Path>,
+) -> Result<()> {
+    let keep_archive = keep_archive
+        .map(|path| {
+            archive_path(
+                path,
+                destination.parent().ok_or("Destination needs a parent")?,
+            )
+        })
+        .transpose()?;
     if destination.try_exists()? {
         return Err(format!(
             "Destination already exists; no files overwritten: {}",
@@ -38,6 +95,7 @@ pub(crate) fn extract(bytes: Vec<u8>, destination: &Path, expected: &str) -> Res
         )
         .into());
     }
+    require_new(destination)?;
     if bytes.len() > 20_000_000 || format!("{:x}", Sha256::digest(&bytes)) != expected {
         return Err("Archive digest mismatch; nothing extracted.".into());
     }
@@ -96,6 +154,12 @@ pub(crate) fn extract(bytes: Vec<u8>, destination: &Path, expected: &str) -> Res
             file.write_all(&buffer[..n])?;
         }
     }
+    // Retain the same authenticated response, only after extraction succeeds.
+    if let Some(path) = keep_archive {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+        file.write_all(&bytes)?;
+        file.flush()?;
+    }
     Ok(())
 }
 
@@ -111,9 +175,17 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         println!("archive path checks passed");
         return Ok(());
     }
-    if !args.is_empty() {
-        return Err("usage: fetch-conformance [--self-test]".into());
-    }
+    let keep_archive = match args {
+        [] => None,
+        [flag, path] if flag == "--keep-archive" => {
+            Some(archive_path(Path::new(path), &root.join("corpus"))?)
+        }
+        _ => {
+            return Err(
+                "usage: fetch-conformance [--self-test | --keep-archive ABSOLUTE_NEW_FILE]".into(),
+            );
+        }
+    };
     let destination = root.join("corpus/w3c-20130923");
     if destination.try_exists()? {
         return Err(format!(
@@ -122,6 +194,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         )
         .into());
     }
+    require_new(&destination)?;
     // Use the installed platform HTTP client; digest and extraction validation stay in Rust.
     let result = Command::new("curl")
         .args([
@@ -143,7 +216,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         )
         .into());
     }
-    extract(result.stdout, &destination, SHA256)?;
+    match keep_archive.as_deref() {
+        Some(path) => extract_with_archive(result.stdout, &destination, SHA256, Some(path))?,
+        None => extract(result.stdout, &destination, SHA256)?,
+    }
     println!(
         "Local corpus: {}\nContributors retain their notices. Corpus excluded from git; see docs/CONFORMANCE.md.",
         destination.display()

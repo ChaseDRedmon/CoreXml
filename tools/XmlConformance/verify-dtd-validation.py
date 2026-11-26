@@ -34,7 +34,19 @@ PINS = (
     ('id09', 'xmlconf/sun/invalid/id09.xml', 262,
      'dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f'),
 )
+PINS += (
+    ('ibm-invalid-P56-ibm56i01.xml', 'xmlconf/ibm/invalid/P56/ibm56i01.xml', 370,
+     '26aa4b7221163e858604ae1f81168a5090d09e1f8b2b0b79c675d56660690d51'),
+    ('ibm-invalid-P56-ibm56i02.xml', 'xmlconf/ibm/invalid/P56/ibm56i02.xml', 459,
+     '93ba9ec9570ccbe50f1354ca81dffeeafe713555446209fe273cdbfc03d9ba9c'),
+    ('ibm-valid-P56-ibm56v04.xml', 'xmlconf/ibm/valid/P56/ibm56v04.xml', 467,
+     '19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0'),
+)
 REPAIRS = {
+    'ibm-invalid-P56-ibm56i01.xml': (b'UniqueName = "@c999"', b'UniqueName = "Ac999"',
+        'd5169ef34ded5ec528cbb9b9576d9b9c4d9ca175f4db439bc60ca9592cdf02fd'),
+    'ibm-invalid-P56-ibm56i02.xml': (b'<b attr = "Ac999">', b'<b attr = "BC999">',
+        '1369b317405ae4ae329d747deb0c8167db189b582b03c69a65a7ff29b8cef38e'),
     'o-p08fail1': (b'att=""', b'att="token"',
                    '19a5e70db8020198da7b0be2882eda285e0d8a57c99ee6371eadc4e45ff9d579'),
     'id08': (b'<root idref="d36d">', b'<root id="d36d" idref="d36d">',
@@ -77,6 +89,8 @@ def authenticate(path):
             ('xmlconf/testcases.dtd', 5834, '744e7883f048444f77a4b2490281a022c3e50106764d2353109bdfdd8847d2fd'),
             ('xmlconf/xmltest/xmltest.xml', 80073, 'f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102'),
             ('xmlconf/oasis/oasis.xml', 51553, '9c64aa65bf4a63a19691e9eb0f0536910e8c72c366d72d77113b942574ec7638'),
+            ('xmlconf/ibm/ibm_oasis_invalid.xml', 18805, '1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b'),
+            ('xmlconf/ibm/ibm_oasis_valid.xml', 42070, '821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f'),
             ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
         ):
             require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
@@ -102,6 +116,13 @@ def authenticate(path):
             entry = (f'<TEST URI="invalid/{identity}.xml" ID="{identity}" '
                      'SECTIONS="3.3.1" TYPE="invalid">').encode()
             require(catalog.count(entry) == 1, 'Unique original catalog entry')
+        for identity, member, _, _ in PINS[-3:]:
+            kind = 'invalid' if identity.startswith('ibm-invalid-') else 'valid'
+            catalog = source.read(f'xmlconf/ibm/ibm_oasis_{kind}.xml')
+            uri = member.removeprefix('xmlconf/ibm/')
+            entry = (f'<TEST URI="{uri}" TYPE="{kind}" ID="{identity}" '
+                     f'ENTITIES="none" SECTIONS="3.3.1" OUTPUT="{kind}/P56/out/{Path(member).name}">').encode()
+            require(catalog.count(entry) == 1, 'Unique original IBM catalog entry')
     return authentication, repaired_hashes
 
 
@@ -111,13 +132,16 @@ def validate_report(report, authentication, repaired_hashes):
                            ArchiveSha256=ARCHIVE_HASH, Authentication=authentication).items():
         require(report[key] == value, f'report: {key}')
     rows = report['Results']
-    require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09'], 'Exact ordered five-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid')):
+    require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
+            'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
+            'ibm-valid-P56-ibm56v04.xml'], 'Exact ordered eight-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid')):
         result(row, row['Id'], expected, int(expected == 'invalid'))
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
-    excluded = []
+    require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
+    excluded = [rows[7]]
     require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
-    for row in (rows[1], rows[3], rows[4]):
+    for row in (rows[1], rows[3], rows[4], rows[5], rows[6]):
         identity = row['Id']
         controls = row['Controls']
         target, replacement, _ = REPAIRS[identity]
