@@ -10,13 +10,15 @@ internal static class NativeDtdNameGuard
         if (subset.Length > 64 * 1024 || subset.Contains('%')) return null;
         bool colon = false;
         bool referenceColon = false;
+        bool attributeNotationColon = false;
         while (true)
         {
             Space(ref subset);
             if (subset.IsEmpty)
             {
                 if (colon) return "DTD entity and notation declaration names must not contain a colon.";
-                return referenceColon ? "DTD unparsed entity notation references must not contain a colon." : null;
+                if (referenceColon) return "DTD unparsed entity notation references must not contain a colon.";
+                return attributeNotationColon ? "DTD NOTATION attribute type names must not contain a colon." : null;
             }
             if (Take(ref subset, "<!--"))
             {
@@ -69,18 +71,30 @@ internal static class NativeDtdNameGuard
             else if (attlist)
             {
                 // Native parsing owns Name syntax, default-value constraints and validity.
-                // Enumerations and NOTATION types remain outside this finite scan.
+                // Only NOTATION alternatives are Names; enumeration Nmtokens may contain colons.
                 while (!subset.IsEmpty && subset[0] != '>')
                 {
                     if (!separated || !Name(ref subset, out _) || !Space(ref subset)) return null;
-                    int end = 0;
-                    while (end < subset.Length && !IsSpace(subset[end]) && subset[end] != '>') end++;
-                    ReadOnlySpan<char> type = subset[..end];
-                    if (!(type.SequenceEqual("CDATA") || type.SequenceEqual("ID") ||
-                        type.SequenceEqual("IDREF") || type.SequenceEqual("IDREFS") ||
-                        type.SequenceEqual("ENTITY") || type.SequenceEqual("ENTITIES") ||
-                        type.SequenceEqual("NMTOKEN") || type.SequenceEqual("NMTOKENS"))) return null;
-                    subset = subset[end..];
+                    if (Take(ref subset, "NOTATION"))
+                    {
+                        if (!Space(ref subset) || !Alternatives(ref subset, out bool alternativeColon)) return null;
+                        attributeNotationColon |= alternativeColon;
+                    }
+                    else if (subset.StartsWith("(", StringComparison.Ordinal))
+                    {
+                        if (!Alternatives(ref subset, out _)) return null;
+                    }
+                    else
+                    {
+                        int end = 0;
+                        while (end < subset.Length && !IsSpace(subset[end]) && subset[end] != '>') end++;
+                        ReadOnlySpan<char> type = subset[..end];
+                        if (!(type.SequenceEqual("CDATA") || type.SequenceEqual("ID") ||
+                            type.SequenceEqual("IDREF") || type.SequenceEqual("IDREFS") ||
+                            type.SequenceEqual("ENTITY") || type.SequenceEqual("ENTITIES") ||
+                            type.SequenceEqual("NMTOKEN") || type.SequenceEqual("NMTOKENS"))) return null;
+                        subset = subset[end..];
+                    }
                     if (!Space(ref subset)) return null;
                     if (!(Take(ref subset, "#IMPLIED") || Take(ref subset, "#REQUIRED")))
                     {
@@ -92,6 +106,27 @@ internal static class NativeDtdNameGuard
             }
             Space(ref subset);
             if (!Take(ref subset, ">")) return null;
+        }
+    }
+
+    private static bool Alternatives(ref ReadOnlySpan<char> text, out bool colon)
+    {
+        colon = false;
+        if (!Take(ref text, "(")) return false;
+        while (true)
+        {
+            Space(ref text);
+            int end = 0;
+            // Native parsing owns the full Unicode Name/Nmtoken grammar. Only scan token
+            // characters here; never cross quotes, markup or list delimiters on malformed input.
+            while (end < text.Length && (text[end] >= '\u0080' ||
+                char.IsAsciiLetterOrDigit(text[end]) || text[end] is '_' or ':' or '-' or '.')) end++;
+            if (end == 0) return false;
+            colon |= text[..end].Contains(':');
+            text = text[end..];
+            Space(ref text);
+            if (Take(ref text, ")")) return true;
+            if (!Take(ref text, "|")) return false;
         }
     }
 
