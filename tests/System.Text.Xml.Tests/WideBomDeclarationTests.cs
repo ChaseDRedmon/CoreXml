@@ -70,7 +70,7 @@ public sealed class WideBomDeclarationTests
             byte[] bytes = Wire(order, (declaration ? Declaration(name) : "") + Body(route));
             if (!bom) bytes = bytes.Skip(order < 2 ? 2 : 4).ToArray();
             string? expected = null;
-            var nativeError = Record.Exception(() =>
+            var nativeError = Xunit.Record.Exception(() =>
             {
                 using var source = new MemoryStream(bytes);
                 using var native = XmlReader.Create(source);
@@ -88,7 +88,7 @@ public sealed class WideBomDeclarationTests
             else
             {
                 // In particular, do not assert unconditional UTF-32 support in both orders.
-                var actual = await Record.ExceptionAsync(async () => { await Read(route, input); });
+                var actual = await Xunit.Record.ExceptionAsync(async () => { await Read(route, input); });
                 Assert.NotNull(actual);
                 Assert.Equal(nativeError.GetType(), actual.GetType());
                 Assert.Equal(nativeError.Message, actual.Message);
