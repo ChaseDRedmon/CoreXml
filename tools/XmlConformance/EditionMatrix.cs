@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Xml;
+using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -37,7 +38,7 @@ internal static class EditionMatrix
                 {
                     case "--overlay" when overlayPath is null: overlayPath = value; break;
                     case "--archive" when archivePath is null: archivePath = value; break;
-                    case "--engine" when engine is null && value is "production" or "experimental": engine = value; break;
+                    case "--engine" when engine is null && value is "production" or "experimental" or "decoded": engine = value; break;
                     case "--case" when selected.Count < 32 && !string.IsNullOrWhiteSpace(value) && selected.Add(value): break;
                     default: throw new ArgumentException(Usage);
                 }
@@ -186,7 +187,15 @@ internal static class EditionMatrix
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
-                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? "Stream" : "UTF8 byte chunks (4096)",
+                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? "Stream" : engine == "decoded" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : "UTF8 byte chunks (4096)",
+                DecodedPolicy = engine == "decoded" ? new {
+                    Reader = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
+                    Input = "Unmodified snapshot bytes including BOM and encoding declaration",
+                    AllowDtd = true, Resolver = "none", DocumentCharacters = CaseCharacters,
+                    EntityCharacters = 1024 * 1024, ElementDepth = 64, EntityDepth = 64,
+                    ContentModelDepth = 64, BufferSize = 4096,
+                    UnresolvedReferences = "unverified; never a normative syntax verdict"
+                } : null,
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 Manifest = manifest, ManifestSha256 = Hash(manifestBytes), AppliedOverlay = overlay,
                 Provenance = new { Archive = archivePath, ArchiveSha256 = archiveHash,
@@ -213,6 +222,7 @@ internal static class EditionMatrix
 
     private static (string, string) Evaluate(byte[] input, string engine, string kind)
     {
+        if (engine == "decoded") return EvaluateDecoded(input, kind);
         bool accepted = true;
         string detail = "Document consumed to EOF; syntax-only expectation.";
         try
@@ -250,6 +260,50 @@ internal static class EditionMatrix
         return (accepted == (kind is "valid" or "invalid") ? "pass" : "fail", detail);
     }
 
+    private static (string, string) EvaluateDecoded(byte[] input, string kind)
+    {
+        using var stream = new MemoryStream(input, false);
+        using var parser = new CandidateXmlReader(stream, allowDtd: true,
+            documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
+            elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
+            contentModelDepthLimit: 64);
+        bool unresolved = false;
+        string Evidence(string detail) => "CandidateXmlReader; original bytes; encoding="
+            + (parser.EncodingName ?? "undetermined") + "; "
+            + (detail.Length > 2048 ? detail[..2048] : detail);
+        try
+        {
+            while (parser.Read())
+            {
+                unresolved |= parser.UnresolvedReference is not null || parser.NodeType == XmlNodeType.EntityReference;
+                if (parser.MoveToFirstAttribute())
+                {
+                    do
+                    {
+                        while (parser.ReadAttributeValue())
+                            unresolved |= parser.UnresolvedReference is not null || parser.NodeType == XmlNodeType.EntityReference;
+                    } while (parser.MoveToNextAttribute());
+                    parser.MoveToElement();
+                }
+            }
+            if (unresolved) return ("unverified", Evidence("EOF reached with unresolved entity references; no normative syntax verdict."));
+            return (kind is "valid" or "invalid" ? "pass" : "fail", Evidence("Document consumed to EOF; syntax-only acceptance."));
+        }
+        catch (ParserFailure e)
+        {
+            if (unresolved || e.UnresolvedReference is not null)
+                return ("unverified", Evidence("Unresolved entity reference; no normative syntax verdict. " + e.Code + ": " + e.Message));
+            // Only positively identified syntax failures can adjudicate negative cases.
+            // New/unknown codes fail closed rather than silently becoming syntax evidence.
+            bool syntax = e.Code is ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset
+                or ParserErrorCode.TruncatedToken or ParserErrorCode.RecursiveEntity or ParserErrorCode.InvalidEncoding;
+            return (syntax ? (kind is "valid" or "invalid" ? "fail" : "pass") : "policy-excluded",
+                Evidence(e.Code + ": " + e.Message));
+        }
+        catch (NotSupportedException e) { return ("policy-excluded", Evidence(e.Message)); }
+        catch (XmlException e) { return ("unverified", Evidence("Unclassified XML failure: " + e.Message)); }
+    }
+
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static string HashArchive(string path)
     {
@@ -257,5 +311,5 @@ internal static class EditionMatrix
         if (stream.Length > 64 * 1024 * 1024) throw new IOException("Archive exceeds 64 MiB limit.");
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";
 }
