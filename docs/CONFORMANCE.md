@@ -415,7 +415,7 @@ Fresh independent source review and coordinator-authorized execution remain requ
 
 ## Opt-in original selected diagnostics (#4/#148)
 
-Source-only CLI; SDK execution and independent acceptance remain pending:
+Run the pinned four-case diagnostic comparison against a fresh report path:
 
 ```sh
 dotnet run --project tools/XmlConformance -- --diagnostics \
@@ -443,7 +443,7 @@ unsupported and positive-length reads return zero only at actual EOF.
 
 This is finite synchronous transport/diagnostic evidence, not genuine async I/O,
 cancellation, every possible split, performance, UTF8 token API, backend adoption
-or certification evidence. SDK execution and independent acceptance remain pending.
+or certification evidence. In the four-case run, all 16 short-read observations matched their same-engine baselines. The compiled CLI regression also exercises overlay selection, input drift and preservation of existing reports.
 Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
 
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
