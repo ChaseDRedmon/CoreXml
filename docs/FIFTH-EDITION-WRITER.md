@@ -46,7 +46,77 @@ values. Empty and full end tags have separate literal expectations. Negative
 cases cover names, values, namespace misuse, raw writes, structural errors and
 budget excess.
 
+## Optional namespace-aware contract
+
+The additive `namespaceAware: true` constructor option targets automatic
+namespace declarations at first use. Callers supply prefix/local-name/URI
+triples, not `xmlns` attributes. The omitted option and explicit `false` retain
+the namespace-free contract above; existing tests and oracles remain unchanged.
+
+```csharp
+using var writer = new FifthEditionXmlWriter(sink, namespaceAware: true);
+writer.WriteStartElement("p", "root", "urn:example");
+writer.WriteAttributeString("p", "id", "urn:example", "42");
+writer.WriteEndElement();
+// <p:root xmlns:p="urn:example" p:id="42"/>
+```
+
+Ordinary attributes are submitted to Core at `WriteEndAttribute` in caller order.
+Generated declarations are submitted at first use, immediately before their
+requesting attribute (or after the element start), and are reused in children.
+Core namespace mode stages the entire tag; there is no second adapter attribute queue.
+Child shadow mappings disappear on scope exit. Unprefixed elements bind the
+default namespace, including `xmlns=""` resets; unprefixed attributes remain
+in no namespace. Namespaced attributes require a supplied nonempty prefix: no
+prefix synthesis. The predefined `xml` binding supports `xml:lang` without an
+emitted declaration. Lookup returns an in-scope alias, the empty prefix for an
+available default/empty binding, or null for a missing URI; callers must not
+rely on a particular alias when several prefixes map to the same URI.
+
+The contract rejects explicit declarations, reserved prefix/URI misuse,
+nonempty prefixes with empty URIs, conflicting uses of a prefix on one tag
+(including an inherited mapping already used by that tag's element), and
+duplicate expanded attribute names even with different prefix aliases. Expanded-name
+collisions are checked by Core when the tag commits (for example at
+`WriteEndElement`), not necessarily at `WriteEndAttribute`.
+Generated declarations consume attribute-count and emitted-byte quotas. A
+rejected tag emits no current-tag bytes, including generated declarations;
+previously emitted parent bytes remain. Errors are terminal and repeated close
+must neither retry output nor flush rejected staged attributes.
+
+`tests/System.Text.Xml.Tests/FifthEditionNamespaceWriterTests.cs` adds literal
+wire expectations and expanded-name/value readback through `CandidateXmlReader`
+and the namespace-aware Core tokenizer at every byte split. Coverage includes
+BMP/supplementary names, default reset/restore, inherited/shadow mappings,
+attributes, aliases, conflicts, quotas and namespace-free compatibility.
+The cumulative inherited-URI work boundary control uses a 128-character URI
+and 511/512-character work budgets: four sibling attributes fit exactly at 512,
+the fourth fails at 511, and the fifth fails at 512, despite identical-reference
+reuse and sufficient serialized-byte headroom. Rejection preserves completed
+parent/sibling bytes and emits zero bytes of the rejected current tag.
+These new assertions require fresh independent review and a coordinator-run
+gate; no SDK invocation is authorized by this section.
+
 ## Evidence and limits
+
+The adapter shares one cumulative URI-work counter across the document. Before
+Core can hash an ordinary prefixed attribute's expanded name, the adapter charges
+its supplied URI's UTF-16 length, even for an identical string reference or an
+inherited binding that emits no declaration. `SameUri` also charges the supplied
+URI length before each non-reference-equal ordinal comparison, including lookup;
+reference equality still skips those comparisons and their comparison charge.
+Both charges share the `maxDocumentBytes` numeric ceiling; they do not reset at
+tag or scope boundaries. A non-reference-equal attribute can incur both charges.
+This is a conservative work policy, distinct from the serialized UTF-8 byte
+quota: valid small output can exhaust URI work first. Unprefixed attributes have
+empty namespace URIs and add no URI-content hashing charge. Generated declarations
+remain subject to existing staging, attribute-count and serialized-byte quotas.
+
+This bounds the cumulative URI lengths admitted for ordinary attribute hashing
+through this adapter, not every hash-table collision/equality probe or Core use
+outside it. Dictionary collisions, scope scans, name processing, allocation,
+callbacks and total CPU/memory are not bounded by this counter. It is not a
+worst-case linear-time or denial-of-service guarantee. Core is unchanged.
 
 Sink calls are fenced before and after each delegated GetSpan, GetMemory and
 Advance. Even if a callback catches a nested-operation rejection, no subsequent
@@ -54,13 +124,13 @@ sink callback or advancement is permitted. Prior advances are not rolled back.
 `tests/System.Text.Xml.Tests/FifthEditionXmlWriterFailureTests.cs` covers caught
 callback reentry, short buffers, primary sink failures and failed Close.
 
-This revision is source-only pending fresh independent review and the
-coordinator-authorized SDK gate. No compilation or execution result is claimed;
-wire formatting and failure-state expectations are acceptance assertions, not
-observations of a running writer.
+The URI-work accounting correction and its new boundary assertions have not
+been compiled or executed in this task. Fresh independent review and the
+coordinator-authorized gate remain required for this delta; this statement does
+not reclassify earlier writer revisions or their retained execution evidence.
 
 This finite bridge does not establish a replacement serializer backend,
-whole-library Fifth Edition support, complete `XmlWriter` parity, namespace or
+whole-library Fifth Edition support, complete `XmlWriter` parity, general namespace or
 DTD support, XML certification, async/streaming transport guarantees, performance
 or general AOT safety. Native serializer, metadata, generator, converter and DOM
 name-validation boundaries remain separate. Existing reader/token test oracles
