@@ -506,8 +506,7 @@ an actual chapter attribute are mandatory: original/syntax must observe
 JavaBeans/false, matching repair Introduction/false, omission Introduction/true.
 Expected values only check observations; they never supply attribute results.
 Any count, provenance, diagnostic, EOF or resolver mismatch fails closed.
-All forms remain Third Form excluded. Source and Python byte checks are not
-compiled/runtime acceptance; no SDK or tests were run for this addition.
+In the compiled run, the original produced one fixed-value Error at line 10, position 6. The three controls reached EOF without diagnostics. Both explicit values were reported with `IsDefault=false`; only the omitted attribute was supplied by the DTD (`IsDefault=true`). None of the four observations compares canonical output.
 
 ## Resolver boundary and verification limits
 
