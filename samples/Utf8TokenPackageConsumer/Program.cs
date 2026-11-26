@@ -85,7 +85,30 @@ using var versionAdapter = new Utf8XmlStreamReader(versionStream, 1, null, false
 actual.Clear();
 while (await versionAdapter.ReadAsync() is { } batch) actual.AddRange(batch);
 Check(actual.SequenceEqual(versionTokens), "opt-in versioned stream through EOF");
-Console.WriteLine("PASS: four public UTF-8 token APIs; package-only sequence/namespace/lexical/borrowed-stream consumer; opt-in VersionNum.");
+// Both public character-reference APIs retain lexical references, including CR.
+const string referenceWire = "<r>&#x3C;&#xD;&#x9;&#x1F600;</r>";
+var referenceSink = new ArrayBufferWriter<byte>();
+var referenceWriter = new Utf8XmlWriter(referenceSink, 8, 64, 8, 4096, lexicalMode: true);
+referenceWriter.StartElement("r");
+foreach (int scalar in new[] { 60, 13, 9, 0x1F600 }) referenceWriter.CharacterReference(scalar);
+referenceWriter.EndElement(); referenceWriter.Complete();
+Check(referenceSink.WrittenSpan.SequenceEqual(Encoding.UTF8.GetBytes(referenceWire)), "reference buffer literal wire");
+using var referenceStream = new MemoryStream();
+var referenceAsync = new Utf8XmlStreamWriter(referenceStream, 8, 64, 8, 4096, 64, lexicalMode: true);
+await referenceAsync.StartElementAsync("r");
+foreach (int scalar in new[] { 60, 13, 9, 0x1F600 }) await referenceAsync.CharacterReferenceAsync(scalar);
+await referenceAsync.EndElementAsync(); await referenceAsync.CompleteAsync();
+Check(referenceStream.ToArray().AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(referenceWire)), "reference async literal wire");
+Check(referenceStream.CanWrite, "reference output borrowed");
+foreach (byte[] output in new[] { referenceSink.WrittenSpan.ToArray(), referenceStream.ToArray() })
+{
+    using var native = System.Xml.XmlReader.Create(new MemoryStream(output));
+    native.MoveToContent();
+    Check(native.ReadElementContentAsString() == "<\r\t😀", "native reference readback preserves CR");
+    var referenceTokens = new Utf8XmlReader().Feed(output, true, out int used);
+    Check(used == output.Length && referenceTokens.Single(t => t.Kind == TokenKind.Text).Value == "<\r\t😀", "token reference readback");
+}
+Console.WriteLine("PASS: four public UTF-8 token APIs; package-only sequence/namespace/lexical/borrowed-stream consumer; opt-in VersionNum and character references.");
 
 static void Check(bool condition, string name)
 {
