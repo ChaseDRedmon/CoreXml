@@ -163,9 +163,7 @@ Form must include the unparsed entity as well (UTF-8, no BOM/terminal newline):
 <doc a="e"></doc>
 ```
 
-This is a source-only implementation and independent expectation, not observed
-serializer output. No SDK/tests were run; coordinator-owned review and gates
-remain required.
+The compiled verifier observed these 126 bytes. The draft’s printed `Unparsed` production omits a separator before `NDATA`; the output uses one space as required by XML 1.0 §4.2.2, production [76] `NDataDecl`. This is an independently derived byte oracle, not an archived OUTPUT3.
 
 ## Independently derived expected bytes (NOT original OUTPUT3)
 
@@ -192,7 +190,7 @@ Each output below is ASCII/UTF-8 without BOM or terminal newline:
 
 Python hashlib independently calculated these literal hashes during source
 preparation. This establishes byte consistency, not runtime acceptance or archive
-authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks all three
+authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks all four
 exact report base64/hash/length tuples, excludes ineligible originals and derived controls, and requires report details disclaiming OUTPUT3 comparison.
 These are independently derived bytes, never an original OUTPUT3 comparison.
 Existing OUTPUT/OUTPUT3 oracles remain untouched. Fresh independent
