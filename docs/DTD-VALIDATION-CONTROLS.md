@@ -283,7 +283,7 @@ contains a1. XML 1.0 §§3.3/3.3.2/4.1 require the expanded declaration/default.
 Only these exact dependency paths and hashes, in this order, admit the finite
 Third Form models: Mixed for 007, ElementOnly for 005 (EMPTY).
 
-Only these two results add `DefaultAttribute: { Name, Value, IsDefault }`, captured
+These two results add `DefaultAttribute: { Name, Value, IsDefault }`, captured
 by moving the actual validating reader to doc.a1 and restoring its element.
 Passing requires Name a1, Value v1, IsDefault true, correct complete request
 sequence, validating EOF and clean diagnostics. Missing or nondefault observations
@@ -340,8 +340,28 @@ original DTD once. Missing retrieval, warnings, policy/resource failures and
 fatal/syntax failures cannot establish validity attribution. No diagnostic text
 matching, resolver changes or new I/O are introduced. Both originals and all
 controls remain Third Form excluded; historical OUTPUT is not a dependency or
-canonical comparison oracle. These are source contracts, not observed runtime
-results or backend/certification claims.
+canonical comparison oracle.
+
+The strengthened source contract also requires `DefaultAttribute: {Name,Value,IsDefault}`
+from the actual validating reader for each original and its validating repair:
+
+| Case | Original | Validating repair |
+|---|---|---|
+| i01 | `color`, `yellow`, true | `color`, `yellow`, false |
+| i03 | `class`, `NMTOKEN_with_leading_and_trailing_space`, false | `class`, `NMTOKEN_with_leading_and_trailing_space`, false |
+
+Exactly one target attribute observation at the depth-zero animal element is
+mandatory. Name, Value and IsDefault are captured before restoring the element
+cursor, using the same capture path as 005/007 and P60. Expected values only check
+actual observations; missing attributes never receive fabricated fallback values.
+Attribute evidence is orthogonal to native validity diagnostics: a mismatch fails
+as harness evidence without changing the required diagnostic counts or granting
+validity credit. In paired mode the validating row retains these checks; neither
+its `NonvalidatingOriginal` observation nor the syntax control checks these P32
+fields. Third Form exclusion and all prior gates remain intact.
+
+Earlier diagnostic runs did not record these attribute fields. Their values and
+the corresponding verifier expectations remain to be checked at the milestone gate.
 
 ## Sixteenth original: standalone external element content
 

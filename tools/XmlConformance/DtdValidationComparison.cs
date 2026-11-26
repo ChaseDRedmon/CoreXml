@@ -260,7 +260,12 @@ internal static class DtdValidationComparison
         bool requiresDefault = validating && runControls && fixture.Pin.Id is "valid-not-sa-007" or "valid-not-sa-005";
         DefaultAttributeResult? defaultAttribute = null;
         bool fixedCase = fixture.Pin.Id == FixedCase;
-        int fixedElements = 0;
+        bool standaloneColor = validating && fixture.Pin.Id == "ibm-invalid-P32-ibm32i01.xml";
+        bool standaloneClass = validating && fixture.Pin.Id == "ibm-invalid-P32-ibm32i03.xml";
+        string? attributeName = requiresDefault ? "a1" : fixedCase ? "chapter"
+            : standaloneColor ? "color" : standaloneClass ? "class" : null;
+        string attributeElement = requiresDefault ? "doc" : fixedCase ? "one" : "animal";
+        int attributeElements = 0;
         int errors = 0;
         bool eof = false, hasDtd = false, policyFailure = false;
         string classification = "schema-validity", stage = "reader-create", detail = "";
@@ -328,16 +333,11 @@ internal static class DtdValidationComparison
             {
                 if (reader.NodeType == XmlNodeType.DocumentType) hasDtd = true;
                 if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
-                if (requiresDefault && reader.NodeType == XmlNodeType.Element && reader.Depth == 0 && reader.Name == "doc"
-                    && reader.MoveToAttribute("a1"))
+                if (attributeName is not null && reader.NodeType == XmlNodeType.Element
+                    && reader.Depth == (fixedCase ? 1 : 0) && reader.Name == attributeElement)
                 {
-                    defaultAttribute = new(reader.Name, reader.Value, reader.IsDefault);
-                    reader.MoveToElement();
-                }
-                if (fixedCase && reader.NodeType == XmlNodeType.Element && reader.Depth == 1 && reader.Name == "one")
-                {
-                    fixedElements++;
-                    if (reader.MoveToAttribute("chapter"))
+                    attributeElements++;
+                    if (reader.MoveToAttribute(attributeName))
                     {
                         defaultAttribute = new(reader.Name, reader.Value, reader.IsDefault);
                         reader.MoveToElement();
@@ -376,11 +376,20 @@ internal static class DtdValidationComparison
         bool dependenciesComplete = resolver.Complete(fixture.Pin.Dependencies);
         if (classification == "schema-validity" && !dependenciesComplete)
         { classification = "harness"; detail = "Expected dependency request set/count/digests not observed."; }
+        if (classification == "schema-validity" && attributeName is not null
+            && (attributeElements != 1 || defaultAttribute is null))
+        { classification = "harness"; detail = "Exactly one actual target attribute at the required element is mandatory."; }
+        if (classification == "schema-validity" && standaloneColor
+            && defaultAttribute != new DefaultAttributeResult("color", "yellow", runControls))
+        { classification = "harness"; detail = "Validating root animal.color value/default provenance mismatch."; }
+        if (classification == "schema-validity" && standaloneClass
+            && defaultAttribute != new DefaultAttributeResult("class", "NMTOKEN_with_leading_and_trailing_space", false))
+        { classification = "harness"; detail = "Validating root animal.class normalization/provenance mismatch."; }
         if (classification == "schema-validity" && requiresDefault
             && defaultAttribute is not { Name: "a1", Value: "v1", IsDefault: true })
         { classification = "harness"; detail = "Validating reader default doc.a1=v1 was not observed."; }
         if (classification == "schema-validity" && fixedCase
-            && (fixedElements != 1 || defaultAttribute is null || defaultAttribute.Name != "chapter"
+            && (defaultAttribute is null || defaultAttribute.Name != "chapter"
                 || defaultAttribute.Value != (fixedForm == 0 ? "JavaBeans" : "Introduction")
                 || defaultAttribute.IsDefault != (fixedForm == 2)))
         { classification = "harness"; detail = "Exactly one actual one.chapter attribute observation required."; }
