@@ -117,6 +117,8 @@ and their SHA-256 are reported separately, never represented as corpus members.
 Third Form is excluded for invalid originals and all derived controls; the two
 existing valid-original eligibility pins and all report checks remain unchanged.
 
+The validating tool explicitly selects `ProcessIdentityConstraints` alongside `ReportValidationWarnings`. With only the warning flag, both dangling-reference originals reached EOF **without** a validation error. With identity processing enabled, each produced one error; each unmodified nonvalidating control and separately repaired validating control reached EOF without diagnostics. This changes the tool’s validating profile, not production serializer settings.
+
 ## Resolver boundary and verification limits
 
 The only case-specific external literal is `001.ent`: a flat, simple relative
