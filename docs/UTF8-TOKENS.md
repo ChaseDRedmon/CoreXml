@@ -291,10 +291,18 @@ across feeds. Later U+FEFF is ordinary data/name content, not XML whitespace out
 the root. UTF-16/32 input and non-UTF-8 declaration encodings reject; lexical declarations
 are XML 1.0 and, when encoding is supplied, UTF-8. In lexical mode, a physically
 observed initial UTF-8 BOM plus a syntactically complete XML 1.0 declaration naming
-`ISO-8859-1`, `US-ASCII`, `UTF-16`, `UTF-16LE`, `UTF-16BE`, `UTF-32`, `UTF-32LE` or
-`UTF-32BE` (exact ASCII names, case-insensitive) is a contradiction and throws an
-ordinary `FormatException`, not an `Unsupported` `PolicyException`. The entire
-declaration must validate before this distinction is made. Without that BOM, or
+one of these exact, case-insensitive legal EncNames is a contradiction:
+
+- ASCII: `US-ASCII`, `ASCII`.
+- Latin-1: `ISO-8859-1`, `ISO_8859-1`, `latin1`, `l1`, `IBM819`, `CP819`, `csISOLatin1`.
+- UTF-16/32: `UTF-16`, `UTF-16LE`, `UTF-16BE`, `UTF-32`, `UTF-32LE`, `UTF-32BE`.
+
+These 15 names throw an ordinary `FormatException`, not an `Unsupported`
+`PolicyException`. No other names are added: `UTF8`, `ucs-2`, `unicode`,
+`windows-1252`, `utf-7` and unknown legal EncNames remain unsupported token policy,
+even with a BOM. `ISO_8859-1:1987` remains malformed token declaration syntax
+because a colon is not legal in EncName; native-only aliases are not token aliases.
+The entire declaration must validate before this distinction is made. Without that BOM, or
 for an unknown encoding alias, a syntactically valid non-UTF-8 declaration remains
 unsupported policy. By default, XML 1.1 is not adjudicated as a BOM contradiction:
 its unsupported-version policy retains precedence. With version-number opt-in,
@@ -305,10 +313,15 @@ Malformed declarations remain syntax errors. Later literal or referenced U+FEFF
 does not establish BOM evidence. This adds no encoding sniffing or retry.
 The reader validates a declaration's single owned body string before emitting that
 same string as the token value. Declaration field values are spans over that body,
-not separate substring copies. Canonical incompatible encoding names are compared
+not separate substring copies. The finite incompatible encoding names are compared
 ordinally, case-insensitively, without an uppercased copy, only when an initial BOM
 and an admitted version make the distinction relevant. Body strings and event
 batches still allocate; this is not an allocation-free or measured speed claim.
+The ASCII/Latin-1 span predicate is shared with the native reader's UTF-8 BOM
+check; its additional aliases and separate wide-signature checks are unchanged. This is a
+source contract update, not a fresh execution result. Historical results for the
+previous eight canonical names do not verify the seven added names (`ASCII`,
+`ISO_8859-1`, `latin1`, `l1`, `IBM819`, `CP819`, `csISOLatin1`) or this candidate.
 Output is strict BOMless UTF-8.
 DTD and external entities remain prohibited in every switch combination: no resolver,
 network/file fetching or parser retry. There is no unchecked raw-output bypass.

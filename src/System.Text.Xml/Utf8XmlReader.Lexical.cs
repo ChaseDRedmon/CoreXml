@@ -163,10 +163,9 @@ public sealed partial class Utf8XmlReader
                         Fail("Only UTF-8 declarations are supported.");
                 if (!encoding.Equals("UTF-8", StringComparison.OrdinalIgnoreCase))
                     unsupported ??= "Only UTF-8 declarations are supported.";
-                // EncName has already been restricted to ASCII; recognize only canonical names.
+                // EncName has already been restricted to ASCII; recognize only this finite family.
                 if (initialUtf8Bom && admittedVersion)
-                    incompatibleEncoding = encoding.Equals("ISO-8859-1", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("US-ASCII", StringComparison.OrdinalIgnoreCase) ||
+                    incompatibleEncoding = BomObservingStream.IsAsciiOrLatin1Encoding(encoding) ||
                         encoding.Equals("UTF-16", StringComparison.OrdinalIgnoreCase) ||
                         encoding.Equals("UTF-16LE", StringComparison.OrdinalIgnoreCase) ||
                         encoding.Equals("UTF-16BE", StringComparison.OrdinalIgnoreCase) ||
