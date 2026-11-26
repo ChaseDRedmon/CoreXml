@@ -138,7 +138,7 @@ internal static class EditionProfiles
         if (entities != "none")
             return ("policy-excluded", "Declared external entities are outside the internal-DTD-only harness policy.");
         if (Get("TYPE") == "error")
-            return ("optional", "The catalog does not require processors to report TYPE=error.");
+            return ("optional", "Catalog TYPE=error is outside mandatory syntax outcomes; individual cases may still require a fatal error when an encoding is unsupported.");
         return ("applicable", namespaceProfile
             ? "Namespaces family matches; XML VERSION/EDITION remain independent processing constraints, not namespace edition selectors. No namespace edition metadata is declared."
             : "XML VERSION/EDITION include this row (absence means shared); RECOMMENDATION is provenance, not a version override.");
