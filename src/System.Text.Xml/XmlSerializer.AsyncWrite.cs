@@ -92,7 +92,7 @@ public static partial class XmlSerializer
                         continue;
                     }
                     await WriteAsyncAttribute(writer, null, p.Name, p.NamespaceUri,
-                        Scalar.Format(member, p.PropertyType), token).ConfigureAwait(false);
+                        Scalar.FormatAttribute(member, p.PropertyType), token).ConfigureAwait(false);
                 }
                 bool layout = options.WriteIndented && info.TextIndex < 0;
                 bool wroteChild = false;
