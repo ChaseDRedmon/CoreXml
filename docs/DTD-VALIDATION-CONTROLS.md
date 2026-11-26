@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Eighteen original, benign fixtures; no vendored XML and no parser-derived expected
+Twenty-two original fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -537,7 +537,7 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 28
+assert len(pins) == 30
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
@@ -576,7 +576,7 @@ with zipfile.ZipFile(archive) as z:
         (b'<one>', 423, 'cfc4f8e417b93c554f40906259b595b37f83e6d25d14a02983d45b8d7171e7e1')]:
         derived = original.replace(target, replacement)
         assert len(derived) == length and hashlib.sha256(derived).hexdigest() == digest
-print('PASS: archive, twenty-eight exact member pins, derived DTD, id05, id04 and fixed-attribute pins')
+print('PASS: archive, thirty exact member pins, derived DTD, id05, id04 and fixed-attribute pins')
 PY
 ```
 
@@ -624,5 +624,4 @@ identifiers are identifiers, not resources to fetch. Original metadata and activ
 byte pins qualify before reader creation; derived length/hash also qualify before
 invoking the repair reader. Native disagreement, merged/missing errors or failed
 controls fail closed for coordinator investigation, never synthesized success.
-DefaultAttribute remains omitted. These are source requirements, not observed
-native diagnostics: no SDK, build or tests were run for this addition.
+DefaultAttribute remains omitted. In the compiled run, i01 reported that `raw` was not in the notation list at 13:7. For i02 the reader reported undeclared `raw` at 9:60 and undeclared `ascii` at 9:64. Both syntax-only originals and both validating repairs reached clean EOF without a resolver request.
