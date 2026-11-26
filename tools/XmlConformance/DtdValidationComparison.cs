@@ -17,7 +17,7 @@ internal static class DtdValidationComparison
     private const int DocumentLimit = 4 * 1024 * 1024, EntityLimit = 1024 * 1024;
     private const int DepthLimit = 128, DiagnosticLimit = 16, TextLimit = 512, OutputLimit = 4 * 1024 * 1024;
     private sealed class PolicyError(string message) : IOException(message) { }
-    private sealed record Request(string Uri, string Status, int Bytes, string? Sha256);
+    internal sealed record Request(string Uri, string Status, int Bytes, string? Sha256);
     private sealed record Diagnostic(string Severity, string Message, int Line, int Position);
     private sealed record Result(string Id, string Expected, string Rule, string Status, string Stage,
         string Classification, bool Eof, int ValidityErrors, IReadOnlyList<Diagnostic> Diagnostics,
@@ -29,7 +29,7 @@ internal static class DtdValidationComparison
     private sealed record ThirdFormResult(string Classification, string Detail, string? Utf8Base64 = null,
         string? Sha256 = null, int? Bytes = null);
     private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired);
-    private sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
+    internal sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
 
     internal static int Run(string[] args)
     {
@@ -318,7 +318,7 @@ internal static class DtdValidationComparison
         };
     }
 
-    private sealed class FixtureResolver : XmlResolver
+    internal sealed class FixtureResolver : XmlResolver
     {
         private readonly Dictionary<string, byte[]> allowed = new(StringComparer.Ordinal);
         private readonly string origin;
