@@ -51,6 +51,52 @@ TextReader input has no transport observer and gains no byte-encoding constraint
 This is production source only: no tests, SDK execution, independent acceptance,
 broader encoding conformance or readiness evidence is asserted.
 
+## Finite native DTD declaration-name guard (#148, source only)
+
+The production synchronous Stream and TextReader factories explicitly enable this
+check only with `AllowDtd=true`, on their own native reader's real DocumentType
+event, before publishing it. Injected readers receive no new inference from their
+settings or values. The guard scans only the already native-parsed internal subset
+`Value` as a read-only span; it does not reread source, rewrite XML, reparse a DOM,
+load URIs, expose declarations or expand replacement text. Native direct readers
+and the experimental candidate are unchanged.
+
+The admitted whole-subset grammar is deliberately narrower than XML DTD grammar:
+XML S, complete native-parsed comments and PIs (opaque), internal general ENTITY
+with one quoted replacement literal, NOTATION with SYSTEM plus one quoted literal
+or PUBLIC plus one or two quoted literals, ELEMENT with EMPTY or ANY, and empty
+ATTLIST declarations. Required XML whitespace and declaration terminators must be
+present. Quoted literals are opaque, including embedded markup-looking text.
+Native parsing already establishes XML Name syntax; the guard adds no name
+admission or character validation. It examines the complete top-level ENTITY and
+NOTATION name tokens only, not element/attribute names, replacement literals,
+external IDs, comments or PI contents.
+
+Only after recognizing the entire subset does a colon in one of those tokens
+produce the sticky `XmlException` diagnostic
+`DTD entity and notation declaration names must not contain a colon.`
+The reported line/position belongs to the native DocumentType event, not the
+name token. Subsequent Read calls return false without consuming input; Error
+state and the retained failure use the existing reader failure mechanism.
+This targets the simple unused declarations in NS10 negatives rmt-ns10-043/044.
+
+Any percent character anywhere (even opaque content), conditional section,
+unknown syntax, unsupported declaration form, incomplete construct, or subset
+over 65,536 UTF-16 code units declines the **entire** check: no partial verdict,
+new rejection or claim of general DTD namespace conformance. In particular,
+external ENTITY declarations, ELEMENT content models and nonempty ATTLISTs stay
+native, even when accompanied by a colon-bearing declaration. The scan is linear,
+bounded and nonallocating; native parsing and creation of Value precede it and
+are outside that bound. Existing external resolution denial remains unchanged.
+
+Synchronous serializer reflection, context and explicit-metadata input routes
+converge on these factories (string/character spans through TextReader; bytes and
+byte spans through Stream). Async scalar and async-enumerable readers continue
+to reject `AllowDtd=true` before reader creation; no async DTD support is added.
+On the pinned runtime source (`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`), `XmlTextReaderImpl.ParseDtd` publishes `InternalDtdSubset`. `DtdParser` captures root-buffer text between the subset brackets, stops before parsing an external subset, and suppresses capture inside replacement frames. Numeric references retain their source spelling in the saved value. This is source evidence for that revision, not a contract for arbitrary `XmlReader.Value` implementations.
+
+The archive-backed before/after production matrix changed exactly two observations: `rmt-ns10-043` (unused entity) and `rmt-ns10-044` (unused notation) changed from acceptance to the expected rejection. The Namespaces 1.0 Third Edition row now records 48 matches, three optional, and 2,534 not applicable. The XML 1.0 Fifth Edition row was unchanged, including its 316 mismatches; the full production comparison still exits 1.
+
 ## Native DTD namespace guard: compatibility/resource boundary
 
 The synchronous reader's normalized-namespace duplicate guard now has a cumulative
