@@ -85,6 +85,19 @@ produce start and end events. Literal CR/CRLF normalize to LF; literal attribute
 whitespace normalizes to space; referenced characters retain their values. Text events
 occur at markup boundaries, not feed boundaries, with empty text omitted.
 
+Reference recognition retains constant auxiliary state across feeds: at most four
+ASCII spelling bytes plus a physical reference-length counter for the exact named
+references `amp`, `lt`, `gt`, `apos` and `quot`, or a bounded numeric accumulator
+with radix and invalid flags. No reference spelling string or growing prefix is
+retained. Decimal and lowercase-`x` hexadecimal references admit arbitrarily many
+leading zeros within the existing physical token/document quotas. Invalid numeric
+digits, overflow and unknown spellings still report only at the semicolon, so a
+physical quota may reject first. Invalid reference whitespace/non-ASCII and forbidden
+XML characters (including ASCII NUL) retain immediate rejection. `&#;` remains an
+unknown reference and `&#x;` an empty numeric reference. This changes no limits,
+normalization, consumed positions or terminal failure/EOF behavior; output value
+strings and event batches still allocate.
+
 `namespaceAware` (writer: `namespaceMode`) independently opts into scoped QNames,
 explicit namespace declarations and resolved namespace URIs. Default mode rejects
 colons and `xmlns`. Namespace mode validates complete start tags before publishing
