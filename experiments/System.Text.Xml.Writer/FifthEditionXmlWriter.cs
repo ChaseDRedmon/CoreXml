@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Text.Xml.Internal;
@@ -10,7 +11,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
-    private readonly bool _namespaceAware;
+    private readonly bool _namespaceAware, _autoAttributePrefixes;
+    private int _generatedPrefixNumber;
     // Only active depth and the current tag are retained.
     private readonly List<Dictionary<string, string>> _scopes = new();
     // One snapshot per active element; inherited strings are shared, not copied.
@@ -26,8 +28,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
-        bool namespaceAware = false)
+        bool namespaceAware = false, bool autoAttributePrefixes = false)
     {
+        if (autoAttributePrefixes && !namespaceAware)
+            throw new ArgumentException("Automatic attribute prefixes require namespace-aware mode.", nameof(autoAttributePrefixes));
+        _autoAttributePrefixes = autoAttributePrefixes;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
         ArgumentNullException.ThrowIfNull(sink);
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
@@ -155,11 +160,12 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (prefix.Length != 0) NcName(prefix);
         if (localName.Length + (prefix.Length == 0 ? 0L : prefix.Length + 1L) > _maxNameLength)
             throw new ArgumentException("QName exceeds the name quota.");
+        bool inferPrefix = _autoAttributePrefixes && attribute && prefix.Length == 0;
         if (prefix == "xmlns" || (attribute && prefix.Length == 0 && localName == "xmlns") ||
             uri == "http://www.w3.org/2000/xmlns/" ||
-            (prefix == "xml" ? uri != XmlNamespace : uri == XmlNamespace) ||
+            (prefix == "xml" ? uri != XmlNamespace : uri == XmlNamespace && !inferPrefix) ||
             (prefix.Length != 0 && uri.Length == 0) ||
-            (attribute && prefix.Length == 0 && uri.Length != 0))
+            (attribute && prefix.Length == 0 && uri.Length != 0 && !inferPrefix))
             throw new ArgumentException("Invalid namespace binding or explicit namespace declaration.");
     }
 
@@ -230,11 +236,43 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteEndElement() => End(false);
     public override void WriteFullEndElement() => End(true);
 
+    private string AttributePrefix(string uri)
+    {
+        if (uri == XmlNamespace) return "xml";
+        var active = new HashSet<string>(StringComparer.Ordinal) { "xml" };
+        // Charge every scope/mapping visit, even identical-reference URI matches and
+        // shadowed bindings. The shared document work bound also limits failed probes.
+        for (int i = _scopes.Count - 1; i >= 0; i--)
+        {
+            ChargeUriWork(1);
+            foreach (var binding in _scopes[i])
+            {
+                ChargeUriWork(binding.Key.Length);
+                ChargeUriWork(1);
+                if (active.Add(binding.Key) && binding.Key.Length != 0 && SameUri(binding.Value, uri))
+                    return binding.Key;
+            }
+        }
+        // Build active names once, rather than rescan all scopes for each collision.
+        while (true)
+        {
+            ChargeUriWork(1);
+            _generatedPrefixNumber = checked(_generatedPrefixNumber + 1);
+            string prefix = "p" + _generatedPrefixNumber.ToString(CultureInfo.InvariantCulture);
+            if (!active.Contains(prefix)) return prefix;
+        }
+    }
+
     public override void WriteStartAttribute(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
         Name(prefix, localName, ns, true);
         if (!_startOpen) throw new InvalidOperationException("Attributes require an open start tag.");
+        if (_autoAttributePrefixes && string.IsNullOrEmpty(prefix) && !string.IsNullOrEmpty(ns))
+        {
+            prefix = AttributePrefix(ns);
+            Name(prefix, localName, ns, true); // Enforce the complete inferred QName quota too.
+        }
         string name = QName(prefix, localName);
         if (_attributes.Count == _maxAttributes || !_attributes.Add(name))
             throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
