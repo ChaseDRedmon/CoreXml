@@ -184,13 +184,27 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         ArgumentNullException.ThrowIfNull(prefix);
         if (prefix == "xml") return "http://www.w3.org/XML/1998/namespace";
         if (prefix == "xmlns") return "http://www.w3.org/2000/xmlns/";
-        return _namespaces.LookupNamespace(prefix);
+        string? uri = _namespaces.LookupNamespace(prefix);
+        return _input.Xml11 && prefix.Length != 0 && uri == "" ? null : uri;
     }
 
-    IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope) =>
-        _namespaces.GetNamespacesInScope(scope);
+    IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope)
+    {
+        var namespaces = _namespaces.GetNamespacesInScope(scope);
+        if (_input.Xml11)
+            foreach (string prefix in namespaces.Where(binding => binding.Key.Length != 0 && binding.Value.Length == 0)
+                .Select(binding => binding.Key).ToArray())
+                namespaces.Remove(prefix);
+        return namespaces;
+    }
 
-    string? IXmlNamespaceResolver.LookupPrefix(string namespaceName) => _namespaces.LookupPrefix(namespaceName);
+    string? IXmlNamespaceResolver.LookupPrefix(string namespaceName)
+    {
+        // Empty named manager entries mask inherited bindings but do not bind a prefix.
+        if (_input.Xml11 && namespaceName == "")
+            return _namespaces.LookupNamespace("") == "" ? "" : null;
+        return _namespaces.LookupPrefix(namespaceName);
+    }
 
     public override void ResolveEntity()
     {

@@ -14,7 +14,7 @@ internal sealed class ParserInput : IDisposable
         internal ReadOnlyMemory<char> Buffer;
         internal int Position;
         internal int Length => Buffer.Length;
-        internal bool SourceExhausted, PreviousCr, EolNormalized;
+        internal bool SourceExhausted, PreviousCr, EolNormalized, SkipXml11Lf;
         internal required SourceLocation Location;
         internal EntityDefinition? Entity;
     }
@@ -32,19 +32,23 @@ internal sealed class ParserInput : IDisposable
     private long _captureEntityId;
 
     internal ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
-        long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "")
+        long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "", bool xml11 = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(baseUri);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(entityDepthLimit);
         if (bufferSize is < 1 or > 65536) throw new ArgumentOutOfRangeException(nameof(bufferSize));
         _source = source;
+        Xml11 = xml11;
         _readBuffer = new char[bufferSize];
         _entityDepthLimit = entityDepthLimit;
         Budget = new CharacterBudget(documentLimit, entityLimit);
         _current = new Frame { Location = new(baseUri, 1, 1, 0) };
     }
 
+    internal bool Xml11 { get; }
+    // Bootstrap uses XML 1.0 whitespace until the complete declaration and encoding are committed.
+    internal bool Xml11DeclarationComplete { get; set; }
     internal CharacterBudget Budget { get; }
     internal ParserInputState State { get; private set; }
     internal SourceLocation Location => _current?.Location ?? _lastLocation;
@@ -57,7 +61,28 @@ internal sealed class ParserInput : IDisposable
     internal bool EolNormalized => _current?.EolNormalized ?? false;
     internal int BufferedCharacters => _current is null ? 0 : _current.Length - _current.Position;
 
+    // Normalize physical input before any grammar decisions, never reference results.
+    // RawPeek still charges every decoded physical code unit, including suppressed CR tails.
     internal int Peek()
+    {
+        int value = RawPeek();
+        if (!Xml11 || value < 0 || InEntity) return value;
+        var frame = _current!;
+        if (frame.SkipXml11Lf)
+        {
+            frame.SkipXml11Lf = false;
+            if (value == '\n' || (Xml11DeclarationComplete && value == '\u0085'))
+            {
+                frame.Position++;
+                value = RawPeek();
+            }
+        }
+        if (!Xml11DeclarationComplete && value is '\u0085' or '\u2028')
+            Throw(ParserErrorCode.MalformedDocument, "NEL and LS are unsupported before or inside the XML declaration.");
+        return value == '\r' || (Xml11DeclarationComplete && value is '\u0085' or '\u2028') ? '\n' : value;
+    }
+
+    private int RawPeek()
     {
         RejectReentrancy();
         if (State is ParserInputState.Error or ParserInputState.Closed or ParserInputState.EndOfInput) return -1;
@@ -107,6 +132,7 @@ internal sealed class ParserInput : IDisposable
             if (ch == '\r' || (ch == '\n' && !frame.PreviousCr)) { line = checked(line + 1); column = 1; }
             else if (ch != '\n') column = checked(column + 1);
             if (_capture is not null && location.EntityId == _captureEntityId) _capture.Append(ch);
+            frame.SkipXml11Lf = Xml11 && !InEntity && frame.Buffer.Span[frame.Position] == '\r';
             frame.Position++;
             frame.PreviousCr = ch == '\r';
             frame.Location = location with { Line = line, Column = column };
