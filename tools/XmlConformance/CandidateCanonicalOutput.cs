@@ -1,4 +1,6 @@
 using System.Text;
+using System.Xml;
+using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Tokens;
 using Token = System.Text.Xml.Experimental.Tokens.CandidateUtf8XmlTokenReader.Token;
 using TokenKind = System.Text.Xml.Experimental.Tokens.CandidateUtf8XmlTokenReader.TokenKind;
@@ -12,7 +14,7 @@ internal static class CandidateCanonicalOutput
     private const int MaxInputBytes = 64 * 1024 * 1024;
     private const int ChunkBytes = 4096;
 
-    public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes)
+    public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes, bool dtdAware = false)
     {
         if (maxOutputBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputBytes));
         if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
@@ -122,6 +124,12 @@ internal static class CandidateCanonicalOutput
             }
         }
 
+        if (dtdAware)
+        {
+            foreach (Token token in DecodedTokens(input)) Emit(token);
+        }
+        else
+        {
         int position = 0;
         do
         {
@@ -133,9 +141,75 @@ internal static class CandidateCanonicalOutput
             position += length;
             if (final) break;
         } while (true);
+        }
         FinishStart();
         // Earlier events are provisional: only successful final EOF exposes any bytes.
         return output.ToArray();
+    }
+
+    // The decoded reader expands internal entities and supplies normalized/default attributes.
+    // Reject incomplete information before reading Value, which can flatten unresolved segments.
+    private static IEnumerable<Token> DecodedTokens(ReadOnlyMemory<byte> input)
+    {
+        using var source = new MemoryStream(input.ToArray(), writable: false);
+        using var reader = new CandidateXmlReader(source, allowDtd: true,
+            documentLimit: 16 * 1024 * 1024, entityLimit: 1024 * 1024,
+            elementDepthLimit: 64, entityDepthLimit: 64, contentModelDepthLimit: 64);
+        void RequireResolved()
+        {
+            if (reader.UnresolvedReference is { } reference)
+                throw new NotSupportedException($"Unresolved entity '{reference.Name}' in {reference.Context} at {reference.Location}; canonical output requires complete replacement text.");
+            if (reader.NodeType == XmlNodeType.EntityReference)
+                throw new NotSupportedException($"Unresolved entity '{reader.Name}'; canonical output requires complete replacement text.");
+        }
+        while (reader.Read())
+        {
+            RequireResolved();
+            switch (reader.NodeType)
+            {
+                case XmlNodeType.DocumentType:
+                    if (reader.Dtd!.Notations.Count != 0)
+                        throw new NotSupportedException("Second Canonical Form notation output requires identifier URI normalization; notation-bearing documents are unsupported.");
+                    if (reader.Dtd.HasParameterEntityReferences)
+                        throw new NotSupportedException("Parameter entity references may leave declarations/default attributes incomplete; canonical DTD profile unsupported.");
+                    break;
+                case XmlNodeType.Element:
+                    string name = reader.Name;
+                    bool empty = reader.IsEmptyElement;
+                    yield return new Token(TokenKind.StartElement, name, "");
+                    for (int i = 0; i < reader.AttributeCount; i++)
+                    {
+                        reader.MoveToAttribute(i);
+                        string attributeName = reader.Name;
+                        while (reader.ReadAttributeValue()) RequireResolved();
+                        reader.MoveToAttribute(i);
+                        yield return new Token(TokenKind.Attribute, attributeName, reader.Value);
+                    }
+                    reader.MoveToElement();
+                    if (empty) yield return new Token(TokenKind.EndElement, name, "");
+                    break;
+                case XmlNodeType.EndElement:
+                    yield return new Token(TokenKind.EndElement, reader.Name, "");
+                    break;
+                case XmlNodeType.Text:
+                case XmlNodeType.CDATA:
+                case XmlNodeType.Whitespace:
+                case XmlNodeType.SignificantWhitespace:
+                    if (reader.Depth > 0) yield return new Token(TokenKind.Text, "", reader.Value);
+                    break;
+                case XmlNodeType.ProcessingInstruction:
+                    yield return new Token(TokenKind.ProcessingInstruction, reader.Name, reader.Value);
+                    break;
+                case XmlNodeType.XmlDeclaration:
+                    if (reader.GetAttribute("version") != "1.0")
+                        throw new NotSupportedException("Decoded canonical output requires XML version 1.0.");
+                    break;
+                case XmlNodeType.Comment:
+                    break;
+                default:
+                    throw new NotSupportedException($"Unsupported decoded canonical node {reader.NodeType}.");
+            }
+        }
     }
 
     private static int CompareNames(string left, string right)
