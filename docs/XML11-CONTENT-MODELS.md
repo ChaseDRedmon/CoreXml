@@ -63,7 +63,7 @@ python3 -I tools/XmlConformance/verify-xml11-matrix.py --report /absolute/combin
 ```
 
 The verifier requires `DecodedPolicy.Xml11ContentModels=true` only when
-selected. The Dtd axis is `element-content-models` or
+selected. The Dtd axis is `element-content-model-declarations` or
 `element-content-models-and-simple-attribute-declarations` when combined.
 047/049 must be pass with their fixed hashes when selected, policy-excluded
 with the same hashes otherwise; inventory-only rows remain unexecuted.

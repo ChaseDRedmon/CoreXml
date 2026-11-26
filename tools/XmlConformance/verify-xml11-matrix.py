@@ -143,7 +143,7 @@ def verify(report, archive, simple_attributes=False, content_models=False):
     equal_fields(report['ProcessingAxes'], Xml='XML11-ed2', Namespaces='NS11-ed2',
                  PairingAuthority='harness-choice-not-w3c-required', NamespaceProcessing='aware',
                  Validation='nonvalidating', Dtd=('element-content-models-and-simple-attribute-declarations' if simple_attributes
-                     else 'element-content-models') if content_models else
+                     else 'element-content-model-declarations') if content_models else
                      ('element-and-simple-attribute-declarations' if simple_attributes else 'element-declarations-only'), ExternalResolution='denied',
                  Source='retained-local-snapshot-bytes', Transport='original-byte-stream-bom-and-declaration', CompleteProfile=False)
     equal_fields(report['DecodedPolicy'],
