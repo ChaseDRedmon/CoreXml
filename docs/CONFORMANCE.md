@@ -475,13 +475,14 @@ Fresh independent source review and coordinator-authorized execution remain requ
 
 ## Opt-in original selected diagnostics (#4/#148)
 
-Run the pinned six-case diagnostic comparison against a fresh report path:
+Run the pinned seven-case diagnostic comparison against a fresh report path
+(the seventh addition is source-only; execution gates remain pending):
 
 ```sh
 dotnet run --project tools/XmlConformance -- --diagnostics \
   corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/selected-diagnostics.json \
   --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c \
-  --case rmt-ns10-043 --case rmt-ns10-044
+  --case rmt-ns10-043 --case rmt-ns10-044 --case rmt-ns10-012
 ```
 
 Add the standalone `--transport-parity` flag to the command above to retain the
@@ -492,8 +493,8 @@ and report shape are unchanged. Duplicate flags are rejected.
 Only selected reports add per-case `TransportParity`: four records with `Engine`,
 `MaxReadSize`, `BytesDelivered`, `ReadCalls`, `Observation` (the existing schema),
 and `MatchesBaseline`. Matching compares outcome, category, structured code,
-exception type, line and column exactly, not message, HResult, source URI or entity
-ID. Exit 0 additionally requires every transport observation to be exactly
+exception type, line and column exactly, plus the optional `PublishedElements`
+record when present, not message, HResult, source URI or entity ID. Exit 0 additionally requires every transport observation to be exactly
 `normative-rejection-corroborated` and match its same-engine baseline. Matching
 policy/quota/harness errors or unclassified native rejection cannot pass.
 Counters include read requests (including zero-length and EOF requests) and actual
@@ -542,6 +543,33 @@ Production classification requires that same owned declaration guard, never a
 generic native error or the distinct NDATA-reference guard. Its native DTD event
 coordinates are not the declaration token location. These additions preserve the
 previous four oracles and observation/report schema; no new execution is claimed.
+The seventh original, `rmt-ns10-012`, is authenticated from the pinned W3C
+`https://www.w3.org/XML/Test/xmlts20130923.zip` (SHA-256 above), inspected locally
+at `/var/tmp/stx-p3-corpuszip01/original.zip`. Its catalog pin is
+`c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e`;
+effective TEST attributes are ID=rmt-ns10-012, URI=012.xml, RECOMMENDATION=NS1.0,
+SECTIONS=1, TYPE=not-wf, ENTITIES=none and NAMESPACE=yes, with no VERSION/EDITION.
+The original `eduni/namespaces/1.0/012.xml` is 472 bytes, SHA-256
+`4dede8c9498eadf6d39dbec5f1afa489d5ef6df95b9a1bdc4d453bb99344671b`.
+Its span 450/6 is the actual second attribute name `b:attr` on `bar`, not the
+DTD declaration. XML 1.0 Fifth §3.3.3 normalizes the NMTOKEN `xmlns:b` value to
+`urn:xyzzy`; Namespaces 1.0 Third §6.3 then forbids the duplicate expanded name.
+Category is `duplicate-expanded-attribute`. Candidate classification requires
+`MalformedDocument` and exactly the owned phrase `Duplicate expanded attribute name.`;
+production requires `Duplicate expanded XML attribute name.`. Lexical duplicates,
+invalid namespace declarations, native generic rejection and resource refusal do
+not corroborate this category.
+
+Only 012 adds optional `Observation.PublishedElements` with `Count`, `LastName`,
+`RootNamespaceA`, `RootNamespaceB` (omitted, not null, on the previous six).
+Count includes only Element nodes successfully returned by Read, LastName is the
+actual Name, and root values come from real GetAttribute("xmlns:a"/"xmlns:b"),
+not LookupNamespace. Corroboration requires the correct category AND count=1,
+LastName=foo, and both values exactly urn:xyzzy. Otherwise a matching-category
+rejection is `rejection-publication-mismatch`, never a pass, even when all routes
+agree. Transport equality includes the complete record; no 012 execution result
+is claimed and previous six results/schemas are preserved.
+
 Only an identified
 library guard message (and the matching structured code on the decoded reader)
 can corroborate a category. A generic parser rejection, including unknown or
