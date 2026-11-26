@@ -46,6 +46,10 @@ PINS += (
     ('sa01', 'xmlconf/sun/valid/sa01.xml', 258,
      '777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b'),
 )
+PINS += (
+    ('valid-sa-091', 'xmlconf/xmltest/valid/sa/091.xml', 181,
+     'c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278'),
+)
 REPAIRS = {
     'ibm-invalid-P56-ibm56i01.xml': (b'UniqueName = "@c999"', b'UniqueName = "Ac999"',
         'd5169ef34ded5ec528cbb9b9576d9b9c4d9ca175f4db439bc60ca9592cdf02fd'),
@@ -98,6 +102,7 @@ def authenticate(path):
             ('xmlconf/sun/sun-valid.xml', 6144, 'b6cc3e8f8d074b866118fa8ec539f125730ae5a6c577c28ae653421e1f2ca819'),
             # Historical OUTPUT is authenticated separately, never a dependency or OUTPUT3 oracle.
             ('xmlconf/sun/valid/out/sa01.xml', 156, '2dcda68d49c95653c74161aa6f51a71e1a24f63b99dfd8aef18665e369607bb4'),
+            ('xmlconf/xmltest/valid/sa/out/091.xml', 78, 'ee16ad8c52f9962cba4e388546d63de7c45c6e79f12aa322b1597544822cb5a9'),
             ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
         ):
             require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
@@ -115,6 +120,11 @@ def authenticate(path):
                 sha = digest(data.replace(target, replacement))
                 require(pinned is None or sha == pinned, 'Independent repair hash')
                 repaired_hashes[identity] = sha
+        catalog = source.read('xmlconf/xmltest/xmltest.xml')
+        entry = (b'<TEST TYPE="valid" ENTITIES="none" ID="valid-sa-091"\n'
+                 b'\tURI="valid/sa/091.xml" SECTIONS="3.3.1"\n'
+                 b'\tOUTPUT="valid/sa/out/091.xml">')
+        require(catalog.count(entry) == 1, 'Unique original xmltest valid-sa-091 catalog entry')
         catalog = source.read('xmlconf/sun/sun-invalid.xml')
         require(len(catalog) == 15563 and digest(catalog) ==
                 '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132',
@@ -145,13 +155,15 @@ def validate_report(report, authentication, repaired_hashes):
     rows = report['Results']
     require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
-            'ibm-valid-P56-ibm56v04.xml', 'sa01'], 'Exact ordered nine-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid')):
+            'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091'], 'Exact ordered ten-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid')):
         result(row, row['Id'], expected, int(expected == 'invalid'))
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
     require(rows[8]['Controls'] is None and rows[8]['Requests'] == [],
             'sa01: original valid row has no controls or resolver requests')
+    require(rows[9]['Controls'] is None and rows[9]['Requests'] == [],
+            'valid-sa-091: original valid row has no controls or resolver requests')
     excluded = [rows[7]]
     require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
     for row in (rows[1], rows[3], rows[4], rows[5], rows[6]):
@@ -181,6 +193,12 @@ def validate_report(report, authentication, repaired_hashes):
         (rows[8], b'<root><child>&#10;    The whitespace around this element would be'
          b'&#10;    invalid as standalone were the DTD external.&#10;    </child></root>',
          'd33762b05aad88ddbaaf484d06deb25975e74f9af19be91fe48b92d7f9049b02'),
+        # Source declares notation n and unparsed entity e; the ENTITY default
+        # supplies a="e". Validating Third Form retains both declarations,
+        # unlike the historical OUTPUT, which omits the entity declaration.
+        (rows[9], b"<!DOCTYPE doc [\n<!NOTATION n SYSTEM 'http://www.w3.org/'>\n"
+         b"<!ENTITY e SYSTEM 'http://www.w3.org/' NDATA n>\n]>\n<doc a=\"e\"></doc>",
+         '04830e20373a9658bdbb0a8c351b19dbcec2150d8d96724fa50b00a9b6b6686d'),
         (rows[0], b'<doc a="v"></doc>',
          '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
         (rows[2], b'<doc>Data&#10;</doc>',

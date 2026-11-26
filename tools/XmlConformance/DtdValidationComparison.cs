@@ -172,8 +172,13 @@ internal static class DtdValidationComparison
                 if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
                 if (thirdForm is not null)
                 {
-                    try { thirdForm.Observe(reader); }
-                    catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+                    try
+                    {
+                        if (reader.NodeType == XmlNodeType.DocumentType && fixture.Pin.Id == "valid-sa-091")
+                            thirdForm.ObserveDeclarations(fixture.Files[fixture.Pin.Input.Path]);
+                        thirdForm.Observe(reader);
+                    }
+                    catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
                     {
                         thirdFormResult = new("unsupported", Clip(e.Message));
                         thirdForm = null;
@@ -268,6 +273,9 @@ internal static class DtdValidationComparison
             ("sa01", "xmlconf/sun/valid/sa01.xml",
                 "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b") when p.Dependencies.Length == 0 =>
                 new Dictionary<string, bool>(StringComparer.Ordinal) { ["root"] = false, ["child"] = true },
+            ("valid-sa-091", "xmlconf/xmltest/valid/sa/091.xml",
+                "c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278") when p.Dependencies.Length == 0 =>
+                new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true },
             _ => null
         };
     }

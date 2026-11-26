@@ -69,6 +69,12 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition sections 2.9, 2.10, 3.2.1 and 3.2.2, standalone internal element-only and mixed content (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-white-space)",
             new DtdFilePin("xmlconf/sun/valid/sa01.xml",
                 "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b", 258),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "valid-sa-091", "valid",
+            "XML 1.0 Fifth Edition sections 3.3.1 and 4.2.2, ENTITY default names declared unparsed entity with declared notation (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-external-ent)",
+            new DtdFilePin("xmlconf/xmltest/valid/sa/091.xml",
+                "c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278", 181),
             System.Array.Empty<DtdFilePin>())
     });
 }
