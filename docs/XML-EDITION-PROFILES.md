@@ -280,6 +280,55 @@ verification remains a separate, consumed-files-only claim. Fresh independent
 review and coordinator-authorized behavioral tests remain required; this addition
 has not run an SDK/build/test gate.
 
+## Historical observation transition ledger (#147)
+
+The existing `--baseline-report` option additionally writes
+`Baseline.TransitionLedger` (schema version 1); there is no second tracker or
+execution mode. Without that option the ledger is null. The retained byte pin,
+ordered IDs, complete effective attributes and exact raw/overlay scenario must
+all verify before the ledger is constructed. Existing fields and exit thresholds
+are unchanged. `HistoricalIdentity.SyntaxResultsCompared` remains false: it is
+not an assertion of byte-identical historical syntax comparison.
+
+Each historical case appears exactly once, in retained catalog order. An NS
+RECOMMENDATION maps to NS10-ed3; every XML RECOMMENDATION maps to XML10-ed5,
+including XML/NS 1.1 cases that the current target excludes. This selects the
+appropriate target family, not evidence of support for another version. The
+2,585 entries partition into 2,526 XML and 59 namespace targets, not twelve
+copies of each historical outcome. Each entry retains the historical status and
+detail, expected TYPE, current status/reason, execution and coverage dispositions,
+original coverage adjudication (where present), and current input hash.
+
+Current categories distinguish pass, mismatch, policy-excluded, indeterminate,
+harness-error, matrix-excluded and not-executed. Only a current input hash marks
+an attempted current observation. No matching statuses are labeled agreement;
+in particular matrix exclusions, optionality, unresolved metadata, selection
+skips and inventory-only cases never become agreement or passes. Entry reasons
+retain the concrete parser, coverage or nonexecution explanation. A sorted
+histogram partitions entries by target, historical status and current category;
+its counts sum to Total. CurrentAttempted + CurrentNotExecuted also equals Total.
+
+HistoricalAttempted counts retained pass + fail, not harness errors. For the raw
+artifact, 1,390 pass + 319 fail = 1,709 attempted, plus 867 not-run and 9 harness
+errors = 2,585. For overlay, 1,398 pass + 320 fail = 1,718 attempted, plus 867
+not-run = 2,585, with zero harness errors. These are historical observations,
+not requirements that current counts match. `RetainedReport` embeds all original
+metadata/results without following any embedded path; the original report hash
+remains in HistoricalIdentity. Historical input byte identity stays unknown even
+when a current consumed-input hash exists. Neither equivalent outcomes, old
+execution authentication, physical base identity, full corpus identity nor
+certification follows from this ledger.
+
+Ordering is deterministic for identical inputs; historical input retains its
+pinned order and histogram keys use ordinal sorting. The existing 4 MiB baseline
+input and 64 MiB total report bounds remain enforced; output uses exclusive
+creation only after successful bounded serialization. Source-only handoff:
+pinned artifact hashes/counts and family partition were checked with Python;
+no SDK, build, test or engine execution was performed. Coordinator gates must
+cover both scenarios, inventory and selected/all-applicable runs, histogram and
+attempt reconciliation, wrong scenario/ID/attribute rejection, old-field/oracle
+regressions, and unchanged limits before execution acceptance.
+
 ## Archive-bound consumed snapshot provenance (#147)
 
 `--edition-matrix ... --archive <xmlts20130923.zip>` now requires the pinned
