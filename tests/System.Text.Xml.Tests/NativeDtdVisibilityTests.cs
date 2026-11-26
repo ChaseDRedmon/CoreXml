@@ -71,7 +71,14 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
                 AssertDuplicateFailure(byteResult);
                 output.WriteLine("production: rejected normalized duplicate (bounded guard; TextReader and Stream)");
             }
-            else if (route is "production" or "secure")
+            else if (route == "production")
+            {
+                Assert.False(result.Accepted);
+                AssertColonRefusal(literal, bytes: false);
+                AssertColonRefusal(literal, bytes: true);
+                output.WriteLine("production: rejected colon declaration before DocumentType/elements (TextReader and Stream)");
+            }
+            else if (route == "secure")
             {
                 // Deliberate known-production-mismatch witness, NEVER a standards pass.
                 Assert.True(result.Accepted, "Known native observation changed; adjudicate, do not relabel as a pass.");
@@ -135,6 +142,268 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         Assert.True(dtd.Entities.ContainsKey(("unused", false)));
         Assert.True(dtd.Notations.ContainsKey("note"));
         // Candidate-only internal model, NOT a native XmlReader event or public API.
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY bad:name 'unused'>")]
+    [InlineData("<!ENTITY :bad 'unused'>")]
+    [InlineData("<!NOTATION bad: PUBLIC 'local-note'>")]
+    [InlineData("<!NOTATION bad:name PUBLIC 'local-note'>")]
+    [InlineData("<!NOTATION good SYSTEM 'https://example.invalid/a>b'><!ENTITY bad:name 'unused'>")]
+    [InlineData("<!ENTITY good 'quoted > boundary'><!NOTATION bad:name PUBLIC 'local-note'>")]
+    public void Colon_declarations_are_refused_before_DocumentType(string subset)
+    {
+        string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+        AssertColonRefusal(literal, bytes: false);
+        AssertColonRefusal(literal, bytes: true);
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT p:r EMPTY><!ATTLIST p:r p:a CDATA #IMPLIED>", "<p:r xmlns:p='urn:p' p:a='ok'/>")]
+    [InlineData("<!ENTITY good 'a:b > &quot;quoted&quot;'><!NOTATION good SYSTEM 'https://example.invalid/a:b>c'>", "<r/>")]
+    [InlineData("<!-- <!ENTITY bad:name 'unused'> --><?probe <!NOTATION bad:name PUBLIC 'note'> ?>", "<r/>")]
+    [InlineData("<!ENTITY good \"<!ENTITY bad:name 'unused'>\">", "<r/>")]
+    [InlineData("", "<r a='a:b'>https://example.invalid/a:b</r>")]
+    public void Legitimate_colons_and_misleading_declaration_text_remain_native_accepted(string subset, string element)
+    {
+        foreach (bool bytes in new[] { false, true })
+            Assert.True(Observe("<!DOCTYPE r [" + subset + "]>" + element, "production", bytes).Accepted);
+    }
+
+    [Theory]
+    [InlineData("<!-- % -->", "")]
+    [InlineData("", "<!-- % -->")]
+    [InlineData("<!ATTLIST r a CDATA '100%'>", "")]
+    [InlineData("", "<?probe % ?>")]
+    [InlineData("<!NOTATION good SYSTEM 'https://example.invalid/100%'>", "")]
+    public void Percent_anywhere_delegates_without_an_extra_NCName_verdict(string before, string after)
+    {
+        // Deliberate scope ceiling: these native-accepted normative negatives are NOT
+        // standards passes. A percent anywhere delegates the entire subset, even when
+        // it is only quoted/comment text, and even after an offending declaration.
+        string literal = "<!DOCTYPE r [" + before + "<!ENTITY bad:name 'unused'>" + after + "]><r/>";
+        foreach (bool bytes in new[] { false, true })
+            Assert.True(Observe(literal, "production", bytes).Accepted);
+    }
+
+    [Theory]
+    [InlineData(65536)]
+    [InlineData(65537)]
+    public void Subset_code_unit_boundary_is_exact(int length)
+    {
+        const string declaration = "<!NOTATION bad:name PUBLIC 'note'>";
+        // Include a surrogate pair: this ceiling counts UTF-16 code units, not scalars.
+        string subset = "<!--\U00010000" + new string('x', length - declaration.Length - 9)
+            + "-->" + declaration;
+        Assert.Equal(length, subset.Length);
+        string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+        AssertNativeSubset(literal, subset, documentLimit: 100000);
+        if (length == 65536)
+        {
+            AssertColonRefusal(literal, bytes: false, documentLimit: 100000);
+            AssertColonRefusal(literal, bytes: true, documentLimit: 100000);
+            return;
+        }
+        // Native-accepted normative negative above the bounded guard's ceiling.
+        // This is not a resource-safety or standards claim.
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var input = new StringReader(literal);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+            var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 100000 };
+            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input);
+            bool sawDtd = false, sawRoot = false;
+            while (reader.Read())
+            {
+                sawDtd |= reader.NodeType == XmlNodeType.DocumentType;
+                sawRoot |= reader.NodeType == XmlNodeType.Element && reader.Name == "r";
+            }
+            Assert.True(sawDtd);
+            Assert.True(sawRoot);
+        }
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY % p \"<!ENTITY bad:name 'unused'>\">%p;")]
+    [InlineData("<!ENTITY good '&#34;><!ENTITY bad:name &#34;unused&#34;>'>")]
+    [InlineData("<!ENTITY good '&#60;!ENTITY bad:name &#34;unused&#34;&#62;'>")]
+    public void Native_subset_is_lexical_not_synthesized_replacement_markup(string subset)
+    {
+        string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+        AssertNativeSubset(literal, subset);
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new StringReader(literal);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+            var options = new XmlSerializerOptions { AllowDtd = true };
+            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+            Assert.Equal(ReadState.Initial, reader.ReadState);
+            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal(subset, reader.Value);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal("r", reader.Name);
+            Assert.False(reader.Read());
+        }
+        // The PE's percent marker remains in Value; replacement declarations are not
+        // appended. Numeric quotes/markup remain references inside an opaque literal.
+        // PE acceptance is a documented guard ceiling, not a namespaces standards pass.
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT r (child*)>", "")]
+    [InlineData("", "<!ELEMENT r (child*)>")]
+    public void Unsupported_prefix_or_suffix_delegates_the_whole_subset(string before, string after)
+    {
+        string subset = before + "<!ENTITY bad:name 'unused'>" + after;
+        string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+        AssertNativeSubset(literal, subset);
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new StringReader(literal);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+            var options = new XmlSerializerOptions { AllowDtd = true };
+            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+            Assert.Equal(ReadState.Initial, reader.ReadState);
+            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal(subset, reader.Value);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.False(reader.Read());
+        }
+        // In particular, do not issue an early colon verdict before seeing an
+        // unsupported suffix. These native-accepted negatives are not standards passes.
+    }
+
+    [Fact]
+    public void Injected_reader_settings_are_not_authority_for_DocumentType_checks()
+    {
+        using var input = new StringReader("<!DOCTYPE r [<!ENTITY bad:name 'unused'>]><r/>");
+        using var native = new MisleadingDtdSettingsReader(input);
+        Assert.Equal(DtdProcessing.Parse, native.Settings.DtdProcessing);
+        using var reader = new DepthLimitedXmlReader(native, 8);
+        Assert.Equal(ReadState.Initial, reader.ReadState);
+        Assert.Equal(XmlNodeType.None, reader.NodeType);
+        // Even Parse settings do not vouch for an injected reader’s lexical subset.
+        Assert.True(reader.Read());
+        Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+        Assert.True(reader.Read());
+        Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        Assert.False(reader.Read());
+    }
+
+    private sealed class MisleadingDtdSettingsReader : XmlTextReader
+    {
+        internal MisleadingDtdSettingsReader(TextReader input) : base(input)
+        {
+            DtdProcessing = DtdProcessing.Parse;
+            XmlResolver = null;
+        }
+
+        public override XmlReaderSettings Settings => new() { DtdProcessing = DtdProcessing.Parse };
+        public override string Value => NodeType == XmlNodeType.DocumentType
+            ? throw new InvalidOperationException("Untrusted subset value was inspected.") : base.Value;
+    }
+
+    private static void AssertNativeSubset(string literal, string expected, long documentLimit = 2048)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new StringReader(literal);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Parse, XmlResolver = null,
+                MaxCharactersInDocument = documentLimit, MaxCharactersFromEntities = 128
+            };
+            using var reader = bytes ? XmlReader.Create(stream, settings) : XmlReader.Create(text, settings);
+            Assert.Equal(ReadState.Initial, reader.ReadState);
+            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal(expected, reader.Value);
+            Assert.True(reader.Read());
+            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal("r", reader.Name);
+            Assert.False(reader.Read());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void External_subset_is_denied_before_DocumentType_by_production_resolver(bool bytes)
+    {
+        const string literal = "<!DOCTYPE r SYSTEM 'https://example.invalid/subset.dtd' [<!ENTITY bad:name 'unused'>]><r/>";
+        // With a null resolver, native exposes just the unchanged internal subset.
+        AssertNativeSubset(literal, "<!ENTITY bad:name 'unused'>");
+        using var text = new StringReader(literal);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+        var options = new XmlSerializerOptions { AllowDtd = true };
+        using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+        Assert.Equal(ReadState.Initial, reader.ReadState);
+        var failure = Assert.Throws<XmlException>(() =>
+        {
+            while (reader.Read())
+            {
+                Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                Assert.NotEqual(XmlNodeType.Element, reader.NodeType);
+            }
+        });
+        Assert.Contains("External XML entities and DTDs are not permitted.", failure.Message);
+        Assert.False(reader.Read());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void No_DTD_and_external_resolution_policy_remain_unchanged(bool bytes)
+    {
+        Assert.True(Observe("<r xmlns:p='urn:p' p:a='ok'/>", "production", bytes).Accepted);
+        foreach (string literal in new[]
+        {
+            "<!DOCTYPE r SYSTEM 'https://example.invalid/subset.dtd'><r/>",
+            "<!DOCTYPE r [<!ENTITY ext SYSTEM 'https://example.invalid/entity'>]><r>&ext;</r>"
+        })
+        {
+            var result = Observe(literal, "production", bytes);
+            Assert.False(result.Accepted);
+            var failure = Assert.IsType<XmlException>(result.XmlFailure);
+            Assert.Contains("External XML entities and DTDs are not permitted.", failure.Message);
+        }
+    }
+
+    private static void AssertColonRefusal(string literal, bool bytes, long documentLimit = 2048)
+    {
+        using var input = new StringReader(literal);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
+        var options = new XmlSerializerOptions
+        {
+            AllowDtd = true, MaxCharactersInDocument = documentLimit,
+            MaxCharactersFromEntities = 128, MaxDepth = 8
+        };
+        using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input))
+        {
+            var failure = Assert.Throws<XmlException>(() =>
+            {
+                while (reader.Read())
+                {
+                    Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                    Assert.NotEqual(XmlNodeType.Element, reader.NodeType);
+                }
+            });
+            Assert.StartsWith("DTD entity and notation declaration names must not contain a colon.", failure.Message);
+            Assert.True(failure.LineNumber > 0);
+            Assert.True(failure.LinePosition > 0);
+            Assert.False(reader.Read());
+            Assert.False(reader.Read());
+        }
+        Assert.True(stream.CanRead);
+        Assert.InRange(input.Peek(), -1, char.MaxValue);
     }
 
     private static readonly string[] Routes = ["production", "secure", "legacy-normalized", "legacy-raw", "candidate"];
