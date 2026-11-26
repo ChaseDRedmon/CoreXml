@@ -136,12 +136,11 @@ internal static class DtdValidationComparison
 
     private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true)
     {
-        bool eligible = validating && runControls && ThirdFormEligible(fixture);
-        // Both exact hash-pinned originals declare doc as mixed content.
+        var model = validating && runControls ? ThirdFormModel(fixture) : null;
+        // Only exact authenticated originals select a finite declared-content model.
         // No declaration text is interpreted by the event writer.
-        ThirdFormWriter? thirdForm = eligible
-            ? new(new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true }) : null;
-        ThirdFormResult thirdFormResult = new(eligible ? "pending" : "excluded",
+        ThirdFormWriter? thirdForm = model is not null ? new(model) : null;
+        ThirdFormResult thirdFormResult = new(model is not null ? "pending" : "excluded",
             "Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.");
         var diagnostics = new List<Diagnostic>();
         var resolver = new FixtureResolver(fixture, ordinal);
@@ -250,22 +249,27 @@ internal static class DtdValidationComparison
             eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult);
     }
 
-    private static bool ThirdFormEligible(Fixture fixture)
+    private static IReadOnlyDictionary<string, bool>? ThirdFormModel(Fixture fixture)
     {
         // Independent exact eligibility allowlist, not an inference from Expected=valid.
         var p = fixture.Pin;
-        bool input = p.Expected == "valid" && ((p.Id, p.Input.Path, Hash(fixture.Files[p.Input.Path])) switch
+        if (p.Expected != "valid") return null;
+        return (p.Id, p.Input.Path, Hash(fixture.Files[p.Input.Path])) switch
         {
             ("valid-sa-078", "xmlconf/xmltest/valid/sa/078.xml",
-                "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3") => p.Dependencies.Length == 0,
+                "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3") when p.Dependencies.Length == 0 =>
+                new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true },
             ("valid-ext-sa-001", "xmlconf/xmltest/valid/ext-sa/001.xml",
-                "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f") =>
+                "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f") when
                 p.Dependencies.Length == 1
                 && p.Dependencies[0].Path == "xmlconf/xmltest/valid/ext-sa/001.ent"
-                && Hash(fixture.Files[p.Dependencies[0].Path]) == "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142",
-            _ => false
-        });
-        return input;
+                && Hash(fixture.Files[p.Dependencies[0].Path]) == "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142" =>
+                new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true },
+            ("sa01", "xmlconf/sun/valid/sa01.xml",
+                "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b") when p.Dependencies.Length == 0 =>
+                new Dictionary<string, bool>(StringComparer.Ordinal) { ["root"] = false, ["child"] = true },
+            _ => null
+        };
     }
 
     private sealed class FixtureResolver : XmlResolver

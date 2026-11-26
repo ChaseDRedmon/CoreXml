@@ -4,7 +4,7 @@ Source-only independent controls: `tests/System.Text.Xml.Tests/ThirdFormControlT
 The target is internal `XmlConformance.ThirdFormWriter(IReadOnlyDictionary<string, bool> mixed)`,
 `Observe(XmlReader)` at each successful `Read()`, then `Finish(): byte[]` at EOF.
 Reflection follows the existing tool-test pattern without widening visibility.
-The assigned base does not yet contain that type; integration and execution are
+The writer is present at the assigned base; integration and execution are
 coordinator-owned. No SDK command was run. These are expectations, not observed
 System.Xml results, compilation evidence, or conformance certification.
 
@@ -83,6 +83,47 @@ Input pins (raw CRLF bytes) are the same as
 
 The tests transcribe these exact originals as bounded literals and assert their
 hashes; they do not depend on a local archive at test time.
+
+## Ninth original: Sun sa01 (#4/#148)
+
+The validating runner appends `sa01`, authenticated by exact ID, path
+`xmlconf/sun/valid/sa01.xml`, 258 bytes and SHA-256
+`777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b`.
+It has no dependencies. Its internal declarations are `root (child)*` and
+`child (#PCDATA)`, with `standalone='yes'`. The finite model is therefore
+`root: false, child: true`, selected independently of reader classifications.
+The previous two authenticated models remain `doc: true`; all previous
+excluded/derived classifications remain unchanged.
+
+The writer consumes actual validating reader events, not catalog output.
+Only root's element-only whitespace is suppressed; the child's LF and four
+spaces on each content line survive, with LF escaped as `&#10;`.
+Successful validating EOF, no diagnostics and complete authenticated dependency
+requests still gate publication as `actual-third-form-utf8`. Unsupported and
+withheld behavior is unchanged. No runtime execution is claimed here.
+
+Original `xmlconf/sun/valid/out/sa01.xml` is 156 bytes, SHA-256
+`2dcda68d49c95653c74161aa6f51a71e1a24f63b99dfd8aef18665e369607bb4`.
+Its exact ASCII/UTF-8 bytes, without BOM or terminal newline, are:
+
+```xml
+<root>&#10;    <child>&#10;    The whitespace around this element would be&#10;    invalid as standalone were the DTD external.&#10;    </child>&#10;</root>
+```
+
+This is catalog **OUTPUT**, not OUTPUT3: it retains root whitespace. The
+Sun catalog entry has no OUTPUT3. It is neither copied into the runner nor
+included in validation dependencies. Independently deriving Third Form from
+the input declarations and character data instead gives these 142 bytes
+(without BOM or terminal newline), SHA-256
+`d33762b05aad88ddbaaf484d06deb25975e74f9af19be91fe48b92d7f9049b02`:
+
+```xml
+<root><child>&#10;    The whitespace around this element would be&#10;    invalid as standalone were the DTD external.&#10;    </child></root>
+```
+
+That literal is an independent expectation for actual-stream serialization,
+not original OUTPUT3 or observed runtime evidence. Python hashlib checked
+both byte identities; no SDK, tests or parser execution was performed.
 
 ## Independently derived expected bytes (NOT original OUTPUT3)
 
