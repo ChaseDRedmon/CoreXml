@@ -6,7 +6,8 @@ namespace System.Text.Xml.Experimental.Tokens;
 
 /// <summary>
 /// Experimental, synchronous XML 1.0 Fifth Edition document writer. Names are namespace-free
-/// NCNames. The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
+/// NCNames by default; opt-in namespace mode accepts explicit lexical QNames and declarations.
+/// The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
 /// Sink callback reentry is rejected before mutation; a sink may catch that rejection and continue.
 /// Other failed operations, including escaping sink errors, make this instance terminal;
 /// already advanced bytes cannot be rolled back.
@@ -21,6 +22,9 @@ internal sealed class CandidateUtf8XmlWriter
     private readonly long _maxDocumentBytes;
     private readonly List<string> _elements = new();
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
+    private readonly CandidateXmlNamespaceScope? _namespaceScope;
+    private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
+    private long _pendingTagBytes;
     private long _bytesWritten;
     private bool _startOpen;
     private bool _rootStarted;
@@ -33,6 +37,17 @@ internal sealed class CandidateUtf8XmlWriter
     /// <param name="maxDocumentBytes">Maximum emitted UTF-8 bytes, including all markup and escaping.</param>
     public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode: false)
+    {
+    }
+
+    /// <summary>
+    /// Namespace mode buffers only the current start tag, bounded by the remaining document
+    /// byte quota (including escaped values), name length and attribute count limits.
+    /// Bindings must be supplied explicitly as xmlns attributes; no prefixes are synthesized.
+    /// </summary>
+    public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode)
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
@@ -44,6 +59,7 @@ internal sealed class CandidateUtf8XmlWriter
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
+        _namespaceScope = namespaceMode ? new CandidateXmlNamespaceScope() : null;
     }
 
     public long BytesWritten => _bytesWritten;
@@ -59,8 +75,16 @@ internal sealed class CandidateUtf8XmlWriter
             if (_rootStarted && _elements.Count == 0)
                 throw new InvalidOperationException("Only one root element is allowed.");
             CloseStart();
-            Write("<");
-            Write(name);
+            if (_namespaceScope is null)
+            {
+                Write("<");
+                Write(name);
+            }
+            else
+            {
+                _pendingTagBytes = 0;
+                ReservePendingBytes(1L + Utf8.GetByteCount(name) + 2); // <name plus />
+            }
             _elements.Add(name);
             _rootStarted = true;
             _startOpen = true;
@@ -76,7 +100,7 @@ internal sealed class CandidateUtf8XmlWriter
             if (!_startOpen)
                 throw new InvalidOperationException("Attributes require an open start tag.");
             ValidateName(name);
-            if (name == "xmlns")
+            if (_namespaceScope is null && name == "xmlns")
                 throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
             ArgumentNullException.ThrowIfNull(value);
             ValidateCharacters(value);
@@ -84,11 +108,20 @@ internal sealed class CandidateUtf8XmlWriter
                 throw new InvalidOperationException("Attribute quota exceeded.");
             if (!_attributes.Add(name))
                 throw new ArgumentException("Duplicate attribute name.", nameof(name));
-            Write(" ");
-            Write(name);
-            Write("=\"");
-            WriteEscaped(value, attribute: true);
-            Write("\"");
+            if (_namespaceScope is not null)
+            {
+                ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
+                ReservePendingValue(value);
+                _pendingAttributes.Add(new(name, value));
+            }
+            else
+            {
+                Write(" ");
+                Write(name);
+                Write("=\"");
+                WriteEscaped(value, attribute: true);
+                Write("\"");
+            }
         }
         catch { _faulted = true; throw; }
     }
@@ -117,6 +150,7 @@ internal sealed class CandidateUtf8XmlWriter
                 throw new InvalidOperationException("There is no element to close.");
             if (_startOpen)
             {
+                CommitStart();
                 Write("/>");
                 _startOpen = false;
                 _attributes.Clear();
@@ -127,6 +161,7 @@ internal sealed class CandidateUtf8XmlWriter
                 Write(_elements[^1]);
                 Write(">");
             }
+            _namespaceScope?.Pop();
             _elements.RemoveAt(_elements.Count - 1);
         }
         catch { _faulted = true; throw; }
@@ -155,9 +190,56 @@ internal sealed class CandidateUtf8XmlWriter
     private void CloseStart()
     {
         if (!_startOpen) return;
+        CommitStart();
         Write(">");
         _startOpen = false;
         _attributes.Clear();
+    }
+
+    private void CommitStart()
+    {
+        if (_namespaceScope is null) return;
+        // Push validates the entire tag before the first current-tag sink callback.
+        _namespaceScope.Push(_elements[^1], _pendingAttributes);
+        Write("<");
+        Write(_elements[^1]);
+        foreach (KeyValuePair<string, string> attribute in _pendingAttributes)
+        {
+            Write(" ");
+            Write(attribute.Key);
+            Write("=\"");
+            WriteEscaped(attribute.Value, attribute: true);
+            Write("\"");
+        }
+        _pendingAttributes.Clear();
+        _pendingTagBytes = 0;
+    }
+
+    private void ReservePendingBytes(long bytes)
+    {
+        if (bytes > _maxDocumentBytes - _bytesWritten - _pendingTagBytes)
+            throw new InvalidOperationException("Pending start tag byte quota exceeded.");
+        _pendingTagBytes += bytes;
+    }
+
+    private void ReservePendingValue(string value)
+    {
+        // Count the eventual wire representation without allocating an escaped copy.
+        for (int i = 0; i < value.Length;)
+        {
+            int scalar = ReadScalar(value, ref i);
+            ReservePendingBytes(scalar switch
+            {
+                '&' => 5,
+                '<' or '>' => 4,
+                '"' => 6,
+                '\r' or '\n' or '\t' => 5,
+                <= 0x7F => 1,
+                <= 0x7FF => 2,
+                <= 0xFFFF => 3,
+                _ => 4
+            });
+        }
     }
 
     private void ValidateName(string name)
@@ -169,6 +251,7 @@ internal sealed class CandidateUtf8XmlWriter
         {
             bool first = i == 0;
             int scalar = ReadScalar(name, ref i);
+            if (scalar == ':' && _namespaceScope is not null) continue; // Full QName validation at commit.
             if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
                 throw new ArgumentException("An XML 1.0 Fifth Edition NCName is required.", nameof(name));
         }
