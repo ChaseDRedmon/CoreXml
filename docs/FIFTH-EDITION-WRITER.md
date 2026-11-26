@@ -374,7 +374,7 @@ emitted-byte quotas, borrowed-sink ownership, reentry protection, sticky failure
 and no-rollback behavior remain unchanged. A later quota or sink failure can
 retain earlier output; close never retries failed output. Native `XmlReader` decoded the nonempty test slices to the original bytes. For an empty slice, both writers enter `Content`, but native `WriteEndElement` can still abbreviate the element (`<r />`); this adapter has committed `<r>` and emits `<r></r>`. This does not change the serializer backend or establish general binary/serializer compatibility.
 
-## Optional NMTOKEN element content (source only)
+## Optional NMTOKEN element content
 
 The final constructor option `bool nmTokenContent = false` enables
 `WriteNmToken(string nmToken)`. Omitted or explicit false retains unsupported
@@ -401,7 +401,7 @@ active base64 sequence rejects the operation through the unchanged sticky
 operation fence, without finalizing padding. Reentry protection, borrowed-sink
 ownership, terminal failures and no-rollback behavior remain unchanged.
 
-This source-only delta has not been compiled or executed. It changes neither
+The focused checks compare common spellings with native `XmlWriter.WriteNmToken`, native text readback and the BCL XSD NMTOKEN datatype. Separate Fifth Edition boundary checks compare literal bytes, not native typed acceptance. This changes neither
 shipping Core nor the serializer backend and establishes no general writer,
 serializer, XML certification or AOT compatibility claim.
 
