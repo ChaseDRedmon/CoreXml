@@ -51,7 +51,7 @@ TextReader input has no transport observer and gains no byte-encoding constraint
 This is production source only: no tests, SDK execution, independent acceptance,
 broader encoding conformance or readiness evidence is asserted.
 
-## Finite native DTD declaration-name guard (#148, source only)
+## Finite native DTD declaration-name guard (#148)
 
 The production synchronous Stream and TextReader factories explicitly enable this
 check only with `AllowDtd=true`, on their own native reader's real DocumentType
@@ -107,12 +107,7 @@ byte spans through Stream). Async scalar and async-enumerable readers continue
 to reject `AllowDtd=true` before reader creation; no async DTD support is added.
 On the pinned runtime source (`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`), `XmlTextReaderImpl.ParseDtd` publishes `InternalDtdSubset`. `DtdParser` captures root-buffer text between the subset brackets, stops before parsing an external subset, and suppresses capture inside replacement frames. Numeric references retain their source spelling in the saved value. This is source evidence for that revision, not a contract for arbitrary `XmlReader.Value` implementations.
 
-The external-entity/reference extension is source-only: no SDK, test or build
-execution is asserted. Coordinator-owned tests must retain the old declaration
-message and cover the distinct reference message, opaque literals, required
-PUBLIC system literals, optional NOTATION system literals, and whole-subset
-decline controls. Fresh independent source review and authorized verification
-remain required; no resolver behavior or broader DTD conformance is added.
+`NativeDtdExternalNameTests` distinguishes the XML [76] notation token from quoted identifiers on character, byte and short-read inputs. It does not require the referenced notation to be declared: that is a validity constraint, not a namespace well-formedness check. An actual external entity reference still goes through the existing rejecting resolver.
 
 The historical archive-backed before/after production matrix changed exactly two observations: `rmt-ns10-043` (unused entity) and `rmt-ns10-044` (unused notation) changed from acceptance to the expected rejection. The Namespaces 1.0 Third Edition row now records 48 matches, three optional, and 2,534 not applicable. The XML 1.0 Fifth Edition row was unchanged, including its 316 mismatches; the full production comparison still exits 1.
 
