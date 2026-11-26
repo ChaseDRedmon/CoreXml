@@ -13,7 +13,9 @@ internal enum ParserErrorCode
     MalformedDocument, ElementNestingLimit, DtdProhibited, InvalidEncoding, UnsupportedEncoding,
     ValueChunkCapacity, UnsupportedDtdProfile,
     // Opt-in version selection policy, never evidence of an XML well-formedness violation.
-    UnsupportedXml11Profile
+    UnsupportedXml11Profile,
+    // Proven content entity nesting violation (XML 1.0 §4.3.2), not an ordinary bad tag.
+    EntityBoundaryMismatch
 }
 
 internal readonly record struct SourceLocation(string BaseUri, int Line, int Column, long EntityId);

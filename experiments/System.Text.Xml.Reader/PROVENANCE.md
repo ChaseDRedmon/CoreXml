@@ -11,6 +11,35 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## Content entity boundary diagnostic (source candidate; verification pending)
+
+The internal `ParserErrorCode.EntityBoundaryMismatch` is appended after existing codes,
+retaining their numeric identities. It distinguishes proven content entity nesting violations
+of XML 1.0 §4.3.2 from ordinary malformed tags; it changes no document acceptance policy.
+`ReadEndElement` first retains generic `MalformedDocument` for a mismatched name. Only a
+matching name with a different saved opening/closing entity invocation ID gets the owned
+code, via `ParserInput.Throw` at the saved closing-token origin before any end node is published.
+`EnsureContent` retains generic failure for absent boundary bookkeeping or a different
+invocation ID. Only exhausted content in the matching tracked invocation with a different
+element depth gets the owned code, at that entity's EOF before either stack/frame is popped.
+
+Source tracing covers both constructors' shared Read path, ReadText reference admission and
+boundary pushes (including empty and nested invocations), deferred empty/end-element pops,
+start-frame origin IDs, and both EnsureContent callers (Read and ReadText). Attribute/default
+expansion and subset parsing retain their separate frame handling; no unused declaration is
+newly inspected. ParserInput.Throw captures the failure before faulting input; Read's catch
+still faults the stream bridge and clears nodes, pending references, element/boundary stacks
+and namespace context. Quota, recursion, external-resource and profile checks are unchanged.
+
+At milestone end recheck both constructors and buffers 1/7/64: balanced/empty/nested entities
+still accept; cross-entity matching closes and unclosed markup at matching entity EOF reject
+with the new code and exact saved-origin/EOF locations and invocation IDs; ordinary name
+mismatches (including cross-entity ones), truncated tokens and missing/wrong bookkeeping
+retain generic/previous diagnostics. Recheck quota/policy precedence, sticky Error reads,
+cleared navigation/state, namespace restoration and all old acceptance/oracles. No native
+workaround, test, build, SDK execution or acceptance migration accompanies this source change;
+fresh independent review and coordinator-authorized milestone verification remain required.
+
 ## XML 1.1 content models (source candidate; verification pending)
 
 Both internal `CandidateXmlReader` constructors append `bool xml11ContentModels = false`.
