@@ -208,7 +208,16 @@ DTD processing is prohibited by default. Opt-in internal DTD parsing uses a reso
 on ALL external entity/DTD requests, without I/O. No schema or DTD validation is performed.
 Unknown members skip by default; strict mode rejects them. Duplicates and missing required members fail.
 A null element is xsi:nil; that attribute and namespace declarations cannot be CLR member mappings.
-Nil with non-whitespace text or child elements is rejected; strict mode accepts no additional attributes on a nil value.
+As a project binding policy, nil content and object content without a mapped XmlText member
+permit only empty text or XML 1.0 S characters (space, tab, CR, LF); other text is rejected.
+This is not XSD nil validation: XML S text remains permitted in nil elements. Previously,
+NBSP (U+00A0), NEL (U+0085) and EM SPACE (U+2003) were silently ignored by these structural
+checks; they are now rejected, including in CDATA and character-reference content.
+Mapped XmlText and nonnil scalar content retain Unicode text without this structural filtering.
+The asynchronous scalar nil path checks every Text, CDATA, Whitespace and SignificantWhitespace
+event separately, without accumulating nil text; comments and processing instructions remain
+ignored, while child elements remain rejected. The synchronous nil path also rejects child
+elements. Strict mode accepts no additional attributes on a nil value.
 Empty nullable value-type text maps to null; null reference-type text cannot be represented unambiguously
 and serialization rejects it. Empty string text is preserved.
 Configure options before first use; racing configuration with use is unsupported.

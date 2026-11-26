@@ -89,7 +89,7 @@ public static partial class XmlSerializer
                     string value = await reader.GetValueAsync().ConfigureAwait(false);
                     if (isNil)
                     {
-                        if (!string.IsNullOrWhiteSpace(value)) throw Error(reader, "A nil element must not contain text.");
+                        if (!IsXmlWhitespaceOrEmpty(value)) throw Error(reader, "A nil element must not contain text.");
                     }
                     else
                     {

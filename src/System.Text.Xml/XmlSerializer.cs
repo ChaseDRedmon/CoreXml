@@ -816,6 +816,8 @@ public static partial class XmlSerializer
         return Scalar.IsDefault(member, property.PropertyType);
     }
 
+    private static bool IsXmlWhitespaceOrEmpty(string value) => value.AsSpan().Trim(" \t\r\n").IsEmpty;
+
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
@@ -823,7 +825,7 @@ public static partial class XmlSerializer
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-            if (!string.IsNullOrWhiteSpace(reader.ReadElementContentAsString())) throw Error(reader, "A nil element must not contain text.");
+            if (!IsXmlWhitespaceOrEmpty(reader.ReadElementContentAsString())) throw Error(reader, "A nil element must not contain text.");
             return null;
         }
         var converter = options.FindConverter(type);
@@ -946,7 +948,7 @@ public static partial class XmlSerializer
                     if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
                     {
                         if (text is not null) text.Append(reader.Value);
-                        else if (!string.IsNullOrWhiteSpace(reader.Value)) throw Error(reader, "Unexpected text in an object element.");
+                        else if (!IsXmlWhitespaceOrEmpty(reader.Value)) throw Error(reader, "Unexpected text in an object element.");
                     }
                     reader.Read();
                 }
