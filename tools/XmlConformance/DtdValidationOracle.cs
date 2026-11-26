@@ -33,6 +33,18 @@ internal static class DtdValidationOracle
             {
                 new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.ent",
                     "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142", 6)
-            })
+            }),
+        new DtdCasePin(
+            "id08", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
+            new DtdFilePin("xmlconf/sun/invalid/id08.xml",
+                "3ab56a1a41817eda6dc7cd277b6c5961a1b46efb23e02281dae4ea1f6d81301a", 211),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "id09", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
+            new DtdFilePin("xmlconf/sun/invalid/id09.xml",
+                "dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f", 262),
+            System.Array.Empty<DtdFilePin>())
     });
 }
