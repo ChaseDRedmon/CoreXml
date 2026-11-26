@@ -7,7 +7,7 @@ using TokenKind = System.Text.Xml.Utf8XmlReader.TokenKind;
 
 namespace XmlConformance;
 
-/// <summary>Finite DTD-free xmltest second canonical form, not W3C C14N.</summary>
+/// <summary>Finite xmltest second canonical form, not W3C C14N.</summary>
 internal static class CandidateCanonicalOutput
 {
     // Keep the candidate's finite grammar, depth, attribute, token and character quotas.
@@ -126,7 +126,49 @@ internal static class CandidateCanonicalOutput
 
         if (dtdAware)
         {
-            foreach (Token token in DecodedTokens(input)) Emit(token);
+            foreach (Token token in DecodedTokens(input, (name, model) =>
+            {
+                if (model.Notations.Count == 0) return;
+                Write("<!DOCTYPE ");
+                Write(name);
+                Write(" [\n");
+                var notations = model.Notations.Values.ToList();
+                notations.Sort((a, b) => CompareNames(a.Name, b.Name));
+                foreach (var notation in notations)
+                {
+                    Write("<!NOTATION ");
+                    Write(notation.Name);
+                    if (notation.PublicId is { } publicId)
+                    {
+                        // The canonical grammar has no escape for a single quote in a literal.
+                        if (publicId.Contains('\''))
+                            throw new NotSupportedException("Canonical public identifier cannot contain a single quote.");
+                        Write(" PUBLIC '");
+                        Write(string.Join(" ", publicId.Split(new[] { ' ', '\r', '\n' },
+                            StringSplitOptions.RemoveEmptyEntries)));
+                        Write("'");
+                    }
+                    if (notation.SystemId is { } systemId)
+                    {
+                        // No document base is supplied. Only already-canonical remote root URIs
+                        // are unambiguously absolute and require no path/base normalization.
+                        if (!Uri.TryCreate(systemId, UriKind.Absolute, out var uri)
+                            || (uri.Scheme != "http" && uri.Scheme != "https")
+                            || uri.UserInfo.Length != 0 || uri.AbsolutePath != "/"
+                            || uri.Query.Length != 0 || uri.Fragment.Length != 0
+                            || systemId != uri.AbsoluteUri
+                            || systemId.Any(c => c > 127 || c == '\'' || c == '%'))
+                            throw new NotSupportedException("Canonical notation system identifiers require an already-normalized ASCII HTTP(S) authority-root URI; relative/path/query/fragment identifiers need unavailable base normalization.");
+                        Write(notation.PublicId is null ? " SYSTEM '" : " '");
+                        Write(systemId);
+                        Write("'");
+                    }
+                    else if (notation.PublicId is null)
+                        throw new NotSupportedException("Canonical notation requires a declared public or system identifier.");
+                    Write(">\n");
+                }
+                Write("]>\n");
+            })) Emit(token);
         }
         else
         {
@@ -149,8 +191,12 @@ internal static class CandidateCanonicalOutput
 
     // The decoded reader expands internal entities and supplies normalized/default attributes.
     // Reject incomplete information before reading Value, which can flatten unresolved segments.
-    private static IEnumerable<Token> DecodedTokens(ReadOnlyMemory<byte> input)
+    private static IEnumerable<Token> DecodedTokens(ReadOnlyMemory<byte> input,
+        Action<string, DtdModel> emitDtd)
     {
+        // CanonXML2 puts DTD2 before CanonXML, including PIs preceding the source DTD.
+        var prolog = new List<Token>();
+        bool rootSeen = false;
         using var source = new MemoryStream(input.ToArray(), writable: false);
         using var reader = new CandidateXmlReader(source, allowDtd: true,
             documentLimit: 16 * 1024 * 1024, entityLimit: 1024 * 1024,
@@ -168,12 +214,17 @@ internal static class CandidateCanonicalOutput
             switch (reader.NodeType)
             {
                 case XmlNodeType.DocumentType:
-                    if (reader.Dtd!.Notations.Count != 0)
-                        throw new NotSupportedException("Second Canonical Form notation output requires identifier URI normalization; notation-bearing documents are unsupported.");
-                    if (reader.Dtd.HasParameterEntityReferences)
+                    if (reader.Dtd!.HasParameterEntityReferences)
                         throw new NotSupportedException("Parameter entity references may leave declarations/default attributes incomplete; canonical DTD profile unsupported.");
+                    emitDtd(reader.Name, reader.Dtd);
                     break;
                 case XmlNodeType.Element:
+                    if (!rootSeen)
+                    {
+                        rootSeen = true;
+                        foreach (var pi in prolog) yield return pi;
+                        prolog.Clear();
+                    }
                     string name = reader.Name;
                     bool empty = reader.IsEmptyElement;
                     yield return new Token(TokenKind.StartElement, name, "");
@@ -198,7 +249,9 @@ internal static class CandidateCanonicalOutput
                     if (reader.Depth > 0) yield return new Token(TokenKind.Text, "", reader.Value);
                     break;
                 case XmlNodeType.ProcessingInstruction:
-                    yield return new Token(TokenKind.ProcessingInstruction, reader.Name, reader.Value);
+                    var instruction = new Token(TokenKind.ProcessingInstruction, reader.Name, reader.Value);
+                    if (rootSeen) yield return instruction;
+                    else prolog.Add(instruction);
                     break;
                 case XmlNodeType.XmlDeclaration:
                     if (reader.GetAttribute("version") != "1.0")
