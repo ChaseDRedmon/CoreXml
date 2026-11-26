@@ -284,12 +284,15 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
     {
         using var input = new StringReader("<!DOCTYPE r [<!ENTITY bad:name 'unused'>]><r/>");
         using var native = new MisleadingDtdSettingsReader(input);
-        Assert.Equal(DtdProcessing.Prohibit, native.Settings.DtdProcessing);
+        Assert.Equal(DtdProcessing.Parse, native.Settings.DtdProcessing);
         using var reader = new DepthLimitedXmlReader(native, 8);
         Assert.Equal(ReadState.Initial, reader.ReadState);
         Assert.Equal(XmlNodeType.None, reader.NodeType);
-        var failure = Assert.Throws<XmlException>(() => reader.Read());
-        Assert.StartsWith("DTD entity and notation declaration names must not contain a colon.", failure.Message);
+        // Even Parse settings do not vouch for an injected reader’s lexical subset.
+        Assert.True(reader.Read());
+        Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+        Assert.True(reader.Read());
+        Assert.Equal(XmlNodeType.Element, reader.NodeType);
         Assert.False(reader.Read());
     }
 
@@ -301,7 +304,9 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             XmlResolver = null;
         }
 
-        public override XmlReaderSettings Settings => new() { DtdProcessing = DtdProcessing.Prohibit };
+        public override XmlReaderSettings Settings => new() { DtdProcessing = DtdProcessing.Parse };
+        public override string Value => NodeType == XmlNodeType.DocumentType
+            ? throw new InvalidOperationException("Untrusted subset value was inspected.") : base.Value;
     }
 
     private static void AssertNativeSubset(string literal, string expected, long documentLimit = 2048)
