@@ -68,7 +68,7 @@ jobs:
           dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
           --diagnostics corpus/w3c-20130923/xmlconf/xmlconf.xml "$RUNNER_TEMP/diagnostic-transport.json"
           --transport-parity --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
-          --case rmt-ns10-043 --case rmt-ns10-044
+          --case rmt-ns10-043 --case rmt-ns10-044 --case rmt-ns10-012
       - name: Verify namespace semantics across production copy routes
         run: >-
           dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
