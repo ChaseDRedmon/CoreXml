@@ -6,6 +6,7 @@ using XmlConformance;
 
 if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return CanonicalComparison.Run(args);
 if (args.Length > 0 && args[0] == "--name-event-roundtrip") return NameEventRoundtrip.Run(args);
+if (args.Length > 0 && args[0] == "--namespace-copy") return NamespaceCopy.Run(args);
 if (args.Length > 0 && args[0] == "--edition-matrix") return EditionMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--schema-matrix") return SchemaValidationMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--diagnostics") return SelectedDiagnostics.Run(args);
