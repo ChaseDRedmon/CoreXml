@@ -75,6 +75,12 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition sections 3.3.1 and 4.2.2, ENTITY default names declared unparsed entity with declared notation (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-external-ent)",
             new DtdFilePin("xmlconf/xmltest/valid/sa/091.xml",
                 "c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278", 181),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-valid-P54-ibm54v01.xml", "valid",
+            "XML 1.0 Fifth Edition sections 3.2, 3.3.1, 3.3.2 and 4.2.2, attribute types/defaults and declared unparsed entities (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-external-ent)",
+            new DtdFilePin("xmlconf/ibm/valid/P54/ibm54v01.xml",
+                "dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370", 1857),
             System.Array.Empty<DtdFilePin>())
     });
 }
