@@ -444,7 +444,7 @@ no general writer, serializer, XML certification or AOT compatibility.
 
 ## Optional numeric character-reference element content
 
-The final constructor option `bool characterReferenceContent = false` enables
+The constructor option `bool characterReferenceContent = false` enables
 `WriteCharEntity(char ch)` and
 `WriteSurrogateCharEntity(char lowChar, char highChar)`. Omitted or explicit
 false keeps both unsupported before operand validation. This option is
@@ -467,7 +467,8 @@ mismatched halves reject before tag commitment or output.
 Success emits a numeric character reference, commits a pending tag, seals
 attributes and sets `WriteState.Content`. Normal supported element operations
 remain allowed afterward; there is no new modal state or attribute staging.
-This adds no raw-text API, named entity or `WriteEntityRef` support. Existing
+This option adds no raw-text API or named entity support; `WriteEntityRef`
+requires the separate predefined-reference option below. Existing
 emitted-byte quotas, borrowed-sink ownership, reentry fences, sticky failure and
 no-rollback behavior remain unchanged; a quota or sink failure can retain prior
 advances and is never retried by close.
@@ -475,6 +476,54 @@ advances and is never retried by close.
 Focused checks compare the adapter's numeric references with native `XmlWriter` output for the tested characters and read the resulting content with native `XmlReader`. A referenced carriage return survives readback rather than normalizing to line feed.
 It does not change the serializer backend or establish general writer parity,
 XML certification or AOT compatibility.
+
+## Optional predefined entity-reference element content (source only)
+
+The final constructor option `bool predefinedEntityReferenceContent = false`
+enables `WriteEntityRef(string name)` independently of all other options.
+Omitted or explicit false keeps it unsupported before operand validation.
+Only the exact, case-sensitive bare names `amp`, `lt`, `gt`, `apos` and `quot`
+are accepted, emitting their corresponding `&name;` spellings. Null, empty,
+wrapped references, numeric references, differently cased names and every
+unsupported/general entity name reject; no DTD lookup or expansion is added.
+
+The adapter checks the option, open-attribute state and active-element depth
+inside the same terminal operation fence as character references. Prolog,
+post-root, ordinary attributes and namespace-declaration values reject without
+publishing a pending start. Completed documents and active base64 content
+reject through the existing fence, without finalizing padding.
+
+Name validation is delegated directly to Core `PredefinedEntityReference(name)`:
+its five-name allowlist must reject invalid operands **before** `CloseStart` or
+any output. The adapter neither preflushes the start nor duplicates the allowlist.
+This dependency is arriving separately and is absent from this task's base;
+the combined source requires integration and review before compilation or execution.
+Success commits the pending tag, seals attributes and sets `WriteState.Content`,
+without adding modal state. Existing quotas, borrowed-sink ownership, callback
+reentry fences, terminal sink failures and no rollback/retry on close apply.
+No raw XML, attribute reference route, general entities, DTDs, default changes,
+serializer-backend adoption or general writer parity are enabled.
+
+The constructor remains a single public constructor; the new optional-false
+parameter is appended at index 16. Existing parameter names, positions and
+defaults remain unchanged, including reflection-tested `binHexContent` (12),
+`nmTokenContent` (13) and `nameContent` (14). No extra overload is added because
+those existing fixtures explicitly require a single public constructor.
+
+Deferred verification/migrations (tests unchanged in this task):
+- Retain all old default-off, constructor-reflection and literal-wire oracles;
+  add an index-16 optional-false reflection witness, not a replacement oracle.
+- Add independent literal bytes and native readback for all five spellings,
+  mixed content and nested elements; opt in only new positive reference cases.
+- Cover malformed/unsupported names with a staged namespace-aware start and
+  generated declarations: zero current-tag bytes, preserved earlier bytes and
+  terminal rejection. Confirm Core validation precedes publication.
+- Cover default-off, attribute/declaration placement, prolog/post-root/completed
+  state, active base64, emitted-byte quota, sink failure/caught reentry and close
+  without retry. Keep raw/DTD/general-entity negative controls unchanged.
+
+No tests, build or SDK commands were run for this source-only delta. Fresh
+independent review and coordinator-authorized verification remain required.
 
 ## Evidence and limits
 

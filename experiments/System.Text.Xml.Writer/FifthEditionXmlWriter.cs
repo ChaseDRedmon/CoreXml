@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
@@ -38,8 +38,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
-        bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false)
+        bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false,
+        bool predefinedEntityReferenceContent = false)
     {
+        _predefinedEntityReferenceContent = predefinedEntityReferenceContent;
         _characterReferenceContent = characterReferenceContent;
         _nameContent = nameContent;
         _nmTokenContent = nmTokenContent;
@@ -519,7 +521,18 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = WriteState.Content;
     });
     public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => Unsupported();
-    public override void WriteEntityRef(string name) => Unsupported();
+    public override void WriteEntityRef(string name) => Run(() =>
+    {
+        if (!_predefinedEntityReferenceContent)
+            throw new NotSupportedException("Predefined-entity-reference content is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Predefined-entity-reference content requires an active element.");
+        // Core validates the exact predefined bare name before committing a pending tag.
+        _writer.PredefinedEntityReference(name);
+        _startOpen = false;
+        _state = WriteState.Content;
+    });
     public override void WriteCharEntity(char ch) => Run(() =>
     {
         if (!_characterReferenceContent)
