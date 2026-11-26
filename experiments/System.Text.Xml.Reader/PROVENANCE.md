@@ -11,10 +11,35 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## Inert XML 1.1 element declarations (source candidate; verification pending)
+
+Both internal `CandidateXmlReader` constructors append `bool xml11ElementDeclarations = false`.
+Selection requires `xml11:true` and `allowDtd:false`; invalid combinations throw before source reads.
+This does not enable or fall back to the full DTD profile. The existing DOCTYPE dispatcher and
+single-pass internal-subset parser accept an absent, empty or whitespace-only subset, or a sequence
+of `<!ELEMENT QName ANY>` and `<!ELEMENT QName EMPTY>` declarations with optional intervening XML whitespace.
+The existing XML 1.1 physical EOL normalization applies. No subset copy is reparsed.
+
+Dispatch rejects other declaration kinds before reading their bodies; subset comments/PIs and
+conditional sections are rejected before their readers/callbacks, parameter references before
+name lookup/expansion, and model groups/mixed content before entering their parsers. Malformed
+syntax still fails through existing grammar guards. External DOCTYPE identifiers remain unconditionally
+denied by the existing external-resource guard, without reading identifier literals or fetching.
+Existing bounded source buffering/read-ahead is unchanged; these are grammar/effect boundaries,
+not a promise that the underlying source never buffers bytes after a rejected token.
+
+Element declarations remain nonvalidating: ANY/EMPTY do not constrain instance content, QName
+bindings or root-name matching, and duplicate names keep the first declaration. Existing encounter
+order, origins, quotas, borrowed input ownership and DocumentType subset capture are reused.
+`Dtd` is published only after the closing DOCTYPE grammar and existing publication gates succeed;
+a failed subset publishes no partial model. No public API, conformance matrix routing, corpus
+expectation, serializer backend or old oracle changes are included. SDK/build/test execution and
+fresh independent review remain coordinator gates; source authorship is not readiness approval.
+
 ## Explicit XML 1.1 selection (source candidate; verification pending)
 
-`CandidateXmlReader` appends `bool xml11 = false` to both constructors. Explicit selection
-implements a narrow, DTD-free XML 1.1 Second Edition / Namespaces 1.1 subset, not all of
+`CandidateXmlReader` offers `bool xml11 = false` on both constructors. Explicit selection
+implements a narrow, by-default DTD-free XML 1.1 Second Edition / Namespaces 1.1 subset, not all of
 either specification. `allowDtd && xml11` fails before source reads. Selection requires a
 leading XML declaration with exactly version `1.1`; absent declarations and version `1.0`
 fail. The default XML 1.0-compatible path, including its existing version policy, is unchanged.
