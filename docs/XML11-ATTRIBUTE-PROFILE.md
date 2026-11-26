@@ -62,12 +62,7 @@ or validation from this value observation. System.Xml is not an XML 1.1 oracle.
 
 ## Test witnesses and evidence disposition
 
-The named-token extension is source-only pending coordinator-owned tests and
-verification. Existing denial rows for ID, IDREF, IDREFS and NMTOKEN in
-`Denied_attribute_types_fail_even_on_unused_elements` are obsolete and must be
-migrated to positive/nonvalidating coverage; ENTITY/ENTITIES, enumeration and
-NOTATION denial rows remain required. The witnesses below describe the prior
-CDATA/NMTOKENS coverage, not executed evidence for the extension.
+`CandidateXml11TokenizedNameTests` checks normalization for ID, IDREF, IDREFS and NMTOKEN without enforcing validity. ENTITY/ENTITIES, enumeration and NOTATION denial tests remain. Of the two newly accepted IBM originals, `ibm05v04` has declarations but no instance attributes: its apparent assignments are character data. `ibm07v01` has 38 actual NMTOKEN attributes. Only these two outcomes changed across the four simple-attribute matrix configurations; no status changed in the other four.
 
 Matrix reports retain the existing `ProcessingAxes.Dtd` label and
 `DecodedPolicy.Xml11SimpleAttributes=true`, adding
