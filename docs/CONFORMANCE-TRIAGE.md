@@ -49,6 +49,47 @@ diagnostic or canonical output; the 313 repetitive name cases were grouped using
 diagnostics, representative inputs and a code-point range check against the normative productions.
 No category or expected result was changed to suppress a failure.
 
+## E13 decoded XML 1.0 attribution (implementation only)
+
+The historical native mismatch above remains unchanged. `EditionMatrix.EvaluateDecoded`
+now admits a single byte-pinned exception for nonvalidating syntax observation, not
+validity, serializer, native-reader acceptance or general unresolved-entity support.
+Independent local ZIP inspection (Python hashlib/zipfile, no SDK or network) found:
+
+- `/var/tmp/stx-p3-corpuszip01/original.zip`: 1,574,648 bytes, SHA-256
+  `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`, matching the existing archive pin.
+- Exactly one `xmlconf/eduni/errata-3e/E13.xml`: 252 bytes, SHA-256
+  `40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`.
+  Original bytes declare and reference internal `%pe;`, declare `ent1`, and retain
+  undeclared `&ent2;` in document content; no standalone declaration or external subset.
+
+The exception requires kind `invalid`, XML 1.0 decoding, true reader EOF, exactly
+one application-observed `EntityReference` named `ent2`, matching unresolved name
+and Content context, document occurrence EntityId 0, PE-history true, neither PE
+occurrence nor PE-expansion ancestry, published DTD PE-history true, external subset
+explicitly false and standalone absent. Every other unresolved node or attribute
+occurrence disqualifies it. At EOF the fixture is identified by byte length and digest independently of observed nodes: silently dropping `ent2` cannot yield ordinary syntax credit. Existing report input hashing is unchanged. Nothing synthesizes
+replacement text or changes parser routing, signature, callers or XML 1.1 policy.
+
+Source tracing confirms ParserInput initializes the document frame with EntityId 0
+and increments IDs before pushing entity frames. ReadText retains a ReferenceNode
+(or pending node) from missing-binding occurrence metadata; the matrix observes it
+before attribute navigation. Attribute metadata/value parts are separately screened.
+Read returns false with EndOfFile only after complete-root and entity-boundary checks.
+The matrix dispatcher and per-ordinal reuse retain existing syntax-only expectations.
+
+EntityBoundaryMismatch now gives a syntax rejection only with positive saved
+general-entity provenance, positive entity ID and positive line/column. Missing or
+incoherent evidence (including document-frame failures) remains unverified. Earlier
+missing-binding, prior-unresolved, policy and XML 1.1 declaration checks retain priority;
+the earlier syntax-code allowlist is unchanged for all other codes.
+
+Final gate still requires fresh independent review, test authorship and authorized
+execution. No tests were authored or run here. In particular, compile/runtime delivery
+of the exact single occurrence and mutation/unknown-evidence rejection remain unverified;
+source tracing is not execution evidence. Document-frame boundary failures deliberately
+receive no syntax credit, even if a future richer proof could establish them.
+
 ## Parser direction and remaining decision gate
 
 Follow-up: [the reproducible feasibility audit](PARSER-FEASIBILITY.md) confirms that the unchanged

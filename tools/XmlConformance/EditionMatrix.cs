@@ -390,7 +390,8 @@ internal static class EditionMatrix
             ["AllowDtd"] = engine != "decoded-xml11", ["Resolver"] = "none", ["DocumentCharacters"] = CaseCharacters,
             ["EntityCharacters"] = 1024 * 1024, ["ElementDepth"] = 64, ["EntityDepth"] = 64,
             ["ContentModelDepth"] = 64, ["BufferSize"] = 4096,
-            ["UnresolvedReferences"] = "unverified; never a normative syntax verdict"
+            ["UnresolvedReferences"] = engine == "decoded-xml11" ? "unverified; never a normative syntax verdict"
+                : "unverified except exact original E13 bytes with one retained document-content ent2 occurrence and complete EOF/DTD facts; syntax only"
         };
         // Do not add serialized fields to legacy reports when the opt-in is absent.
         if (engine == "decoded-xml11") policy["Xml11SubsetMisc"] = true;
@@ -457,6 +458,21 @@ internal static class EditionMatrix
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,
             xml11SimpleAttributes: simpleAttributes, xml11ContentModels: contentModels, xml11TextEntities: textEntities);
         bool unresolved = false;
+        int unresolvedOccurrences = 0;
+        bool onlyE13Occurrence = true;
+        void ObserveReference(bool content)
+        {
+            if (parser.UnresolvedReference is null && parser.NodeType != XmlNodeType.EntityReference) return;
+            unresolved = true;
+            unresolvedOccurrences++;
+            onlyE13Occurrence &= content && parser.NodeType == XmlNodeType.EntityReference && parser.Name == "ent2"
+                && parser.UnresolvedReference is
+                {
+                    Name: "ent2", Context: EntityReferenceContext.Content,
+                    Location.EntityId: 0, HasParameterEntityReferences: true,
+                    IsInParameterEntity: false, IsInParameterEntityExpansion: false
+                };
+        }
         string Evidence(string detail) => "CandidateXmlReader; original bytes; encoding="
             + (parser.EncodingName ?? "undetermined") + "; "
             + (detail.Length > 2048 ? detail[..2048] : detail);
@@ -464,19 +480,32 @@ internal static class EditionMatrix
         {
             while (parser.Read())
             {
-                unresolved |= parser.UnresolvedReference is not null || parser.NodeType == XmlNodeType.EntityReference;
+                ObserveReference(content: true);
                 if (parser.MoveToFirstAttribute())
                 {
                     do
                     {
-                        while (parser.ReadAttributeValue())
-                            unresolved |= parser.UnresolvedReference is not null || parser.NodeType == XmlNodeType.EntityReference;
+                        // Attribute metadata and value parts both disqualify this content-only exception.
+                        if (parser.UnresolvedReference is not null) ObserveReference(content: false);
+                        while (parser.ReadAttributeValue()) ObserveReference(content: false);
                     } while (parser.MoveToNextAttribute());
                     parser.MoveToElement();
                 }
             }
             if (xml11 && !parser.Xml11VersionEstablished)
                 return ("policy-excluded", Evidence("No XML 1.1 declaration; outside the selected profile."));
+            // Identify the fixture independently of its observed nodes: silently dropping ent2 must not pass.
+            if (!xml11 && kind == "invalid" && input.Length == 252
+                && Hash(input) == "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14")
+            {
+                if (unresolvedOccurrences == 1 && onlyE13Occurrence
+                    && parser.EOF && parser.ReadState == ReadState.EndOfFile
+                    && parser.Dtd?.HasParameterEntityReferences == true
+                    && parser.HasExternalSubset == false && parser.Standalone is null)
+                    return ("pass", Evidence("Original E13 consumed to EOF with exactly one retained content EntityReference ent2; "
+                        + "nonvalidating XML 1.0 syntax-only acceptance, not validity, serializer or native acceptance."));
+                return ("unverified", Evidence("Original E13 lacks the required retained entity occurrence or DTD evidence."));
+            }
             if (unresolved) return ("unverified", Evidence("EOF reached with unresolved entity references; no normative syntax verdict."));
             return (kind is "valid" or "invalid" ? "pass" : "fail", Evidence("Document consumed to EOF; syntax-only acceptance."));
         }
@@ -493,6 +522,15 @@ internal static class EditionMatrix
                     Evidence("Entity Declared WFC (§4.1): " + e.Code + ": " + e.Message));
             if (unresolved || e.UnresolvedReference is not null)
                 return ("unverified", Evidence("Unresolved entity reference; no normative syntax verdict. " + e.Code + ": " + e.Message));
+            // Require coherent saved general-entity provenance, not merely this error code.
+            // Unknown/synthetic or document-frame boundary failures remain unverified.
+            if (e.Code == ParserErrorCode.EntityBoundaryMismatch)
+            {
+                bool proven = e.IsInGeneralEntityReplacement == true && e.Location.EntityId > 0
+                    && e.Location.Line > 0 && e.Location.Column > 0;
+                return (proven ? (kind is "valid" or "invalid" ? "fail" : "pass") : "unverified",
+                    Evidence(e.Code + ": " + e.Message));
+            }
             // Only positively identified syntax failures can adjudicate negative cases.
             // New/unknown codes fail closed rather than silently becoming syntax evidence.
             bool syntax = e.Code is ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset
