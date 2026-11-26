@@ -170,7 +170,7 @@ internal static class DtdValidationComparison
         catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             detail = Clip(e.Message);
-            classification = resolver.Rejected || HasPolicyCause(e) || (e is XmlException x && Selection.PolicyReason(x) is not null)
+            classification = resolver.Rejected || HasPolicyCause(e)
                 ? "policy-resource" : e is XmlException ? "syntax" : "harness";
         }
         // Native validation may translate resolver/limit failures into events rather than throw.
@@ -202,7 +202,8 @@ internal static class DtdValidationComparison
             && diagnostics.All(d => d.Severity == "Error")
             && (fixture.Pin.Expected == "valid" ? errors == 0 : attributed);
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
-            classification, eof, errors, diagnostics, resolver.Requests, detail, controls);
+            !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
+            eof, errors, diagnostics, resolver.Requests, detail, controls);
     }
 
     private sealed class FixtureResolver : XmlResolver
