@@ -1,0 +1,78 @@
+using System.Xml.Linq;
+
+namespace XmlConformance;
+
+internal sealed record EditionProfile(string Id, string RecommendationUri, string Status);
+
+internal static class EditionProfiles
+{
+    internal static IReadOnlyList<EditionProfile> All { get; } = Array.AsReadOnly(new[]
+    {
+        new EditionProfile("XML10-ed1", "https://www.w3.org/TR/1998/REC-xml-19980210", "unverified"),
+        new EditionProfile("XML10-ed2", "https://www.w3.org/TR/2000/REC-xml-20001006", "unverified"),
+        new EditionProfile("XML10-ed3", "https://www.w3.org/TR/2004/REC-xml-20040204/", "unverified"),
+        new EditionProfile("XML10-ed4", "https://www.w3.org/TR/2006/REC-xml-20060816/", "unverified"),
+        new EditionProfile("XML10-ed5", "https://www.w3.org/TR/2008/REC-xml-20081126/", "unverified"),
+        new EditionProfile("XML11-ed1", "https://www.w3.org/TR/2004/REC-xml11-20040204/", "unsupported"),
+        new EditionProfile("XML11-ed2", "https://www.w3.org/TR/2006/REC-xml11-20060816/", "unsupported"),
+        new EditionProfile("NS10-ed1", "https://www.w3.org/TR/1999/REC-xml-names-19990114/", "unverified"),
+        new EditionProfile("NS10-ed2", "https://www.w3.org/TR/2006/REC-xml-names-20060816/", "unverified"),
+        new EditionProfile("NS10-ed3", "https://www.w3.org/TR/2009/REC-xml-names-20091208/", "unverified"),
+        new EditionProfile("NS11-ed1", "https://www.w3.org/TR/2004/REC-xml-names11-20040204/", "unsupported"),
+        new EditionProfile("NS11-ed2", "https://www.w3.org/TR/2006/REC-xml-names11-20060816/", "unsupported")
+    });
+
+    internal static (string Status, string Reason) Classify(EditionProfile profile, XElement test)
+    {
+        if (!All.Contains(profile)) return ("harness-error", "Unknown or altered edition profile.");
+        if (test.Name != "TEST") return ("harness-error", "Expected a catalog TEST element.");
+        string? Get(string name) => (string?)test.Attribute(name);
+        // These are TEST attribute defaults in the pinned DTD, not ancestor attributes.
+        string recommendation = Get("RECOMMENDATION") ?? "XML1.0";
+        string entities = Get("ENTITIES") ?? "none";
+        string namespaces = Get("NAMESPACE") ?? "yes";
+        string[] Tokens(string name) => (Get(name) ?? "").Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        var versions = Tokens("VERSION");
+        var editions = Tokens("EDITION");
+        if (recommendation is not ("XML1.0" or "XML1.1" or "NS1.0" or "NS1.1"
+            or "XML1.0-errata2e" or "XML1.0-errata3e" or "XML1.0-errata4e" or "NS1.0-errata1e"))
+            return ("harness-error", "Unknown RECOMMENDATION.");
+        if ((Get("VERSION") is not null && versions.Length == 0)
+            || versions.Any(v => v is not ("1.0" or "1.1"))
+            || (Get("EDITION") is not null && editions.Length == 0)
+            || editions.Any(e => e is not ("1" or "2" or "3" or "4" or "5")))
+            return ("harness-error", "Invalid or unsupported VERSION/EDITION metadata.");
+        if (Get("TYPE") is not ("valid" or "invalid" or "not-wf" or "error")
+            || entities is not ("none" or "both" or "parameter" or "general")
+            || namespaces is not ("yes" or "no"))
+            return ("harness-error", "Invalid TYPE, ENTITIES or NAMESPACE metadata.");
+
+        bool namespaceProfile = profile.Id.StartsWith("NS", StringComparison.Ordinal);
+        if (namespaceProfile != recommendation.StartsWith("NS", StringComparison.Ordinal))
+            return ("not-applicable", "Different recommendation family (XML versus Namespaces).");
+        if (namespaceProfile)
+        {
+            // EDITION is an XML edition, never a Namespaces edition. Do not invent a pairing.
+            bool ns11 = recommendation == "NS1.1";
+            if (ns11 != profile.Id.StartsWith("NS11", StringComparison.Ordinal))
+                return ("not-applicable", "Different Namespaces recommendation version.");
+        }
+        else
+        {
+            string version = profile.Id.StartsWith("XML10", StringComparison.Ordinal) ? "1.0" : "1.1";
+            if (versions.Length != 0 && !versions.Contains(version))
+                return ("not-applicable", "VERSION excludes this XML version.");
+            if (editions.Length != 0 && !editions.Contains(profile.Id[^1..]))
+                return ("not-applicable", "EDITION excludes this XML edition.");
+        }
+        if (namespaces == "no")
+            return ("policy-excluded", "Namespace-disabled processing is outside the namespace-aware harness policy.");
+        if (entities != "none")
+            return ("policy-excluded", "Declared external entities are outside the internal-DTD-only harness policy.");
+        if (Get("TYPE") == "error")
+            return ("optional", "The catalog does not require processors to report TYPE=error.");
+        return ("applicable", namespaceProfile
+            ? "Namespaces family matches; XML VERSION/EDITION remain independent processing constraints, not namespace edition selectors. No namespace edition metadata is declared."
+            : "XML VERSION/EDITION include this row (absence means shared); RECOMMENDATION is provenance, not a version override.");
+    }
+}
