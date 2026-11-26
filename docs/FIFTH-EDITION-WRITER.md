@@ -496,8 +496,6 @@ reject through the existing fence, without finalizing padding.
 Name validation is delegated directly to Core `PredefinedEntityReference(name)`:
 its five-name allowlist must reject invalid operands **before** `CloseStart` or
 any output. The adapter neither preflushes the start nor duplicates the allowlist.
-This dependency is arriving separately and is absent from this task's base;
-the combined source requires integration and review before compilation or execution.
 Success commits the pending tag, seals attributes and sets `WriteState.Content`,
 without adding modal state. Existing quotas, borrowed-sink ownership, callback
 reentry fences, terminal sink failures and no rollback/retry on close apply.
@@ -522,8 +520,7 @@ Deferred verification/migrations (tests unchanged in this task):
   state, active base64, emitted-byte quota, sink failure/caught reentry and close
   without retry. Keep raw/DTD/general-entity negative controls unchanged.
 
-No tests, build or SDK commands were run for this source-only delta. Fresh
-independent review and coordinator-authorized verification remain required.
+Core and adapter have been reviewed together in source; milestone execution verification is pending.
 
 ## Evidence and limits
 
