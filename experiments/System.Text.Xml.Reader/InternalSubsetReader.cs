@@ -36,6 +36,11 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Only the whole-document reader can establish the supported non-standalone profile.
     internal bool AllowUnresolvedReferences { get; set; }
 
+    // Identity, not record equality: copied/preloaded definitions have no validation proof.
+    internal bool IsValidatedTextEntity(ParserInput input, EntityDefinition entity) =>
+        ReferenceEquals(input, _input) && _xml11TextEntities && !entity.IsParameter &&
+        _entities.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
+
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
     // Nonvalidating declaration model only, not standalone/document acceptance.
@@ -174,7 +179,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (ch == '&') ReadValueReference(value);
             else ReadXmlCharacter(value);
             if (_xml11TextEntities && (value.Length > TextEntityReplacementLimit ||
-                value[^1] is '<' or '&' || IsRestrictedXml11Character(value[^1])))
+                value[^1] is '<' or '&'))
                 RejectTextEntitiesProfile();
         }
         SkipWhitespace(); Expect('>');
@@ -219,7 +224,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     _input.Fault();
                     throw failure;
                 }
-                _input.PushEntity(entity);
+                _input.PushEntity(entity, _xml11TextEntities ? this : null);
             }
             return null;
         }
@@ -287,7 +292,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML surrogate pair.");
             value.Append((char)ch).Append((char)_input.Read());
         }
-        else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch))) value.Append((char)ch);
+        else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch) ||
+            (_xml11TextEntities && _input.InValidatedXml11TextEntity))) value.Append((char)ch);
         else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character.");
     }
 
@@ -374,7 +380,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     }
 
     private void RejectTextEntitiesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
-        "The XML 1.1 text-entity profile permits only internal general text entities up to 1024 UTF-16 units, without named references, markup, restricted controls or predefined redeclarations.");
+        "The XML 1.1 text-entity profile permits only internal general text entities up to 1024 UTF-16 units, without named references, markup, literal restricted controls or predefined redeclarations.");
 
     private void RejectSimpleAttributesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
         "The XML 1.1 simple-attribute profile permits only CDATA/NMTOKENS and numeric or predefined references.");
