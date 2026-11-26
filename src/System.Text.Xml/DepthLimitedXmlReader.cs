@@ -63,8 +63,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             // Observe the document, not Settings: injected readers need not expose settings.
             if (inner.NodeType == XmlNodeType.DocumentType)
             {
-                if (trustedDtdSubset && NativeDtdNameGuard.HasColonName(inner.Value.AsSpan()))
-                    throw new XmlException("DTD entity and notation declaration names must not contain a colon.", null, LineNumber, LinePosition);
+                if (trustedDtdSubset && NativeDtdNameGuard.GetNameError(inner.Value.AsSpan()) is string dtdError)
+                    throw new XmlException(dtdError, null, LineNumber, LinePosition);
                 _checkDtdNamespaces = true;
             }
             if (inner.NodeType == XmlNodeType.Element)
