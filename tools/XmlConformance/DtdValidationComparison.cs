@@ -150,7 +150,7 @@ internal static class DtdValidationComparison
             settings.ValidationEventHandler += (_, e) =>
             {
                 if (diagnostics.Count == DiagnosticLimit) throw new PolicyError("Diagnostic count limit.");
-                policyFailure |= HasPolicyCause(e.Exception) || Selection.PolicyReason(e.Exception) is not null;
+                policyFailure |= HasPolicyCause(e.Exception);
                 if (e.Severity == XmlSeverityType.Error) errors++;
                 diagnostics.Add(new(e.Severity.ToString(), Clip(e.Message), e.Exception.LineNumber, e.Exception.LinePosition));
             };
@@ -256,7 +256,7 @@ internal static class DtdValidationComparison
         }
     }
 
-    private static bool HasPolicyCause(Exception e) => e is PolicyError || (e.InnerException is not null && HasPolicyCause(e.InnerException));
+    private static bool HasPolicyCause(Exception e) => e is PolicyError || (e is XmlException x && Selection.PolicyReason(x) is not null) || (e.InnerException is not null && HasPolicyCause(e.InnerException));
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit];
     private static void CheckPath(string path)
