@@ -23,6 +23,7 @@ internal sealed class CandidateUtf8XmlWriter
     private readonly int _maxNameLength;
     private readonly int _maxAttributes;
     private readonly long _maxDocumentBytes;
+    private readonly long _maxPendingTagBytes;
     private readonly List<string> _elements = new();
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private readonly CandidateXmlNamespaceScope? _namespaceScope;
@@ -58,7 +59,16 @@ internal sealed class CandidateUtf8XmlWriter
     /// <summary>Lexical mode independently enables validated comments, PIs, CDATA and a typed declaration.</summary>
     public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode,
+            lexicalMode, long.MaxValue)
     {
+    }
+
+    internal CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
+        long maxPendingTagBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNameLength);
@@ -70,6 +80,7 @@ internal sealed class CandidateUtf8XmlWriter
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
+        _maxPendingTagBytes = maxPendingTagBytes;
         _namespaceScope = namespaceMode ? new CandidateXmlNamespaceScope() : null;
     }
 
@@ -117,7 +128,7 @@ internal sealed class CandidateUtf8XmlWriter
             ValidateCharacters(value);
             if (_attributes.Count == _maxAttributes)
                 throw new InvalidOperationException("Attribute quota exceeded.");
-            if (!_attributes.Add(name))
+            if (_attributes.Contains(name))
                 throw new ArgumentException("Duplicate attribute name.", nameof(name));
             if (_namespaceScope is not null)
             {
@@ -133,6 +144,7 @@ internal sealed class CandidateUtf8XmlWriter
                 WriteEscaped(value, attribute: true);
                 Write("\"");
             }
+            _attributes.Add(name);
         }
         catch { _faulted = true; throw; }
     }
@@ -320,7 +332,8 @@ internal sealed class CandidateUtf8XmlWriter
 
     private void ReservePendingBytes(long bytes)
     {
-        if (bytes > _maxDocumentBytes - _bytesWritten - _pendingTagBytes)
+        if (bytes > _maxPendingTagBytes - _pendingTagBytes ||
+            bytes > _maxDocumentBytes - _bytesWritten - _pendingTagBytes)
             throw new InvalidOperationException("Pending start tag byte quota exceeded.");
         _pendingTagBytes += bytes;
     }
