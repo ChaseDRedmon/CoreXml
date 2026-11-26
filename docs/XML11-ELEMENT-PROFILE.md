@@ -10,6 +10,16 @@ or serializer support. Ordinary `xml11: true` retains `DtdProhibited`.
 The new flag requires XML 1.1 and is incompatible with `allowDtd: true`;
 invalid combinations must fail before reading either source kind.
 
+All explicitly selected element-declaration profiles (including attribute, content-model
+and text-entity combinations) also admit internal-subset comments and PIs, without a new
+flag. They reuse the full shared comment/PI grammar: PITarget is NCName and cannot be
+any casing of xml; literal restricted controls are rejected, physical EOLs normalized,
+and reference spellings remain literal data. Subset comments are not document nodes.
+Subset PIs are not document nodes either; only an explicitly installed internal
+`InternalSubsetProcessingInstruction` callback captures them. A callback can observe a completed PI before a later subset error; discarding a failed DTD model does not undo callback effects. Existing document quotas and sticky failures apply. PE, conditional sections and external resources remain gated.
+The DTD-free profile and existing matrix Dtd string labels are unchanged.
+The decoded XML 1.1 matrix records this selection with `Xml11SubsetMisc: true`. Syntax acceptance of the IBM fixture with an unused entity does not demonstrate expansion of that entity.
+
 `CandidateXml11ElementProfileTests` independently requires:
 
 - Untouched original streams, plus independently Latin-1/strict UTF-8 decoded
