@@ -1,0 +1,95 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Xml;
+using static System.Text.Xml.Utf8XmlReader;
+
+const string wire = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><p:r xmlns:p=\"urn:r\" a=\"&lt;&amp;&quot;\">é😀&amp;<!--note--><?go now?><![CDATA[x<y]]></p:r>";
+Token[] expected =
+[
+    new(TokenKind.XmlDeclaration, "xml", "version=\"1.0\" encoding=\"UTF-8\""),
+    new(TokenKind.StartElement, "p:r", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.NamespaceDeclaration, "xmlns:p", "urn:r") { NamespaceUri = "http://www.w3.org/2000/xmlns/" },
+    new(TokenKind.Attribute, "a", "<&\""),
+    new(TokenKind.Text, "", "é😀&"),
+    new(TokenKind.Comment, "", "note"),
+    new(TokenKind.ProcessingInstruction, "go", "now"),
+    new(TokenKind.CData, "", "x<y"),
+    new(TokenKind.EndElement, "p:r", "") { NamespaceUri = "urn:r" }
+];
+
+// Public buffer writer, independently checked against literal bytes (not just a round trip).
+var sink = new ArrayBufferWriter<byte>();
+var writer = new Utf8XmlWriter(sink, 8, 64, 8, 4096, namespaceMode: true, lexicalMode: true);
+writer.XmlDeclaration(true, null);
+writer.StartElement("p:r");
+writer.Attribute("xmlns:p", "urn:r");
+writer.Attribute("a", "<&\"");
+writer.Text("é😀&");
+writer.Comment("note");
+writer.ProcessingInstruction("go", "now");
+writer.CData("x<y");
+writer.EndElement();
+writer.Complete();
+Check(sink.WrittenSpan.SequenceEqual(Encoding.UTF8.GetBytes(wire)), "buffer writer literal wire");
+Check(writer.BytesWritten == sink.WrittenCount, "buffer byte count");
+
+// Each byte is a distinct segment: UTF-8 scalars, references and lexical markup cross segments.
+byte[] bytes = Encoding.UTF8.GetBytes(wire);
+var first = new Segment(bytes.AsMemory(0, 1));
+var last = first;
+for (int i = 1; i < bytes.Length; i++) last = last.Append(bytes.AsMemory(i, 1));
+var sequence = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+var reader = new Utf8XmlReader(namespaceAware: true, lexicalMode: true);
+var tokens = reader.Feed(sequence, true, out SequencePosition consumed);
+Check(sequence.Slice(consumed).IsEmpty, "sequence consumed through End");
+Check(tokens.SequenceEqual(expected), "sequence tokens, namespaces and lexical values");
+
+// Stream adapters borrow caller streams. Use real async operations through successful EOF.
+using var destination = new MemoryStream();
+var streamWriter = new Utf8XmlStreamWriter(destination, 8, 64, 8, 4096, 1024,
+    namespaceMode: true, lexicalMode: true);
+await streamWriter.XmlDeclarationAsync(true, null);
+await streamWriter.StartElementAsync("p:r");
+await streamWriter.AttributeAsync("xmlns:p", "urn:r");
+await streamWriter.AttributeAsync("a", "<&\"");
+await streamWriter.TextAsync("é😀&");
+await streamWriter.CommentAsync("note");
+await streamWriter.ProcessingInstructionAsync("go", "now");
+await streamWriter.CDataAsync("x<y");
+await streamWriter.EndElementAsync();
+await streamWriter.CompleteAsync();
+await streamWriter.FlushAsync();
+Check(destination.CanWrite, "output remains borrowed/open");
+Check(destination.ToArray().AsSpan().SequenceEqual(bytes), "stream writer literal wire");
+Check(streamWriter.BytesWritten == bytes.Length, "stream byte count");
+
+// Start at a nonzero position to exercise current-position ownership, not seeking by adapter.
+using var source = new MemoryStream(new byte[] { 0xFF }.Concat(bytes).ToArray());
+source.Position = 1;
+var actual = new List<Token>();
+using (var streamReader = new Utf8XmlStreamReader(source, bufferSize: 1,
+    namespaceAware: true, lexicalMode: true))
+{
+    while (await streamReader.ReadAsync() is { } batch) actual.AddRange(batch);
+    Check(await streamReader.ReadAsync() is null, "stable final EOF");
+}
+Check(source.CanRead && source.Position == source.Length, "input remains borrowed/open at EOF");
+Check(actual.SequenceEqual(expected), "stream tokens through validated EOF");
+Check(tokens.SequenceEqual(expected), "owned sequence tokens survive later operations");
+Console.WriteLine("PASS: four public UTF-8 token APIs; package-only sequence/namespace/lexical/borrowed-stream consumer.");
+
+static void Check(bool condition, string name)
+{
+    if (!condition) throw new InvalidOperationException("FAIL: " + name);
+}
+
+sealed class Segment : ReadOnlySequenceSegment<byte>
+{
+    public Segment(ReadOnlyMemory<byte> memory) => Memory = memory;
+    public Segment Append(ReadOnlyMemory<byte> memory)
+    {
+        var next = new Segment(memory) { RunningIndex = RunningIndex + Memory.Length };
+        Next = next;
+        return next;
+    }
+}
