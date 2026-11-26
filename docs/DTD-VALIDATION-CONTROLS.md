@@ -475,6 +475,39 @@ one for the inserted declaration. No localized message literals are assumed.
 Missing, merged, relocated or indistinguishable native diagnostics fail closed;
 no observations are synthesized. Third Form stays excluded. In the compiled run the original reported the ID-default Error at 3:14 and the undeclared-root Error at 11:2. Each single repair left only the other Error; the combined repair and original syntax-only read reached clean EOF.
 
+## Twentieth original: fixed attribute default
+
+Append `ibm-invalid-P60-ibm60i02.xml` at ordinal 19; preserve the prior nineteen
+oracle rows and result schemas. Rule: XML 1.0 Fifth Edition section 3.3.2, VC: Fixed Attribute Default (https://www.w3.org/TR/2008/REC-xml-20081126/#FixedAttr).
+The authenticated IBM invalid catalog gives TYPE invalid, ENTITIES none,
+SECTIONS `3.3.2`, URI `invalid/P60/ibm60i02.xml` and OUTPUT
+`invalid/P60/out/ibm60i02.xml`. OUTPUT gives no Third Form credit.
+
+| Form | Bytes | SHA-256 |
+|---|---:|---|
+| original `xmlconf/ibm/invalid/P60/ibm60i02.xml` / syntax | 443 | `b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9` |
+| matching repair | 446 | `f7f50417d64bd4c474bbf93e40c1db5777e7a0fbb80b8c0de27d6714308be9b1` |
+| omitted repair | 423 | `cfc4f8e417b93c554f40906259b595b37f83e6d25d14a02983d45b8d7171e7e1` |
+
+The internal declaration is `one.chapter CDATA #FIXED "Introduction"`.
+Replace exactly one full `<one chapter="JavaBeans">` with
+`<one chapter="Introduction">` for the matching repair, or `<one>` for omission.
+All other raw bytes remain unchanged. Derived pins are separate from archive pins.
+Each form independently qualifies its active bytes, length, metadata and empty
+dependencies before reader creation. All four runs require EOF, zero warnings,
+and zero resolver requests. Original validation requires exactly one Error;
+unmodified syntax and both validating repairs require clean diagnostics.
+
+Normal `Controls` contains syntax and matching repair. Only this original adds
+`OmittedControl: {Sha256,Bytes,Observation}`. All four actual Results include
+`DefaultAttribute: {Name,Value,IsDefault}`, captured from XmlReader at element
+one, depth 1, restoring the element afterwards. Exactly one such element and
+an actual chapter attribute are mandatory: original/syntax must observe
+JavaBeans/false, matching repair Introduction/false, omission Introduction/true.
+Expected values only check observations; they never supply attribute results.
+Any count, provenance, diagnostic, EOF or resolver mismatch fails closed.
+In the compiled run, the original produced one fixed-value Error at line 10, position 6. The three controls reached EOF without diagnostics. Both explicit values were reported with `IsDefault=false`; only the omitted attribute was supplied by the DTD (`IsDefault=true`). None of the four observations compares canonical output.
+
 ## Resolver boundary and verification limits
 
 Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`,
@@ -504,7 +537,7 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 27
+assert len(pins) == 28
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
@@ -535,7 +568,15 @@ with zipfile.ZipFile(archive) as z:
         (root, 174, 'fdbb1bad54c0cb533fe1d36bd0eaa9b368028f2c6912ee6c46e98cf4cd2aec0f'),
         (both, 177, 'f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81')]:
         assert len(data) == length and hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive, twenty-seven exact member pins, derived DTD, id05 and id04 pins')
+    original = z.read('xmlconf/ibm/invalid/P60/ibm60i02.xml')
+    target = b'<one chapter="JavaBeans">'
+    assert original.count(target) == 1
+    for replacement, length, digest in [
+        (b'<one chapter="Introduction">', 446, 'f7f50417d64bd4c474bbf93e40c1db5777e7a0fbb80b8c0de27d6714308be9b1'),
+        (b'<one>', 423, 'cfc4f8e417b93c554f40906259b595b37f83e6d25d14a02983d45b8d7171e7e1')]:
+        derived = original.replace(target, replacement)
+        assert len(derived) == length and hashlib.sha256(derived).hexdigest() == digest
+print('PASS: archive, twenty-eight exact member pins, derived DTD, id05, id04 and fixed-attribute pins')
 PY
 ```
 

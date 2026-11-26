@@ -155,6 +155,12 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default (https://www.w3.org/TR/2008/REC-xml-20081126/#id-default); section 3, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid)",
             new DtdFilePin("xmlconf/sun/invalid/id04.xml",
                 "dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d", 150),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-invalid-P60-ibm60i02.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Fixed Attribute Default (https://www.w3.org/TR/2008/REC-xml-20081126/#FixedAttr)",
+            new DtdFilePin("xmlconf/ibm/invalid/P60/ibm60i02.xml",
+                "b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9", 443),
             System.Array.Empty<DtdFilePin>())
     });
 }
