@@ -114,12 +114,95 @@ class OracleTests(unittest.TestCase):
                 observation['Diagnostics'] = [dict(root_error) if name == 'DefaultOnly' else dict(id_error, Line=4)]
             r['CompoundControls'][name] = dict(Sha256=sha, Bytes=length, Observation=observation)
         rows.append(r)
+        r = row(v.P60_ID, 'invalid')
+        target, replacement, sha = v.REPAIRS[v.P60_ID]
+        r['Controls'] = dict(
+            Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
+            RepairedSha256=sha, Syntax=row(v.P60_ID, syntax=True), Repaired=row(v.P60_ID))
+        r['OmittedControl'] = dict(Bytes=v.P60_OMITTED[0], Sha256=v.P60_OMITTED[1],
+                                   Observation=row(v.P60_ID))
+        for witness, value, default in ((r, 'JavaBeans', False),
+                (r['Controls']['Syntax'], 'JavaBeans', False),
+                (r['Controls']['Repaired'], 'Introduction', False),
+                (r['OmittedControl']['Observation'], 'Introduction', True)):
+            witness.update(Rule=v.P60_RULE,
+                           DefaultAttribute=dict(Name='chapter', Value=value, IsDefault=default))
+        rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
                            Authentication=[], Results=rows)
 
     def verify(self, report):
         v.validate_report(report, [], self.hashes)
+
+    def test_p60_mutations(self):
+        self.verify(self.report)
+        for route in ('Original', 'Syntax', 'Repaired', 'Omitted'):
+            for key, value in (('DefaultAttribute', None), ('Rule', v.ID04_RULE),
+                    ('Eof', False), ('ValidityErrors', 0 if route == 'Original' else 1),
+                    ('Expected', 'valid' if route == 'Original' else 'invalid'),
+                    ('Classification', 'harness'), ('Status', 'fail'),
+                    ('Requests', [{}]), ('ThirdForm', {}), ('CompoundControls', {})):
+                report = copy.deepcopy(self.report)
+                r = report['Results'][19]
+                w = r if route == 'Original' else (r['OmittedControl']['Observation']
+                    if route == 'Omitted' else r['Controls'][route])
+                w[key] = value
+                with self.subTest(route=route, key=key), self.assertRaises((RuntimeError, KeyError, TypeError)):
+                    self.verify(report)
+            for key, value in (('Name', 'other'), ('Value', 'wrong'), ('IsDefault', 1),
+                               ('IsDefault', route != 'Omitted')):
+                report = copy.deepcopy(self.report)
+                r = report['Results'][19]
+                w = r if route == 'Original' else (r['OmittedControl']['Observation']
+                    if route == 'Omitted' else r['Controls'][route])
+                w['DefaultAttribute'][key] = value
+                with self.subTest(route=route, attribute=key), self.assertRaises(RuntimeError):
+                    self.verify(report)
+        for route, key, value in (('Controls', 'Repair', 'change DTD'),
+                ('Controls', 'RepairedSha256', '0' * 64),
+                ('Controls', 'RepairedMember', 'other.dtd'),
+                ('OmittedControl', 'Sha256', '0' * 64),
+                ('OmittedControl', 'Bytes', True)):
+            report = copy.deepcopy(self.report)
+            report['Results'][19][route][key] = value
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
+        for index in range(19):
+            report = copy.deepcopy(self.report)
+            report['Results'][index]['OmittedControl'] = copy.deepcopy(report['Results'][19]['OmittedControl'])
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
+
+    def test_p60_archive_repairs(self):
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.is_file():
+            self.skipTest('original pinned archive unavailable')
+        _, hashes = v.authenticate(archive)
+        with zipfile.ZipFile(archive) as source:
+            original = source.read('xmlconf/ibm/invalid/P60/ibm60i02.xml')
+        target = b'<one chapter="JavaBeans">'
+        self.assertEqual(original.count(target), 1)
+        for replacement, length, sha in (
+                (b'<one chapter="Introduction">', 446,
+                 'f7f50417d64bd4c474bbf93e40c1db5777e7a0fbb80b8c0de27d6714308be9b1'),
+                (b'<one>', 423,
+                 'cfc4f8e417b93c554f40906259b595b37f83e6d25d14a02983d45b8d7171e7e1')):
+            derived = original.replace(target, replacement)
+            self.assertEqual((len(derived), v.digest(derived)), (length, sha))
+            self.assertIn(b'<!ATTLIST one chapter CDATA #FIXED "Introduction">', derived)
+            self.assertEqual(derived.replace(replacement, target), original)
+        self.assertEqual(hashes[v.P60_ID], v.REPAIRS[v.P60_ID][2])
+        for altered in (
+                original.replace(b'#FIXED "Introduction"', b'#IMPLIED'),
+                original.replace(b'JavaBeans', b'OtherValue'),
+                original.replace(b'Introduction', b'JavaBeans'),
+                original.replace(b'\r\n', b'\n')):
+            report = copy.deepcopy(self.report)
+            report['Results'][19]['Controls']['RepairedSha256'] = v.digest(altered)
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
 
     def test_id04_compound_proofs(self):
         self.verify(self.report)
@@ -169,7 +252,7 @@ class OracleTests(unittest.TestCase):
             original = source.read('xmlconf/sun/invalid/id04.xml')
         self.assertEqual(original.count(b'"x23"'), 1)
         self.assertNotIn(b'<!ELEMENT root', original)
-        self.assertEqual(authentication[-1]['Bytes'], 150)
+        self.assertEqual(next(p for p in authentication if p['Case'] == 'id04')['Bytes'], 150)
         for name in v.ID04_PINS:
             wire = original
             if name in ('DefaultOnly', 'Both'):
@@ -281,7 +364,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 27)
+        self.assertEqual(len(authentication), 28)
         with zipfile.ZipFile(archive) as source:
             original = source.read('xmlconf/ibm/invalid/P49/ibm49i01.dtd')
             instance = source.read('xmlconf/ibm/invalid/P49/ibm49i01.xml')
@@ -350,7 +433,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 27)
+        self.assertEqual(len(authentication), 28)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, sha in (
                     ('01', b'<animal/>', b'<animal color="yellow"/>',
