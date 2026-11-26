@@ -36,11 +36,10 @@ and Namespaces in XML 1.1, second edition,
   bootstrap uses ASCII XML whitespace: NEL/LS cannot separate `xml` from
   `version`, surround the version assignment, or precede `encoding` in the
   declaration. These restrictions are not relaxed by body EOL normalization.
-  The default
-  XML 1.0 mode remains distinct: it preserves literal NEL/LS and rejects
-  version=1.1, restricted references and prefixed namespace undeclaration.
-- An empty prefix binding masks the parent mapping in the candidate's mapped
-  namespace scopes (including an explicit empty local/all entry). It cannot
+  The default mode still accepts numeric `1.x` declarations under XML 1.0 rules:
+  it preserves literal NEL/LS and rejects restricted references and prefixed undeclaration.
+- A named undeclaration masks the parent mapping: `LookupNamespace` returns null
+  and the prefix is absent from local and inherited scope dictionaries. It cannot
   qualify an element or attribute; unknown prefixes fail. The parent mapping
   returns after leaving the undeclaring element. This is a candidate namespace
   manager surface oracle, not a claim that every XML reader exposes identical

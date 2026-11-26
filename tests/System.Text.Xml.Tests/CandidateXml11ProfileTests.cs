@@ -93,7 +93,19 @@ public sealed class CandidateXml11ProfileTests
             Assert.True(reader.Read()); Assert.True(reader.Read());
             Assert.Equal("\u0085\u2028", reader.Value); Assert.True(reader.Read()); Assert.False(reader.Read());
         }
-        Reject(Declaration + "<r/>", bytes, buffer, xml11: false);
+        // XML10 Fifth §2.8 permits numeric 1.* without selecting XML11 semantics.
+        foreach (string version in new[] { "1.0", "1.1", "1.2", "1.99" })
+        {
+            string declaration = $"<?xml version='{version}'?>";
+            using var reader = Open(declaration + "<r a='\u0085\u2028'>\u0085\u2028</r>", bytes, buffer, xml11: false);
+            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal("\u0085\u2028", reader.GetAttribute("a"));
+            Assert.True(reader.Read()); Assert.Equal("\u0085\u2028", reader.Value);
+            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.False(reader.Read());
+            Reject(declaration + "<r>&#x1;</r>", bytes, buffer, xml11: false);
+            Reject(declaration + "<r xmlns:p='urn:p'><c xmlns:p=''/></r>", bytes, buffer, xml11: false);
+        }
         Reject("<r>&#x1;</r>", bytes, buffer, xml11: false);
         Reject("<r xmlns:p='urn:p'><c xmlns:p=''/></r>", bytes, buffer, xml11: false);
     }
@@ -108,14 +120,16 @@ public sealed class CandidateXml11ProfileTests
         Assert.True(reader.Read()); Assert.True(reader.Read());
         Assert.Equal("urn:p", reader.LookupNamespace("p"));
         Assert.True(reader.Read()); Assert.Equal("c", reader.Name);
-        // The candidate exposes the namespace manager's mapped empty binding, not a usable QName prefix.
-        Assert.Equal("", reader.LookupNamespace("p"));
-        Assert.Equal("", resolver.GetNamespacesInScope(XmlNamespaceScope.Local)["p"]);
-        Assert.Equal("", resolver.GetNamespacesInScope(XmlNamespaceScope.All)["p"]);
+        // An undeclared named prefix is absent, not bound to the empty URI.
+        Assert.Null(reader.LookupNamespace("p"));
+        foreach (var scope in new[] { XmlNamespaceScope.Local, XmlNamespaceScope.All, XmlNamespaceScope.ExcludeXml })
+            Assert.False(resolver.GetNamespacesInScope(scope).ContainsKey("p"));
         Assert.Null(resolver.LookupPrefix("urn:p")); Assert.Null(reader.LookupNamespace("unknown"));
-        Assert.True(reader.Read()); Assert.Equal("e", reader.Name); Assert.Equal("", reader.LookupNamespace("p"));
+        Assert.True(reader.Read()); Assert.Equal("e", reader.Name); Assert.Null(reader.LookupNamespace("p"));
+        Assert.Null(resolver.LookupPrefix("urn:p"));
+        Assert.False(resolver.GetNamespacesInScope(XmlNamespaceScope.All).ContainsKey("p"));
         Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
-        Assert.Equal("", reader.LookupNamespace("p"));
+        Assert.Null(reader.LookupNamespace("p"));
         Assert.True(reader.Read()); Assert.Equal("p:s", reader.Name); Assert.Equal("urn:p", reader.NamespaceURI);
         Assert.Equal("urn:p", reader.LookupNamespace("p"));
         Assert.True(reader.Read()); Assert.False(reader.Read());
@@ -209,7 +223,9 @@ public sealed class CandidateXml11ProfileTests
                 if (pin.Name is null)
                 {
                     var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-                    Assert.Equal(ParserErrorCode.MalformedDocument, error.Code);
+                    // rmt-021: lexical Name failure; NS1.1: resolved/reserved bindings.
+                    // Implementation classes, not catalog diagnostic precision.
+                    Assert.Equal(ns11 ? ParserErrorCode.MalformedDocument : ParserErrorCode.MalformedSubset, error.Code);
                     Assert.Equal(ReadState.Error, reader.ReadState);
                     continue;
                 }
