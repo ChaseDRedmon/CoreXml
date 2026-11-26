@@ -32,7 +32,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Framework_serializer_writes_literal_document_and_round_trips_typed_values()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true);
+        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         var serializer = new FrameworkSerializer(typeof(FlatModel));
         serializer.Serialize(writer, CreateModel(), EmptyNamespaces());
         Assert.Equal(WriteState.Content, writer.WriteState);
@@ -64,7 +64,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Explicit_standalone_declaration_survives_real_serialization(bool standalone, string literal)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true);
+        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         writer.WriteStartDocument(standalone);
         new FrameworkSerializer(typeof(FlatModel)).Serialize(writer, CreateModel(), EmptyNamespaces());
         writer.WriteEndDocument();
@@ -164,6 +164,171 @@ public sealed class FifthEditionDocumentWriterTests
         Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
         Assert.True(shortSink.Buffer.WrittenCount <= budget - 1);
         AssertFaulted(shortWriter, shortSink);
+    }
+
+    [Fact]
+    public void Scalar_option_requires_document_operations_before_sink_access()
+    {
+        var sink = new Sink();
+        Assert.Throws<ArgumentException>(() => new FifthEditionXmlWriter(sink, scalarRawText: true));
+        Assert.Equal(0, sink.Calls);
+    }
+
+    [Fact]
+    public void Framework_model_without_scalar_option_fails_terminally()
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new FrameworkSerializer(typeof(FlatModel)).Serialize(writer, CreateModel(), EmptyNamespaces()));
+        Assert.IsType<NotSupportedException>(error.InnerException);
+        AssertFaulted(writer, sink);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("0")]
+    [InlineData("-0")]
+    [InlineData("001")]
+    [InlineData("-12.50")]
+    [InlineData("0.0")]
+    [InlineData("1234567890123456789012345678901234567890123456789012345678901234")]
+    public void Scalar_tokens_are_literal_element_text(string token)
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        writer.WriteStartElement("r");
+        writer.WriteRaw(token);
+        writer.WriteEndElement();
+        writer.WriteEndDocument();
+        Assert.Equal(Encoding.UTF8.GetBytes("<r>" + token + "</r>"), sink.Buffer.WrittenSpan.ToArray());
+        AssertCompleted(writer, sink);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("<escape/>")]
+    [InlineData("&amp;")]
+    [InlineData("1 2")]
+    [InlineData(" 1")]
+    [InlineData("1\n")]
+    [InlineData("١")]
+    [InlineData("＋1")]
+    [InlineData("+1")]
+    [InlineData("-")]
+    [InlineData(".1")]
+    [InlineData("1.")]
+    [InlineData("1e2")]
+    [InlineData("1E-2")]
+    [InlineData("True")]
+    [InlineData("NaN")]
+    [InlineData("INF")]
+    [InlineData("1.2.3")]
+    [InlineData("12345678901234567890123456789012345678901234567890123456789012345")]
+    public void Invalid_scalar_tokens_reject_before_sink(string? token)
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        writer.WriteStartElement("r");
+        int calls = sink.Calls;
+        byte[] before = sink.Buffer.WrittenSpan.ToArray();
+        Assert.Throws<ArgumentException>(() => writer.WriteRaw(token!));
+        Assert.Equal(calls, sink.Calls);
+        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+        AssertFaulted(writer, sink);
+    }
+
+    [Theory]
+    [InlineData(0)] // Before any document event.
+    [InlineData(1)] // Prolog.
+    [InlineData(2)] // Open attribute, even for a valid token.
+    [InlineData(3)] // Closed root, before completion.
+    [InlineData(4)] // Completed document.
+    [InlineData(5)] // Markup in an attribute.
+    public void Scalar_text_rejects_outside_element_text(int position)
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        if (position == 1) writer.WriteStartDocument();
+        if (position >= 2)
+        {
+            writer.WriteStartElement("r");
+            if (position is 2 or 5) writer.WriteStartAttribute("a");
+            else writer.WriteEndElement();
+            if (position == 4) writer.WriteEndDocument();
+        }
+        int calls = sink.Calls;
+        byte[] before = sink.Buffer.WrittenSpan.ToArray();
+        Assert.Throws<InvalidOperationException>(() => writer.WriteRaw(position == 5 ? "<escape/>" : "42"));
+        Assert.Equal(calls, sink.Calls);
+        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+        AssertFaulted(writer, sink);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Scalar_raw_text_defaults_off_and_explicit_false_stays_off(bool explicitFalse)
+    {
+        var sink = new Sink();
+        var writer = explicitFalse
+            ? new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: false)
+            : new FifthEditionXmlWriter(sink, documentOperations: true);
+        writer.WriteStartElement("r");
+        int calls = sink.Calls;
+        Assert.Throws<NotSupportedException>(() => writer.WriteRaw("42"));
+        Assert.Equal(calls, sink.Calls);
+        AssertFaulted(writer, sink);
+    }
+
+    [Fact]
+    public void Raw_character_array_remains_unsupported_with_both_options()
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        writer.WriteStartElement("r");
+        int calls = sink.Calls;
+        Assert.Throws<NotSupportedException>(() => writer.WriteRaw(new[] { '4', '2' }, 0, 2));
+        Assert.Equal(calls, sink.Calls);
+        AssertFaulted(writer, sink);
+    }
+
+    [Fact]
+    public void Scalar_text_preserves_primary_sink_failure()
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        writer.WriteStartElement("r");
+        sink.Failure = new IOException("scalar sink");
+        Assert.Same(sink.Failure, Xunit.Record.Exception(() => writer.WriteRaw("42")));
+        AssertFaulted(writer, sink);
+    }
+
+    [Theory]
+    [InlineData(9, true)]
+    [InlineData(8, false)]
+    public void Scalar_text_consumes_document_byte_quota(int budget, bool fits)
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, maxDocumentBytes: budget,
+            documentOperations: true, scalarRawText: true);
+        writer.WriteStartElement("r");
+        writer.WriteRaw("42");
+        if (fits)
+        {
+            writer.WriteEndElement();
+            writer.WriteEndDocument();
+            Assert.Equal(Encoding.UTF8.GetBytes("<r>42</r>"), sink.Buffer.WrittenSpan.ToArray());
+            AssertCompleted(writer, sink);
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(() => writer.WriteEndElement());
+            Assert.True(sink.Buffer.WrittenCount <= budget);
+            AssertFaulted(writer, sink);
+        }
     }
 
     private static FlatModel CreateModel() => new()
