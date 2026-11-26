@@ -1,5 +1,52 @@
 # Finite original-name report verifier
 
+## Optional dependency-path observations (v2, source only)
+
+The existing command accepts exactly three positional paths, optionally followed
+by the single trailing flag `--dependency-paths`:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths]
+```
+
+Unknown, repeated, misplaced or valued options, missing/extra arguments, empty
+paths and option-like positional paths are refused with exit 2 before reading
+inputs or creating output. Use a relative `./` prefix for filenames beginning
+with `-`. Existing destinations remain refused with exclusive creation.
+
+Without the flag, the schema remains `name-event-roundtrip-v1`, with the original
+fields and status semantics; null `DependencyPaths` is omitted. With the flag,
+the explicit schema is `name-event-roundtrip-v2`. Every one of the 313 rows adds
+`DependencyPaths`, the report returned by `NameDependencyPaths.Observe(byte[]
+original)`. All archive/member identities and size bounds are authenticated
+before any observation. The helper receives the same pinned original byte array
+used by the writer experiment, never `OutputBase64` or projected output, and is
+called even for rows whose projection subsequently fails.
+
+The helper owns three independent observations: direct production reader,
+`System.Xml.XmlDocument` loaded over the production reader, and
+`System.Xml.XmlDocument` loaded over the candidate reader. Their outcomes are
+not additional writer passes. Existing `Status`, witnesses, event equality and
+wire evidence retain their original meanings. A helper's observation must not
+be used to infer why a native parser or DOM rejected an input. Acceptance does
+not prove DOM fidelity or faithful full-document roundtripping.
+
+Explicit serialized helper labels `harness` or `harness-error`, anywhere in the
+nested dependency report, force overall exit 1 even when every writer row
+passes. This is conservative label propagation, not rejection-cause inference;
+the labels and route outcomes remain visible in each row. Input/IO refusal
+continues to use exit 2. Helper integration must preserve these explicit labels
+for failed harness checks; missing observations are not success evidence.
+
+This is implementation source, not executed evidence. The helper is separately
+owned and its final report shape/label contract must be reconciled at integration.
+The unchanged v1 Python verifier below intentionally rejects v2. A distinct v2
+verifier and matching execution/review belong to the coordinator-authorized
+final gate; no SDK, test, build or CI run is implied here. These finite paths do
+not establish backend adoption, production readiness or XML certification.
+
+## Existing v1 verifier
+
 ```sh
 python3 tools/XmlConformance/verify-name-events.py \
   --archive /var/tmp/stx-p3-corpuszip01/original.zip \
