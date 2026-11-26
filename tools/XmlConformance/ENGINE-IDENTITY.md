@@ -43,11 +43,55 @@ Other engines retain their serialized row fields and policy/ledger values.
 For this engine only, existing profile status, availability, reason, execution
 policy and processing combination describe the experimental bounded subset;
 no row simultaneously advertises unsupported processing and available execution.
-Internal ELEMENT declarations are the only enabled DTD slice; unsupported DTD
+Without refinements, internal ELEMENT declarations are the only enabled DTD slice; unsupported DTD
 features, external entities, namespace-disabled profiles, optional errors and
 unexecuted rows are not passes. Invalid cases remain syntax-only, not validity
 verification. Snapshot archive verification, budgets and source identity apply
 unchanged. This is neither complete XML/Namespaces 1.1 support nor certification.
+
+### Explicit text-entity refinement
+
+Add `--xml11-text-entities` only to archive-required decoded-xml11 behavior
+selection. Inventory and other engines reject it; baseline/historical comparisons
+remain forbidden. It is independent of `--xml11-simple-attributes` and
+`--xml11-content-models`: all eight combinations retain their existing profile
+identity and nonvalidating status. With the flag, `ProcessingAxes.Dtd` appends
+`+bounded-internal-general-text-entities` to the existing declaration label.
+`DecodedPolicy.Xml11TextEntities` and
+`DecodedPolicy.TextEntityReplacementCharacterLimit` (1024 decoded UTF-16 units)
+are emitted only when enabled. With no flag, previous serialized axes and policy
+keys are unchanged; outcomes still require coordinator regression confirmation.
+
+AllowDtd remains false and external resolution remains denied. Only bounded
+internal general text entity declarations and direct content/instance-attribute
+uses are admitted. Named references in replacements, recursive/nested expansion,
+markup, restricted controls, predefined redeclarations, parameter/external
+entities and named references in defaults are outside this finite profile.
+The existing matrix document, aggregate entity-character (1 MiB), entity-depth
+(64) and input budgets also apply. The entity-character limit charges included
+replacement text, not declaration admission: an unused or losing four-unit
+declaration does not exhaust a three-unit expansion budget when only `abc` is
+included. Every first, unused and losing declaration independently enforces the
+fixed 1024 decoded UTF-16-unit replacement cap before DTD publication; excess is
+UnsupportedDtdProfile, not EntityLimit. A per-replacement cap is not a general DTD
+permission. The internal ParserInput instrumentation can preload unchecked entity
+frames; text-entity mode rejects ReadModel entry inside such a frame. With the
+flag off, that instrumentation route is unchanged. Published entity dictionaries
+are read-only and the candidate has no public definition-injection API.
+UnsupportedDtdProfile and resource failures are policy exclusions,
+not negative-case syntax credit. A percent character produced by `&#37;` is text;
+raw `%name;` is a PE reference, whereas a bare literal `%` violates EntityValue
+grammar. Denied PE features must not acquire syntax credit merely by selection
+of this profile.
+
+Coordinator verification must compare all eight flag combinations on identical
+pinned inputs, keeping the old no-flag and single-axis oracles. Check caps at
+1024/1025 units, valid text/numeric replacements, content and instance attributes,
+losing declarations, denied defaults/PE/external/nested/markup cases, and the
+preloaded ParserInput/unchecked-definition boundary. Earlier gate evidence is
+retained; the gate01 expectation correction does not replay it or turn failed
+checks into passes. Fresh coordinator verification is required for the corrected
+candidate; no SDK or corpus execution accompanies this correction.
 
 ### Explicit content-model refinement
 
@@ -90,8 +134,8 @@ it does not enable arbitrary DTD processing or external resolution.
 `ProcessingAxes.Dtd` becomes `element-and-simple-attribute-declarations` and
 `DecodedPolicy.Xml11SimpleAttributes` is true, while AllowDtd remains false.
 Without the flag, the old fields/labels and element-only policy are unchanged;
-the retained baseline oracle remains 204 executions / 148 pass / 56 excluded.
-These baseline counts require coordinator regression confirmation, not source-only inference.
+the retained baseline report remains the comparison oracle.
+Matching coordinator regression evidence is required, not inference from source.
 
 At the authorized gate, write two separate new reports using identical pinned
 archive, manifest, overlay and all-applicable selection: one without the flag,

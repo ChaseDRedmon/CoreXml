@@ -10,7 +10,7 @@ namespace System.Text.Xml.Experimental.Reader;
 internal sealed partial class InternalSubsetReader(ParserInput input,
     Action<string, SourceLocation>? onComment = null,
     Action<string, string, SourceLocation>? onProcessingInstruction = null,
-    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false)
+    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
@@ -27,6 +27,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         ? xml11SimpleAttributes : throw new ArgumentException("Simple attributes require the XML 1.1 element-declaration profile.", nameof(xml11SimpleAttributes));
     private readonly bool _xml11ContentModels = !xml11ContentModels || (input.Xml11 && xml11ElementDeclarations)
         ? xml11ContentModels : throw new ArgumentException("Content models require the XML 1.1 element-declaration profile.", nameof(xml11ContentModels));
+    private readonly bool _xml11TextEntities = !xml11TextEntities || (input.Xml11 && xml11ElementDeclarations)
+        ? xml11TextEntities : throw new ArgumentException("Text entities require the XML 1.1 element-declaration profile.", nameof(xml11TextEntities));
+    // Finite decoded UTF-16 replacement bound, checked for losing declarations too.
+    private const int TextEntityReplacementLimit = 1024;
     private bool _read, _hasParameterEntityReferences, _inContentModel;
 
     // Only the whole-document reader can establish the supported non-standalone profile.
@@ -40,6 +44,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         if (_read || _input.State != ParserInputState.Active)
             throw new InvalidOperationException("Subset reader can only be read once from active input.");
+        // Instrumentation may preload arbitrary frames; they have no profile validation provenance.
+        if (_xml11TextEntities && _input.InEntity) RejectTextEntitiesProfile();
         _read = true;
         long subsetEntityId = _input.Location.EntityId;
         while (true)
@@ -109,7 +115,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
         if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = ReadName();
-        if (_xml11ElementDeclarations && keyword != "ELEMENT" && !(_xml11SimpleAttributes && keyword == "ATTLIST"))
+        if (_xml11ElementDeclarations && keyword != "ELEMENT" && !(_xml11SimpleAttributes && keyword == "ATTLIST") && !(_xml11TextEntities && keyword == "ENTITY"))
             RejectElementOnlyProfile();
         var declarationOrigin = new DeclarationOrigin(markupOrigin, _input.InParameterEntity);
         if (keyword == "ATTLIST") { ReadAttlistDeclaration(declarationOrigin); return; }
@@ -127,14 +133,17 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         bool parameter = false;
         if (_input.Peek() == '%')
         {
+            if (_xml11TextEntities) RejectTextEntitiesProfile();
             _input.Read(); RequireWhitespace(); SkipWhitespace(); parameter = true;
         }
         var name = ReadName();
+        if (_xml11TextEntities && PredefinedCharacter(name) is not null) RejectTextEntitiesProfile();
         RequireWhitespace(); SkipWhitespace();
         int quote = _input.Peek();
         if (quote < 0) Truncated("Truncated entity declaration.");
         if (quote is not ('\'' or '"'))
         {
+            if (_xml11TextEntities) RejectTextEntitiesProfile();
             string identifierKind = ReadName();
             if (_input.Peek() < 0 && ("SYSTEM".StartsWith(identifierKind, StringComparison.Ordinal) ||
                 "PUBLIC".StartsWith(identifierKind, StringComparison.Ordinal))) Truncated("Truncated external identifier keyword.");
@@ -152,12 +161,25 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (ch < 0) Truncated("Unterminated entity value.");
             if (ch == quote) { _input.Read(); break; }
             // XML §2.8 WFC: applies also to declarations supplied by internal PE frames.
-            if (ch == '%') _input.Throw(ParserErrorCode.MalformedSubset, "Parameter references cannot occur within internal-subset declarations.");
+            if (ch == '%')
+            {
+                if (_xml11TextEntities)
+                {
+                    // Recognize a denied PE reference without crediting it as syntax evidence.
+                    // A bare/malformed percent still fails the EntityValue grammar.
+                    _input.Read(); ReadName(); Expect(';'); RejectTextEntitiesProfile();
+                }
+                _input.Throw(ParserErrorCode.MalformedSubset, "Parameter references cannot occur within internal-subset declarations.");
+            }
             if (ch == '&') ReadValueReference(value);
             else ReadXmlCharacter(value);
+            if (_xml11TextEntities && (value.Length > TextEntityReplacementLimit ||
+                value[^1] is '<' or '&' || IsRestrictedXml11Character(value[^1])))
+                RejectTextEntitiesProfile();
         }
         SkipWhitespace(); Expect('>');
         string replacement = value.ToString();
+        if (_xml11TextEntities && replacement.Contains("]]>", StringComparison.Ordinal)) RejectTextEntitiesProfile();
         if (!parameter) VerifyPredefinedDeclaration(name, replacement);
         _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, replacement,
             origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
@@ -170,6 +192,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         Expect('&');
         if (_input.Peek() != '#')
         {
+            if (_xml11TextEntities && context == EntityReferenceContext.EntityValue) RejectTextEntitiesProfile();
             string name = ReadName();
             Expect(';');
             if (context == EntityReferenceContext.EntityValue)
@@ -181,7 +204,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             else
             {
                 // Reject before lookup/expansion, even for preloaded or losing declarations.
-                if (_xml11SimpleAttributes) RejectSimpleAttributesProfile();
+                if (_xml11TextEntities && (context == EntityReferenceContext.AttributeDefault || _input.InEntity ||
+                    !_entities.ContainsKey((name, false)))) RejectTextEntitiesProfile();
+                if (_xml11SimpleAttributes && !(_xml11TextEntities && context is EntityReferenceContext.Content or EntityReferenceContext.AttributeValue))
+                    RejectSimpleAttributesProfile();
                 if (!_entities.TryGetValue((name, false), out var entity))
                 {
                     var reference = new UnresolvedEntityReference(name, context, location,
@@ -346,6 +372,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
                 "Parameter references are excluded from the XML 1.1 content-model profile.");
     }
+
+    private void RejectTextEntitiesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+        "The XML 1.1 text-entity profile permits only internal general text entities up to 1024 UTF-16 units, without named references, markup, restricted controls or predefined redeclarations.");
 
     private void RejectSimpleAttributesProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
         "The XML 1.1 simple-attribute profile permits only CDATA/NMTOKENS and numeric or predefined references.");
