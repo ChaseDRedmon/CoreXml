@@ -146,6 +146,7 @@ internal static class EditionMatrix
             int executions = 0;
             long reservedWork = 0;
             var rows = new List<object>();
+            var observations = new List<Result>();
             bool failed = false;
             foreach (var profile in EditionProfiles.All)
             {
@@ -216,7 +217,9 @@ internal static class EditionMatrix
                         OriginalCoverageReason = adjudicated ? original.Reason : null
                     });
                 }
+                observations.AddRange(results);
                 rows.Add(new { Profile = profile, Total = results.Count,
+                    ReportAcceptance = Summarize(results, engine is not null),
                     Counts = results.GroupBy(r => r.Status).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count()),
                     Reasons = results.GroupBy(r => (r.Status, r.Reason)).OrderBy(g => g.Key.Status, StringComparer.Ordinal)
                         .ThenBy(g => g.Key.Reason, StringComparer.Ordinal).Select(g => new { g.Key.Status, g.Key.Reason, Count = g.Count() }),
@@ -230,6 +233,24 @@ internal static class EditionMatrix
             {
                 Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? "Stream" : engine == "decoded" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : "UTF8 byte chunks (4096)",
                 EngineIdentity = MatrixEngineIdentity.Capture(engine),
+                ProcessingAxes = new {
+                    Xml = "XML10-ed5", Namespaces = "NS10-ed3",
+                    PairingAuthority = "harness-choice-not-w3c-required",
+                    NamespaceProcessing = "aware", NamespaceDisabled = "not-implemented",
+                    Validation = "nonvalidating", Validating = "not-implemented",
+                    Dtd = engine is null ? "not-run" : engine == "experimental" ? "prohibited-token-dtd-free" : "internal-allowed",
+                    ExternalResolution = "denied", Source = "retained-local-snapshot-bytes",
+                    Transport = engine is null ? "none" : engine == "experimental" ? "utf8-only-4096-byte-chunks" : "original-byte-stream-bom-and-declaration",
+                    SourceByteLimit = MatrixSnapshot.FileLimit,
+                    DocumentCharacterLimit = engine is null || engine == "experimental" ? (int?)null : CaseCharacters,
+                    OutputCharacterLimit = engine == "experimental" ? (int?)CaseCharacters : null,
+                    ElementDepthLimit = engine is null ? (int?)null : engine == "production" ? 1024 : 64,
+                    EntityCharacterLimit = engine is null || engine == "experimental" ? (int?)null : 1024 * 1024,
+                    EntityDepthLimit = engine == "decoded" ? (int?)64 : null,
+                    ContentModelDepthLimit = engine == "decoded" ? (int?)64 : null,
+                    CompleteProfile = false
+                },
+                ReportAcceptance = Summarize(observations, engine is not null),
                 DecodedPolicy = engine == "decoded" ? new {
                     Reader = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
                     Input = "Unmodified snapshot bytes including BOM and encoding declaration",
@@ -269,6 +290,30 @@ internal static class EditionMatrix
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or InvalidDataException or UriFormatException)
         { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
+    }
+
+    // Counts are recommendation-row observations, not unique physical executions.
+    // This additive summary never changes the legacy exit threshold or certifies a profile.
+    private static object Summarize(IReadOnlyCollection<Result> results, bool behaviorSelected)
+    {
+        int attempted = results.Count(r => r.InputSha256 is not null);
+        int mismatch = results.Count(r => r.ExecutionStatus == "mismatch");
+        int unverified = results.Count(r => r.Status is "unverified" or "unresolved" || r.ExecutionStatus == "indeterminate");
+        int excluded = results.Count(r => r.Status == "policy-excluded");
+        int notRun = results.Count(r => r.ExecutionStatus == "not-run");
+        int harnessErrors = results.Count(r => r.Status == "harness-error" || r.CoverageStatus == "harness-error");
+        return new {
+            CountUnit = "recommendation-row-observations-may-share-execution",
+            Total = results.Count, Attempted = attempted, Mismatch = mismatch,
+            Unverified = unverified, Excluded = excluded, NotRun = notRun, HarnessErrors = harnessErrors,
+            CountsOverlap = true,
+            Acceptance = harnessErrors != 0 || mismatch != 0 ? "mismatch-or-harness-error"
+                : !behaviorSelected || attempted == 0 ? "not-run"
+                : "bounded-observations-only",
+            Completeness = "unverified", CompleteProfile = false,
+            ExitCodeIsAcceptance = false,
+            Detail = "No complete processing profile is advertised, even with exit 0 or all attempted syntax observations passing. Exclusions, unverified results and not-run rows remain visible; no acceptance threshold is changed."
+        };
     }
 
     private static (string, string) Evaluate(byte[] input, string engine, string kind)

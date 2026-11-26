@@ -17,6 +17,23 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
         "unsupported-deferred" => "XML 1.1 / Namespaces 1.1 processing is not implemented; separate opt-in version handling and integration evidence are deferred. Existing 1.x lexical acceptance is not XML 1.1 support.",
         _ => "Historical compatibility is not established: no selectable historical edition semantics exist. Shared suite cases or current-mode results do not prove this edition."
     };
+    // Recommendation inventory and harness configuration are independent axes.
+    // In particular, a normative XML reference is not a required edition pairing.
+    public string RecommendationFamily => Id.StartsWith("NS", StringComparison.Ordinal) ? "namespaces" : "xml";
+    public string Version => Id.Contains("10", StringComparison.Ordinal) ? "1.0" : "1.1";
+    public string Edition => Id[^1..];
+    public string PairingAuthority => "harness-choice-not-w3c-required";
+    public IReadOnlyList<string> NormativeXmlReferences => Id switch
+    {
+        "NS10-ed1" => new[] { "XML10-ed1" },
+        "NS10-ed2" => new[] { "XML10-ed4" },
+        // Third Edition cites the rolling XML 1.0 Recommendation, not an edition mandate.
+        "NS10-ed3" => new[] { "XML1.0-edition-unspecified" },
+        "NS11-ed1" => new[] { "XML10-ed3", "XML11-ed1" },
+        "NS11-ed2" => new[] { "XML10-ed4", "XML11-ed2" },
+        _ => Array.Empty<string>()
+    };
+    public string HistoricalBinarySupport => "unverified";
     public string CompleteConformance => "unverified";
     public string ExecutionPolicy => Availability == "supported-processing-combination"
         ? "explicit-selection-and-legacy-policy-only" : "inventory-only";
