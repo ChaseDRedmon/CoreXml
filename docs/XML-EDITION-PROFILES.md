@@ -402,11 +402,9 @@ document characters, 1 MiB entity characters, element/entity/content-model depth
 content. Content and attribute-value navigation both inspect unresolved entity
 references; their presence, or a ParserFailure carrying unresolved-reference
 metadata, normally yields `unverified`, never normative acceptance or rejection.
-The narrowly evidenced missing-binding exception below applies before that fallback.
-Parsing continues after surfaced references so EOF or a subsequent failure remains visible.
+The missing-binding exception below applies to failures. At successful EOF, the exact [E13 original](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only) is eligible for XML 1.0 syntax-only acceptance only if the application actually observed its single unresolved `ent2` content node and the required internal-subset facts. If the node is missing, the result stays `unverified`. Neither path supplies replacement text or establishes validity.
 
-Only ParserFailure codes `MalformedDocument`, `MalformedSubset`, `TruncatedToken`,
-`RecursiveEntity` and `InvalidEncoding` are syntax rejections. Quota, external
+`MalformedDocument`, `MalformedSubset`, `TruncatedToken`, `RecursiveEntity` and `InvalidEncoding` are syntax rejections after the unresolved-reference checks. `EntityBoundaryMismatch` additionally requires saved general-entity provenance, a positive invocation ID and positive source coordinates; otherwise it is `unverified`. Quota, external
 resource, prohibited DTD, unsupported encoding/profile, navigation/capacity and
 unknown future codes are `policy-excluded`, not negative-case passes. An otherwise
 unclassified XmlException is `unverified`. Decoded exception detail is capped at
