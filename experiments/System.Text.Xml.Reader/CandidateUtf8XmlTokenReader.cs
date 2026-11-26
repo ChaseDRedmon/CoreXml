@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
@@ -72,12 +73,14 @@ public sealed partial class CandidateUtf8XmlTokenReader
     }
 
     /// <summary>Consumes all supplied bytes on success, including incomplete UTF-8 or tokens.
-    /// consumed is updated per byte, including the byte detecting an error. On EOF errors it
+    /// consumed is updated per byte, including a byte rejected by the document quota before
+    /// decoding, or the byte detecting any other error. On EOF errors it
     /// equals input length. finalBlock requires complete UTF-8, grammar and exactly one closed
     /// root; empty final calls are supported. Success with finalBlock seals the instance.
     /// Any parsing/quota/allocation failure invalidates it permanently; no events from that
     /// failed call are returned. Earlier events are provisional until successful final EOF.
-    /// Later calls after EOF/error throw. No rollback, reset, transport or async semantics.
+    /// Later calls after EOF/error throw. Nested Feed calls reject before reader state changes;
+    /// concurrent use is unsupported. No rollback, reset, transport or async semantics.
     /// </summary>
     public Token[] Feed(ReadOnlySpan<byte> input, bool finalBlock, out int consumed)
     {
@@ -90,38 +93,94 @@ public sealed partial class CandidateUtf8XmlTokenReader
             foreach (byte b in input)
             {
                 consumed++;
-                if (bytes == limits.MaxDocumentBytes) Fail("Document byte limit.");
-                bytes++;
-                if (utfRemaining == 0)
-                {
-                    if (b < 0x80) Scalar(b, events);
-                    else if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; utfMinimum = 0x80; }
-                    else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; utfMinimum = 0x800; }
-                    else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; utfMinimum = 0x10000; }
-                    else Fail("Invalid UTF-8 lead byte.");
-                }
-                else
-                {
-                    if ((b & 0xC0) != 0x80) Fail("Invalid UTF-8 continuation.");
-                    utfScalar = (utfScalar << 6) | (b & 63);
-                    if (--utfRemaining == 0)
-                    {
-                        if (utfScalar < utfMinimum || !IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
-                        Scalar(utfScalar, events);
-                    }
-                }
+                ConsumeByte(b, events);
             }
-            if (finalBlock)
-            {
-                if (utfRemaining != 0 || lexicalState != LexicalState.None || state != State.Content || elements.Count != 0 || !rootSeen)
-                    Fail("Incomplete XML document.");
-                FlushText(events);
-                finished = true;
-            }
+            CompleteFeed(finalBlock, events);
             return events.ToArray();
         }
         catch { invalid = true; throw; }
         finally { feeding = false; }
+    }
+
+    /// <summary>Feeds a valid sequence whose memory and segment chain must remain stable
+    /// throughout the call. Concurrent use is unsupported; nested Feed calls are rejected
+    /// before reader state is changed. No input memory is retained.
+    /// consumed is the position after the detecting byte on parsing or quota failure,
+    /// including a byte rejected by the document quota before decoding. EOF failures
+    /// report input.End. Success consumes the entire sequence, including empty end slices.
+    /// Events, finalBlock and terminal failure semantics are the same as the span overload.
+    /// </summary>
+    public Token[] Feed(ReadOnlySequence<byte> input, bool finalBlock, out SequencePosition consumed)
+    {
+        consumed = input.Start;
+        if (feeding || invalid || finished) throw new InvalidOperationException("Reader is terminal or busy.");
+        feeding = true;
+        try
+        {
+            var events = new List<Token>();
+            SequencePosition next = input.Start;
+            while (true)
+            {
+                SequencePosition segmentStart = next;
+                consumed = segmentStart;
+                int count = 0;
+                try
+                {
+                    if (!input.TryGet(ref next, out ReadOnlyMemory<byte> memory)) break;
+                    // GetSpan may call user code; the busy guard is already held.
+                    ReadOnlySpan<byte> span = memory.Span;
+                    while (count < span.Length)
+                    {
+                        byte b = span[count++];
+                        ConsumeByte(b, events);
+                    }
+                }
+                catch
+                {
+                    // At a segment boundary GetPosition can skip empty segments. Seek only on failure.
+                    if (count != 0) consumed = input.GetPosition(count, segmentStart);
+                    throw;
+                }
+            }
+            consumed = input.End;
+            CompleteFeed(finalBlock, events);
+            return events.ToArray();
+        }
+        catch { invalid = true; throw; }
+        finally { feeding = false; }
+    }
+
+    private void ConsumeByte(byte b, List<Token> events)
+    {
+        if (bytes == limits.MaxDocumentBytes) Fail("Document byte limit.");
+        bytes++;
+        if (utfRemaining == 0)
+        {
+            if (b < 0x80) Scalar(b, events);
+            else if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; utfMinimum = 0x80; }
+            else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; utfMinimum = 0x800; }
+            else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; utfMinimum = 0x10000; }
+            else Fail("Invalid UTF-8 lead byte.");
+        }
+        else
+        {
+            if ((b & 0xC0) != 0x80) Fail("Invalid UTF-8 continuation.");
+            utfScalar = (utfScalar << 6) | (b & 63);
+            if (--utfRemaining == 0)
+            {
+                if (utfScalar < utfMinimum || !IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
+                Scalar(utfScalar, events);
+            }
+        }
+    }
+
+    private void CompleteFeed(bool finalBlock, List<Token> events)
+    {
+        if (!finalBlock) return;
+        if (utfRemaining != 0 || lexicalState != LexicalState.None || state != State.Content || elements.Count != 0 || !rootSeen)
+            Fail("Incomplete XML document.");
+        FlushText(events);
+        finished = true;
     }
 
     private static bool IsXmlChar(int c) => c is 9 or 10 or 13 || c >= 0x20 && c <= 0xD7FF ||
