@@ -17,6 +17,24 @@ public sealed class Utf8NamespaceUriIdentityTests
     private static W Writer(ArrayBufferWriter<byte> sink) => new(sink, 16, 64, 64, 1_000_000, namespaceMode: true);
     private static string Copy(string value) => new(value.ToCharArray());
 
+    [Fact]
+    public void Internal_binding_representative_lasts_until_last_declaration_and_no_longer()
+    {
+        var scope = new System.Text.Xml.Utf8XmlNamespaceScope();
+        string first = Copy("urn:test"), alias = Copy(first), next = Copy(first);
+        scope.Push("a:r", [new("xmlns:a", first), new("xmlns:b", alias)]);
+        scope.Push("c:e", [new("xmlns:c", alias)]);
+        Assert.Same(first, scope.ElementNamespace);
+        scope.Pop();
+        Assert.Throws<FormatException>(() => scope.Push("e", [new("xmlns:c", alias), new("c:v", "1"), new("b:v", "2")]));
+        Assert.Same(first, scope.AttributeNamespace("b:v"));
+        scope.Pop();
+        // A leaked count from the child, failed push or alias would resurrect first.
+        scope.Push("x:r", [new("xmlns:x", next)]);
+        Assert.Same(next, scope.ElementNamespace);
+        scope.Pop();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
