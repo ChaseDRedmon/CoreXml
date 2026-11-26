@@ -1,0 +1,281 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Xml.Experimental.Reader;
+using System.Xml;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed class CandidateXml11TextEntityTests
+{
+    private const string Declaration = "<?xml version='1.1'?>";
+
+    [CorpusFact]
+    public void Original_bytes_have_context_specific_values_not_validity_errors()
+    {
+        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        Assert.True(Path.IsPathFullyQualified(root));
+        foreach (var pin in new[]
+        {
+            (Id: "035", Length: 376, Hash: "bc35339f2c81ef9c9719a99bde53d2d8a21b833570936b7e57a6e62d0fe838d7", Attribute: true, Value: "abc def"),
+            (Id: "037", Length: 442, Hash: "d887c03f6a728f7d44b5666809251353d9c69cf9782d333a93241d4c82d4308b", Attribute: true, Value: "abc\u0085def"),
+            (Id: "051", Length: 333, Hash: "5c00deed8d4bad65ac02dbf30b71b94f14cd888fbb76b6e02b1f10f24e33aa15", Attribute: false, Value: "\r"),
+            (Id: "053", Length: 405, Hash: "c71c1f42216ba60644721c728ec3ac67df3dbc98ea0975606bc427395227a323", Attribute: false, Value: "abc\u0085def")
+        })
+        {
+            byte[] original = File.ReadAllBytes(Path.Combine(root, "eduni", "xml-1.1", pin.Id + ".xml"));
+            Assert.Equal(pin.Length, original.Length);
+            Assert.Equal(pin.Hash, Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant());
+            string xml = Encoding.Latin1.GetString(original);
+            foreach (bool bytes in new[] { false, true })
+            foreach (int buffer in new[] { 1, 7 })
+            {
+                using var reader = Open(xml, bytes, buffer, attributes: pin.Attribute, models: !pin.Attribute, original: original);
+                Assert.Equal(pin.Attribute ? "" : pin.Value, ReadContent(reader, pin.Attribute ? pin.Value : null));
+                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.NotNull(reader.Dtd);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("plain text", "plain text", "plain text")]
+    [InlineData("a\rb", "a\nb", "a b")]
+    [InlineData("a\u0085b", "a\nb", "a b")]
+    [InlineData("a\r\u0085b", "a\nb", "a b")]
+    [InlineData("a&#13;b", "a\rb", "a b")]
+    [InlineData("a&#133;b", "a\u0085b", "a\u0085b")]
+    [InlineData("a&#34;&#39;b", "a\"'b", "a\"'b")]
+    public void Safe_replacement_preserves_origin_and_quotes(string replacement, string content, string attribute)
+    {
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        {
+            string xml = Document("<!ENTITY e '" + replacement + "'>", "<r a=\"&e;\">&e;</r>");
+            using var reader = Open(xml, bytes, buffer);
+            Assert.Equal(content, ReadContent(reader, attribute));
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        }
+    }
+
+    [Fact]
+    public void Direct_references_and_entity_replacements_have_distinct_attribute_normalization()
+    {
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        {
+            using var reader = Open(Document("<!ENTITY e '&#13;&#133;'>",
+                "<r direct='&#13;&#133;' expanded='&e;'/>"), bytes, buffer);
+            bool seen = false;
+            while (reader.Read())
+            {
+                if (reader.NodeType != XmlNodeType.Element) continue;
+                seen = true;
+                Assert.Equal("\r\u0085", reader.GetAttribute("direct"));
+                Assert.Equal(" \u0085", reader.GetAttribute("expanded"));
+            }
+            Assert.True(seen);
+        }
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY e '&#0;'>")]
+    [InlineData("<!ENTITY e '&#xZZ;'>")]
+    public void Malformed_character_references_are_syntax_failures(string subset)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var reader = Open(Document(subset, "<r/>"), bytes);
+            Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() =>
+            {
+                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+            }).Code);
+            Assert.Null(reader.Dtd);
+            Assert.Equal(ReadState.Error, reader.ReadState);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void Disallowed_flags_do_not_read_borrowed_sources(bool xml11, bool elements, bool dtd)
+    {
+        using var stream = new UnreadStream();
+        using var text = new UnreadText();
+        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
+            xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true));
+        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
+            xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true));
+        Assert.Equal(0, stream.Reads);
+        Assert.Equal(0, text.Reads);
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY % p 'text'>")]
+    [InlineData("<!ENTITY e SYSTEM 'urn:never-opened'>")]
+    [InlineData("<!ENTITY e PUBLIC 'id' 'urn:never-opened'>")]
+    [InlineData("<!ENTITY e '<child/>'>")]
+    [InlineData("<!ENTITY e '&#60;child/>'>")]
+    [InlineData("<!ENTITY e '&#38;'>")]
+    [InlineData("<!ENTITY e '&#37;'>")]
+    [InlineData("<!ENTITY e ']]>'>")]
+    [InlineData("<!ENTITY e '&#93;&#93;&#62;'>")]
+    [InlineData("<!ENTITY e '&#1;'>")]
+    [InlineData("<!ENTITY e '&other;'>")]
+    [InlineData("<!ENTITY e '%p;'>")]
+    [InlineData("<!NOTATION n SYSTEM 'urn:n'>")]
+    public void Inadmissible_declarations_fail_before_dtd_publication(string subset)
+    {
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        {
+            using var reader = Open(Document("<!ENTITY safe 'ok'>" + subset, "<r/>"), bytes, buffer);
+            Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() =>
+            {
+                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+            }).Code);
+            Assert.Null(reader.Dtd);
+            Assert.Equal(ReadState.Error, reader.ReadState);
+        }
+    }
+
+    [Fact]
+    public void Attribute_and_model_selection_is_independent_of_text_entity_selection()
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            foreach (string subset in new[] { "<!ATTLIST r a CDATA #IMPLIED>", "<!ELEMENT r (r*)>" })
+            {
+                using var reader = Open(Document(subset + "<!ENTITY e 'ok'>", "<r>&e;</r>"), bytes);
+                Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() =>
+                {
+                    while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                }).Code);
+                Assert.Null(reader.Dtd);
+            }
+            using var disabled = Open(Document("<!ENTITY e 'ok'>", "<r/>"), bytes, entities: false);
+            Assert.Equal(ParserErrorCode.UnsupportedDtdProfile,
+                Assert.Throws<ParserFailure>(() => { while (disabled.Read()) { } }).Code);
+            Assert.Null(disabled.Dtd);
+        }
+    }
+
+    [Theory]
+    [InlineData("abc", "abc")]
+    [InlineData("a&#x1F600;", "a\U0001F600")]
+    public void Exact_document_and_expansion_quotas_and_borrowed_ownership(string replacement, string expected)
+    {
+        Assert.Equal(3, expected.Length); // UTF-16 units, including a surrogate pair.
+        string xml = Document("<!ENTITY e '" + replacement + "'>", "<r>&e;</r>");
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        foreach (var limits in new[]
+        {
+            (Document: (long)xml.Length + 3, Entity: 3L, Error: (ParserErrorCode?)null),
+            (Document: (long)xml.Length + 2, Entity: 3L, Error: (ParserErrorCode?)ParserErrorCode.DocumentLimit),
+            (Document: (long)xml.Length + 3, Entity: 2L, Error: (ParserErrorCode?)ParserErrorCode.EntityLimit)
+        })
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            using var text = new StringReader(xml);
+            using (var reader = bytes
+                ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
+                    documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer)
+                : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
+                    documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer))
+            {
+                if (limits.Error is { } code)
+                {
+                    Assert.Equal(code, Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
+                    Assert.Equal(ReadState.Error, reader.ReadState);
+                }
+                else Assert.Equal(expected, ReadContent(reader));
+            }
+            Assert.True(stream.CanRead);
+            Assert.InRange(text.Peek(), -1, char.MaxValue);
+        }
+    }
+
+    [Theory]
+    [InlineData("unused")]
+    [InlineData("e")]
+    public void Declared_allowed_and_losing_replacements_are_bounded(string name)
+    {
+        // A duplicate loses first-declaration-wins, but is still checked at declaration time.
+        string xml = Document("<!ENTITY e 'abc'><!ENTITY " + name + " 'abcd'>", "<r>&e;</r>");
+        foreach (bool bytes in new[] { false, true })
+        foreach (int buffer in new[] { 1, 7 })
+        foreach (long limit in new[] { 3L, 4L })
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            using var text = new StringReader(xml);
+            using var reader = bytes
+                ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true,
+                    xml11TextEntities: true, entityLimit: limit, bufferSize: buffer)
+                : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true,
+                    xml11TextEntities: true, entityLimit: limit, bufferSize: buffer);
+            if (limit == 3)
+            {
+                Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() =>
+                {
+                    while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                }).Code);
+                Assert.Null(reader.Dtd);
+            }
+            else Assert.Equal("abc", ReadContent(reader));
+        }
+    }
+
+    private static string Document(string subset, string body)
+        => Declaration + "<!DOCTYPE r [" + subset + "]>" + body;
+
+    // Capture only document-element content, never prolog/trailing whitespace.
+    private static string ReadContent(CandidateXmlReader reader, string? attribute = null)
+    {
+        var value = new StringBuilder();
+        bool inside = false, root = false;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.Element)
+            {
+                root = true;
+                if (attribute is not null) Assert.Equal(attribute, reader.GetAttribute(reader.Name == "foo" ? "bar" : "a"));
+                inside = !reader.IsEmptyElement;
+            }
+            else if (reader.NodeType == XmlNodeType.EndElement) inside = false;
+            else if (inside) value.Append(reader.Value);
+        }
+        Assert.True(root);
+        return value.ToString();
+    }
+
+    private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
+        bool models = false, bool entities = true, byte[]? original = null)
+        => bytes
+            ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), xml11: true,
+                xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
+                xml11ContentModels: models, bufferSize: buffer)
+            : new CandidateXmlReader(new StringReader(xml), xml11: true,
+                xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
+                xml11ContentModels: models, bufferSize: buffer);
+
+    private sealed class UnreadStream : MemoryStream
+    {
+        internal int Reads;
+        public override int Read(byte[] buffer, int offset, int count) { Reads++; throw new InvalidOperationException("Unexpected read"); }
+        public override int Read(Span<byte> buffer) { Reads++; throw new InvalidOperationException("Unexpected read"); }
+        public override int ReadByte() { Reads++; throw new InvalidOperationException("Unexpected read"); }
+    }
+
+    private sealed class UnreadText : StringReader
+    {
+        internal int Reads;
+        internal UnreadText() : base("") { }
+        public override int Read(char[] buffer, int index, int count) { Reads++; throw new InvalidOperationException("Unexpected read"); }
+        public override int Read(Span<char> buffer) { Reads++; throw new InvalidOperationException("Unexpected read"); }
+        public override int Read() { Reads++; throw new InvalidOperationException("Unexpected read"); }
+        public override int Peek() { Reads++; throw new InvalidOperationException("Unexpected read"); }
+    }
+}
