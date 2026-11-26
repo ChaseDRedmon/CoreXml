@@ -43,7 +43,27 @@ rejections with literal-byte and candidate/token-reader preservation of the same
 names. These are source-authored expectations, not execution evidence or backend
 adoption; coordinator-authorized regression and independent review remain due.
 
-## Internal XML11 gate02 expectation correction (source only)
+## XML11 text-entity gate01 expectation correction
+
+Earlier gate01 evidence is retained unchanged, including failures. The corrected
+candidate requires fresh independent review and coordinator-authorized execution;
+this test/verifier/document correction runs no SDK and makes no conformance claim.
+
+- `&#37;` produces literal percent text in replacement content and instance
+  attributes, including `%p;` produced numerically. Raw `%p;` remains a denied PE
+  reference; a bare raw percent remains malformed EntityValue syntax.
+- `entityLimit` is an aggregate expansion budget, not declaration admission.
+  With only winning `abc` included, both three- and four-unit budgets accept even
+  with an unused or losing `abcd` declaration. Independently, every first, unused
+  and losing declaration is capped at 1024 decoded UTF-16 units; 1025 rejects
+  with `UnsupportedDtdProfile` before DocumentType or DTD publication.
+- The verifier matches the matrix Dtd suffix
+  `+bounded-internal-general-text-entities` and requires both
+  `Xml11TextEntities=true` and `TextEntityReplacementCharacterLimit=1024` only
+  when selected. Both keys must be absent without the flag. Synthetic self-tests
+  exercise these metadata requirements but do not execute the parser or corpus.
+
+## Internal XML11 gate02 expectation correction (historical)
 
 Retained `/var/tmp/stx-p3-xml11-gate02/test.log` reports 12 passed / 9 failed:
 four XML10 version-rejection expectations, four empty-binding expectations and

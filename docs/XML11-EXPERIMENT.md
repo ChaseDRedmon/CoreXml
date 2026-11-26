@@ -1,11 +1,11 @@
 # Finite XML 1.1 candidate experiment (#4)
 
-This is a source-only evaluation charter for the experimental
+This documents the finite evaluation scope of the experimental
 `CandidateXmlReader(Stream/TextReader, ..., allowDtd: false, xml11: true)`.
-It is not a production reader selection, backend migration, matrix-row change,
-XML certification, complete XML/Namespaces 1.1 support or issue closure.
-The constructor API is an integration dependency: it is absent at this test
-worktree's base `1116a9e2d271bf8556719a6b1fb9e545f816c78e`.
+It is not a production reader selection, backend migration, XML certification,
+complete XML/Namespaces 1.1 support or issue closure. The edition matrix exposes
+this candidate through the explicit `decoded-xml11` engine; see
+[engine identity](../tools/XmlConformance/ENGINE-IDENTITY.md) for selection and policy metadata.
 
 ## Independent finite oracles
 
@@ -47,7 +47,9 @@ and Namespaces in XML 1.1, second edition,
 - Internal/external DTD declarations are policy rejections (`DtdProhibited`),
   including inert HTTPS and file identifiers; no resource should be opened.
   Document and element-depth quota failures are separately asserted, never
-  counted as malformed-XML passes. No entity-expansion profile is admitted.
+  counted as malformed-XML passes. This DTD-free selection admits no entity
+  expansion; the independent `xml11TextEntities` refinement admits bounded
+  internal general text entities, not arbitrary DTD processing.
   Successful reader disposal leaves borrowed sources open.
 
 ## ORIGINAL corpus selection status
@@ -93,7 +95,7 @@ whitespace. `rmt-021` uses U+F0000, beyond NameStartChar; the NS1.1 negatives
 use an unbound prefix or attempt to unbind reserved `xmlns`/`xml`. The shared name lexer reports `MalformedSubset` for `rmt-021`; the namespace negatives report `MalformedDocument`. Neither diagnostic denotes a DTD/quota/encoding exclusion here. Both transports and buffers
 1/7 run; no native System.Xml XML1.1 oracle is substituted.
 
-### Missing ORIGINAL character/reference prerequisite
+### ORIGINAL character/reference selection boundaries
 
 The XML11 catalog has 57 entries: 46 documents have DOCTYPE, 11 do not.
 The eligible name cases above exist, but the original body character/reference
@@ -101,12 +103,11 @@ and EOL cases have internal DTDs, even when only `<!ELEMENT foo ANY>`.
 Examples: rmt-011 has Latin-1 literal U+0080; rmt-023 Latin-1 NEL;
 rmt-025 UTF-8 LS; rmt-027 Latin-1 CR+NEL; rmt-029 UTF-8 CR+LS;
 rmt-043 `&#x0c;`; rmt-045 `&#x8c;`. Do not strip their harmless subsets.
-The precise prerequisite for these originals is an independently accepted
-XML1.1 **internal-DTD-enabled** candidate profile (element declaration parsing,
-with external resolution still denied), plus Latin-1 Stream support where
-specified. Entity cases such as rmt-054 additionally need XML1.1 internal
-entity replacement/reference semantics; typed NMTOKENS cases need DTD
-attribute normalization. These are not admitted by `allowDtd: false`.
+These originals require the separate `xml11ElementDeclarations` refinement
+and Latin-1 Stream support where specified. Text-entity and simple-attribute
+refinements separately admit their bounded replacement and CDATA/NMTOKENS
+normalization slices. They retain `allowDtd: false` and deny external resolution;
+that flag alone does not describe the independently enabled finite refinements.
 
 The DTD-free rmt-055/056/057 are catalog TYPE=error, not not-wf body EOL
 witnesses: NEL in declaration is respectively raw Latin-1 85 / UTF-8 C2 85,
@@ -125,4 +126,6 @@ catalog VERSION alone are not physical document version or decoding oracles.
 
 ## Verification boundary
 
-The focused tests distinguish original syntax observations from synthetic character and EOL controls. Run the complete regression separately to check the unchanged XML 1.0 contract, then the solution build. The edition matrix still does not route documents through this experiment.
+The focused tests distinguish original syntax observations from synthetic character and EOL controls. Run the complete regression separately to check the unchanged XML 1.0 contract, then the solution build. The edition matrix routes eligible originals through `decoded-xml11` only when
+explicitly selected. Saved reports and matching coordinator verification, not
+this document or synthetic verifier self-tests, establish observed outcomes.
