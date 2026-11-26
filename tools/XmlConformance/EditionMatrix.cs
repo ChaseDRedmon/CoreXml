@@ -126,7 +126,7 @@ internal static class EditionMatrix
             if (baselinePath is not null && overlay is not null
                 && !string.Equals(overlay.Correction.ManifestSha256, Hash(manifestBytes), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Historical overlay does not match consumed manifest bytes.");
-            object? historicalIdentity = baselinePath is null ? null
+            var historicalBaseline = baselinePath is null ? null
                 : HistoricalCatalogIdentity.Verify(baselinePath, snapshot, attributes, overlay);
             HashSet<XElement>? historicalCohort = null;
             if (historicalEditions)
@@ -147,6 +147,7 @@ internal static class EditionMatrix
             long reservedWork = 0;
             var rows = new List<object>();
             var observations = new List<Result>();
+            var currentTargets = new Dictionary<string, List<Result>>(StringComparer.Ordinal);
             bool failed = false;
             foreach (var profile in EditionProfiles.All)
             {
@@ -218,6 +219,7 @@ internal static class EditionMatrix
                     });
                 }
                 observations.AddRange(results);
+                if (profile.Id is "XML10-ed5" or "NS10-ed3") currentTargets.Add(profile.Id, results);
                 rows.Add(new { Profile = profile, Total = results.Count,
                     ReportAcceptance = Summarize(results, engine is not null),
                     Counts = results.GroupBy(r => r.Status).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count()),
@@ -268,8 +270,9 @@ internal static class EditionMatrix
                     SelectedSnapshot = consumedVerification,
                     Detail = "With a pinned archive, only actual consumed snapshot bytes are bound to exact xmlconf/ archive members. Overlay control is intentionally excluded. Unread cases/resources, the entire extracted tree and historical identities are not verified." },
                 Baseline = new { ExpectedCases = 2585, ActualCases = cases.Count, CountMatches = cases.Count == 2585,
-                    IdentityVerified = historicalIdentity is not null, HistoricalIdentity = historicalIdentity,
-                    Detail = historicalIdentity is null ? "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle."
+                    IdentityVerified = historicalBaseline is not null, HistoricalIdentity = historicalBaseline?.Identity,
+                    TransitionLedger = historicalBaseline is null ? null : BuildTransitionLedger(historicalBaseline, currentTargets),
+                    Detail = historicalBaseline is null ? "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle."
                         : "Ordered effective TEST identity verified against named retained bytes; not physical input or syntax-result identity." },
                 HistoricalEditionAdjudication = historicalCohort is null ? null : new {
                     CohortSha256 = XmlConformance.HistoricalEditionAdjudication.Digest, Cases = historicalCohort.Count,
@@ -290,6 +293,52 @@ internal static class EditionMatrix
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or InvalidDataException or UriFormatException)
         { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
+    }
+
+    // One row per bound historical case, never a Cartesian product of edition rows.
+    private static object BuildTransitionLedger(HistoricalCatalogIdentity.VerifiedBaseline baseline,
+        IReadOnlyDictionary<string, List<Result>> targets)
+    {
+        var entries = baseline.Report.GetProperty("Results").EnumerateArray().Select((old, index) =>
+        {
+            var attributes = old.GetProperty("Attributes");
+            string recommendation = attributes.GetProperty("RECOMMENDATION").GetString()!;
+            string target = recommendation.StartsWith("NS", StringComparison.Ordinal) ? "NS10-ed3" : "XML10-ed5";
+            var current = targets[target][index];
+            string category = current.InputSha256 is not null ? current.ExecutionStatus
+                : current.Status == "harness-error" ? "harness-error"
+                : current.Status == "policy-excluded" ? "policy-excluded"
+                : current.CoverageStatus == "not-applicable" ? "matrix-excluded"
+                : current.Status is "unresolved" or "unverified" ? "indeterminate"
+                : "not-executed";
+            return new {
+                current.Ordinal, current.Id, Target = target,
+                ExpectedType = attributes.GetProperty("TYPE").GetString(),
+                HistoricalStatus = old.GetProperty("Status").GetString(),
+                HistoricalDetail = old.GetProperty("Detail").GetString(),
+                CurrentCategory = category, CurrentStatus = current.Status,
+                current.ExecutionStatus, current.Reason, current.CoverageStatus, current.CoverageReason,
+                current.OriginalCoverageStatus, current.OriginalCoverageReason, current.InputSha256,
+                HistoricalInputByteIdentity = "unknown"
+            };
+        }).ToArray();
+        int historicalAttempted = entries.Count(e => e.HistoricalStatus is "pass" or "fail");
+        return new {
+            SchemaVersion = 1, CountUnit = "unique-ordered-historical-case", Total = entries.Length,
+            HistoricalAttempted = historicalAttempted,
+            HistoricalNotRun = entries.Count(e => e.HistoricalStatus == "not-run"),
+            HistoricalHarnessErrors = entries.Count(e => e.HistoricalStatus == "harness-error"),
+            CurrentAttempted = entries.Count(e => e.InputSha256 is not null),
+            CurrentNotExecuted = entries.Count(e => e.InputSha256 is null),
+            Histogram = entries.GroupBy(e => (e.Target, e.HistoricalStatus, e.CurrentCategory))
+                .OrderBy(g => g.Key.Target, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.HistoricalStatus, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.CurrentCategory, StringComparer.Ordinal)
+                .Select(g => new { g.Key.Target, g.Key.HistoricalStatus, g.Key.CurrentCategory, Count = g.Count() }),
+            RetainedReport = baseline.Report,
+            Scope = "Observation transitions only, not outcome equivalence or historical re-execution. Identity binds ordered IDs and effective attributes, not historical input bytes. Matrix exclusions, policies, indeterminate and unexecuted cases are not agreement. Current hashes identify only current consumed bytes. Legacy HistoricalIdentity.SyntaxResultsCompared remains false: no byte-identical syntax comparison is asserted.",
+            Entries = entries
+        };
     }
 
     // Counts are recommendation-row observations, not unique physical executions.
