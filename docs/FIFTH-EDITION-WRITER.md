@@ -61,7 +61,10 @@ writer.WriteEndElement();
 // <p:root xmlns:p="urn:example" p:id="42"/>
 ```
 
-Declarations precede the first attribute needing them and are reused in children.
+Ordinary attributes are submitted to Core at `WriteEndAttribute` in caller order.
+Generated declarations are submitted at first use, immediately before their
+requesting attribute (or after the element start), and are reused in children.
+Core namespace mode stages the entire tag; there is no second adapter attribute queue.
 Child shadow mappings disappear on scope exit. Unprefixed elements bind the
 default namespace, including `xmlns=""` resets; unprefixed attributes remain
 in no namespace. Namespaced attributes require a supplied nonempty prefix: no
@@ -73,7 +76,9 @@ rely on a particular alias when several prefixes map to the same URI.
 The contract rejects explicit declarations, reserved prefix/URI misuse,
 nonempty prefixes with empty URIs, conflicting uses of a prefix on one tag
 (including an inherited mapping already used by that tag's element), and
-duplicate expanded attribute names even with different prefix aliases.
+duplicate expanded attribute names even with different prefix aliases. Expanded-name
+collisions are checked by Core when the tag commits (for example at
+`WriteEndElement`), not necessarily at `WriteEndAttribute`.
 Generated declarations consume attribute-count and emitted-byte quotas. A
 rejected tag emits no current-tag bytes, including generated declarations;
 previously emitted parent bytes remain. Errors are terminal and repeated close
@@ -84,11 +89,26 @@ wire expectations and expanded-name/value readback through `CandidateXmlReader`
 and the namespace-aware Core tokenizer at every byte split. Coverage includes
 BMP/supplementary names, default reset/restore, inherited/shadow mappings,
 attributes, aliases, conflicts, quotas and namespace-free compatibility. These
-are acceptance assertions for the pending production change, not execution
-or readiness evidence. The base writer in this test-authoring worktree does
-not yet expose the new option. No SDK invocation is authorized by this section.
+are source-level acceptance assertions, not execution or readiness evidence.
+The implementation exposes the option; fresh independent review and a
+coordinator-authorized SDK gate remain required. No SDK invocation is authorized
+by this section.
 
 ## Evidence and limits
+
+The adapter's cumulative URI-comparison budget covers `SameUri` comparisons,
+including lookup; identical string references bypass that comparison charge.
+It does not cover Core's `Utf8XmlNamespaceScope.Push`: its expanded-name tuple
+set hashes URI content for every ordinary attribute, even when attributes reuse
+an inherited URI string reference. For A ordinary attributes and longest resolved
+URI length U, URI hashing alone can cost O(A × U) per tag. Attribute count,
+URI length, depth and emitted bytes are finite configured limits, but inherited
+URIs need not be re-emitted, so emitted-byte accounting is not a cumulative
+URI-hashing work quota. Dictionary collisions, scope lookup and name processing
+add costs; this is not a worst-case linear-time or denial-of-service guarantee.
+Core is unchanged by this correction. A shared Core work budget or URI identity
+optimization requires separate scope and verification if hostile-input CPU
+bounds or measured workloads warrant it.
 
 Sink calls are fenced before and after each delegated GetSpan, GetMemory and
 Advance. Even if a callback catches a nested-operation rejection, no subsequent

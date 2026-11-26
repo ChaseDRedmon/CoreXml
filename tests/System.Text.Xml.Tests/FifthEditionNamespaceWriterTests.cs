@@ -90,7 +90,8 @@ public sealed class FifthEditionNamespaceWriterTests
         // An inherited mapping used by this element is locked even without a new declaration.
         Reject(w => { w.WriteStartElement("p", "r", "urn:one"); w.WriteStartElement("p", "c", "urn:one"); w.WriteAttributeString("p", "a", "urn:two", "v"); }, priorWire: "<p:r xmlns:p=\"urn:one\">");
         Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("p", "a", "urn:one", "1"); w.WriteAttributeString("p", "b", "urn:two", "2"); });
-        Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("p", "a", "urn:same", "1"); w.WriteAttributeString("q", "a", "urn:same", "2"); });
+        // Expanded-name aliases collide when Core commits the complete start tag.
+        Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("p", "a", "urn:same", "1"); w.WriteAttributeString("q", "a", "urn:same", "2"); w.WriteEndElement(); });
         Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("xmlns", "urn:d"); });
         Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("xmlns", "p", Xmlns, "urn:p"); });
         Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("", "a", "urn:a", "v"); });
@@ -109,6 +110,22 @@ public sealed class FifthEditionNamespaceWriterTests
         w.WriteAttributeString("a", "3"); w.WriteEndElement(); w.Flush();
         AssertWire(sink, "<r xmlns:p=\"urn:p\" p:a=\"1\" xmlns:q=\"urn:q\" q:a=\"2\" a=\"3\"/>",
             "E|r||", "A|a|urn:p|1", "A|a|urn:q|2", "A|a||3");
+    }
+
+    [Fact]
+    public void Attributes_keep_call_order_with_declarations_at_first_use()
+    {
+        var sink = new ArrayBufferWriter<byte>();
+        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        w.WriteStartElement("r");
+        w.WriteAttributeString("first", "0");
+        w.WriteAttributeString("p", "a", "urn:p", "1");
+        w.WriteAttributeString("q", "b", "urn:q", "2");
+        w.WriteAttributeString("p", "c", "urn:p", "3");
+        Assert.Empty(sink.WrittenSpan.ToArray()); // Core still owns the uncommitted tag.
+        w.WriteEndElement();
+        AssertWire(sink, "<r first=\"0\" xmlns:p=\"urn:p\" p:a=\"1\" xmlns:q=\"urn:q\" q:b=\"2\" p:c=\"3\"/>",
+            "E|r||", "A|first||0", "A|a|urn:p|1", "A|b|urn:q|2", "A|c|urn:p|3");
     }
 
     [Fact]
