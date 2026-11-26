@@ -34,7 +34,7 @@ wrappers with `xml:base="xmltest/"` and `xml:base="oasis/"`, respectively.
 Resolve TEST URI against those wrappers under `xmlconf/`, not by appending the
 wrapper a second time to the external catalog's directory. No overlay is used.
 `xmlconf.xml` also declares `sun-invalid SYSTEM "sun/sun-invalid.xml"`,
-referenced inside the Sun wrapper with `xml:base="sun/"`. The three selected TEST URIs resolve under `xmlconf/sun/invalid/` to `id08.xml`, `id09.xml` and `id05.xml`.
+referenced inside the Sun wrapper with `xml:base="sun/"`. The four selected TEST URIs resolve under `xmlconf/sun/invalid/` to `id08.xml`, `id09.xml`, `id05.xml` and `id04.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
 and ENTITIES to `none`. For the selected Sun invalid entries, absent VERSION and EDITION metadata do not impose an edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
@@ -439,11 +439,11 @@ errors/warnings, failed controls and syntax/policy/harness failures fail closed.
 Third Form stays excluded and DefaultAttribute stays omitted for all three runs;
 no observed default provenance is claimed or synthesized. In the compiled run the original reached EOF with one Error at line 4, position 21: the ID default must be `#IMPLIED` or `#REQUIRED`. The syntax-only original and validating repair both reached EOF without diagnostics. None of the three runs requested an external resource. These are observations for this fixture, not a production parser change or general validation claim.
 
-## Nineteenth original: Sun id04, compound validity control (source only)
+## Nineteenth original: Sun id04, compound validity control
 
 Append `id04` after `id05` at ordinal 18. This is not an isolated ID-default
 witness: the original also lacks a root element declaration. Its independent
-oracle is invalid under XML 1.0 Fifth Edition §3.1 [Element Valid](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid)
+oracle is invalid under XML 1.0 Fifth Edition §3 [Element Valid](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid)
 and §3.3.1 [ID Attribute Default](https://www.w3.org/TR/2008/REC-xml-20081126/#id-default).
 The authenticated archive SHA-256 remains the pin above. No dependencies or
 resolver requests are allowed, including in all controls.
@@ -473,8 +473,7 @@ The original must reach EOF with exactly two distinct Errors matching the actual
 isolated diagnostic messages and positions, adjusting the ID diagnostic line by
 one for the inserted declaration. No localized message literals are assumed.
 Missing, merged, relocated or indistinguishable native diagnostics fail closed;
-no observations are synthesized. Third Form stays excluded. Runtime behavior,
-compilation and independent review are unrun here and remain coordinator gates.
+no observations are synthesized. Third Form stays excluded. In the compiled run the original reported the ID-default Error at 3:14 and the undeclared-root Error at 11:2. Each single repair left only the other Error; the combined repair and original syntax-only read reached clean EOF.
 
 ## Resolver boundary and verification limits
 
