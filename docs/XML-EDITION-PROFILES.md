@@ -552,6 +552,49 @@ flags remain false. Archive verification and the authenticated historical adjudi
 checks requiring the retained archive; this smoke does not claim those gates,
 all-applicable engine parity, unresolved-reference behavior, or certification.
 
+## Token XML 1.0 VersionNum opt-in (source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine experimental --case x-rmt-008b --token-xml10-version-numbers
+--edition-matrix <manifest> <new-report.json> --engine experimental --all-applicable --token-xml10-version-numbers
+```
+
+`--token-xml10-version-numbers` is a single-use boolean option requiring explicit
+`--engine experimental` and behavioral selection (`--case` or `--all-applicable`).
+Duplicate use, inventory, missing/wrong engine, and any XML 1.1 feature flag are
+input errors before report creation. It passes `allowXml10VersionNumbers: true`
+to the actual lexical, namespace-aware `Utf8XmlReader`, admitting VersionNum
+`1.[0-9]+` under XML 1.0 Fifth Edition §2.8 without enabling XML 1.1 semantics.
+Original snapshot bytes are neither rewritten nor re-encoded. DTD prohibition,
+UTF8 transport/encoding restrictions, namespaces, chunking and quotas are unchanged.
+Policy failures remain `policy-excluded`, never syntax passes. No expectation or
+case-ID special handling is added; production and decoded calls are unchanged.
+
+Opted-in reports use Transport `UTF8 byte chunks (4096); XML10 VersionNum opt-in`
+and ProcessingAxes.Transport `utf8-only-4096-byte-chunks+xml10-version-numbers`.
+Absent the flag, all legacy values and the report schema remain unchanged.
+
+For the coordinator-authorized comparison, retain the existing original
+`x-rmt-008b` evidence (its declaration is `1.7`), and use four fresh report paths
+with the same manifest, original case bytes and provenance options: production,
+experimental without the flag, experimental with the flag, and decoded. Select
+`--case x-rmt-008b` in each; do not edit the fixture to remove its DTD or change
+its declaration. Compare consumed input hashes, coverage, execution status,
+reason, engine identity and both transport fields, not just counts or exits.
+These are four engine/profile combinations, not four distinct engine names.
+The token opt-in does not remove the original's DTD: expected DTD policy exclusion
+must remain exclusion, not be claimed as successful VersionNum syntax coverage.
+Retain any earlier version-policy rejection in the default token profile and the
+native production version rejection as distinct observations; decoded has its own
+internal-DTD/VersionNum behavior, which must be observed rather than inferred from
+the token flag. A separate DTD-free VersionNum witness is needed to demonstrate
+acceptance; the original alone cannot establish it. Preserve the original E13,
+missing-binding, historical and old-engine oracles and evidence unchanged.
+
+This is source authorship only. No comparison, test, SDK/build or engine execution
+was performed for this addition; fresh independent review and authorized gates
+remain pending. No conformance or execution-readiness claim follows.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles
