@@ -131,6 +131,26 @@ literals reject CR rather than silently normalize it; comments reject `--` and a
 hyphen, PIs reject reserved `xml` targets and `?>`, and CDATA rejects `]]>`.
 Declarations must be first; `Complete` does not implicitly close open elements.
 
+The original optional reader constructors and defaults are unchanged and delegate
+with `allowXml10VersionNumbers=false`. Explicit opt-in uses required arguments only:
+
+```csharp
+new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers);
+new Utf8XmlStreamReader(stream, bufferSize, limits, namespaceAware, lexicalMode, allowXml10VersionNumbers);
+```
+
+`allowXml10VersionNumbers=true` requires `lexicalMode=true`; otherwise construction
+throws `ArgumentException` before any stream callback (including `CanRead`). With
+both enabled, every syntactically valid VersionNum `1.[0-9]+` is processed as
+XML 1.0 Fifth Edition per §2.8, including `1.1`, `1.00` and `1.234`. This is not
+XML 1.1 support: character/reference, name, namespace and line-ending rules remain
+XML 1.0. The complete declaration is validated without rewriting bytes or changing
+its version text in the declaration token; existing lexical normalization and token
+representation remain unchanged. Malformed declarations, DTD denial, quotas and
+sticky failure/EOF lifetimes remain unchanged. The original `x-rmt-008b` input is
+expected to reach unsupported DTD policy, not fully pass. No serializer/backend,
+caller routing or edition-matrix selection changes.
+
 Strict UTF-8 rejects malformed/overlong encodings, surrogates, forbidden XML characters,
 and truncated final scalars. An optional BOM is consumed only at byte zero, even split
 across feeds. Later U+FEFF is ordinary data/name content, not XML whitespace outside
@@ -142,9 +162,13 @@ observed initial UTF-8 BOM plus a syntactically complete XML 1.0 declaration nam
 ordinary `FormatException`, not an `Unsupported` `PolicyException`. The entire
 declaration must validate before this distinction is made. Without that BOM, or
 for an unknown encoding alias, a syntactically valid non-UTF-8 declaration remains
-unsupported policy. XML 1.1 is not adjudicated as a BOM contradiction; malformed
-declarations remain syntax errors. Later literal or referenced U+FEFF does not
-establish BOM evidence. This adds no encoding sniffing, retry or API.
+unsupported policy. By default, XML 1.1 is not adjudicated as a BOM contradiction:
+its unsupported-version policy retains precedence. With version-number opt-in,
+the same BOM/known-incompatible-encoding contradiction applies to every admitted
+`1.[0-9]+` version, after the entire declaration validates; unknown aliases and
+non-BOM non-UTF-8 declarations still reject as unsupported encoding policy.
+Malformed declarations remain syntax errors. Later literal or referenced U+FEFF
+does not establish BOM evidence. This adds no encoding sniffing or retry.
 Output is strict BOMless UTF-8.
 DTD and external entities remain prohibited in every switch combination: no resolver,
 network/file fetching or parser retry. There is no unchecked raw-output bypass.
