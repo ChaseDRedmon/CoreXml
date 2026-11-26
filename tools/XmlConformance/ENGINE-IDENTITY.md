@@ -65,7 +65,7 @@ keys are unchanged; outcomes still require coordinator regression confirmation.
 AllowDtd remains false and external resolution remains denied. Only bounded
 internal general text entity declarations and direct content/instance-attribute
 uses are admitted. Named references in replacements, recursive/nested expansion,
-markup, restricted controls, predefined redeclarations, parameter/external
+markup, literal restricted controls, predefined redeclarations, parameter/external
 entities and named references in defaults are outside this finite profile.
 The existing matrix document, aggregate entity-character (1 MiB), entity-depth
 (64) and input budgets also apply. The entity-character limit charges included
@@ -78,6 +78,14 @@ permission. The internal ParserInput instrumentation can preload unchecked entit
 frames; text-entity mode rejects ReadModel entry inside such a frame. With the
 flag off, that instrumentation route is unchanged. Published entity dictionaries
 are read-only and the candidate has no public definition-injection API.
+Numeric-reference-produced RestrictedChar is admitted in content and explicit
+attributes only through frames proven against the subset reader's exact admitted
+definition and input. Unchecked/manual frames and record copies acquire no proof.
+Physical literals remain malformed. This 2026-11-26 correction follows the final
+XML 1.1 Second Edition REC §§2.1, 4.3.2 and 4.5; the existing bounded-text-entity
+label and flag-off policy are unchanged. The former `&#1;` rejection oracle now
+expects actual U+0001; earlier evidence, including failures, remains historical.
+Fresh source review and coordinator execution are still required.
 UnsupportedDtdProfile and resource failures are policy exclusions,
 not negative-case syntax credit. A percent character produced by `&#37;` is text;
 raw `%name;` is a PE reference, whereas a bare literal `%` violates EntityValue

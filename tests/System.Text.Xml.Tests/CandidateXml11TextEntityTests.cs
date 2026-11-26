@@ -47,6 +47,9 @@ public sealed class CandidateXml11TextEntityTests
     [InlineData("a\r\u0085b", "a\nb", "a b")]
     [InlineData("a&#13;b", "a\rb", "a b")]
     [InlineData("a&#133;b", "a\u0085b", "a\u0085b")]
+    // Previously excluded by the bounded profile; now admitted with numeric-origin proof.
+    [InlineData("&#1;", "\u0001", "\u0001")]
+    [InlineData("&#x7F;&#x9F;", "\u007f\u009f", "\u007f\u009f")]
     [InlineData("a&#34;&#39;b", "a\"'b", "a\"'b")]
     public void Safe_replacement_preserves_origin_and_quotes(string replacement, string content, string attribute)
     {
@@ -58,6 +61,51 @@ public sealed class CandidateXml11TextEntityTests
             Assert.Equal(content, ReadContent(reader, attribute));
             Assert.Equal(ReadState.EndOfFile, reader.ReadState);
         }
+    }
+
+    [Fact]
+    public void Literal_restricted_controls_remain_malformed()
+    {
+        foreach (bool bytes in new[] { false, true })
+        foreach (string xml in new[] { Document("<!ENTITY e '\u0001'>", "<r/>"),
+            Document("<!ENTITY e '&#1;'>", "<r>\u0001</r>"),
+            Document("<!ENTITY e '&#1;'>", "<r a='\u0001'/>"),
+            Document("<!ENTITY e '&#1;'>", "<r>&e;\u0001</r>") })
+        {
+            using var reader = Open(xml, bytes);
+            Assert.Equal(ParserErrorCode.MalformedSubset,
+                Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
+        }
+    }
+
+    [Fact]
+    public void Validated_frame_proof_is_identity_bound_and_ends_at_pop()
+    {
+        using var input = new ParserInput(new StringReader("<!ENTITY e '&#1;'>]"), xml11: true);
+        var subset = new InternalSubsetReader(input, xml11ElementDeclarations: true, xml11TextEntities: true);
+        var entity = subset.ReadModel(stopAtEndBracket: true).Entities[("e", false)];
+        input.PushEntity(entity, subset);
+        var value = new StringBuilder();
+        subset.ReadXmlCharacter(value);
+        Assert.Equal("\u0001", value.ToString());
+        input.PopEntity();
+        Assert.False(input.InValidatedXml11TextEntity);
+        input.PushEntity(entity with { }, subset);
+        Assert.False(input.InValidatedXml11TextEntity);
+        Assert.Equal(ParserErrorCode.MalformedSubset,
+            Assert.Throws<ParserFailure>(() => subset.ReadXmlCharacter(new StringBuilder())).Code);
+    }
+
+    [Fact]
+    public void Unchecked_frames_do_not_inherit_numeric_origin()
+    {
+        using var input = new ParserInput(new StringReader("<!ENTITY e '&#1;'>]"), xml11: true);
+        var subset = new InternalSubsetReader(input, xml11ElementDeclarations: true, xml11TextEntities: true);
+        var entity = subset.ReadModel(stopAtEndBracket: true).Entities[("e", false)];
+        input.PushEntity(entity); // Even an admitted definition needs an explicitly proven frame.
+        Assert.False(input.InValidatedXml11TextEntity);
+        Assert.Equal(ParserErrorCode.MalformedSubset,
+            Assert.Throws<ParserFailure>(() => subset.ReadXmlCharacter(new StringBuilder())).Code);
     }
 
     [Fact]
@@ -123,7 +171,6 @@ public sealed class CandidateXml11TextEntityTests
     [InlineData("<!ENTITY e '&#38;'>")]
     [InlineData("<!ENTITY e ']]>'>")]
     [InlineData("<!ENTITY e '&#93;&#93;&#62;'>")]
-    [InlineData("<!ENTITY e '&#1;'>")]
     [InlineData("<!ENTITY e '&other;'>")]
     [InlineData("<!ENTITY e '%p;'>")]
     [InlineData("<!NOTATION n SYSTEM 'urn:n'>")]
@@ -165,6 +212,7 @@ public sealed class CandidateXml11TextEntityTests
 
     [Theory]
     [InlineData("abc", "abc")]
+    [InlineData("a&#1;b", "a\u0001b")]
     [InlineData("a&#x1F600;", "a\U0001F600")]
     public void Exact_document_and_expansion_quotas_and_borrowed_ownership(string replacement, string expected)
     {

@@ -136,6 +136,7 @@ TEXT_ENTITY_PINS = (
     ('037', 442, 'd887c03f6a728f7d44b5666809251353d9c69cf9782d333a93241d4c82d4308b', 'invalid', 'attributes'),
     ('051', 333, '5c00deed8d4bad65ac02dbf30b71b94f14cd888fbb76b6e02b1f10f24e33aa15', 'valid', 'models'),
     ('053', 405, 'c71c1f42216ba60644721c728ec3ac67df3dbc98ea0975606bc427395227a323', 'invalid', 'models'),
+    ('054', 497, 'cafc882dbe72d95c4eb76694c862dfb23ec3fcf1a80eee3fa3b75ddad3675bfd', 'valid', 'entities'),
 )
 
 
@@ -280,7 +281,20 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
                 simple_attribute_result(row, sha, content_models, source)
             else:
                 pinned_result(row, profile, None, profile == 'XML11-ed1', source)
+        # rmt-054 remains inventory-only/outside-family in all old profiles.
+        if profile != 'XML11-ed2':
+            pinned_result(by_id['rmt-054'], profile, None, profile == 'XML11-ed1', source)
         if profile == 'XML11-ed2':
+            output = archive.read('xmlconf/eduni/xml-1.1/out/054.xml')
+            require(len(output) == 37 and digest(output) ==
+                    '5d710d2abb208abdbdbfc46a7f38c8f6792701fc208cbefcdd9a81b29d4ce0fd'
+                    and output == b'<?xml version="1.1"?><foo>&#12;</foo>', 'rmt-054: output pin')
+            # IBM's unused entity is followed by a DTD comment: still outside this
+            # finite declaration profile, not evidence of supported inclusion.
+            ibm = archive.read('xmlconf/ibm/xml-1.1/valid/P02/ibm02v03.xml')
+            require(len(ibm) == 656 and digest(ibm) ==
+                    'd6fc7082792a3b2e7f89c3bf07397ebe0d2618616e2b58e233c93f2454e90590', 'IBM input pin')
+            equal_fields(by_id['ibm-1-1-valid-P02-ibm02v03.xml'], Status='policy-excluded', InputSha256=digest(ibm))
             for suffix, length, sha, kind, selection in TEXT_ENTITY_PINS:
                 identity = 'rmt-' + suffix
                 data = archive.read('xmlconf/eduni/xml-1.1/' + suffix + '.xml')
@@ -289,7 +303,8 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
                 row = by_id[identity]
                 require(all(row['Attributes'].get(k) == v for k, v in catalogs[identity].items()),
                         identity + ': original catalog attributes')
-                enabled = text_entities and (simple_attributes if selection == 'attributes' else content_models)
+                enabled = text_entities and (simple_attributes if selection == 'attributes' else
+                                            content_models if selection == 'models' else True)
                 text_entity_result(row, sha, kind, enabled, source)
             for suffix in ('046', '048'):
                 row = by_id['rmt-' + suffix]
@@ -397,7 +412,8 @@ def main():
                         dtd_axis(attributes, models, False) + '+bounded-internal-general-text-entities', 'Dtd axis')
                 for entities in (False, True):
                     for suffix, _, pinned_sha, kind, selection in TEXT_ENTITY_PINS:
-                        enabled = entities and (attributes if selection == 'attributes' else models)
+                        enabled = entities and (attributes if selection == 'attributes' else
+                                                models if selection == 'models' else True)
                         good = dict(Status='pass' if enabled else 'policy-excluded', CoverageStatus='applicable',
                                     InputSha256=pinned_sha,
                                     Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', TYPE=kind),
