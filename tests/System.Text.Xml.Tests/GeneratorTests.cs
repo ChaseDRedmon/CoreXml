@@ -97,7 +97,10 @@ public sealed class GeneratorTests
             else
             {
                 Assert.DoesNotContain("valid XML 1.0 Fifth Edition NCName", diagnostic.GetMessage());
-                Assert.Contains("name", diagnostic.GetMessage(), StringComparison.OrdinalIgnoreCase);
+                if (mapping == "field" && escapedName.Length == 0)
+                    Assert.Contains("invalid XmlElement payload", diagnostic.GetMessage());
+                else
+                    Assert.Contains("name", diagnostic.GetMessage(), StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("native", diagnostic.GetMessage());
             }
             Assert.Empty(result.GeneratedSources);

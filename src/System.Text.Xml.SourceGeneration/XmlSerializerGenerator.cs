@@ -409,7 +409,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (reason is null)
             {
                 var root = GetRoot(coreAssembly, model);
-                reason = ValidateXmlName(root, "root", $"root name '{root}' is not a valid XML name");
+                reason = ValidateXmlName(root, "root");
             }
         }
         if (reason is null) return true;
@@ -1195,14 +1195,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;
     }
 
-    private static string? ValidateXmlName(string name, string subject, string invalidReason)
+    private static string? ValidateXmlName(string name, string kind, string? member = null)
     {
         try { System.Xml.XmlConvert.VerifyNCName(name); }
         catch (Exception ex) when (ex is System.Xml.XmlException or ArgumentException)
         {
+            string subject = member is null ? kind : $"{kind} '{member}'";
             return XmlNameCharacters.IsNCName(name)
                 ? $"{subject} name '{name}' is a valid XML 1.0 Fifth Edition NCName but is not supported by the native XML backend"
-                : invalidReason;
+                : member is null ? $"root name '{name}' is not a valid XML name" : $"{subject} has invalid XML name '{name}'";
         }
         return null;
     }
@@ -1223,7 +1224,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 continue;
             }
             var name = GetMemberName(coreAssembly, p); var ns = GetNamespace(coreAssembly, p);
-            var nameReason = ValidateXmlName(name, $"property '{p.Name}'", $"property '{p.Name}' has invalid XML name '{name}'");
+            var nameReason = ValidateXmlName(name, "property", p.Name);
             if (nameReason is not null) return nameReason;
             if ((kind == "Attribute" && name == "xmlns") || ns == "http://www.w3.org/2000/xmlns/" || (kind == "Attribute" && name == "nil" && ns == "http://www.w3.org/2001/XMLSchema-instance")) return $"property '{p.Name}' uses a reserved XML name or namespace";
             if (kind != "Element" && !IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as {kind}";
@@ -1232,7 +1233,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         foreach (var field in MappedFields(coreAssembly, model))
         {
             var name = FieldName(coreAssembly, field); var ns = FieldNamespace(coreAssembly, field);
-            var nameReason = ValidateXmlName(name, $"field '{field.Name}'", $"field '{field.Name}' has invalid XML name '{name}'");
+            var nameReason = ValidateXmlName(name, "field", field.Name);
             if (nameReason is not null) return nameReason;
             if (ns == "http://www.w3.org/2000/xmlns/") return $"field '{field.Name}' uses a reserved XML namespace";
             if (!expanded.Add((name, ns, "Element"))) return $"duplicate Element mapping '{{{ns}}}{name}'";
