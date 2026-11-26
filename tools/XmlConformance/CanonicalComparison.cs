@@ -100,7 +100,8 @@ internal static class CanonicalComparison
                     {
                         int outputLimit = Math.Min(FileLimit, TotalLimit - snapshot.Total);
                         if (outputLimit == 0) throw new CanonicalResourceLimitException("Aggregate snapshot/output byte limit exceeded.");
-                        actual = CandidateCanonicalOutput.Render(input, outputLimit, dtdAware);
+                        actual = CandidateCanonicalOutput.Render(input, outputLimit, dtdAware,
+                            Path.GetFileName(inputPath));
                         if (actual.Length > FileLimit) throw new CanonicalResourceLimitException("Output exceeds byte limit.");
                         snapshot.Charge(actual.Length);
                         int common = Math.Min(actual.Length, expected.Length), index = 0;
