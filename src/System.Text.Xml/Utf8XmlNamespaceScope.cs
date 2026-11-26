@@ -69,24 +69,7 @@ internal sealed class Utf8XmlNamespaceScope
         int colon = qname.IndexOf(':');
         prefix = colon < 0 ? "" : qname.Substring(0, colon);
         local = colon < 0 ? qname : qname.Substring(colon + 1);
-        if ((colon >= 0 && !NcName(prefix)) || !NcName(local))
+        if ((colon >= 0 && !XmlNameCharacters.IsNCName(prefix)) || !XmlNameCharacters.IsNCName(local))
             throw new FormatException("Invalid QName.");
-    }
-    private static bool NcName(string name)
-    {
-        if (name.Length == 0) return false;
-        for (int i = 0; i < name.Length; i++)
-        {
-            int c = name[i];
-            bool start = i == 0;
-            if (char.IsHighSurrogate(name[i]))
-            {
-                if (i + 1 == name.Length || !char.IsLowSurrogate(name[i + 1])) return false;
-                c = char.ConvertToUtf32(name[i], name[++i]);
-            }
-            else if (char.IsLowSurrogate(name[i])) return false;
-            if (c == ':' || !(start ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c))) return false;
-        }
-        return true;
     }
 }
