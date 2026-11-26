@@ -107,6 +107,23 @@ NAMED_SOURCES = {
     'NS10-ed3': 'b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8'
 }
 CURATED_NAMED = {
+    "rmt-e3e-13": {
+        "Member": "xmlconf/eduni/errata-3e/E13.xml",
+        "Catalog": "xmlconf/eduni/errata-3e/errata3e.xml",
+        "CatalogAttributes": {
+            "RECOMMENDATION": "XML1.0-errata3e",
+            "SECTIONS": "E13",
+            "URI": "E13.xml",
+            "ID": "rmt-e3e-13",
+            "TYPE": "invalid"
+        },
+        "Sha256": "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14",
+        "Profile": "XML10-ed5",
+        "Kind": "VC",
+        "Key": "vc-entdeclared",
+        "Expectation": "constraint-violated",
+        "Rationale": "Internal %pe; expands to the declaration of ent1, not ent2; content references undeclared ent2. No standalone declaration or external subset: the parameter entity reference makes Entity Declared a VC under section 4.1, not the same-titled WFC."
+    },
     "rmt-ns10-029": {
         "Member": "xmlconf/eduni/namespaces/1.0/029.xml",
         "Catalog": "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml",

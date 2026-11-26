@@ -129,7 +129,28 @@ use before declaration in an attribute default. Each has no external subset
 or parameter references, so the WFC applies. Catalog descriptions alone are
 not authoritative: IBM 05 actually references the entity in content, although
 its description says attribute. WFC and VC Entity Declared are distinct
-anchors (`wf-entdeclared` / `vc-entdeclared`); no VC Entity Declared claim is made.
+anchors (`wf-entdeclared` / `vc-entdeclared`); those nine witnesses make no
+VC Entity Declared claim.
+
+XML10-ed5 **VC vc-entdeclared (§4.1)**: original `rmt-e3e-13` is a separate
+validity-only witness. Independently read from
+`/var/tmp/stx-p3-corpuszip01/original.zip` (the pinned archive hash above),
+`xmlconf/eduni/errata-3e/E13.xml` is 252 bytes, SHA-256
+`40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`.
+Its explicit TEST attributes in `xmlconf/eduni/errata-3e/errata3e.xml` are
+`RECOMMENDATION="XML1.0-errata3e" SECTIONS="E13" URI="E13.xml"
+ID="rmt-e3e-13" TYPE="invalid"`. The internal `%pe;` expands to
+`<!ENTITY ent1 'text'>`; content instead references undeclared `&ent2;`.
+There is no standalone declaration and no external subset. The pinned Fifth
+Edition REC §4.1 applies the VC to non-standalone documents with parameter
+entity references, even internal ones; the WFC's internal-subset-only branch
+requires no parameter entity references. This is the E13 boundary, not a
+same-title WFC mapping or an inference from the catalog description alone.
+Original `SECTIONS="E13"`, historical recommendation and existing citation
+qualification remain unchanged; this curated link does not authenticate E13
+as an exact Fifth Edition citation. The existing facility emits
+`RequiresValidation=true`; no validity execution, nonvalidating credit or
+original-byte rewrite is claimed.
 
 NS10-ed3 **NSC nsc-AttrsUnique**: 035 repeats the identical attribute;
 036 uses distinct prefixes bound to the same URI and the same local name.
