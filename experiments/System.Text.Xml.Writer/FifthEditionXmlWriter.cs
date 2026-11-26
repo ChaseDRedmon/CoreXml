@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
@@ -37,8 +37,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
-        bool qualifiedNameContent = false, bool base64Content = false)
+        bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false)
     {
+        _binHexContent = binHexContent;
         _base64Content = base64Content;
         _base64Carry = base64Content ? new byte[3] : Array.Empty<byte>();
         if (qualifiedNameContent && !namespaceAware)
@@ -583,7 +584,30 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         while (count-- > 0) _base64Carry[_base64CarryCount++] = buffer[index++];
     }, allowBase64: true);
-    public override void WriteBinHex(byte[] buffer, int index, int count) => Unsupported();
+    public override void WriteBinHex(byte[] buffer, int index, int count) => Run(() =>
+    {
+        if (!_binHexContent)
+            throw new NotSupportedException("BinHex content is not enabled.");
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("BinHex content requires an active element.");
+
+        // Even an empty slice commits the tag and seals attributes; hex has no modal state.
+        _writer.Text(string.Empty);
+        _startOpen = false;
+        _state = WriteState.Content;
+        while (count > 0)
+        {
+            int block = Math.Min(count, 2048);
+            _writer.Text(Convert.ToHexString(buffer, index, block));
+            index += block;
+            count -= block;
+        }
+    });
     public override void WriteName(string name) => Unsupported();
     public override void WriteNmToken(string name) => Unsupported();
     public override void WriteQualifiedName(string localName, string? ns) => Run(() =>
