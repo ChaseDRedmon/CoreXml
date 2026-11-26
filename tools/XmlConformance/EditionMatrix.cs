@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Tokens;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -191,7 +190,7 @@ internal static class EditionMatrix
                 try { _ = new System.Text.UTF8Encoding(false, true).GetCharCount(input); }
                 catch (System.Text.DecoderFallbackException) { return ("policy-excluded", "Unsupported non-UTF8 or invalid UTF8 transport."); }
                 if (input.Contains((byte)0)) return ("policy-excluded", "Possible UTF16/32 transport; not evaluated as UTF8.");
-                var tokens = new CandidateUtf8XmlTokenReader(namespaceAware: true, lexicalMode: true);
+                var tokens = new Utf8XmlReader(namespaceAware: true, lexicalMode: true);
                 for (int offset = 0; offset < input.Length; offset += 4096)
                     tokens.Feed(input.AsSpan(offset, Math.Min(4096, input.Length - offset)), false, out _);
                 tokens.Feed([], true, out _);
@@ -208,7 +207,7 @@ internal static class EditionMatrix
             if (Selection.PolicyReason(e) is { } policy) return ("policy-excluded", policy + ": " + e.Message);
             accepted = false; detail = e.Message;
         }
-        catch (CandidateUtf8XmlTokenReader.PolicyException e) { return ("policy-excluded", e.Kind + ": " + e.Message); }
+        catch (Utf8XmlReader.PolicyException e) { return ("policy-excluded", e.Kind + ": " + e.Message); }
         catch (FormatException e) { accepted = false; detail = e.Message; }
         // Unsupported encodings/features are not evidence that negative XML is malformed.
         catch (NotSupportedException e) { return ("policy-excluded", e.Message); }

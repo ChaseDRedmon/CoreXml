@@ -2,7 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Tokens;
+using System.Text.Xml;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -110,8 +110,8 @@ internal static class CanonicalComparison
                     }
                 }
                 catch (CanonicalResourceLimitException e) { status = "resource-limit"; detail = e.Message; }
-                catch (CandidateUtf8XmlTokenReader.PolicyException e)
-                { status = e.Kind == CandidateUtf8XmlTokenReader.FailureKind.ResourceLimit ? "resource-limit" : "unsupported"; detail = e.Message; }
+                catch (Utf8XmlReader.PolicyException e)
+                { status = e.Kind == Utf8XmlReader.FailureKind.ResourceLimit ? "resource-limit" : "unsupported"; detail = e.Message; }
                 catch (ParserFailure e)
                 {
                     status = e.Code switch

@@ -1,9 +1,9 @@
 using System.Text;
 using System.Xml;
 using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Tokens;
-using Token = System.Text.Xml.Experimental.Tokens.CandidateUtf8XmlTokenReader.Token;
-using TokenKind = System.Text.Xml.Experimental.Tokens.CandidateUtf8XmlTokenReader.TokenKind;
+using System.Text.Xml;
+using Token = System.Text.Xml.Utf8XmlReader.Token;
+using TokenKind = System.Text.Xml.Utf8XmlReader.TokenKind;
 
 namespace XmlConformance;
 
@@ -19,8 +19,8 @@ internal static class CandidateCanonicalOutput
         if (maxOutputBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputBytes));
         if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
 
-        var reader = new CandidateUtf8XmlTokenReader(
-            new CandidateUtf8XmlTokenReader.Limits(MaxDocumentBytes: MaxInputBytes),
+        var reader = new Utf8XmlReader(
+            new Utf8XmlReader.Limits(MaxDocumentBytes: MaxInputBytes),
             namespaceAware: true, lexicalMode: true);
         using var output = new MemoryStream();
         var attributes = new List<Token>();

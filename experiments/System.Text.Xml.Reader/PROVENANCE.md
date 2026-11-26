@@ -1,7 +1,15 @@
 # Controlled reader/DTD adaptation: encoded input, DTD model and document-reader milestones
 
-Experimental only; NOT wired into System.Text.Xml or a complete XmlReader/DTD implementation.
-All types are internal. Only the test project references this assembly; it is not packable.
+The DTD/document-reader candidate remains internal, experimental, nonpackable and unwired
+into the System.Text.Xml serializer; tests and conformance tooling reference this assembly.
+The standalone UTF-8 token reader/writer and stream wrappers have moved to Core as public
+System.Text.Xml.Utf8XmlReader, Utf8XmlWriter, Utf8XmlStreamReader and Utf8XmlStreamWriter.
+Their XmlNamespaceScope helper also moved; XmlNameCharacters is maintained in Core and
+source-linked here under the experimental namespace. This is not serializer backend adoption
+or a complete XmlReader/DTD implementation. The original DOTNET-LICENSE.txt remains here;
+Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPolicy separately
+adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
+under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
 ## Current P3 standalone decision (restricted experimental profile)
 

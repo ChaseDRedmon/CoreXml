@@ -1,11 +1,11 @@
 using System.Buffers;
 using System.Collections.Generic;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal;
 
-namespace System.Text.Xml.Experimental.Tokens;
+namespace System.Text.Xml;
 
 /// <summary>
-/// Experimental, synchronous XML 1.0 Fifth Edition document writer. Names are namespace-free
+/// Synchronous XML 1.0 Fifth Edition document writer. Names are namespace-free
 /// NCNames by default; opt-in namespace mode accepts explicit lexical QNames and declarations.
 /// Independent opt-in lexical mode permits validated comments, PIs, CDATA and a typed XML declaration.
 /// The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
@@ -13,7 +13,7 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// Other failed operations, including escaping sink errors, make this instance terminal;
 /// already advanced bytes cannot be rolled back.
 /// </summary>
-internal sealed class CandidateUtf8XmlWriter
+public sealed class Utf8XmlWriter
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly IBufferWriter<byte> _sink;
@@ -26,7 +26,7 @@ internal sealed class CandidateUtf8XmlWriter
     private readonly long _maxPendingTagBytes;
     private readonly List<string> _elements = new();
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
-    private readonly CandidateXmlNamespaceScope? _namespaceScope;
+    private readonly Utf8XmlNamespaceScope? _namespaceScope;
     private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
     private long _pendingTagBytes;
     private long _bytesWritten;
@@ -39,7 +39,7 @@ internal sealed class CandidateUtf8XmlWriter
     /// <param name="maxNameLength">Maximum name length in UTF-16 code units.</param>
     /// <param name="maxAttributes">Maximum attributes on each element (zero is allowed).</param>
     /// <param name="maxDocumentBytes">Maximum emitted UTF-8 bytes, including all markup and escaping.</param>
-    public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+    public Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes)
         : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode: false)
     {
@@ -50,21 +50,21 @@ internal sealed class CandidateUtf8XmlWriter
     /// byte quota (including escaped values), name length and attribute count limits.
     /// Bindings must be supplied explicitly as xmlns attributes; no prefixes are synthesized.
     /// </summary>
-    public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+    public Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode)
         : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode, lexicalMode: false)
     {
     }
 
     /// <summary>Lexical mode independently enables validated comments, PIs, CDATA and a typed declaration.</summary>
-    public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+    public Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false)
         : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode,
             lexicalMode, long.MaxValue)
     {
     }
 
-    internal CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+    internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
         long maxPendingTagBytes)
     {
@@ -81,7 +81,7 @@ internal sealed class CandidateUtf8XmlWriter
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
-        _namespaceScope = namespaceMode ? new CandidateXmlNamespaceScope() : null;
+        _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope() : null;
     }
 
     public long BytesWritten => _bytesWritten;
