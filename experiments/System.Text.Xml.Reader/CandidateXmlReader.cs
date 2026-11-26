@@ -83,6 +83,8 @@ internal sealed partial class CandidateXmlReader
 
     internal ParserInput Input => _input;
     internal string? EncodingName => _streamInput?.EncodingName;
+    // Physical declaration and encoding commit, retained even after a later reader failure.
+    internal bool Xml11VersionEstablished => _input.Xml11 && _input.Xml11DeclarationComplete;
     internal DtdModel? Dtd { get; private set; }
     internal bool? Standalone { get; private set; }
     // Header fact, available even when a subset fails before Dtd can be published.
@@ -145,7 +147,8 @@ internal sealed partial class CandidateXmlReader
                 }
                 if (_node.Type == XmlNodeType.None) continue;
                 if (_atStart && _input.Xml11 && _node.Type != XmlNodeType.XmlDeclaration)
-                    Error("The selected XML 1.1 profile requires an explicit version=1.1 declaration.");
+                    _input.Throw(ParserErrorCode.UnsupportedXml11Profile,
+                        "The selected XML 1.1 profile requires an explicit version=1.1 declaration.");
                 _atStart = false;
                 _state = ReadState.Interactive;
                 return true;
@@ -449,7 +452,6 @@ internal sealed partial class CandidateXmlReader
         Expect('?'); Expect('>');
         if (attributes.Count is < 1 or > 3 || attributes[0].Name != "version") Error("XML version must come first.");
         string version = attributes[0].Value;
-        if (_input.Xml11 && version != "1.1") Error("The selected XML 1.1 profile requires version=1.1.");
         if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
             version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
         int index = 1;
@@ -462,6 +464,8 @@ internal sealed partial class CandidateXmlReader
         }
         if (index < attributes.Count && attributes[index].Name == "standalone" && attributes[index].Value is "yes" or "no") index++;
         if (index != attributes.Count) Error("Invalid XML declaration attributes/order.");
+        if (_input.Xml11 && version != "1.1")
+            _input.Throw(ParserErrorCode.UnsupportedXml11Profile, "The selected XML 1.1 profile requires version=1.1.");
         _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);
         // Do not peek here: payload bytes must not be decoded before encoding selection.
         _input.Xml11DeclarationComplete = true;
