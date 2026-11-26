@@ -25,6 +25,18 @@ internal static class DtdValidationOracle
                 "1109ee86b5a0766b850842566d6714b72fc72bd785526fe45440c4cbfb8c3244", 187),
             System.Array.Empty<DtdFilePin>()),
         new DtdCasePin(
+            "id08", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
+            new DtdFilePin("xmlconf/sun/invalid/id08.xml",
+                "3ab56a1a41817eda6dc7cd277b6c5961a1b46efb23e02281dae4ea1f6d81301a", 211),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "id09", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
+            new DtdFilePin("xmlconf/sun/invalid/id09.xml",
+                "dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f", 262),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
             "valid-ext-sa-001", "valid",
             "XML 1.0 Fifth Edition section 2.11 End-of-Line Handling; sections 3.2.2 and 4.3.2 (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-line-ends)",
             new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.xml",
