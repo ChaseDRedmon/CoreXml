@@ -103,6 +103,8 @@ public sealed class AsyncStreamContractTests
         Assert.Throws<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, converted));
         await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream,
             new XmlSerializerOptions { AllowDtd = true }).AsTask());
+        Assert.Throws<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream,
+            new XmlSerializerOptions { AllowDtd = true }));
         Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSerializerOptions().MaxCharactersInDocument = 0);
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             new XmlPropertyInfo("bad", typeof(DateTime), _ => throw new InvalidOperationException("getter"), null) });
