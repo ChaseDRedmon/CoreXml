@@ -72,10 +72,24 @@ Schemes, authorities, escapes, query/fragment, empty segments and other characte
 are not admitted by this relative-path extension. Existing remote authority-root
 support and external-entity profiles are unchanged.
 
-The four pending IBM originals use such direct paths. `sa02` remains unsupported:
-its absolute file URIs can be made relative to a file-based input, but the shortest
-spelling depends on the physical installation base. Leaving them absolute cannot
-be justified independently of that base. No IDs or expected bytes select behavior.
+The four pending IBM originals use such direct paths. Finite normalization also
+accepts direct local POSIX absolute `file:/` paths, normalizing them against the
+checked input document URI (not by accessing the target on disk). For unreserved
+ASCII path segments it compares the segment-relative spelling with the root-relative
+reference, then requires the selected reference to resolve to the exact target URI.
+Input identifier and document URI are limited to 4096 characters; self-references,
+ambiguous directories, authorities and escaped paths are outside this profile. The original `sa02.xml` declares notation system IDs
+`file:/dev/null` and `file:/dev/tty`; its catalog input URI is distinct from its
+OUTPUT member `out/sa02.xml`. The original OUTPUT retains those absolute spellings,
+so canonicalizing against the absolute catalog input URI may mismatch that OUTPUT.
+Keep that mismatch visible as a mismatch; do not relabel it OUTPUT3 or claim a
+pass. Source facts from the pinned archive: input SHA-256
+`c20fd51bcdf156016b201686e0857ca0cea3599cc3764f6a128ce6942d6cb98b` (1310 bytes),
+OUTPUT SHA-256 `41ce20200a223450f8b016aa71a424b4539d9bc0e97b26c7cc754817b592f8cb`
+(454 bytes), and `sun/cxml.html` SHA-256
+`a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc` (5683 bytes).
+Historical baseline remains 225 pass / 1 mismatch / 1 unsupported; this source-only
+contract documents a possible `sa02` mismatch, not an execution result.
 
 The retained pre-fix P29 (`ibm29v01`) result omitted the `sound` processing
 instruction: removing the first 25 bytes from its original 326-byte OUTPUT gave
@@ -98,8 +112,8 @@ reader surfaces, serializer routes and native DTD security are unchanged.
 
 Coordinator gate checks should cover direct paths and relocated inputs, rejected
 self-references, dot/parent/empty segments, escapes, schemes/authorities,
-query/fragment, non-ASCII and parameter-entity origins; retain the P29 mismatch
-and `sa02` unsupported outcome separately from passes. Also check multiple and
+query/fragment, non-ASCII and parameter-entity origins; retain the historical P29 mismatch
+and `sa02` exclusion, and record new exact-revision outcomes separately. Also check multiple and
 empty-data subset PIs, external/subset/post-DTD ordering with and without
 notations, PI-looking text in comments and quoted defaults, exact UTF-8 quota
 boundaries and many tiny subset PIs, malformed input after capture, unchanged
