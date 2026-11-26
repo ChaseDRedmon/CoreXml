@@ -193,8 +193,34 @@ comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Te
 `Comment`, `CData`; `Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
 Lexical support is not byte-preserving roundtrip or canonicalization. Writer lexical
 literals reject CR rather than silently normalize it; comments reject `--` and a trailing
-hyphen, PIs reject reserved `xml` targets and `?>`, and CDATA rejects `]]>`.
+hyphen, PIs reject reserved `xml` targets and `?>`, and single-section `CData` rejects `]]>`.
 Declarations must be first; `Complete` does not implicitly close open elements.
+
+Writer `void CDataSections(string value)` and stream writer
+`ValueTask CDataSectionsAsync(string value, CancellationToken cancellationToken = default)`
+require lexical mode and an active element. They validate the entire input with the
+existing XML-character and no-CR rules, and validate placement before closing a
+pending start tag. Each literal `]]>` is split between its `]]` and `>` into adjacent
+CDATA sections. For `a]]>b`, the exact content wire is
+`<![CDATA[a]]]]><![CDATA[>b]]>`; inside `<r>` the lexical reader token sequence is
+`StartElement("r")`, `CData("a]]")`, `CData(">b")`, `EndElement("r")`.
+This preserves concatenated character content, not a single CDATA token. Empty
+input emits one `<![CDATA[]]>`; input without `]]>` is byte-identical to `CData`.
+Existing `CData`/`CDataAsync` remain strict single-section APIs and still reject `]]>`.
+
+Splitting scans shrinking spans in linear time, writing span runs and fixed wrappers
+through the existing bounded UTF-8 encoder; it allocates no split strings or
+caller-sized encoded temporary. Every wrapper and pending start-tag byte counts
+against the document quota. Buffer-sink failures remain terminal and may leave
+already advanced bytes, including a closed start tag or partial sections; there is
+no rollback. The async call uses the existing dispatcher as **one operation**, with
+one exclusion lease and staging budget for all sections plus pending start-tag output,
+not one budget per section. Staging failure sends no bytes from this operation;
+earlier output remains committed. Existing cancellation, transport settlement,
+terminal failure and unknown-prefix partial-write semantics apply unchanged.
+This is lexical element content only, not attribute/raw output or a change to any
+adapter, default or serializer/backend route. These contracts are not execution,
+conformance, allocation-measurement or readiness evidence.
 
 Writer `CharacterReference(int scalar)` and
 `CharacterReferenceAsync(int scalar, CancellationToken cancellationToken = default)`
