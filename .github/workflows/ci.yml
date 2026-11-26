@@ -57,5 +57,12 @@ jobs:
       - name: Verify edition matrix identity and bounded execution offline
         if: matrix.configuration == 'Release'
         run: python3 tools/XmlConformance/verify-ci.py artifacts/edition-matrix-ci
+      - name: Verify rule-tool unit tests and offline smoke provenance boundary
+        if: matrix.configuration == 'Release'
+        run: |
+          python3 -m unittest discover -s tools/XmlConformance -p test_rule_index.py
+          python3 -m unittest discover -s tools/XmlConformance -p test_verify_rule_ci.py
+          python3 -m unittest discover -s tools/XmlConformance -p test_verify_canonical_corpus.py
+          python3 tools/XmlConformance/verify-rule-ci.py artifacts/edition-matrix-ci/selected-production.json artifacts/rule-index-ci
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug
