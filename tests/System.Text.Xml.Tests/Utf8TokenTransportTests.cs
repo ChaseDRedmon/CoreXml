@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Text.Xml;
 using System.Threading;
@@ -162,6 +163,141 @@ public sealed class Utf8TokenTransportTests
         Assert.Equal(0,stream.WriteCalls); Assert.Empty(stream.Output.ToArray());
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Flush_waits_for_settlement_and_preserves_fault_precedence(bool cancel, bool fault)
+    {
+        using var stream = new AsyncOnlyStream { GateFlush = true };
+        var writer = Writer(stream);
+        using var cancellation = new CancellationTokenSource();
+        Task pending = writer.FlushAsync(cancellation.Token).AsTask();
+        try
+        {
+            await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (cancel) cancellation.Cancel();
+            Assert.False(pending.IsCompleted);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(1, stream.Active);
+            Assert.Equal(1, stream.FlushCalls);
+            Assert.Equal(0, stream.WriteCalls);
+            Assert.False(stream.Disposed);
+            var error = new IOException("late flush");
+            if (fault) stream.Release.SetException(error); else stream.Release.SetResult(true);
+            if (fault) Assert.Same(error, await Assert.ThrowsAsync<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10))));
+            else if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+            else await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, stream.Active);
+            if (fault || cancel)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            }
+            else
+            {
+                await writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.Equal("<r"u8.ToArray(), stream.Output.ToArray());
+            }
+            Assert.Equal(1, stream.FlushCalls);
+            Assert.False(stream.Disposed);
+        }
+        finally
+        {
+            stream.Release.TrySetResult(true);
+            try { await pending.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Precancelled_flush_never_calls_transport_and_is_terminal()
+    {
+        using var stream = new AsyncOnlyStream();
+        var writer = Writer(stream);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.FlushAsync(cancellation.Token).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask());
+        Assert.Equal(0, stream.FlushCalls);
+        Assert.Equal(0, stream.WriteCalls);
+        Assert.False(stream.Disposed);
+    }
+
+    [Fact]
+    public async Task Synchronous_transport_callbacks_reject_reentry_without_poisoning_owner()
+    {
+        using var stream = new AsyncOnlyStream { ReadResult = "<r/>"u8.ToArray() };
+        using var reader = new Utf8XmlStreamReader(stream, 16);
+        var writer = Writer(stream);
+        int reads = 0, writes = 0, flushes = 0;
+        stream.OnRead = () =>
+        {
+            reads++;
+            var rejected = reader.ReadAsync().AsTask();
+            Assert.True(rejected.IsCompleted);
+            Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
+            Assert.Throws<InvalidOperationException>(() => reader.Dispose());
+        };
+        stream.OnWrite = () =>
+        {
+            writes++;
+            var rejected = writer.TextAsync("overwrite").AsTask();
+            Assert.True(rejected.IsCompleted);
+            Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
+        };
+        stream.OnFlush = () =>
+        {
+            flushes++;
+            var rejected = writer.FlushAsync().AsTask();
+            Assert.True(rejected.IsCompleted);
+            Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
+        };
+        Assert.Equal(2, (await reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)))!.Length);
+        stream.ReadResult = Array.Empty<byte>();
+        Assert.Null(await reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        await writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await writer.EndElementAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await writer.CompleteAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(0, flushes);
+        await writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, reads);
+        Assert.Equal(2, writes);
+        Assert.Equal(1, flushes);
+        Assert.Equal("<r/>"u8.ToArray(), stream.Output.ToArray());
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Disposed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stream_writer_matches_direct_writer_for_same_operations(bool namespaceMode)
+    {
+        using var stream = new AsyncOnlyStream();
+        var bytes = new ArrayBufferWriter<byte>();
+        var direct = new Utf8XmlWriter(bytes, 8, 64, 8, 4096, namespaceMode, lexicalMode: true);
+        var writer = new Utf8XmlStreamWriter(stream, 8, 64, 8, 4096, 256, namespaceMode, lexicalMode: true);
+        direct.XmlDeclaration(true, false); await writer.XmlDeclarationAsync(true, false);
+        direct.StartElement("r"); await writer.StartElementAsync("r");
+        direct.Attribute("xmlns", "urn:test"); await writer.AttributeAsync("xmlns", "urn:test");
+        direct.Attribute("a", "&\"é"); await writer.AttributeAsync("a", "&\"é");
+        direct.Text("<&é😀"); await writer.TextAsync("<&é😀");
+        direct.Comment("note"); await writer.CommentAsync("note");
+        direct.ProcessingInstruction("p", "value"); await writer.ProcessingInstructionAsync("p", "value");
+        direct.CData("<raw>"); await writer.CDataAsync("<raw>");
+        direct.StartElement("child"); await writer.StartElementAsync("child");
+        direct.EndElement(); await writer.EndElementAsync();
+        direct.EndElement(); await writer.EndElementAsync();
+        direct.Complete(); await writer.CompleteAsync();
+        Assert.Equal(bytes.WrittenMemory.ToArray(), stream.Output.ToArray());
+        Assert.Equal(direct.BytesWritten, writer.BytesWritten);
+        Assert.Equal(0, stream.FlushCalls);
+        Assert.False(stream.Disposed);
+    }
+
     private static Utf8XmlStreamWriter Writer(Stream stream,int budget = 32) => new(stream,8,64,8,4096,budget);
 
     // Gates ignore cancellation deliberately. No synchronous I/O or capability/position
@@ -173,7 +309,8 @@ public sealed class Utf8TokenTransportTests
         public readonly MemoryStream Output = new();
         public byte[] ReadResult = Array.Empty<byte>();
         public int? Count;
-        public bool GateRead, GateWrite, Disposed;
+        public bool GateRead, GateWrite, GateFlush, Disposed;
+        public Action? OnRead, OnWrite, OnFlush;
         public int ReadCalls, WriteCalls, FlushCalls, Active;
         public ReadOnlyMemory<byte> Pending { get; private set; }
         public override bool CanRead => true;
@@ -189,16 +326,21 @@ public sealed class Utf8TokenTransportTests
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken cancellationToken = default)
         {
             ReadCalls++; Active++;
-            try { Entered.TrySetResult(true); if (GateRead) await Release.Task; ReadResult.AsMemory().CopyTo(buffer); return Count ?? ReadResult.Length; }
+            try { OnRead?.Invoke(); Entered.TrySetResult(true); if (GateRead) await Release.Task; ReadResult.AsMemory().CopyTo(buffer); return Count ?? ReadResult.Length; }
             finally { Active--; }
         }
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer,CancellationToken cancellationToken = default)
         {
             WriteCalls++; Active++; Pending = buffer;
-            try { Entered.TrySetResult(true); if (GateWrite) await Release.Task; Output.Write(buffer.Span); }
+            try { OnWrite?.Invoke(); Entered.TrySetResult(true); if (GateWrite) await Release.Task; Output.Write(buffer.Span); }
             finally { Active--; }
         }
-        public override Task FlushAsync(CancellationToken cancellationToken) { FlushCalls++; return Task.CompletedTask; }
+        public override async Task FlushAsync(CancellationToken cancellationToken)
+        {
+            FlushCalls++; Active++;
+            try { OnFlush?.Invoke(); Entered.TrySetResult(true); if (GateFlush) await Release.Task; }
+            finally { Active--; }
+        }
         protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
     }
 }
