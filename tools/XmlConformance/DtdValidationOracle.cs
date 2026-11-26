@@ -45,6 +45,24 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: IDREF (https://www.w3.org/TR/2008/REC-xml-20081126/#idref)",
             new DtdFilePin("xmlconf/sun/invalid/id09.xml",
                 "dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f", 262),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-invalid-P56-ibm56i01.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: ID, Name lexical constraint (https://www.w3.org/TR/2008/REC-xml-20081126/#id)",
+            new DtdFilePin("xmlconf/ibm/invalid/P56/ibm56i01.xml",
+                "26aa4b7221163e858604ae1f81168a5090d09e1f8b2b0b79c675d56660690d51", 370),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-invalid-P56-ibm56i02.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: ID, document-wide uniqueness (https://www.w3.org/TR/2008/REC-xml-20081126/#id)",
+            new DtdFilePin("xmlconf/ibm/invalid/P56/ibm56i02.xml",
+                "93ba9ec9570ccbe50f1354ca81dffeeafe713555446209fe273cdbfc03d9ba9c", 459),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "ibm-valid-P56-ibm56v04.xml", "valid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: ID, distinct Name values (https://www.w3.org/TR/2008/REC-xml-20081126/#id)",
+            new DtdFilePin("xmlconf/ibm/valid/P56/ibm56v04.xml",
+                "19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0", 467),
             System.Array.Empty<DtdFilePin>())
     });
 }

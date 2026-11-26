@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
 Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Five original, benign fixtures; no vendored XML and no parser-derived expected
+Eight original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -24,6 +24,8 @@ XML-normalized text or regenerated output.
 | `xmlconf/xmltest/xmltest.xml` | 80073 | `f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102` |
 | `xmlconf/oasis/oasis.xml` | 51553 | `9c64aa65bf4a63a19691e9eb0f0536910e8c72c366d72d77113b942574ec7638` |
 | `xmlconf/sun/sun-invalid.xml` | 15563 | `4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132` |
+| `xmlconf/ibm/ibm_oasis_invalid.xml` | 18805 | `1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b` |
+| `xmlconf/ibm/ibm_oasis_valid.xml` | 42070 | `821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f` |
 
 Actual catalog resolution was traced in the original member bytes:
 `xmlconf.xml` declares `jclark-xmltest SYSTEM "xmltest/xmltest.xml"` and
@@ -35,7 +37,7 @@ wrapper a second time to the external catalog's directory. No overlay is used.
 referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
 resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All five entries omit VERSION and EDITION: no
+and ENTITIES to `none`. All eight entries omit VERSION and EDITION: no
 edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
@@ -47,9 +49,24 @@ without executing the subject parser or expanding the complete catalog tree.
 | `id09` | invalid | `3.3.1` | none (default) | `invalid/id09.xml` | absent |
 | `valid-ext-sa-001` | valid | `2.11` | both | `valid/ext-sa/001.xml` | `valid/ext-sa/out/001.xml` |
 
+The appended IBM entries, in oracle order, are:
+
+| ID | TYPE | SECTIONS | ENTITIES | URI | OUTPUT |
+|---|---|---|---|---|---|
+| `ibm-invalid-P56-ibm56i01.xml` | invalid | `3.3.1` | none | `invalid/P56/ibm56i01.xml` | `invalid/P56/out/ibm56i01.xml` |
+| `ibm-invalid-P56-ibm56i02.xml` | invalid | `3.3.1` | none | `invalid/P56/ibm56i02.xml` | `invalid/P56/out/ibm56i02.xml` |
+| `ibm-valid-P56-ibm56v04.xml` | valid | `3.3.1` | none | `valid/P56/ibm56v04.xml` | `valid/P56/out/ibm56v04.xml` |
+
+`xmlconf.xml` declares `ibm-invalid SYSTEM "ibm/ibm_oasis_invalid.xml"`
+and `ibm-valid SYSTEM "ibm/ibm_oasis_valid.xml"`; both references occur in
+`TESTCASES PROFILE="IBM XML 1.0 Tests" xml:base="ibm/"`. Resolve these URIs
+under `xmlconf/ibm/`, not the separate IBM XML 1.1 wrapper. RECOMMENDATION
+is defaulted to XML1.0. These IBM attributes are OUTPUT, **not OUTPUT3**;
+neither their output members nor catalogs are fixture dependencies.
+
 OUTPUT members are historical canonical-output metadata, **not** dependencies
-or validation oracles in this profile. In particular, ENTITIES=both on the last
-entry does not mean its input actually references a parameter entity; the
+or validation oracles in this profile. In particular, ENTITIES=both on
+valid-ext-sa-001 does not mean its input actually references a parameter entity; the
 inspected source has just one external general parsed entity.
 
 ## Exact input/dependency pins
@@ -62,6 +79,9 @@ inspected source has just one external general parsed entity.
 | input | `xmlconf/sun/invalid/id08.xml` | 211 | `3ab56a1a41817eda6dc7cd277b6c5961a1b46efb23e02281dae4ea1f6d81301a` |
 | input | `xmlconf/sun/invalid/id09.xml` | 262 | `dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f` |
 | dependency of valid-ext-sa-001 only | `xmlconf/xmltest/valid/ext-sa/001.ent` | 6 | `88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142` |
+| input | `xmlconf/ibm/invalid/P56/ibm56i01.xml` | 370 | `26aa4b7221163e858604ae1f81168a5090d09e1f8b2b0b79c675d56660690d51` |
+| input | `xmlconf/ibm/invalid/P56/ibm56i02.xml` | 459 | `93ba9ec9570ccbe50f1354ca81dffeeafe713555446209fe273cdbfc03d9ba9c` |
+| input | `xmlconf/ibm/valid/P56/ibm56v04.xml` | 467 | `19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0` |
 
 ### Independent normative rationale
 
@@ -119,11 +139,38 @@ existing valid-original eligibility pins and all report checks remain unchanged.
 
 The validating tool explicitly selects `ProcessIdentityConstraints` alongside `ReportValidationWarnings`. With only the warning flag, both dangling-reference originals reached EOF **without** a validation error. With identity processing enabled, each produced one error; each unmodified nonvalidating control and separately repaired validating control reached EOF without diagnostics. This changes the tool’s validating profile, not production serializer settings.
 
+### ID lexical and uniqueness controls (#4/#148)
+
+XML 1.0 §3.3.1 [VC: ID](https://www.w3.org/TR/2008/REC-xml-20081126/#id)
+requires ID values to match Name and to be unique throughout the document.
+All three IBM originals use internal subsets, `tokenizer ANY`, and required
+ID attributes; the latter two also declare `b EMPTY` with required `attr ID`.
+There are no external identifiers or dependencies.
+
+- **ibm56i01:** `UniqueName = "@c999"` violates Name's first-character rule.
+  Catalog prose says `@999`; the actual authenticated input says `@c999`.
+  The sole repair is `UniqueName = "@c999"` → `UniqueName = "Ac999"`.
+- **ibm56i02:** tokenizer's UniqueName and b's attr both contain `Ac999`,
+  violating document-wide uniqueness despite being on different elements.
+  The sole repair is `<b attr = "Ac999">` → `<b attr = "BC999">`.
+- **ibm56v04:** independent original positive with distinct legal Names
+  `Ac999` and `BC999`. It is not the repaired negative: its comment and
+  explanatory text differ. It must reach validating EOF without diagnostics.
+
+Both negative controls require exactly one validity Error, no warnings,
+completed validating EOF, completed clean nonvalidating-original and validating-
+repaired controls, and zero resolver requests. No localized diagnostic matching
+is used. Each ordinal replacement must have exactly one target; no other bytes
+change, including CRLF (and the first input's lack of terminal newline).
+Third Form remains excluded for all three IBM originals, including the positive
+because it has no authorized finite model, and for every derived control.
+Existing eligibility pins, ordinals and controls remain unchanged.
+
 ## Resolver boundary and verification limits
 
 The only case-specific external literal is `001.ent`: a flat, simple relative
-filename beside its input. All four other dependency arrays are empty;
-id08/id09 and their controls require zero dependency requests. A future
+filename beside its input. All seven other dependency arrays are empty;
+id08/id09, all three IBM originals and their controls require zero dependency requests. A future
 consumer must hash-check archive and members, authorize only the active case's
 listed dependencies, and deny every other resolution. No PUBLIC identifiers,
 remote system IDs, absolute paths, subdirectory traversal, recursive entities,
@@ -141,14 +188,14 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 6
+assert len(pins) == 9
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and six exact member pins')
+print('PASS: archive and nine exact member pins')
 PY
 ```
 
