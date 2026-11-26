@@ -1,0 +1,4 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="urn:stx:msxml:bad">
+  <xs:element name="bad" type="xs:NotARealType"/>
+</xs:schema>
