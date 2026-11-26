@@ -63,6 +63,12 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: ID, distinct Name values (https://www.w3.org/TR/2008/REC-xml-20081126/#id)",
             new DtdFilePin("xmlconf/ibm/valid/P56/ibm56v04.xml",
                 "19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0", 467),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "sa01", "valid",
+            "XML 1.0 Fifth Edition sections 2.9, 2.10, 3.2.1 and 3.2.2, standalone internal element-only and mixed content (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-white-space)",
+            new DtdFilePin("xmlconf/sun/valid/sa01.xml",
+                "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b", 258),
             System.Array.Empty<DtdFilePin>())
     });
 }
