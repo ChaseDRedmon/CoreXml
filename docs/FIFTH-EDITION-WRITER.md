@@ -262,11 +262,7 @@ count once; unused declarations count and emit. A one-byte-short multibyte/escap
 URI fixture must fail without emitting its pending tag; a failed child preserves
 only previously committed parent bytes. Close never retries the rejected tag.
 
-These are source-authored qualification expectations, not observed passes. The
-constructor implementation must be integrated before the coordinator's fresh
-independent review and authorized regression/build gate. No SDK, package,
-serializer-backend adoption, general DOM compatibility or complete namespace
-parity is established by this source delta.
+Copying a selected element leaves the reader at its next sibling. A DTD-defaulted ordinary attribute is included only when requested by `WriteNode`'s `defattr` argument. Explicit aliases on the copied element are retained even when used only in values such as `q:T`. A detached subtree does not reconstruct ancestral bindings used only inside opaque text or attribute values. These checks establish neither general DOM compatibility nor serializer-backend adoption.
 
 ## Evidence and limits
 
