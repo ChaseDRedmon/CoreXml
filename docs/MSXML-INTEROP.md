@@ -2,10 +2,9 @@
 
 Issue [#151](https://github.com/ChaseDRedmon/System.Text.Xml/issues/151),
 coordinating #4, #6 and #147–150. Source baseline: `3c2096c63aa2899b8e7a256e881837d3ffc09d1b`.
-A source-only opt-in Windows comparator now lives in
-[`tools/MsxmlInterop/windows`](../tools/MsxmlInterop/windows/).
-**Every execution row below is unrun.** No MSXML runtime, Windows host,
-.NET validation or managed-library comparison was executed.
+The [Windows comparator](../tools/MsxmlInterop/windows/) built at `5b92a02` and returned unavailable (exit 3) on Linux before COM activation. **All native MSXML rows remain unrun.**
+
+The [managed controls](../tools/MsxmlInterop/managed/) ran on Linux at `2348490`: all three instances parsed with child order preserved. Only `valid.xml` passed XSD validation; typed binding accepted all three, including quantity zero. Compiling the bad schema failed and left the .NET set with two entries and `IsCompiled=false`; a fresh good set validated the valid instance. Report SHA-256: `8ecf97c0ddec69f1b81295a2794d66c7c4cc6d91e510f7628189e8b1a4b45545`.
 No compatibility profile is advertised. MSXML is an implementation family, not
 another XML standard. This document neither adds COM dependencies nor supplies
 installation/deployment instructions.
@@ -164,7 +163,7 @@ remain unimplemented/unrun; no old oracle is changed.
 without SDK or COM; it fails if any shared fixture is absent or differs (fixtures arrive at integration). Compilation and actual native behavior still require the
 coordinator's separate gates and fresh independent source review.
 
-## Benign fixtures (fixed literal bytes; runtime execution unrun)
+## Benign fixtures (fixed literal bytes)
 
 `order.xsd` — XSD 1.0, no imports, includes, defaults or external resources:
 
@@ -218,8 +217,7 @@ location hints, external resolution or implied wrapper validity are permitted.
 
 ## Ordered future procedure and expected outcomes
 
-Use fresh documents for each instance and a known cache snapshot. All actual
-outcomes below are **UNRUN**, including .NET and managed-library routes.
+Use fresh documents for each instance and a known cache snapshot. The managed observations above are separate from the native comparisons below, which remain unrun.
 Expectations are hypotheses/oracles for comparison, never recorded passes.
 
 1. **Grammar control:** parse the three instance documents with schema validation
