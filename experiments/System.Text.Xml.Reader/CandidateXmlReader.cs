@@ -43,17 +43,18 @@ internal sealed partial class CandidateXmlReader
     internal CandidateXmlReader(Stream source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
-        string baseUri = "", int contentModelDepthLimit = 64)
+        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false)
         : this(new XmlStreamTextReader(source), allowDtd, documentLimit, entityLimit,
-            elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit) { }
+            elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11) { }
 
     internal CandidateXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
-        string baseUri = "", int contentModelDepthLimit = 64)
+        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false)
     {
+        if (allowDtd && xml11) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
         if (elementDepthLimit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(elementDepthLimit));
-        _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri);
+        _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11);
         _streamInput = source as XmlStreamTextReader;
         _streamInput?.Attach(_input);
         _namespaces = new XmlNamespaceManager(_nameTable);
@@ -136,6 +137,8 @@ internal sealed partial class CandidateXmlReader
                     }
                 }
                 if (_node.Type == XmlNodeType.None) continue;
+                if (_atStart && _input.Xml11 && _node.Type != XmlNodeType.XmlDeclaration)
+                    Error("The selected XML 1.1 profile requires an explicit version=1.1 declaration.");
                 _atStart = false;
                 _state = ReadState.Interactive;
                 return true;
@@ -339,7 +342,7 @@ internal sealed partial class CandidateXmlReader
     private void AddNamespace(string prefix, string uri)
     {
         if (prefix == "xmlns" || uri == XmlnsUri || (uri == XmlUri && prefix != "xml") ||
-            (prefix == "xml" && uri != XmlUri) || (prefix.Length != 0 && uri.Length == 0))
+            (prefix == "xml" && uri != XmlUri) || (!_input.Xml11 && prefix.Length != 0 && uri.Length == 0))
             Error("Invalid namespace declaration.");
         _namespaces.AddNamespace(prefix, Atom(uri));
     }
@@ -347,7 +350,7 @@ internal sealed partial class CandidateXmlReader
     private string ResolvePrefix(string prefix)
     {
         string? uri = _namespaces.LookupNamespace(prefix);
-        if (uri is null) Error("Undeclared namespace prefix.");
+        if (uri is null || (prefix.Length != 0 && uri.Length == 0)) Error("Undeclared namespace prefix.");
         return uri!;
     }
 
@@ -439,6 +442,7 @@ internal sealed partial class CandidateXmlReader
         Expect('?'); Expect('>');
         if (attributes.Count is < 1 or > 3 || attributes[0].Name != "version") Error("XML version must come first.");
         string version = attributes[0].Value;
+        if (_input.Xml11 && version != "1.1") Error("The selected XML 1.1 profile requires version=1.1.");
         if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
             version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
         int index = 1;
@@ -452,6 +456,8 @@ internal sealed partial class CandidateXmlReader
         if (index < attributes.Count && attributes[index].Name == "standalone" && attributes[index].Value is "yes" or "no") index++;
         if (index != attributes.Count) Error("Invalid XML declaration attributes/order.");
         _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);
+        // Do not peek here: payload bytes must not be decoded before encoding selection.
+        _input.Xml11DeclarationComplete = true;
         Standalone = attributes[^1].Name == "standalone" ? attributes[^1].Value == "yes" : null;
         _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
     }
