@@ -31,6 +31,49 @@ registry and retain applicable cases; their status never turns rejection into a 
 Execution scheduling must independently refuse unsupported runs and retain their
 applicable/not-executed records. `Classify` does not execute or report pass/fail.
 
+## Machine-readable support and compatibility disposition (#149 / #150)
+
+`Profile.Status` is retained unchanged for compatibility. New serialized profile
+fields separate `Availability`, `AvailabilityReason`, `CompleteConformance`,
+`ExecutionPolicy` and nullable `ProcessingCombination`. Complete conformance is
+`unverified` for all twelve rows, including unsupported rows: no complete-edition
+proof is claimed. Availability is not suite coverage; `Classify` is unchanged.
+
+| ID | Availability | ExecutionPolicy | ProcessingCombination | Rationale |
+|---|---|---|---|---|
+| XML10-ed1 | historical-no-selectable-mode | inventory-only | null | No First Edition processing selector or compatibility proof. |
+| XML10-ed2 | historical-no-selectable-mode | inventory-only | null | No Second Edition processing selector or compatibility proof. |
+| XML10-ed3 | historical-no-selectable-mode | inventory-only | null | No Third Edition processing selector or compatibility proof. |
+| XML10-ed4 | historical-no-selectable-mode | inventory-only | null | No Fourth Edition processing selector; pre-Fifth name rules are not simulated. |
+| XML10-ed5 | supported-processing-combination | explicit-selection-and-legacy-policy-only | XML10-ed5/NS10-ed3 | Existing bounded nonvalidating syntax target, not complete conformance. |
+| XML11-ed1 | unsupported-deferred | inventory-only | null | First Edition XML 1.1 processing/version handling and integration are deferred. |
+| XML11-ed2 | unsupported-deferred | inventory-only | null | Second Edition XML 1.1 processing/version handling and integration are deferred. |
+| NS10-ed1 | historical-no-selectable-mode | inventory-only | null | No First Edition namespace mode; shared cases do not prove historical compatibility. |
+| NS10-ed2 | historical-no-selectable-mode | inventory-only | null | No Second Edition namespace mode; XML EDITION does not select it. |
+| NS10-ed3 | supported-processing-combination | explicit-selection-and-legacy-policy-only | XML10-ed5/NS10-ed3 | Existing namespace-aware target paired only with XML10-ed5. |
+| NS11-ed1 | unsupported-deferred | inventory-only | null | First Edition NS 1.1 processing and a compatible XML 1.1 integration are deferred. |
+| NS11-ed2 | unsupported-deferred | inventory-only | null | Second Edition NS 1.1 processing and a compatible XML 1.1 integration are deferred. |
+
+The paired target identifies the harness's existing intended processing semantics,
+not a selectable runtime edition switch or an assertion that every engine implements
+every rule. XML 1.1 differs in character/reference rules, line-end normalization and
+version handling; NS 1.1 includes prefixed namespace undeclaration. Accepting a
+`1.x` declaration lexically does **not** implement those semantics. No opt-in parser
+switch is added and defaults, resource restrictions and historical evidence remain
+unchanged. Historical rows are not declared normatively inapplicable or superseded
+merely because no dedicated mode exists.
+
+Each result additionally serializes `ExecutionStatus`: `not-run` when no evaluator
+was invoked, `pass` or `mismatch` for actual syntax outcomes, `policy-excluded` for
+an attempted evaluation blocked by policy, or `indeterminate` for other attempted
+outcomes. Cached outcomes retain actual evaluation status. `CoverageStatus` remains
+the independent suite applicability/optional/exclusion/unresolved axis. Thus an
+inventory entry can be applicable or optional yet `not-run`; unsupported/historical
+rows never become passing or mismatching solely through selection. Existing
+`Status`/`Reason` and counts retain their meanings. Path/metadata failures remain
+harness errors, not parser mismatches. No catalog IDs or attributes are rewritten;
+the existing 309 unresolved attributions remain unresolved without new evidence.
+
 ## Pinned catalog authority
 
 Inspected local inputs:
