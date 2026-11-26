@@ -149,6 +149,12 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default (https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)",
             new DtdFilePin("xmlconf/sun/invalid/id05.xml",
                 "64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a", 182),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "id04", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default (https://www.w3.org/TR/2008/REC-xml-20081126/#id-default); section 3, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid)",
+            new DtdFilePin("xmlconf/sun/invalid/id04.xml",
+                "dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d", 150),
             System.Array.Empty<DtdFilePin>())
     });
 }
