@@ -417,9 +417,14 @@ internal sealed partial class CandidateXmlReader
         // Empty internal first-wins bindings cannot supply PE declarations; all expansion gates still apply.
         // ponytail: unused nonempty bindings also reject; per-inclusion provenance before widening this profile.
         if (Standalone == true && model?.HasParameterEntityReferences == true &&
-            model.Entities.Values.Any(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0)))
+            model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0)) is { } binding)
+        {
+            string kind = binding.IsExternal ? "external" : "nonempty internal";
+            string label = binding.Name.Length <= 64 ? binding.Name : binding.Name[..(char.IsHighSurrogate(binding.Name[63]) ? 63 : 64)] + "…";
             _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
-                "Standalone documents with parameter entity references require unsupported inclusion provenance.", origin);
+                $"Standalone documents with parameter entity references exclude the {kind} parameter binding '{label}'.",
+                binding.Origin?.Location ?? origin);
+        }
         if (Standalone == true && model is not null) _lexer.RequireDeclaredEntityValueReferences();
         Dtd = model ?? new DtdModel(new(), new(), new(), new(), false);
         _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
