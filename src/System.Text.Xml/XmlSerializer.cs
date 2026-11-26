@@ -704,7 +704,7 @@ public static partial class XmlSerializer
                             if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
                             continue;
                         }
-                        writer.WriteAttributeString(p.Name, p.NamespaceUri, Scalar.Format(member, p.PropertyType));
+                        writer.WriteAttributeString(p.Name, p.NamespaceUri, Scalar.FormatAttribute(member, p.PropertyType));
                     }
                     foreach (var p in info.Properties)
                     {
