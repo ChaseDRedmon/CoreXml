@@ -46,6 +46,8 @@ internal static class EditionMatrix
             if ((allApplicable && selected.Count != 0)
                 || (engine is null) != (!allApplicable && selected.Count == 0))
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
+            using var archiveVerification = archivePath is null ? null
+                : new MatrixArchiveVerification(archivePath, PinnedArchive);
             var snapshot = new MatrixSnapshot(root);
             byte[] manifestBytes = snapshot.Read(new Uri(manifest));
             using var source = new MemoryStream(manifestBytes, false);
@@ -103,9 +105,7 @@ internal static class EditionMatrix
                 snapshot.Charge(checked((int)size));
             }
             var overlay = overlayPath is null ? null : CatalogOverlay.Apply(document, manifest, overlayPath);
-            string? archiveHash = archivePath is null ? null : HashArchive(archivePath);
-            if (archiveHash is not null && archiveHash != PinnedArchive)
-                throw new InvalidDataException("Supplied archive does not match the pinned SHA-256.");
+            string? archiveHash = archiveVerification?.Sha256;
             var duplicateIds = cases.GroupBy(t => (string?)t.Attribute("ID"), StringComparer.Ordinal)
                 .Where(g => g.Count() > 1).Select(g => g.Key!).ToHashSet(StringComparer.Ordinal);
             // Both supported rows use exactly the same namespace-aware XML10 Fifth / NS10 Third parser.
@@ -184,6 +184,9 @@ internal static class EditionMatrix
                         .ThenBy(g => g.Key.Reason, StringComparer.Ordinal).Select(g => new { g.Key.Status, g.Key.Reason, Count = g.Count() }),
                     Results = results });
             }
+            // Compare the retained bytes that parsing actually consumed, without reopening locals.
+            // Verification failures are fatal input errors, not per-case behavior statuses.
+            object? consumedVerification = archiveVerification?.Verify(root, snapshot);
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
@@ -201,7 +204,9 @@ internal static class EditionMatrix
                 Provenance = new { Archive = archivePath, ArchiveSha256 = archiveHash,
                     MatchesPinnedArchive = archiveHash is null ? (bool?)null : archiveHash == PinnedArchive,
                     ExtractedCorpusVerified = false,
-                    Detail = "Absent archive is not authenticated. Local snapshot identities only. Archive hash does not bind extracted files; manifest/overlay hash does not verify catalog entities or corpus." },
+                    SelectedSnapshotVerified = consumedVerification is not null,
+                    SelectedSnapshot = consumedVerification,
+                    Detail = "With a pinned archive, only actual consumed snapshot bytes are bound to exact xmlconf/ archive members. Overlay control is intentionally excluded. Unread cases/resources, the entire extracted tree and historical identities are not verified." },
                 Baseline = new { ExpectedCases = 2585, ActualCases = cases.Count, CountMatches = cases.Count == 2585,
                     IdentityVerified = false, Detail = "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle." },
                 BehaviorSelection = allApplicable ? "all-applicable" : engine is null ? "inventory" : "selected-ids",
@@ -305,11 +310,5 @@ internal static class EditionMatrix
     }
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private static string HashArchive(string path)
-    {
-        using var stream = File.OpenRead(path);
-        if (stream.Length > 64 * 1024 * 1024) throw new IOException("Archive exceeds 64 MiB limit.");
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
     private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";
 }

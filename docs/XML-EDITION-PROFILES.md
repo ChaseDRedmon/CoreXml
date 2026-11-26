@@ -190,6 +190,45 @@ comparison, duplicate/metadata/URI and budget-exhaustion controls, old-oracle
 regression and fresh independent review. This source handoff runs no SDK or tests;
 corpus budget suitability is not yet execution evidence.
 
+## Archive-bound consumed snapshot provenance (#147)
+
+`--edition-matrix ... --archive <xmlts20130923.zip>` now requires the pinned
+SHA-256 above before constructing a ZIP reader. The archive is read once into a
+private buffer (64 MiB maximum); hashing and ZIP reads use that same buffer.
+Nothing is extracted, and the archive path is never reopened for verification.
+The ZIP layout is checked for duplicate exact member names, unsafe paths,
+non-regular entries and file/directory conflicts, with at most 100,000 members
+and 256 MiB aggregate declared expanded bytes. Selected decompression is bounded
+by each retained snapshot length and an EOF check.
+
+Before report creation, every file actually retained by `MatrixSnapshot` is
+compared byte-for-byte with the exact ordinal archive member
+`xmlconf/<path relative to the manifest directory>`. This covers the original
+manifest, all catalog entities read by its resolver, and each case actually
+read for execution. It uses the original cached bytes, not a second local read.
+Missing members, changed bytes/lengths, malformed ZIPs and layout/bounds failures
+are fatal input errors (exit 2); they do not reclassify parser behavior.
+
+`Provenance.SelectedSnapshotVerified` is true only after that comparison;
+`SelectedSnapshot` reports scope, exact member names, per-member byte lengths
+and SHA-256, verified file/byte counts, archive member count and bounds.
+Without `--archive`, this field is false and the selected snapshot metadata is
+null. `ExtractedCorpusVerified` and baseline `IdentityVerified` remain false.
+Inventory-only runs authenticate catalog inputs, not unread test cases. External
+case resources not consumed by the existing engine are not authenticated either.
+The overlay JSON is an intentionally excluded local control (reported separately
+as `AppliedOverlay`), not a pinned archive input. This does not establish the
+entire extracted tree, historical identity, certification or broader engine scope.
+
+Coordinator gate controls (not executed in this source handoff): unchanged pinned
+archive and catalog with selected/all-applicable cases must report exact consumed
+member hashes/counts; changing a catalog entity or selected case must exit 2 even
+if parsing would otherwise succeed. Missing members, wrong archive digest,
+truncated/oversized archives and unsafe/duplicate layouts must fail closed.
+An unselected case mutation must not be presented as verified: it is outside the
+reported consumed scope. Overlay changes remain separately attributed, and old
+behavior/status and historical oracle regressions must remain unchanged.
+
 ## Separate decoded engine (#4 / #7 / #147)
 
 Source addition at `f1726be161fc4f221986fff43c319da803c758df`:
