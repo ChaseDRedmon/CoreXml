@@ -12,6 +12,7 @@ internal sealed record DiagnosticCase(string Id, string RelativePath, string Sha
 // xmltest/xmltest.xml: f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102
 // oasis/oasis.xml: 9c64aa65bf4a63a19691e9eb0f0536910e8c72c366d72d77113b942574ec7638
 // eduni/namespaces/errata-1e/errata1e.xml: bdc56805fdf32c03a689fa77a4d0a0b84b67d30b32044992c401470f8a4c527f
+// eduni/namespaces/1.0/rmt-ns10.xml: c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e
 // AttributesSha256 hashes every effective attribute of the TEST element (not ancestor
 // attributes): apply testcases.dtd defaults ENTITIES=none, RECOMMENDATION=XML1.0,
 // NAMESPACE=yes when absent; retain every other attribute and omit absent #IMPLIED ones.
@@ -20,12 +21,15 @@ internal sealed record DiagnosticCase(string Id, string RelativePath, string Sha
 // concatenate name + '=' + value + '\n' per attribute, including the final LF; SHA256
 // the UTF-8 bytes without BOM, rendered lowercase hex. All selected names/values are ASCII.
 // These entries have exactly ENTITIES, ID, NAMESPACE, RECOMMENDATION, SECTIONS, TYPE, URI.
-// The first three have RECOMMENDATION=XML1.0; the fourth has NS1.0-errata1e.
+// The original three version cases have RECOMMENDATION=XML1.0; the reserved-prefix
+// case has NS1.0-errata1e. The two declaration-name cases have NS1.0 (SECTIONS=NE08),
+// no VERSION/EDITION, and LF bytes; their wrapper resolves under eduni/namespaces/1.0/.
 // All have TYPE=not-wf, ENTITIES=none and NAMESPACE=yes; Category is the diagnostic
 // rule category, not the catalog TYPE. OASIS entries use single-quoted attributes.
 // Manifest xml:base wrappers resolve URI under xmltest/, oasis/, and
 // eduni/namespaces/errata-1e/ respectively; do not resolve against the external entity alone.
-// Fixtures are UTF-8 (ASCII subset); preserve CRLF for the first three and LF for the fourth.
+// Fixtures are UTF-8 (ASCII subset); preserve CRLF for the three version cases
+// and LF for the namespace cases.
 // Spans are zero-based raw byte offsets/lengths, not normalized character positions or
 // required parser cursors. Normative references are XML 1.0 Fifth Edition and Namespaces
 // in XML 1.0 Third Edition (incorporating NE13); no full conformance claim follows.
@@ -35,6 +39,20 @@ internal static class DiagnosticOracle
 
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
+        new DiagnosticCase(
+            "rmt-ns10-043", "eduni/namespaces/1.0/043.xml",
+            "8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7", 119,
+            "61f893bef9dc440368c7471f04e73bf63f678ea6e1ed4e6e9332b4f6eea0714b",
+            "Namespaces in XML 1.0 section 6.1 (https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)",
+            "colon-in-dtd-declaration-name", 97, 1,
+            "Catalog NS1.0 NE08: the colon in ENTITY declaration Name a:b violates the namespace constraint on entity names. The one-byte raw span is in the declaration, not a reference; the entity is unused. No validity credit or parser cursor is inferred."),
+        new DiagnosticCase(
+            "rmt-ns10-044", "eduni/namespaces/1.0/044.xml",
+            "47555bc24bcb1b73f0c01d060614b4d994296ef9d225860ab8261748a7511ed2", 131,
+            "77ca7c77171de30bac2c4c8523921419169f3d3a60d4dae9fbf7d64da43247ef",
+            "Namespaces in XML 1.0 section 6.1 (https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)",
+            "colon-in-dtd-declaration-name", 99, 1,
+            "Catalog NS1.0 NE08 and the fixture comment say entity, but actual markup is NOTATION a:b. The one-byte raw span is the colon in that declaration Name, not an NDATA reference. The unused notation violates the namespace constraint on notation names. No external resource is required, and no validity credit or parser cursor is inferred."),
         new DiagnosticCase(
             "not-wf-sa-102", "xmltest/not-wf/sa/102.xml",
             "fb4b62a170914a0971cc71cb7a75a25d26880705fe07002472c77610b4222d72", 38,

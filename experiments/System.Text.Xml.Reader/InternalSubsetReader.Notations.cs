@@ -11,7 +11,7 @@ internal sealed partial class InternalSubsetReader
     {
         RequireWhitespace();
         SkipWhitespace();
-        string name = ReadName();
+        string name = ReadNameToken(false, declarationName: true);
         RequireWhitespace();
         SkipWhitespace();
 
