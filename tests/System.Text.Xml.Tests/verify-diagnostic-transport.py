@@ -51,6 +51,14 @@ BOM_EXPLICIT_ATTRIBUTES = dict(ID=BOM, SECTIONS='4.3.3', URI='007.xml', TYPE='no
 BOM_ATTRIBUTES = dict(BOM_EXPLICIT_ATTRIBUTES, ENTITIES='none', NAMESPACE='yes', RECOMMENDATION='XML1.0')
 BOM_GUARDS = {'production-secure': 'The XML encoding declaration conflicts with the UTF-8 byte order mark.',
               'decoded-experimental': 'XML encoding declaration contradicts the byte-order mark or signature.'}
+WIDE_BOM = 'hst-lhs-008'
+PINS[WIDE_BOM] = ('eduni/misc/008.xml', 86,
+                  'b79f9e33fed1756114406089b89d7dd77edd7d5e10512703c6d35cd1281f8783')
+CATEGORIES[WIDE_BOM] = 'encoding-bom-conflict'
+SPANS[WIDE_BOM] = (62, 10)
+WIDE_ATTRIBUTES = dict(BOM_ATTRIBUTES, ID=WIDE_BOM, URI='008.xml')
+WIDE_GUARDS = dict(BOM_GUARDS, **{'production-secure':
+    'The XML encoding declaration conflicts with the byte order mark.'})
 PUBLICATION = dict(Count=1, LastName='foo', RootNamespaceA='urn:xyzzy', RootNamespaceB='urn:xyzzy')
 GUARDS = {'production-secure': 'Duplicate expanded XML attribute name.',
           'decoded-experimental': 'Duplicate expanded attribute name.'}
@@ -112,9 +120,20 @@ def check_bom_source(original):
             BOM + ': actual encoding-name raw span')
 
 
+def check_wide_source(original):
+    require(len(original) == 86 and original[:2] == b'\xfe\xff', WIDE_BOM + ': physical BE BOM')
+    text = original[2:].decode('utf-16-be', errors='strict')
+    require(text == "<?xml version='1.0' encoding='utf-8'?><x/>", WIDE_BOM + ': strict BE text')
+    declaration = re.search(r"encoding='([^']+)'", text)
+    require(declaration is not None and declaration.group(1) == 'utf-8'
+            and (2 + declaration.start(1) * 2, len(declaration.group(1)) * 2) == SPANS[WIDE_BOM]
+            and original[62:72] == 'utf-8'.encode('utf-16-be'),
+            WIDE_BOM + ': raw byte span, not character offset')
+
+
 def check_decoded(row):
     identity = row['Oracle']['Id']
-    if identity != BOM:
+    if identity not in (BOM, WIDE_BOM):
         require('DecodedControls' not in row, identity + ': unexpected decoded controls')
         return
     require('DecodedControls' in row, BOM + ': decoded controls required')
@@ -123,7 +142,8 @@ def check_decoded(row):
             BOM + ': exact decoded engines')
     for control in controls:
         require(set(control) == {'Engine', 'DeclaredEncoding', 'RootName', 'Eof', 'Outcome'}
-                and control['DeclaredEncoding'] == 'iso-8859-1' and control['RootName'] == 'x'
+                and control['DeclaredEncoding'] == ('utf-8' if identity == WIDE_BOM else 'iso-8859-1')
+                and control['RootName'] == 'x'
                 and control['Eof'] is True and control['Outcome'] == 'accepted-decoded-control',
                 BOM + ': complete accepted decoded control')
 
@@ -148,10 +168,10 @@ def check_observation(identity, observation):
             identity + ': nonvacuous diagnostic')
     require(all(type(observation[k]) is int and observation[k] >= 0 for k in ('Line', 'Column')),
             identity + ': reported coordinates')
-    if identity == BOM:
+    if identity in (BOM, WIDE_BOM):
         if observation['Engine'] == 'decoded-experimental':
             require(observation['Code'] == 'InvalidEncoding', BOM + ': owned candidate encoding rejection')
-        phrase = BOM_GUARDS[observation['Engine']]
+        phrase = (WIDE_GUARDS if identity == WIDE_BOM else BOM_GUARDS)[observation['Engine']]
         require(observation['Message'] == phrase or observation['Message'].startswith(phrase + ' '),
                 BOM + ': owned byte-reader contradiction')
     if identity in DTD_KINDS:
@@ -172,8 +192,9 @@ def check_oracle(row):
     attributes = row['Attributes']
     require(digest(''.join(k + '=' + attributes[k] + '\n' for k in sorted(attributes)).encode()) ==
             oracle['AttributesSha256'], identity + ': metadata digest')
-    if identity == BOM:
-        require(attributes == BOM_ATTRIBUTES, BOM + ': exact catalog metadata')
+    if identity in (BOM, WIDE_BOM):
+        require(attributes == (WIDE_ATTRIBUTES if identity == WIDE_BOM else BOM_ATTRIBUTES),
+                identity + ': exact catalog metadata')
     if identity == EXPANDED:
         require(attributes == {'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
                 'RECOMMENDATION': 'NS1.0', 'SECTIONS': '1', 'TYPE': 'not-wf',
@@ -229,7 +250,7 @@ def check_parity(baseline, report):
 def self_test():
     rows = []
     for identity, (path, length, sha) in PINS.items():
-        if identity == BOM:
+        if identity in (BOM, WIDE_BOM):
             continue  # Preserve the previous seven-row mutation oracles below.
         attributes = ({'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
                        'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08', 'TYPE': 'not-wf',
@@ -385,6 +406,77 @@ def self_test():
         for target in (b, c):
             target['Results'][0]['DecodedControls'] = controls
         rejected(b, c)
+    # Append the ninth case without changing any of the eight older oracles.
+    wide = copy.deepcopy(row)
+    path, length, sha = PINS[WIDE_BOM]
+    wide['Oracle'].update(Id=WIDE_BOM, RelativePath=path, Length=length, Sha256=sha,
+                         Offset=62, SpanLength=10)
+    wide['InputSha256'] = sha
+    wide['Attributes'] = WIDE_ATTRIBUTES.copy()
+    wide['Oracle']['AttributesSha256'] = digest(''.join(
+        k + '=' + wide['Attributes'][k] + '\n' for k in sorted(wide['Attributes'])).encode())
+    for control in wide['DecodedControls']:
+        control['DeclaredEncoding'] = 'utf-8'
+    for observation in wide['Observations']:
+        observation['Message'] = WIDE_GUARDS[observation['Engine']]
+    wide_base = dict(Results=[wide])
+    wide_report = copy.deepcopy(wide_base)
+    wide_report['Results'][0]['TransportParity'] = [dict(Engine=o['Engine'], MaxReadSize=size,
+        BytesDelivered=7, ReadCalls=7, Observation=copy.deepcopy(o), MatchesBaseline=True)
+        for o in wide['Observations'] for size in (1, 7)]
+    check_parity(wide_base, wide_report)
+    check_parity(dict(Results=baseline['Results'] + base['Results'] + wide_base['Results']),
+                 dict(Results=report['Results'] + candidate['Results'] + wide_report['Results']))
+    for identity_base, identity_report, wrong in (
+            (wide_base, wide_report, BOM_GUARDS['production-secure']),
+            (base, candidate, WIDE_GUARDS['production-secure'])):
+        b, c = copy.deepcopy(identity_base), copy.deepcopy(identity_report)
+        for observation in (b['Results'][0]['Observations'] + c['Results'][0]['Observations'] +
+                            [r['Observation'] for r in c['Results'][0]['TransportParity']]):
+            if observation['Engine'] == 'production-secure':
+                observation['Message'] = wrong
+        rejected(b, c)
+    for field, value in (('Code', 'MalformedDocument'), ('Code', 'UnsupportedEncoding'),
+                         ('Message', 'Invalid or truncated XML byte sequence.'),
+                         ('Category', 'invalid-version-number'), ('Outcome', 'accepted-decoded-control')):
+        b, c = copy.deepcopy(wide_base), copy.deepcopy(wide_report)
+        for observation in (b['Results'][0]['Observations'] + c['Results'][0]['Observations'] +
+                            [r['Observation'] for r in c['Results'][0]['TransportParity']]):
+            if observation['Engine'] == 'decoded-experimental':
+                observation[field] = value
+        rejected(b, c)
+    for field, value in (('Offset', 30), ('Offset', 31), ('SpanLength', 5)):
+        b, c = copy.deepcopy(wide_base), copy.deepcopy(wide_report)
+        for target in (b, c):
+            target['Results'][0]['Oracle'][field] = value
+        rejected(b, c)
+    for field in ('Observations', 'DecodedControls'):
+        b = dict(Results=copy.deepcopy(base['Results'] + wide_base['Results']))
+        c = dict(Results=copy.deepcopy(candidate['Results'] + wide_report['Results']))
+        for target in (b, c):
+            target['Results'][0][field], target['Results'][1][field] = (
+                target['Results'][1][field], target['Results'][0][field])
+        if field == 'Observations':
+            c['Results'][0]['TransportParity'], c['Results'][1]['TransportParity'] = (
+                c['Results'][1]['TransportParity'], c['Results'][0]['TransportParity'])
+        rejected(b, c)
+    for field, value in (('DeclaredEncoding', 'iso-8859-1'), ('RootName', 'wrong'),
+                         ('Eof', False), ('Outcome', 'accepted')):
+        b, c = copy.deepcopy(wide_base), copy.deepcopy(wide_report)
+        for target in (b, c):
+            for control in target['Results'][0]['DecodedControls']:
+                control[field] = value
+        rejected(b, c)
+    source = b'\xfe\xff' + "<?xml version='1.0' encoding='utf-8'?><x/>".encode('utf-16-be')
+    check_wide_source(source)
+    for changed in (b'\xff\xfe' + source[2:],
+                    b'\xfe\xff' + source[2:].decode('utf-16-be').encode('utf-16-le')):
+        try:
+            check_wide_source(changed)
+        except (RuntimeError, UnicodeError):
+            pass
+        else:
+            raise RuntimeError('Self-test accepted wrong wide endianness')
     print('PASS: synthetic diagnostic verifier controls (not parser execution)')
 
 
@@ -407,6 +499,10 @@ def main():
     evidence = args.evidence
     require(digest(args.zip.read_bytes()) ==
             'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb', 'Archive hash')
+    overlay_data = json.loads(args.overlay.read_bytes())
+    require(overlay_data['ManifestSha256'] == 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'
+            and overlay_data['FromBaseUri'] == 'eduni/namespaces/misc/'
+            and overlay_data['ToBaseUri'] == 'eduni/misc/', 'Exact expected catalog-base overlay')
     with zipfile.ZipFile(args.zip) as archive:
         for identity, (relative, length, sha) in PINS.items():
             member = 'xmlconf/' + relative
@@ -414,16 +510,17 @@ def main():
             original = (args.corpus / relative).read_bytes()
             require(original == archive.read(member) and len(original) == length
                     and digest(original) == sha, identity + ': original bytes')
-            if identity == BOM:
-                check_bom_source(original)
+            if identity in (BOM, WIDE_BOM):
+                (check_wide_source if identity == WIDE_BOM else check_bom_source)(original)
                 catalog = archive.read('xmlconf/eduni/misc/ht-bh.xml')
                 require(digest(catalog) == 'ef18c32b7867c63ab08caf6e8fd6ce7cad08939378b3fc161443b6e34ae986c3',
                         BOM + ': original catalog')
                 parser = xml.parsers.expat.ParserCreate()
                 records = []
-                parser.StartElementHandler = lambda name, attrs: records.append(attrs) if name == 'TEST' and attrs.get('ID') == BOM else None
+                parser.StartElementHandler = lambda name, attrs: records.append(attrs) if name == 'TEST' and attrs.get('ID') == identity else None
                 parser.Parse(catalog, True)
-                require(records == [BOM_EXPLICIT_ATTRIBUTES], BOM + ': authenticated catalog attributes')
+                require(records == [dict(BOM_EXPLICIT_ATTRIBUTES, ID=identity, URI=identity[-3:] + '.xml')],
+                        identity + ': authenticated catalog attributes')
                 dtd = archive.read('xmlconf/testcases.dtd')
                 for name, value in (('ENTITIES', 'none'), ('NAMESPACE', 'yes'), ('RECOMMENDATION', 'XML1.0')):
                     require(re.search(name.encode() + rb'\s+[^>]*?"' + value.encode() + rb'"', dtd) is not None,
@@ -472,7 +569,7 @@ def main():
         selection = ['--case', identity]
         for suffix, extra in (('plain', []), ('overlay', overlay)):
             label = str(index) + '-' + suffix
-            if identity == BOM and suffix == 'plain':
+            if identity in (BOM, WIDE_BOM) and suffix == 'plain':
                 run(label + '-baseline', selection, 2)
                 run(label + '-parity', [*selection, '--transport-parity'], 2)
                 continue
@@ -483,9 +580,13 @@ def main():
     all_cases = [arg for identity in PINS for arg in ('--case', identity)]
     run('all-raw-baseline', all_cases, 2)
     run('all-raw-parity', [*all_cases, '--transport-parity'], 2)
-    previous = [arg for identity in PINS if identity != BOM for arg in ('--case', identity)]
+    previous = [arg for identity in PINS if identity not in (BOM, WIDE_BOM) for arg in ('--case', identity)]
     previous_baseline = run('previous-all-baseline', previous)
     check_parity(previous_baseline, run('previous-all-parity', [*previous, '--transport-parity']))
+    eight = [arg for identity in PINS if identity != WIDE_BOM for arg in ('--case', identity)]
+    eight_baseline = run('eight-overlay-baseline', [*overlay, *eight])
+    require(len(eight_baseline['Results']) == 8, 'Previous eight retained')
+    check_parity(eight_baseline, run('eight-overlay-parity', [*overlay, *eight, '--transport-parity']))
     baseline = run('all-baseline', [*overlay, *all_cases])
     require([r['Oracle']['Id'] for r in baseline['Results']] == sorted(PINS), 'Exact all-case selection')
     check_parity(baseline, run('all-parity', [*overlay, *all_cases, '--transport-parity']))
@@ -518,10 +619,11 @@ def main():
         sentinel = target.read_bytes()
         run('overwrite-' + suffix, options, 2, target=target)
         require(target.read_bytes() == sentinel, 'Existing report overwritten')
-    for flag in ([], ['--transport-parity']):
-        suffix = 'parity' if flag else 'baseline'
-        options = [*overlay, '--case', BOM, *flag]
-        fixture = corpus / PINS[BOM][0]
+    for identity, flag in ((identity, flag) for identity in (BOM, WIDE_BOM)
+                           for flag in ([], ['--transport-parity'])):
+        suffix = ('wide-' if identity == WIDE_BOM else '') + ('parity' if flag else 'baseline')
+        options = [*overlay, '--case', identity, *flag]
+        fixture = corpus / PINS[identity][0]
         original = fixture.read_bytes()
         fixture.rename(fixture.with_suffix('.' + suffix + '.saved'))
         run('bom-missing-input-' + suffix, options, 2)
