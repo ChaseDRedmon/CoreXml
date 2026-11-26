@@ -11,8 +11,10 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// UTF-8 BOM at byte zero is consumed; UTF-16/32 are rejected. Otherwise U+FEFF is
 /// an ordinary XML scalar, legal in names, text and attribute values, but not XML
 /// whitespace outside the root. Numeric references to U+FEFF remain character data.
-/// One root; NCNames, attributes, text and empty elements only. No xmlns attributes,
-/// colons, declarations, DTD, comments, PI, CDATA or external entities.
+/// One root; attributes, text and empty elements only. Default mode accepts NCNames
+/// and rejects xmlns attributes/colons. Opt-in namespace mode resolves QNames and scoped
+/// declarations, publishing complete validated start tags in source order. No XML
+/// declarations, DTD, comments, PI, CDATA or external entities.
 /// Literal CR/CRLF become LF; literal attribute XML whitespace becomes space. References
 /// retain their referenced characters. Text events are emitted at markup boundaries, not
 /// feed boundaries; empty text is omitted. Empty elements emit StartElement and EndElement.
@@ -21,12 +23,16 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// </summary>
 public sealed class CandidateUtf8XmlTokenReader
 {
-    public enum TokenKind { StartElement, Attribute, Text, EndElement }
-    public sealed record Token(TokenKind Kind, string Name, string Value);
+    public enum TokenKind { StartElement, Attribute, Text, EndElement, NamespaceDeclaration }
+    public sealed record Token(TokenKind Kind, string Name, string Value)
+    {
+        public string NamespaceUri { get; init; } = "";
+    }
 
     /// <summary>All limits are positive. Character limits count UTF-16 code units; document
     /// limit counts physical bytes including BOM. Token limit counts physical Unicode scalars
-    /// since the preceding event (including syntax); output counts all event name/value units.
+    /// since the preceding event (including syntax); in namespace mode a staged start tag
+    /// is one such interval. Output counts all event name/value/namespace URI units.
     /// Bounds are checked before growth; storage is bounded by these limits, not input chunks.
     /// </summary>
     public sealed record Limits(int MaxDepth = 64, int MaxAttributes = 256,
@@ -37,6 +43,9 @@ public sealed class CandidateUtf8XmlTokenReader
     private enum State { Content, Open, StartName, Between, AttributeName, BeforeEquals,
         BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
     private readonly Limits limits;
+    private readonly CandidateXmlNamespaceScope? namespaces;
+    private readonly List<KeyValuePair<string, string>> stagedAttributes = new();
+    private int stagedCharacters;
     private readonly Stack<string> elements = new();
     private readonly HashSet<string> attributes = new(StringComparer.Ordinal);
     private readonly StringBuilder buffer = new();
@@ -48,8 +57,9 @@ public sealed class CandidateUtf8XmlTokenReader
     private long bytes;
     private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
 
-    public CandidateUtf8XmlTokenReader(Limits? limits = null)
+    public CandidateUtf8XmlTokenReader(Limits? limits = null, bool namespaceAware = false)
     {
+        namespaces = namespaceAware ? new CandidateXmlNamespaceScope() : null;
         this.limits = limits ?? new Limits();
         if (this.limits.MaxDepth <= 0 || this.limits.MaxAttributes <= 0 ||
             this.limits.MaxNameCharacters <= 0 || this.limits.MaxTokenScalars <= 0 ||
@@ -114,7 +124,7 @@ public sealed class CandidateUtf8XmlTokenReader
     private static bool IsXmlChar(int c) => c is 9 or 10 or 13 || c >= 0x20 && c <= 0xD7FF ||
         c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF;
     private static bool Space(int c) => c is 9 or 10 or 13 or 32;
-    private static bool Name(int c, bool start) => c != ':' &&
+    private bool Name(int c, bool start) => (c == ':' && namespaces != null) || c != ':' &&
         (start ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c));
     private static void Fail(string message) => throw new FormatException(message);
 
@@ -152,7 +162,8 @@ public sealed class CandidateUtf8XmlTokenReader
                     if (elements.Count == limits.MaxDepth) Fail("Depth limit.");
                     string name = Take(); elements.Push(name); rootSeen = true;
                     attributes.Clear(); attributeCount = 0;
-                    Emit(events, TokenKind.StartElement, name, "");
+                    if (namespaces == null) Emit(events, TokenKind.StartElement, name, "");
+                    else { stagedCharacters = name.Length; stagedAttributes.Clear(); }
                     TagDelimiter(c, events);
                 }
                 break;
@@ -167,7 +178,7 @@ public sealed class CandidateUtf8XmlTokenReader
                 {
                     attributeName = Take();
                     if (attributeCount == limits.MaxAttributes) Fail("Attribute limit.");
-                    if (attributeName == "xmlns" || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
+                    if ((namespaces == null && attributeName == "xmlns") || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
                     attributeCount++;
                     if (c == '=') state = State.BeforeValue;
                     else if (Space(c)) state = State.BeforeEquals;
@@ -182,7 +193,19 @@ public sealed class CandidateUtf8XmlTokenReader
                 else if (!Space(c)) Fail("Expected quoted attribute.");
                 break;
             case State.Value:
-                if (c == quote) { Emit(events, TokenKind.Attribute, attributeName, Take()); state = State.AfterValue; }
+                if (c == quote)
+                {
+                    string value = Take();
+                    if (namespaces == null) Emit(events, TokenKind.Attribute, attributeName, value);
+                    else
+                    {
+                        if (attributeName.Length > limits.MaxOutputCharacters - stagedCharacters - value.Length)
+                            Fail("Staged tag limit.");
+                        stagedCharacters += attributeName.Length + value.Length;
+                        stagedAttributes.Add(new(attributeName, value));
+                    }
+                    state = State.AfterValue;
+                }
                 else if (c == '<') Fail("Literal < in attribute.");
                 else if (c == '&') BeginReference(State.Value);
                 else Append(Space(c) ? 32 : c);
@@ -194,6 +217,7 @@ public sealed class CandidateUtf8XmlTokenReader
                 break;
             case State.EmptyClose:
                 if (c != '>') Fail("Expected >.");
+                if (namespaces != null) PublishStart(events);
                 End(events); state = State.Content; break;
             case State.EndName:
                 if (Name(c, buffer.Length == 0)) AppendName(c);
@@ -226,25 +250,41 @@ public sealed class CandidateUtf8XmlTokenReader
     private void Append(int c)
     {
         int n = c > 0xFFFF ? 2 : 1;
-        if (buffer.Length > limits.MaxOutputCharacters - n) Fail("Value limit.");
+        if (buffer.Length > limits.MaxOutputCharacters - n - stagedCharacters) Fail("Value limit.");
         buffer.Append(char.ConvertFromUtf32(c));
     }
     private string Take() { string value = buffer.ToString(); buffer.Clear(); return value; }
     private void TagDelimiter(int c, List<Token> events)
     {
+        if (c == '>' && namespaces != null) PublishStart(events);
         state = c == '/' ? State.EmptyClose : c == '>' ? State.Content : State.Between;
     }
-    private void End(List<Token> events) => Emit(events, TokenKind.EndElement, elements.Pop(), "");
+    private void PublishStart(List<Token> events)
+    {
+        namespaces!.Push(elements.Peek(), stagedAttributes);
+        Emit(events, TokenKind.StartElement, elements.Peek(), "", namespaces.ElementNamespace);
+        foreach (var attribute in stagedAttributes)
+            Emit(events, CandidateXmlNamespaceScope.IsDeclaration(attribute.Key) ? TokenKind.NamespaceDeclaration : TokenKind.Attribute,
+                attribute.Key, attribute.Value, namespaces.AttributeNamespace(attribute.Key));
+        stagedAttributes.Clear();
+        stagedCharacters = 0;
+    }
+    private void End(List<Token> events)
+    {
+        Emit(events, TokenKind.EndElement, elements.Pop(), "", namespaces?.ElementNamespace ?? "");
+        namespaces?.Pop();
+    }
     private void FlushText(List<Token> events)
     {
         if (buffer.Length != 0) Emit(events, TokenKind.Text, "", Take());
     }
-    private void Emit(List<Token> events, TokenKind kind, string name, string value)
+    private void Emit(List<Token> events, TokenKind kind, string name, string value, string namespaceUri = "")
     {
         if (tokens == limits.MaxTokens || name.Length > limits.MaxOutputCharacters - output ||
-            value.Length > limits.MaxOutputCharacters - output - name.Length) Fail("Output limit.");
-        output += name.Length + value.Length; tokens++; tokenScalars = 0;
-        events.Add(new Token(kind, name, value));
+            value.Length > limits.MaxOutputCharacters - output - name.Length ||
+            namespaceUri.Length > limits.MaxOutputCharacters - output - name.Length - value.Length) Fail("Output limit.");
+        output += name.Length + value.Length + namespaceUri.Length; tokens++; tokenScalars = 0;
+        events.Add(new Token(kind, name, value) { NamespaceUri = namespaceUri });
     }
     private void BeginReference(State target) { referenceReturn = target; reference.Clear(); state = State.Reference; }
     private int ResolveReference()
