@@ -47,7 +47,6 @@ public sealed class CanonicalNotationSystemIdTests
     [InlineData("images//image.gif")]
     [InlineData("images/")]
     [InlineData("image.gif?query")]
-    [InlineData("image.gif#fragment")]
     [InlineData("/image.gif")]
     [InlineData("//example.invalid/image.gif")]
     [InlineData("file:///image.gif")]
@@ -60,10 +59,19 @@ public sealed class CanonicalNotationSystemIdTests
     [InlineData("images\\image.gif")]
     [InlineData("http://example.invalid/image.gif")]
     [InlineData("https://example.invalid/?query")]
-    [InlineData("https://example.invalid/#fragment")]
     public void Non_shortest_or_outside_profile_identifiers_are_unsupported(string systemId)
     {
         Unsupported(Document(systemId));
+    }
+
+    [Theory]
+    [InlineData("image.gif#fragment")]
+    [InlineData("https://example.invalid/#fragment")]
+    public void Fragment_is_rejected_by_the_subset_reader_before_rendering(string systemId)
+    {
+        var error = Assert.Throws<TargetInvocationException>(() => Render(Document(systemId)));
+        var failure = Assert.IsType<System.Text.Xml.Experimental.Reader.ParserFailure>(error.InnerException);
+        Assert.Equal(System.Text.Xml.Experimental.Reader.ParserErrorCode.MalformedSubset, failure.Code);
     }
 
     [Fact]
