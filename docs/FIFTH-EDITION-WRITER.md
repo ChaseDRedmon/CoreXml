@@ -479,7 +479,7 @@ XML certification or AOT compatibility.
 
 ## Optional predefined entity-reference element content (source only)
 
-The final constructor option `bool predefinedEntityReferenceContent = false`
+The constructor option `bool predefinedEntityReferenceContent = false`
 enables `WriteEntityRef(string name)` independently of all other options.
 Omitted or explicit false keeps it unsupported before operand validation.
 Only the exact, case-sensitive bare names `amp`, `lt`, `gt`, `apos` and `quot`
@@ -521,6 +521,35 @@ Deferred verification/migrations (tests unchanged in this task):
   without retry. Keep raw/DTD/general-entity negative controls unchanged.
 
 Core and adapter have been reviewed together in source; milestone execution verification is pending.
+
+## Optional adjacent CDATA sections (source only)
+
+The final constructor option `bool splitCDataSections = false` is appended at
+index 17 to the single public constructor; all earlier positions and defaults
+remain unchanged. `WriteCData` remains available regardless of the flag. Omitted
+or explicit false retains strict Core `CData` rejection of literal `]]>`; true
+routes only this operation to Core `CDataSections`, splitting that terminator
+into adjacent lexical sections without changing the character value.
+
+Both routes retain the existing `Lexical`/`Run` and borrowed-sink fences,
+null-to-empty handling (including an empty CDATA section), no-CR literal policy,
+element-only placement, active-base64 rejection, quotas and terminal failures.
+No other method, routing or modal state is added.
+
+At pinned runtime commit `b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`,
+[`XCData.WriteTo(XmlWriter)`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml.Linq/src/System/Xml/Linq/XCData.cs)
+and [`XmlCDataSection.WriteTo(XmlWriter)`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Dom/XmlCDataSection.cs)
+call the supplied writer's virtual `WriteCData` with their value/data.
+For example, inside an open element with this option enabled:
+
+```csharp
+new System.Xml.Linq.XCData("a]]>b").WriteTo(writer);
+// <![CDATA[a]]]]><![CDATA[>b]]>
+```
+
+This is one input `XCData` producing two lexical sections, not preservation of
+one DOM node identity on readback. This source-only change has no executed
+evidence and claims no async/native parity or serializer/backend adoption.
 
 ## Evidence and limits
 
