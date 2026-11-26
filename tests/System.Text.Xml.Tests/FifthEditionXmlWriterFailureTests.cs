@@ -46,7 +46,7 @@ public sealed class FifthEditionXmlWriterFailureTests
         writer.WriteStartElement("r");
         var primary = new IOException("primary sink failure");
         sink.Callback = advance => { if (advance == onAdvance) throw primary; };
-        Assert.Same(primary, Record.Exception(() => writer.WriteString("v")));
+        Assert.Same(primary, Xunit.Record.Exception(() => writer.WriteString("v")));
         Assert.Equal(WriteState.Error, writer.WriteState);
         AssertTerminal(writer, sink);
     }
