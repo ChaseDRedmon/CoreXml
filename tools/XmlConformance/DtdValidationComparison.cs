@@ -225,6 +225,8 @@ internal static class DtdValidationComparison
             "id09" => (Target: "<root idrefs=\"d36 ee38\">", Replacement: "<root id=\"ee38\" idrefs=\"d36 ee38\">"),
             "ibm-invalid-P56-ibm56i01.xml" => (Target: "UniqueName = \"@c999\"", Replacement: "UniqueName = \"Ac999\""),
             "ibm-invalid-P56-ibm56i02.xml" => (Target: "<b attr = \"Ac999\">", Replacement: "<b attr = \"BC999\">"),
+            "ibm-invalid-P32-ibm32i01.xml" => (Target: "<animal/>", Replacement: "<animal color=\"yellow\"/>"),
+            "ibm-invalid-P32-ibm32i03.xml" => (Target: "class=\"   NMTOKEN_with_leading_and_trailing_space\t \"", Replacement: "class=\"NMTOKEN_with_leading_and_trailing_space\""),
             _ => (Target: "", Replacement: "")
         };
         if (runControls && repair.Target.Length != 0)
