@@ -174,8 +174,10 @@ internal static class DtdValidationComparison
                 {
                     try
                     {
-                        if (reader.NodeType == XmlNodeType.DocumentType && fixture.Pin.Id == "valid-sa-091")
-                            thirdForm.ObserveDeclarations(fixture.Files[fixture.Pin.Input.Path]);
+                        if (reader.NodeType == XmlNodeType.DocumentType
+                            && fixture.Pin.Id is "valid-sa-091" or "ibm-valid-P54-ibm54v01.xml")
+                            thirdForm.ObserveDeclarations(fixture.Files[fixture.Pin.Input.Path],
+                                fixture.Pin.Id == "ibm-valid-P54-ibm54v01.xml");
                         thirdForm.Observe(reader);
                     }
                     catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
@@ -254,7 +256,7 @@ internal static class DtdValidationComparison
             eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult);
     }
 
-    private static IReadOnlyDictionary<string, bool>? ThirdFormModel(Fixture fixture)
+    private static IReadOnlyDictionary<string, ThirdFormWriter.ContentModel>? ThirdFormModel(Fixture fixture)
     {
         // Independent exact eligibility allowlist, not an inference from Expected=valid.
         var p = fixture.Pin;
@@ -263,19 +265,27 @@ internal static class DtdValidationComparison
         {
             ("valid-sa-078", "xmlconf/xmltest/valid/sa/078.xml",
                 "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3") when p.Dependencies.Length == 0 =>
-                new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true },
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
             ("valid-ext-sa-001", "xmlconf/xmltest/valid/ext-sa/001.xml",
                 "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f") when
                 p.Dependencies.Length == 1
                 && p.Dependencies[0].Path == "xmlconf/xmltest/valid/ext-sa/001.ent"
                 && Hash(fixture.Files[p.Dependencies[0].Path]) == "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142" =>
-                new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true },
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
             ("sa01", "xmlconf/sun/valid/sa01.xml",
                 "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b") when p.Dependencies.Length == 0 =>
-                new Dictionary<string, bool>(StringComparer.Ordinal) { ["root"] = false, ["child"] = true },
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["root"] = ThirdFormWriter.ContentModel.ElementOnly, ["child"] = ThirdFormWriter.ContentModel.Mixed },
             ("valid-sa-091", "xmlconf/xmltest/valid/sa/091.xml",
                 "c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278") when p.Dependencies.Length == 0 =>
-                new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true },
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
+            ("ibm-valid-P54-ibm54v01.xml", "xmlconf/ibm/valid/P54/ibm54v01.xml",
+                "dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370") when p.Dependencies.Length == 0 =>
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
+                {
+                    ["root"] = ThirdFormWriter.ContentModel.Any, ["a"] = ThirdFormWriter.ContentModel.Mixed, ["b"] = ThirdFormWriter.ContentModel.Mixed, ["c"] = ThirdFormWriter.ContentModel.Mixed,
+                    ["d"] = ThirdFormWriter.ContentModel.Mixed, ["e"] = ThirdFormWriter.ContentModel.Mixed, ["f"] = ThirdFormWriter.ContentModel.Mixed, ["g"] = ThirdFormWriter.ContentModel.Mixed,
+                    ["h"] = ThirdFormWriter.ContentModel.Mixed, ["i"] = ThirdFormWriter.ContentModel.Mixed, ["j"] = ThirdFormWriter.ContentModel.Mixed, ["k"] = ThirdFormWriter.ContentModel.Mixed
+                },
             _ => null
         };
     }

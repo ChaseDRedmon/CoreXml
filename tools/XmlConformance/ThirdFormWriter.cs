@@ -4,22 +4,31 @@ using System.Xml;
 namespace XmlConformance;
 
 // Tool-only: caller authenticates the finite grammar and validates through EOF.
-// Not a general DTD canonicalizer; declaration output is a finite singleton profile.
+// Not a general DTD canonicalizer; declaration output has two finite profiles.
 internal sealed class ThirdFormWriter
 {
     private const int Limit = 1024 * 1024;
     private readonly MemoryStream output = new();
-    private readonly IReadOnlyDictionary<string, bool> mixed;
+    internal enum ContentModel { ElementOnly, Mixed, Any }
+    private readonly IReadOnlyDictionary<string, ContentModel> mixed;
     private readonly Stack<string> elements = new();
     private bool root, complete, finished, failed;
 
     internal ThirdFormWriter(IReadOnlyDictionary<string, bool> mixed)
     {
-        this.mixed = mixed ?? throw new ArgumentNullException(nameof(mixed));
+        ArgumentNullException.ThrowIfNull(mixed);
+        this.mixed = mixed.ToDictionary(p => p.Key, p => p.Value ? ContentModel.Mixed : ContentModel.ElementOnly, StringComparer.Ordinal);
     }
 
-    // Caller admits only authenticated valid-sa-091 bytes. Never copy InternalSubset.
-    internal void ObserveDeclarations(byte[] bytes)
+    internal ThirdFormWriter(IReadOnlyDictionary<string, ContentModel> model)
+    {
+        mixed = model ?? throw new ArgumentNullException(nameof(model));
+    }
+
+    // Caller admits only authenticated originals. Never copy InternalSubset.
+    internal void ObserveDeclarations(byte[] bytes) => ObserveDeclarations(bytes, false);
+
+    internal void ObserveDeclarations(byte[] bytes, bool multiple)
     {
         if (finished || failed || output.Length != 0 || root)
             throw new InvalidOperationException("Declaration metadata must precede events.");
@@ -34,21 +43,36 @@ internal sealed class ThirdFormWriter
             using var reader = XmlReader.Create(input, settings);
             var document = new XmlDocument { XmlResolver = null };
             document.Load(reader);
-            var dtd = document.DocumentType;
-            if (dtd is null || dtd.Name != "doc" || !string.IsNullOrEmpty(dtd.PublicId)
-                || !string.IsNullOrEmpty(dtd.SystemId) || dtd.Notations.Count != 1 || dtd.Entities.Count != 1
-                || dtd.Notations.Item(0) is not XmlNotation notation
-                || dtd.Entities.Item(0) is not XmlEntity entity
-                || notation.Name != "n" || entity.Name != "e" || entity.NotationName != notation.Name
-                || !string.IsNullOrEmpty(notation.PublicId) || !string.IsNullOrEmpty(entity.PublicId)
-                || notation.SystemId != "http://www.w3.org/" || entity.SystemId != notation.SystemId)
-                throw new NotSupportedException("Declaration metadata outside finite profile.");
-            // Each declaration class has one name, so ordinal name ordering is trivial.
-            Write("<!DOCTYPE " + dtd.Name + " [\n");
-            Write("<!NOTATION " + notation.Name + " SYSTEM '" + notation.SystemId + "'>\n");
-            Write("<!ENTITY " + entity.Name + " SYSTEM '" + entity.SystemId + "' NDATA " + entity.NotationName + ">\n]>\n");
+            WriteDeclarations(document.DocumentType, multiple);
         }
         catch { failed = true; throw; }
+    }
+
+    private void WriteDeclarations(XmlDocumentType? dtd, bool multiple)
+    {
+        int count = multiple ? 2 : 1;
+        if (dtd is null || dtd.Name != (multiple ? "root" : "doc") || !string.IsNullOrEmpty(dtd.PublicId)
+            || !string.IsNullOrEmpty(dtd.SystemId) || dtd.Notations.Count != count || dtd.Entities.Count != count)
+            throw new NotSupportedException("Declaration metadata outside finite profile.");
+        var notations = dtd.Notations.Cast<XmlNotation>().ToList();
+        var entities = dtd.Entities.Cast<XmlEntity>().ToList();
+        // Exact finite allowlist. Relative identifiers are direct filenames, not resolution requests.
+        foreach (var n in notations)
+            if (!string.IsNullOrEmpty(n.PublicId) || (multiple
+                ? (n.Name, n.SystemId) is not (("gif", "gif") or ("UTF-8", "UTF-8"))
+                : (n.Name, n.SystemId) != ("n", "http://www.w3.org/")))
+                throw new NotSupportedException("Unsupported notation metadata.");
+        foreach (var e in entities)
+            if (!string.IsNullOrEmpty(e.PublicId) || (multiple
+                ? (e.Name, e.SystemId, e.NotationName) is not (("xmltech", "xmltech.gif", "gif") or ("IBMlogo", "IBMlogo.gif", "gif"))
+                : (e.Name, e.SystemId, e.NotationName) != ("e", "http://www.w3.org/", "n")))
+                throw new NotSupportedException("Unsupported unparsed entity metadata.");
+        notations.Sort((a, b) => CompareNames(a.Name, b.Name));
+        entities.Sort((a, b) => CompareNames(a.Name, b.Name));
+        Write("<!DOCTYPE " + dtd.Name + " [\n");
+        foreach (var n in notations) Write("<!NOTATION " + n.Name + " SYSTEM '" + n.SystemId + "'>\n");
+        foreach (var e in entities) Write("<!ENTITY " + e.Name + " SYSTEM '" + e.SystemId + "' NDATA " + e.NotationName + ">\n");
+        Write("]>\n");
     }
 
     private sealed class RejectAllResolver : XmlResolver
@@ -107,17 +131,19 @@ internal sealed class ThirdFormWriter
             case XmlNodeType.Whitespace:
             case XmlNodeType.SignificantWhitespace:
                 if (elements.Count == 0) break;
-                bool isMixed = mixed[elements.Peek()];
+                var content = mixed[elements.Peek()];
+                bool isMixed = content != ContentModel.ElementOnly;
+                // ANY whitespace is data even when System.Xml reports Whitespace.
                 // System.Xml uses SignificantWhitespace for xml:space='preserve',
                 // even in element-only content. The declared model still wins there.
-                if (isMixed && reader.NodeType != XmlNodeType.SignificantWhitespace
+                if (content == ContentModel.Mixed && reader.NodeType != XmlNodeType.SignificantWhitespace
                     || !isMixed && reader.NodeType == XmlNodeType.SignificantWhitespace && reader.XmlSpace != XmlSpace.Preserve)
                     throw new NotSupportedException("Inconsistent validating whitespace designation.");
                 if (isMixed) Escape(reader.Value);
                 break;
             case XmlNodeType.Text:
             case XmlNodeType.CDATA:
-                if (elements.Count == 0 || !mixed[elements.Peek()])
+                if (elements.Count == 0 || mixed[elements.Peek()] == ContentModel.ElementOnly)
                     throw new NotSupportedException("Text outside mixed content; whitespace designation inconsistent.");
                 Escape(reader.Value);
                 break;
