@@ -70,6 +70,8 @@ internal sealed partial class CandidateXmlReader
     internal string? EncodingName => _streamInput?.EncodingName;
     internal DtdModel? Dtd { get; private set; }
     internal bool? Standalone { get; private set; }
+    // Header fact, available even when a subset fails before Dtd can be published.
+    internal bool? HasExternalSubset { get; private set; } = false;
     internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
 
     public override bool Read()
@@ -344,6 +346,7 @@ internal sealed partial class CandidateXmlReader
 
     private void ReadDoctype(SourceLocation origin)
     {
+        HasExternalSubset = null;
         Expect("DOCTYPE");
         if (!_allowDtd) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
         if (_doctypeSeen || _rootSeen || _elements.Count != 0) Error("DOCTYPE must occur once before the root.");
@@ -354,9 +357,14 @@ internal sealed partial class CandidateXmlReader
         {
             if (!separated) Error("Whitespace required before an external identifier.");
             string keyword = _lexer.ReadName();
-            if (keyword is "SYSTEM" or "PUBLIC") _input.RejectExternal();
+            if (keyword is "SYSTEM" or "PUBLIC")
+            {
+                HasExternalSubset = true;
+                _input.RejectExternal();
+            }
             Error("Invalid DOCTYPE external identifier.");
         }
+        HasExternalSubset = false;
         string subset = "";
         DtdModel? model = null;
         if (_input.Peek() == '[')
