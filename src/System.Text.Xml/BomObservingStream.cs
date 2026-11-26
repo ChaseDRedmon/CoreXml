@@ -1,7 +1,7 @@
 namespace System.Text.Xml;
 
 // Observes only bytes delivered by native reader requests, from the caller's current position.
-// No BOM (including an incomplete prefix) establishes no encoding constraint.
+// Only recognized marks or exact standard wide XML signatures constrain declarations.
 internal class BomObservingStream(Stream input) : Stream
 {
     protected Stream Input => input;
@@ -23,9 +23,25 @@ internal class BomObservingStream(Stream input) : Stream
 
     private enum ByteOrderMark { None, Utf8, Utf16LE, Utf16BE, Utf32LE, Utf32BE }
 
-    internal bool ConflictsWithDeclaration(string name)
+    internal bool ConflictsWithDeclaration(string name) => ConflictsWithDeclaration(name, out _);
+
+    internal bool ConflictsWithDeclaration(string name, out bool isSignature)
     {
         var mark = Mark;
+        isSignature = false;
+        if (mark == ByteOrderMark.None && prefixLength == 4)
+        {
+            // XML Appendix F standard no-BOM layouts only; absence of a mark is not evidence.
+            mark = prefix switch
+            {
+                0x003C003F => ByteOrderMark.Utf16BE,
+                0x3C003F00 => ByteOrderMark.Utf16LE,
+                0x0000003C => ByteOrderMark.Utf32BE,
+                0x3C000000 => ByteOrderMark.Utf32LE,
+                _ => ByteOrderMark.None
+            };
+            isSignature = mark != ByteOrderMark.None;
+        }
         // DeclarationError already applies the historical UTF-8 policy before this wide-only check.
         if (mark is ByteOrderMark.None or ByteOrderMark.Utf8) return false;
 
