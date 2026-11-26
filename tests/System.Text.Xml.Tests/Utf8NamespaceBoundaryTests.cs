@@ -52,7 +52,7 @@ public sealed class Utf8NamespaceBoundaryTests
     [InlineData("<r xmlns:p='http://www.w3.org/XML/1998/namespace'/>")]
     [InlineData("<r xmlns='http://www.w3.org/2000/xmlns/'/>")]
     [InlineData("<r xmlns:p='http://www.w3.org/2000/xmlns/'/>")]
-    [InlineData("<xmlns:r/>")]
+    [InlineData("<xmlns:r/>", false)] // Namespaces §3 forbids this even though System.Xml accepts it.
     [InlineData("<p:r/>")]
     [InlineData("<r p:a='1'/>")]
     [InlineData("<r xmlns:p='u' xmlns:q='u' p:a='1' q:a='2'/>")]
@@ -62,7 +62,7 @@ public sealed class Utf8NamespaceBoundaryTests
     [InlineData("<a:b:c/>")]
     [InlineData("<:r/>")]
     [InlineData("<r:/>")]
-    public void Invalid_namespace_documents_fail_at_every_split(string xml)
+    public void Invalid_namespace_documents_fail_at_every_split(string xml, bool nativeRejects = true)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
         for (int split = 0; split <= bytes.Length; split++)
@@ -72,7 +72,8 @@ public sealed class Utf8NamespaceBoundaryTests
             Assert.Throws<InvalidOperationException>(() => r.Feed(ReadOnlySpan<byte>.Empty, true, out _));
         }
         using var native = XmlReader.Create(new StringReader(xml));
-        Assert.Throws<XmlException>(() => { while (native.Read()) { } });
+        if (nativeRejects) Assert.Throws<XmlException>(() => { while (native.Read()) { } });
+        else while (native.Read()) { }
     }
 
     [Fact]
