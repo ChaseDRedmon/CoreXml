@@ -13,7 +13,6 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private readonly bool _namespaceAware;
     // Only active depth and the current tag are retained.
     private readonly List<Dictionary<string, string>> _scopes = new();
-    private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
     private readonly int _maxNameLength, _maxAttributes, _maxDocumentBytes;
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private StringBuilder? _value;
@@ -188,17 +187,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _writer.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
     }
 
-    private void FlushAttributes()
-    {
-        foreach (var attribute in _pendingAttributes) _writer.Attribute(attribute.Key, attribute.Value);
-        _pendingAttributes.Clear();
-    }
-
     public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
         Name(prefix, localName, ns, false);
-        FlushAttributes();
         _writer.StartElement(QName(prefix, localName));
         _depth++;
         _attributes.Clear();
@@ -215,7 +207,6 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private void End(bool full) => Run(() =>
     {
         NoAttribute();
-        FlushAttributes();
         if (full) _writer.Text(string.Empty);
         _writer.EndElement();
         _depth--;
@@ -252,8 +243,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteEndAttribute() => Run(() =>
     {
         if (_attribute is null) throw new InvalidOperationException("No attribute is open.");
-        if (_namespaceAware) _pendingAttributes.Add(new(_attribute, _value!.ToString()));
-        else _writer.Attribute(_attribute, _value!.ToString());
+        _writer.Attribute(_attribute, _value!.ToString());
         ClearAttribute();
         _state = WriteState.Element;
     });
@@ -268,7 +258,6 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         else
         {
-            FlushAttributes();
             _writer.Text(text);
             _startOpen = false;
             _state = WriteState.Content;
@@ -296,7 +285,6 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private void Lexical(Action action) => Run(() =>
     {
         NoAttribute();
-        FlushAttributes();
         action();
         _startOpen = false;
         _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
@@ -307,7 +295,6 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         NoAttribute();
         Name(null, name, null, false);
-        FlushAttributes();
         _writer.ProcessingInstruction(name, text ?? string.Empty);
         _startOpen = false;
         _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
@@ -323,7 +310,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             throw new InvalidOperationException("Cannot close during a sink callback.");
         }
         if (_failed) { ClearAttribute(); _closed = true; return; }
-        try { Run(() => { NoAttribute(); FlushAttributes(); _writer.Complete(); }); }
+        try { Run(() => { NoAttribute(); _writer.Complete(); }); }
         finally { ClearAttribute(); _closed = true; }
     }
 
