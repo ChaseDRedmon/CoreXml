@@ -97,7 +97,7 @@ parent/sibling bytes and emits zero bytes of the rejected current tag.
 These new assertions require fresh independent review and a coordinator-run
 gate; no SDK invocation is authorized by this section.
 
-## Scoped language and whitespace properties (source-only delta)
+## Scoped language and whitespace properties
 
 With `namespaceAware: true`, `XmlLang` and `XmlSpace` inherit the parent's
 accepted context at each successful element start. Initial/outside-root values
@@ -117,7 +117,7 @@ follows the existing serializer `SpaceToken` source convention in
 `src/System.Text.Xml/XmlSerializer.AsyncWrite.cs`, whose native-writer integration
 notes trimming before validation/emission. It deliberately promises XML-space
 trimming only, not arbitrary Unicode whitespace trimming or complete native
-writer equivalence; no new native runtime probe was run in this task. Original
+writer equivalence. `FifthEditionWriterContextTests` compares selected accepted and rejected values with the native writer. Original
 fragments still consume the existing shared staging budget before trimming.
 
 Successful `WriteEndElement` and `WriteFullEndElement` pop context, including
@@ -135,10 +135,7 @@ One pair of inherited string-reference/enum values is stored per active element;
 there is no ancestor scan or ancestor-context copy on start, end or property
 read. Attribute accumulation, Core pending-tag accounting and namespace/URI
 work budgets remain in force. This delta changes only the experimental adapter,
-not Core or the serializer. No new tests or SDK execution accompany it; fresh
-independent source review and coordinator-authorized behavioral checks remain
-required, including fragmented values, resets, empty/full ends, rejected values,
-close/failure and callback observations.
+not Core or the serializer. The regression controls include actual `XElement.WriteTo` and `XmlElement.WriteTo` calls, literal wire comparison, and reader context after nested and sibling elements. These are bounded DOM examples, not arbitrary DOM or serializer compatibility.
 
 ## Evidence and limits
 
