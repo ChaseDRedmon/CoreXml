@@ -101,7 +101,6 @@ public sealed partial class Utf8XmlReader
         {
             if (c == '>')
             {
-                if (lexicalTarget == "xml") ValidateDeclaration(buffer.ToString());
                 FinishLexical(events, lexicalTarget == "xml" ? TokenKind.XmlDeclaration : TokenKind.ProcessingInstruction);
                 return;
             }
@@ -113,7 +112,9 @@ public sealed partial class Utf8XmlReader
 
     private void FinishLexical(List<Token> events, TokenKind kind)
     {
-        Emit(events, kind, kind is TokenKind.XmlDeclaration or TokenKind.ProcessingInstruction ? lexicalTarget : "", Take());
+        string body = Take();
+        if (kind == TokenKind.XmlDeclaration) ValidateDeclaration(body);
+        Emit(events, kind, kind is TokenKind.XmlDeclaration or TokenKind.ProcessingInstruction ? lexicalTarget : "", body);
         lexicalTarget = "";
         stagedCharacters = 0;
         pending = 0;
@@ -124,7 +125,7 @@ public sealed partial class Utf8XmlReader
     private void ValidateDeclaration(string body)
     {
         int i = 0;
-        string ReadAttribute(string name)
+        ReadOnlySpan<char> ReadAttribute(string name)
         {
             foreach (char c in name)
                 if (i == body.Length || body[i++] != c) Fail("Invalid XML declaration field.");
@@ -136,14 +137,15 @@ public sealed partial class Utf8XmlReader
             int start = i;
             while (i < body.Length && body[i] != q) i++;
             if (i == body.Length) Fail("Incomplete declaration value.");
-            string value = body.Substring(start, i - start);
+            ReadOnlySpan<char> value = body.AsSpan(start, i - start);
             i++;
             return value;
         }
-        string version = ReadAttribute("version");
+        ReadOnlySpan<char> version = ReadAttribute("version");
         if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
-            version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Fail("Only XML 1.0 is supported.");
-        string? unsupported = !allowXml10VersionNumbers && version != "1.0" ? "Only XML 1.0 is supported." : null;
+            version[2..].ContainsAnyExceptInRange('0', '9')) Fail("Only XML 1.0 is supported.");
+        bool admittedVersion = allowXml10VersionNumbers || version.SequenceEqual("1.0");
+        string? unsupported = !admittedVersion ? "Only XML 1.0 is supported." : null;
         bool incompatibleEncoding = false;
         int stage = 0;
         while (i < body.Length)
@@ -153,29 +155,36 @@ public sealed partial class Utf8XmlReader
             if (i == body.Length) break;
             if (body[i] == 'e' && stage == 0)
             {
-                string encoding = ReadAttribute("encoding");
+                ReadOnlySpan<char> encoding = ReadAttribute("encoding");
                 if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]))
                     Fail("Only UTF-8 declarations are supported.");
                 foreach (char ch in encoding)
                     if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-'))
                         Fail("Only UTF-8 declarations are supported.");
-                if (!string.Equals(encoding, "UTF-8", StringComparison.OrdinalIgnoreCase))
+                if (!encoding.Equals("UTF-8", StringComparison.OrdinalIgnoreCase))
                     unsupported ??= "Only UTF-8 declarations are supported.";
                 // EncName has already been restricted to ASCII; recognize only canonical names.
-                incompatibleEncoding = encoding.ToUpperInvariant() is "ISO-8859-1" or "US-ASCII" or
-                    "UTF-16" or "UTF-16LE" or "UTF-16BE" or "UTF-32" or "UTF-32LE" or "UTF-32BE";
+                if (initialUtf8Bom && admittedVersion)
+                    incompatibleEncoding = encoding.Equals("ISO-8859-1", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("US-ASCII", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("UTF-16", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("UTF-16LE", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("UTF-16BE", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("UTF-32", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("UTF-32LE", StringComparison.OrdinalIgnoreCase) ||
+                        encoding.Equals("UTF-32BE", StringComparison.OrdinalIgnoreCase);
                 stage = 1;
             }
             else if (body[i] == 's' && stage < 2)
             {
-                string value = ReadAttribute("standalone");
-                if (value != "yes" && value != "no") Fail("Invalid standalone value.");
+                ReadOnlySpan<char> value = ReadAttribute("standalone");
+                if (!value.SequenceEqual("yes") && !value.SequenceEqual("no")) Fail("Invalid standalone value.");
                 stage = 2;
             }
             else Fail("Invalid XML declaration order.");
         }
         // Adjudicate the physical BOM only after the entire admitted XML 1.0 declaration validates.
-        if (initialUtf8Bom && (version == "1.0" || allowXml10VersionNumbers) && incompatibleEncoding)
+        if (incompatibleEncoding)
             Fail("XML declaration encoding contradicts the initial UTF-8 BOM.");
         if (unsupported is not null) Unsupported(unsupported);
     }
