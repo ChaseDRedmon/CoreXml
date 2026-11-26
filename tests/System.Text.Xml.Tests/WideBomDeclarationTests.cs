@@ -59,33 +59,53 @@ public sealed class WideBomDeclarationTests
     }
 
     [Fact]
-    public async Task Mixed_encoding_document_native_accepts_is_rejected_by_bom_guard_on_all_routes()
+    public Task Mixed_encoding_document_native_accepts_is_rejected_by_bom_guard_on_all_routes() =>
+        MixedEncodingDocument(bom: true);
+
+    [Fact]
+    public Task Mixed_encoding_document_native_accepts_is_rejected_by_signature_guard_on_all_routes() =>
+        MixedEncodingDocument(bom: false);
+
+    private static async Task MixedEncodingDocument(bool bom)
     {
-        // One real byte document: UTF-16LE BOM/prolog, then UTF-8 ASCII body.
+        // One real byte document: UTF-16LE prolog (with/without its mark), then UTF-8 ASCII body.
         // Native switches decoders after the declaration and consumes the whole document.
         for (int route = 0; route < 4; route++)
         {
             string body = route == 3 ? "<List><Item>witness</Item></List>" : "<String>witness</String>";
             byte[] bytes = Wire(0, Declaration("utf-8"))
                 .Concat(body.Select(c => checked((byte)c))).ToArray();
-            using (var source = new MemoryStream(bytes))
-            using (var native = XmlReader.Create(source))
-            {
-                Assert.True(native.Read());
-                Assert.Equal(XmlNodeType.XmlDeclaration, native.NodeType);
-                Assert.Equal("utf-8", native.GetAttribute("encoding"));
-                native.MoveToContent();
-                if (route == 3) { native.ReadStartElement("List"); native.MoveToContent(); }
-                Assert.Equal("witness", native.ReadElementContentAsString());
-                if (route == 3) native.ReadEndElement();
-                Assert.False(native.Read());
-                Assert.True(native.EOF);
-            }
+            if (!bom) bytes = bytes.Skip(2).ToArray();
             foreach (int fragment in new[] { 1, 2, 4096 })
             {
+                using (var source = new Fragmented(bytes, fragment, false))
+                using (var native = XmlReader.Create(source))
+                {
+                    Assert.True(native.Read());
+                    Assert.Equal(XmlNodeType.XmlDeclaration, native.NodeType);
+                    Assert.Equal("utf-8", native.GetAttribute("encoding"));
+                    native.MoveToContent();
+                    if (route == 3) { native.ReadStartElement("List"); native.MoveToContent(); }
+                    Assert.Equal("witness", native.ReadElementContentAsString());
+                    if (route == 3) native.ReadEndElement();
+                    Assert.False(native.Read());
+                    Assert.True(native.EOF);
+                }
                 using var input = new Fragmented(bytes, fragment, route >= 2);
-                var error = await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
-                Assert.Contains("encoding declaration conflicts with the byte order mark", error.Message,
+                XmlException error;
+                if (route == 0)
+                {
+                    using var reader = new XmlSerializerOptions().CreateReader(input);
+                    error = Assert.Throws<XmlException>(() => reader.Read());
+                    Assert.Equal(ReadState.Error, reader.ReadState);
+                    Assert.False(reader.Read());
+                    Assert.Equal(ReadState.Error, reader.ReadState);
+                }
+                else
+                    error = await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
+                Assert.Contains(bom ? "byte order mark" : "signature", error.Message,
+                    StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(bom ? "signature" : "byte order mark", error.Message,
                     StringComparison.OrdinalIgnoreCase);
                 Assert.False(input.Closed);
                 if (route >= 2) Assert.True(input.AsyncReads > 0);
@@ -140,12 +160,16 @@ public sealed class WideBomDeclarationTests
     [InlineData(1, "unicode")]
     [InlineData(1, "UnIcOdE")]
     [InlineData(1, "unicodeFFFE")]
+    [InlineData(0, "x-stx-unknown-encoding")]
+    [InlineData(1, "x-stx-unknown-encoding")]
     public async Task Unicode_alias_byte_documents_preserve_native_outcomes_on_all_routes(int order, string name)
     {
         for (int route = 0; route < 4; route++)
         foreach (int fragment in new[] { 1, 2, 4096 })
+        foreach (bool bom in new[] { true, false })
         {
             byte[] bytes = Wire(order, Declaration(name) + Body(route));
+            if (!bom) bytes = bytes.Skip(2).ToArray();
             string? expected = null;
             var nativeError = Xunit.Record.Exception(() =>
             {
@@ -245,6 +269,108 @@ public sealed class WideBomDeclarationTests
         using var reader = new XmlSerializerOptions().CreateReader(text);
         reader.MoveToContent();
         Assert.Equal("éΩ", reader.ReadElementContentAsString());
+    }
+
+    // These four literal prefixes are deliberately independent of Wire and production classification.
+    private static readonly byte[][] WideSignatures =
+    [
+        [0x3c, 0x00, 0x3f, 0x00], // UTF-16LE
+        [0x00, 0x3c, 0x00, 0x3f], // UTF-16BE
+        [0x3c, 0x00, 0x00, 0x00], // UTF-32LE
+        [0x00, 0x00, 0x00, 0x3c]  // UTF-32BE
+    ];
+
+    [Theory]
+    [MemberData(nameof(Matches))]
+    public void Bomless_signatures_accept_matched_generic_and_explicit_orders(int order, string name)
+    {
+        using var source = new Fragmented(WideSignatures[order], 1, false);
+        using var observed = new BomObservingStream(source);
+        Drain(observed, 1);
+        using var reader = Guard(observed, name);
+        Assert.True(reader.Read());
+        Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+    }
+
+    [Theory]
+    [MemberData(nameof(Conflicts))]
+    public void Bomless_signatures_reject_finite_conflicts_with_distinct_diagnostic(int order, string name)
+    {
+        foreach (int fragment in new[] { 1, 2, 4096 })
+        foreach (int request in new[] { 1, 2, 4096 })
+        {
+            using var source = new Fragmented(WideSignatures[order], fragment, false);
+            using var observed = new BomObservingStream(source);
+            Assert.Equal(0, source.Reads);
+            Assert.Equal(0, observed.Read(Array.Empty<byte>(), 0, 0));
+            Drain(observed, request);
+            using var reader = Guard(observed, name);
+            var error = Assert.Throws<XmlException>(() => reader.Read());
+            Assert.Contains("signature", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("byte order mark", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.False(reader.Read());
+            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.False(source.Closed);
+        }
+    }
+
+    [Fact]
+    public void Incomplete_ambiguous_swapped_and_ascii_prefixes_are_not_wide_signatures()
+    {
+        byte[][] controls =
+        [
+            [], [0x3c], [0x3c, 0x00], [0x3c, 0x00, 0x00],
+            [0x00], [0x00, 0x3c], [0x00, 0x3c, 0x00], [0x00, 0x00], [0x00, 0x00, 0x00],
+            [0x00, 0x00, 0x3c, 0x00], [0x00, 0x3c, 0x00, 0x00], // UCS-4 2143/3412
+            [0x3c, 0x3f, 0x78, 0x6d], [0x3c, 0x53, 0x74, 0x72]
+        ];
+        foreach (byte[] prefix in controls)
+        foreach (int request in new[] { 1, 2, 4096 })
+        {
+            using var source = new Fragmented(prefix, 1, false);
+            using var observed = new BomObservingStream(source);
+            Drain(observed, request);
+            using var reader = Guard(observed, "iso-8859-1");
+            Assert.True(reader.Read());
+        }
+    }
+
+    [Theory]
+    [InlineData("unicode")]
+    [InlineData("UnIcOdE")]
+    [InlineData("unicodeFFFE")]
+    [InlineData("x-stx-unknown-encoding")]
+    public void Bomless_signatures_leave_unclassified_names_native(string name)
+    {
+        foreach (byte[] prefix in WideSignatures)
+        {
+            using var source = new MemoryStream(prefix);
+            using var observed = new BomObservingStream(source);
+            Drain(observed, 2);
+            Assert.False(observed.ConflictsWithDeclaration(name));
+            using var reader = Guard(observed, name);
+            Assert.True(reader.Read());
+        }
+    }
+
+    [Theory]
+    [InlineData("iso-8859-1")]
+    [InlineData("latin1")]
+    [InlineData("ISO_8859-1")]
+    public async Task Ascii_declaration_latin1_stream_is_not_a_wide_signature(string name)
+    {
+        // Retains the no-BOM Latin1 guarantees in Utf8BomDeclarationTests, including non-ASCII data.
+        for (int route = 0; route < 4; route++)
+        foreach (int fragment in new[] { 1, 2, 4096 })
+        {
+            string body = route == 3 ? "<List><Item>é</Item></List>" : "<String>é</String>";
+            byte[] bytes = (Declaration(name) + body).Select(c => checked((byte)c)).ToArray();
+            using var input = new Fragmented(bytes, fragment, route >= 2);
+            Assert.Equal("é", await Read(route, input));
+            Assert.False(input.Closed);
+            if (route >= 2) Assert.True(input.AsyncReads > 0);
+        }
     }
 
     private static DepthLimitedXmlReader Guard(BomObservingStream transport, string name) =>
