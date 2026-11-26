@@ -67,8 +67,9 @@ requesting attribute (or after the element start), and are reused in children.
 Core namespace mode stages the entire tag; there is no second adapter attribute queue.
 Child shadow mappings disappear on scope exit. Unprefixed elements bind the
 default namespace, including `xmlns=""` resets; unprefixed attributes remain
-in no namespace. Namespaced attributes require a supplied nonempty prefix: no
-prefix synthesis. The predefined `xml` binding supports `xml:lang` without an
+in no namespace. With `autoAttributePrefixes` omitted or false, namespaced
+attributes require a supplied nonempty prefix: no prefix synthesis. The predefined
+`xml` binding supports `xml:lang` without an
 emitted declaration. Lookup returns an in-scope alias, the empty prefix for an
 available default/empty binding, or null for a missing URI; callers must not
 rely on a particular alias when several prefixes map to the same URI.
@@ -106,8 +107,8 @@ complete `xml:lang` or `xml:space` value; intermediate `WriteString`, `WriteChar
 and `WriteWhitespace` fragments leave the inherited properties unchanged.
 `xml:lang=""` resets language, with no BCP47 validation (Core still validates XML
 characters). `xml:space="default"` resets preservation to `XmlSpace.Default`.
-Only the reserved `xml` prefix with its required namespace can set this context.
-Other attributes do not change it.
+Only the reserved `xml` prefix with its required namespace can set this context
+(after prefix resolution in the opt-in mode below). Other attributes do not change it.
 
 For the structured `xml:space` contract, leading/trailing XML whitespace
 (space, tab, CR, LF) is trimmed, then only case-sensitive `default` or `preserve`
@@ -136,6 +137,36 @@ there is no ancestor scan or ancestor-context copy on start, end or property
 read. Attribute accumulation, Core pending-tag accounting and namespace/URI
 work budgets remain in force. This delta changes only the experimental adapter,
 not Core or the serializer. The regression controls include actual `XElement.WriteTo` and `XmlElement.WriteTo` calls, literal wire comparison, and reader context after nested and sibling elements. These are bounded DOM examples, not arbitrary DOM or serializer compatibility.
+
+## Explicit generated-attribute-prefix option
+
+```csharp
+using var writer = new FifthEditionXmlWriter(sink,
+    namespaceAware: true, autoAttributePrefixes: true);
+writer.WriteStartElement("r");
+writer.WriteAttributeString("", "a", "urn:example", "42");
+writer.WriteEndElement();
+// <r xmlns:p1="urn:example" p1:a="42"/>
+```
+
+This separate opt-in resolves prefixless namespaced attributes to a visible
+nonempty alias, or allocates deterministic `p1`, `p2`, ... names, skipping active
+inherited names. A default namespace never qualifies an attribute. Child shadow
+bindings are scoped and parent aliases become visible again on exit. The XML
+namespace resolves to implicit `xml`, without a declaration; resolved `xml:lang`
+and `xml:space` update the existing scoped context. Explicit `xmlns` declarations
+remain denied. Duplicate expanded names still reject even through different
+aliases. Synthesized QNames and declarations consume the existing name,
+attribute-count, staging, URI-work and emitted-byte budgets; invalid staged tags
+must emit zero current-tag bytes. Neither older mode changes.
+
+`FifthEditionGeneratedPrefixTests.cs` adds independent literal UTF-8 expectations
+and expanded-name/value readback through both `CandidateXmlReader` (one-character
+buffer) and the namespace-aware Core tokenizer at every byte split. It includes
+an actual `XElement.WriteTo` call with an `XNamespace` attribute and no explicit
+prefix declaration on the input tree, rather than manually replaying DOM events.
+The fixture verifies the emitted prefix and expanded attribute name for that DOM call. It does not establish arbitrary LINQ-to-XML serialization or production backend compatibility.
+It establishes no general serializer, arbitrary DOM, backend or parity claim.
 
 ## Evidence and limits
 
