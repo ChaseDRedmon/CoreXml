@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
@@ -38,8 +38,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
-        bool nmTokenContent = false, bool nameContent = false)
+        bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false)
     {
+        _characterReferenceContent = characterReferenceContent;
         _nameContent = nameContent;
         _nmTokenContent = nmTokenContent;
         _binHexContent = binHexContent;
@@ -519,8 +520,33 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     });
     public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => Unsupported();
     public override void WriteEntityRef(string name) => Unsupported();
-    public override void WriteCharEntity(char ch) => Unsupported();
-    public override void WriteSurrogateCharEntity(char lowChar, char highChar) => Unsupported();
+    public override void WriteCharEntity(char ch) => Run(() =>
+    {
+        if (!_characterReferenceContent)
+            throw new NotSupportedException("Character-reference content is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Character-reference content requires an active element.");
+        _writer.CharacterReference(ch); // Core validates XML legality, including lone surrogates.
+        _startOpen = false;
+        _state = WriteState.Content;
+    });
+    public override void WriteSurrogateCharEntity(char lowChar, char highChar) => Run(() =>
+    {
+        if (!_characterReferenceContent)
+            throw new NotSupportedException("Character-reference content is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Character-reference content requires an active element.");
+        // XmlWriter takes low first; validate both operands before Core can commit the tag.
+        if (!char.IsHighSurrogate(highChar))
+            throw new ArgumentException("A high surrogate is required.", nameof(highChar));
+        if (!char.IsLowSurrogate(lowChar))
+            throw new ArgumentException("A low surrogate is required.", nameof(lowChar));
+        _writer.CharacterReference(char.ConvertToUtf32(highChar, lowChar));
+        _startOpen = false;
+        _state = WriteState.Content;
+    });
     public override void WriteRaw(string data) => Run(() =>
     {
         if (!_scalarRawText)

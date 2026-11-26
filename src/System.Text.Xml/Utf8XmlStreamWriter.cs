@@ -52,6 +52,8 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Attribute, name, value, false, null, cancellationToken);
     public ValueTask TextAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Text, value, null, false, null, cancellationToken);
+    public ValueTask CharacterReferenceAsync(int scalar, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.CharacterReference, null, null, false, null, cancellationToken, scalar);
     public ValueTask CommentAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Comment, value, null, false, null, cancellationToken);
     public ValueTask ProcessingInstructionAsync(string target, string value, CancellationToken cancellationToken = default) =>
@@ -68,7 +70,7 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Flush, null, null, false, null, cancellationToken);
 
     private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
-        bool includeEncoding, bool? standalone, CancellationToken cancellationToken)
+        bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0)
     {
         // Exclusion takes precedence over fault/completion/cancellation; a rejected caller
         // cannot mutate the owner, reset its stage, or release its lease.
@@ -89,6 +91,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.Start: _writer.StartElement(first!); break;
                     case Operation.Attribute: _writer.Attribute(first!, second!); break;
                     case Operation.Text: _writer.Text(first!); break;
+                    case Operation.CharacterReference: _writer.CharacterReference(scalar); break;
                     case Operation.Comment: _writer.Comment(first!); break;
                     case Operation.PI: _writer.ProcessingInstruction(first!, second!); break;
                     case Operation.CData: _writer.CData(first!); break;
@@ -116,7 +119,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
