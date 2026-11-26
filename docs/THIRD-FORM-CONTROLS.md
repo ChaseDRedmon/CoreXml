@@ -1,0 +1,117 @@
+# Finite Third Form controls (#4)
+
+Source-only independent controls: `tests/System.Text.Xml.Tests/ThirdFormControlTests.cs`.
+The target is internal `XmlConformance.ThirdFormWriter(IReadOnlyDictionary<string, bool> mixed)`,
+`Observe(XmlReader)` at each successful `Read()`, then `Finish(): byte[]` at EOF.
+Reflection follows the existing tool-test pattern without widening visibility.
+The assigned base does not yet contain that type; integration and execution are
+coordinator-owned. No SDK command was run. These are expectations, not observed
+System.Xml results, compilation evidence, or conformance certification.
+
+## Literal controls and boundaries
+
+Each fixture explicitly supplies the writer's mixed-content map: `doc: true`
+for both originals; `r: true, e: false` for the mixed-content control;
+`r: true` for the escaped text/default-attribute control; and
+`r: false, e: false` for both element-only controls (including `xml:space`).
+`Render` passes this map to the exact dictionary constructor via reflection.
+It does not infer the map from DTD text, reader node classifications or expected
+bytes. The fixed fixture maps are independent inputs, not a general DTD parser.
+
+The tests use actual `XmlReader.Create` with `ValidationType.DTD`, DTD parsing,
+whitespace reporting, 4,096 document characters and 64 expanded entity characters.
+Unexpected validation events fail the positive controls; each must reach positive
+`reader.EOF` before `Finish()`. They distinguish:
+
+- Element-only content: inter-element spaces/LF/tab should report `Whitespace`
+  and disappear; empty elements expand to start/end pairs.
+- Mixed `(#PCDATA|e)*` content: whitespace remains data and becomes decimal
+  character references for LF/tab.
+- A CDATA default attribute is supplied with `IsDefault`; supplied/default
+  attributes sort by lexical name. Both text and attributes escape quote,
+  ampersand, less-than, greater-than, tab, LF and CR.
+- `xml:space='preserve'` with a valid `(default|preserve)` declaration is legal
+  even in element-only content. The expected System.Xml event is
+  `SignificantWhitespace`, but Third Form still excludes that DTD element-only
+  whitespace. Native significant designation is not evidence of mixed content.
+
+XML 1.0 Fifth Edition sections 2.10, 3.2.1 and 3.3.1 distinguish application
+whitespace intent, element content and validity. `xml:space` does not turn an
+element-only content model into mixed content. Therefore dropping only
+`XmlNodeType.Whitespace` is **not proof of removal of all DTD-ignorable
+whitespace**: preserve can change System.Xml's exposed node classification.
+The preserve test requires the declared element-only model to win over the
+native significant designation, not general Third Form compliance.
+
+XML 1.0 section 3.3.1 VC: Enumeration also constrains the xml:space declaration.
+Whether native System.Xml diagnoses `(preserve|other)` has not been established
+by execution here. The former test's `Assert.NotEmpty(errors)` was an unverified
+parser-feature assumption, not qualification evidence, and is removed. This
+unrelated diagnostic is not required for the finite Third Form qualification;
+no normative parser pass is claimed.
+
+No arbitrary DTD, supplied filesystem resolver or network resolver is accepted.
+Only fixed literals enter the helper. One private resolver serves exactly
+`https://third-form.invalid/001.ent` from pinned `Data\r\n` bytes and denies all
+other entity requests. That URI is a synthetic base, never fetched. Internal-only
+controls use a null resolver. The tests do not exercise general external DTDs,
+notations, unparsed entities, parameter entities, namespace ordering, malicious
+inputs, quotas at boundaries or general XML edition coverage.
+
+## Original archive inventory (read-only inspection)
+
+Inspected `/var/tmp/stx-p3-corpuszip01/original.zip`: 1,574,648 bytes,
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+There are 3,697 ZIP entries. A byte-pattern scan of 3,227 `.xml`/`.dtd` members
+found **zero `OUTPUT3` attribute assignments**; no ZIP entry name contains
+`output3` (case-insensitive). This is a scoped inventory, not semantic parsing
+of every catalog. The two exact original `xmlconf/xmltest/xmltest.xml` TEST
+entries have OUTPUT only and no OUTPUT3. That catalog contains no OUTPUT3 text.
+`xmlconf/testcases.dtd` defines OUTPUT3 but does not supply fixture expectations.
+No extraction, subject-parser execution, or original OUTPUT member read was used
+for this derivation. Missing OUTPUT3 is not permission to fall back to OUTPUT.
+The existing comparison runner's selection contract is unchanged.
+
+Input pins (raw CRLF bytes) are the same as
+[DTD controls](DTD-VALIDATION-CONTROLS.md):
+
+| ID / member under `xmlconf/xmltest/` | Bytes | SHA-256 |
+|---|---:|---|
+| valid-sa-078: `valid/sa/078.xml` | 100 | `7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3` |
+| valid-ext-sa-001: `valid/ext-sa/001.xml` | 93 | `4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f` |
+| dependency: `valid/ext-sa/001.ent` | 6 | `88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142` |
+
+The tests transcribe these exact originals as bounded literals and assert their
+hashes; they do not depend on a local archive at test time.
+
+## Independently derived expected bytes (NOT original OUTPUT3)
+
+Normative inputs: archived `xmlconf/xmltest/canonxml.html` grammar (UTF-8,
+lexically sorted attributes, explicit end tags, decimal escapes), archived
+`testcases.dtd` Third Form definition (Second Form plus unparsed entities and
+removal of all ignorable whitespace), and
+[XML 1.0 Fifth Edition](https://www.w3.org/TR/2008/REC-xml-20081126/), especially
+sections 2.11, 3.2.2 and 3.3. Neither original has notation/unparsed-entity
+declarations. Prolog/epilog line endings and DOCTYPE do not appear in the output.
+
+- `valid-sa-078`: `doc (#PCDATA)` with required CDATA `a`, supplied as `v`,
+  empty content. Result is exactly `<doc a="v"></doc>`.
+- `valid-ext-sa-001`: `doc (#PCDATA)` references the sole parsed general entity.
+  Its six raw bytes `Data\r\n` normalize to `Data\n` under section 2.11;
+  the grammar escapes LF as `&#10;`. Result is `<doc>Data&#10;</doc>`.
+
+Each output below is ASCII/UTF-8 without BOM or terminal newline:
+
+| ID | Bytes | Derived SHA-256 |
+|---|---:|---|
+| valid-sa-078 | 17 | `7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5` |
+| valid-ext-sa-001 | 20 | `592375cafd0333dce30d2590ac50ec5c0c5706ae3faff51449e35d0e0488617c` |
+
+Python hashlib independently calculated these literal hashes during source
+preparation. This establishes byte consistency, not runtime acceptance or archive
+authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks the two
+exact report base64/hash/length tuples, excludes the invalid original and both
+derived controls, and requires report details disclaiming OUTPUT3 comparison.
+These are independently derived bytes, never an original OUTPUT3 comparison.
+Existing OUTPUT/OUTPUT3 oracles remain untouched. Fresh independent
+source review and coordinator-authorized regression/build are still required.

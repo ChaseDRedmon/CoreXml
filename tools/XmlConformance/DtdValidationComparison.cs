@@ -21,7 +21,10 @@ internal static class DtdValidationComparison
     private sealed record Diagnostic(string Severity, string Message, int Line, int Position);
     private sealed record Result(string Id, string Expected, string Rule, string Status, string Stage,
         string Classification, bool Eof, int ValidityErrors, IReadOnlyList<Diagnostic> Diagnostics,
-        IReadOnlyList<Request> Requests, string Detail, DerivedControls? Controls = null);
+        IReadOnlyList<Request> Requests, string Detail, DerivedControls? Controls = null,
+        ThirdFormResult? ThirdForm = null);
+    private sealed record ThirdFormResult(string Classification, string Detail, string? Utf8Base64 = null,
+        string? Sha256 = null, int? Bytes = null);
     private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired);
     private sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
 
@@ -133,6 +136,13 @@ internal static class DtdValidationComparison
 
     private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true)
     {
+        bool eligible = validating && runControls && ThirdFormEligible(fixture);
+        // Both exact hash-pinned originals declare doc as mixed content.
+        // No declaration text is interpreted by the event writer.
+        ThirdFormWriter? thirdForm = eligible
+            ? new(new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true }) : null;
+        ThirdFormResult thirdFormResult = new(eligible ? "pending" : "excluded",
+            "Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.");
         var diagnostics = new List<Diagnostic>();
         var resolver = new FixtureResolver(fixture, ordinal);
         int errors = 0;
@@ -161,6 +171,15 @@ internal static class DtdValidationComparison
             {
                 if (reader.NodeType == XmlNodeType.DocumentType) hasDtd = true;
                 if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
+                if (thirdForm is not null)
+                {
+                    try { thirdForm.Observe(reader); }
+                    catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+                    {
+                        thirdFormResult = new("unsupported", Clip(e.Message));
+                        thirdForm = null;
+                    }
+                }
             }
             if (!hasDtd) throw new IOException("No DTD grammar observed; validity is not established.");
             eof = reader.EOF;
@@ -201,9 +220,43 @@ internal static class DtdValidationComparison
         bool matched = eof && classification == "schema-validity" && dependenciesComplete
             && diagnostics.All(d => d.Severity == "Error")
             && (fixture.Pin.Expected == "valid" ? errors == 0 : attributed);
+        if (thirdForm is not null)
+        {
+            if (!matched || !validating || fixture.Pin.Expected != "valid")
+                thirdFormResult = new("withheld", "Successful validating EOF and authenticated dependencies required.");
+            else
+            {
+                try
+                {
+                    byte[] canonical = thirdForm.Finish();
+                    thirdFormResult = new("actual-third-form-utf8", "Bounded finite subset only; not compared to OUTPUT3.",
+                        Convert.ToBase64String(canonical), Hash(canonical), canonical.Length);
+                }
+                catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+                { thirdFormResult = new("unsupported", Clip(e.Message)); }
+            }
+        }
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
             !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
-            eof, errors, diagnostics, resolver.Requests, detail, controls);
+            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult);
+    }
+
+    private static bool ThirdFormEligible(Fixture fixture)
+    {
+        // Independent exact eligibility allowlist, not an inference from Expected=valid.
+        var p = fixture.Pin;
+        bool input = p.Expected == "valid" && ((p.Id, p.Input.Path, Hash(fixture.Files[p.Input.Path])) switch
+        {
+            ("valid-sa-078", "xmlconf/xmltest/valid/sa/078.xml",
+                "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3") => p.Dependencies.Length == 0,
+            ("valid-ext-sa-001", "xmlconf/xmltest/valid/ext-sa/001.xml",
+                "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f") =>
+                p.Dependencies.Length == 1
+                && p.Dependencies[0].Path == "xmlconf/xmltest/valid/ext-sa/001.ent"
+                && Hash(fixture.Files[p.Dependencies[0].Path]) == "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142",
+            _ => false
+        });
+        return input;
     }
 
     private sealed class FixtureResolver : XmlResolver
