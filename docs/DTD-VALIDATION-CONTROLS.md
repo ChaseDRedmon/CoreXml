@@ -582,3 +582,47 @@ PY
 
 This check establishes byte consistency only. Compilation, validating runtime
 behavior, integration and independent review remain coordinator-owned gates.
+
+## Twenty-first and twenty-second originals: Notation Attributes
+
+Append `ibm-invalid-P58-ibm58i01.xml` then `ibm-invalid-P58-ibm58i02.xml`
+at ordinals 20 and 21. Preserve all twenty earlier oracles and result schemas.
+Rule exactly: XML 1.0 Fifth Edition section 3.3.1, VC: Notation Attributes (https://www.w3.org/TR/2008/REC-xml-20081126/#notatn).
+
+The archive above was rehashed locally: 1,574,648 bytes, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Its authenticated `xmlconf/ibm/ibm_oasis_invalid.xml` catalog supplies TYPE
+invalid, ENTITIES none, SECTIONS `3.3.1`, respective URIs
+`invalid/P58/ibm58i01.xml` and `invalid/P58/ibm58i02.xml`, and respective
+OUTPUT paths `invalid/P58/out/ibm58i01.xml` and `invalid/P58/out/ibm58i02.xml`.
+OUTPUT gives no Third Form credit; Third Form remains excluded for all six runs.
+
+| Form under `xmlconf/ibm/invalid/P58/` | Bytes | SHA-256 |
+|---|---:|---|
+| original `ibm58i01.xml` / syntax | 560 | `0c8573d3eb53d4f55a70744ed0dc96a94776d7898b807c52afc67931be2b615d` |
+| derived i01 input (not a corpus member) | 563 | `33b6dc6ed16a3be4f3dbf6d4123de32b61788e70db6718c3be4ab6e2aadd3c80` |
+| original `ibm58i02.xml` / syntax | 547 | `33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00` |
+| derived i02 input (not a corpus member) | 613 | `a10def18e01cc6ad62820f5d3727dd15b26d66e1f91890c1d850d55ec7f12be6` |
+
+In i01 `raw` **is declared**, but is absent from `(base64|uuencode)`.
+Require original validating EOF with exactly one Error. Repair only the unique
+`<blob content-encoding = "raw">` → `<blob content-encoding = "base64">`.
+In i02 the instance `raw` **is listed** in `(base64|uuencode|raw|ascii)`, but
+both `raw` and `ascii` are undeclared. Require exactly two distinct native Errors:
+one independently identifying `'raw'` without `'ascii'`, the other independently
+identifying `'ascii'` without `'raw'`. Count alone is insufficient. Repair only
+the unique ` <!ATTLIST blob` →
+` <!NOTATION raw SYSTEM "raw">\r\n <!NOTATION ascii SYSTEM "ascii">\r\n <!ATTLIST blob`.
+Here `\r\n` denotes raw CRLF bytes. Preserve the instance, list, comments and
+all other bytes.
+
+Both cases use standard `Controls` (`Repair`, `RepairedSha256`, `Syntax`,
+`Repaired`), not a parallel validator. Each unmodified original must reach clean
+nonvalidating EOF; each pinned repair must reach clean validating EOF. No warnings
+are allowed. All six runs require zero resolver requests: SYSTEM notation
+identifiers are identifiers, not resources to fetch. Original metadata and active
+byte pins qualify before reader creation; derived length/hash also qualify before
+invoking the repair reader. Native disagreement, merged/missing errors or failed
+controls fail closed for coordinator investigation, never synthesized success.
+DefaultAttribute remains omitted. These are source requirements, not observed
+native diagnostics: no SDK, build or tests were run for this addition.
