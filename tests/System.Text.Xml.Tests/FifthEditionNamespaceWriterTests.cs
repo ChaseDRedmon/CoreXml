@@ -167,6 +167,45 @@ public sealed class FifthEditionNamespaceWriterTests
         Assert.Equal(before, sink.WrittenSpan.ToArray());
     }
 
+    [Theory]
+    [InlineData(512, false)] // Four inherited uses exactly consume the work budget.
+    [InlineData(511, true)] // The fourth use exceeds it by one character.
+    [InlineData(512, true)] // The fifth use proves it is cumulative across siblings.
+    public void Inherited_attribute_uri_hash_work_is_capped_even_for_identical_references(int budget, bool reject)
+    {
+        string uri = new string('u', 128);
+        var sink = new ArrayBufferWriter<byte>();
+        var w = new FifthEditionXmlWriter(sink, maxDocumentBytes: budget, namespaceAware: true);
+        w.WriteStartElement("p", "r", uri);
+        int accepted = budget / uri.Length;
+        for (int i = 0; i < accepted; i++)
+        {
+            w.WriteStartElement("c");
+            w.WriteAttributeString("p", "a", uri, "v"); // The very same string, no comparison charge.
+            w.WriteEndElement();
+        }
+        string prior = "<p:r xmlns:p=\"" + uri + "\">" + string.Concat(Enumerable.Repeat("<c p:a=\"v\"/>", accepted));
+        Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
+        Assert.True(Encoding.UTF8.GetByteCount(prior + "<c p:a=\"v\"/></p:r>") < budget);
+        if (reject)
+        {
+            w.WriteStartElement("c");
+            var error = Assert.Throws<InvalidOperationException>(() => w.WriteStartAttribute("p", "a", uri));
+            Assert.Equal("Namespace work quota exceeded.", error.Message);
+            Assert.Equal(WriteState.Error, w.WriteState);
+            Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
+            Assert.Throws<InvalidOperationException>(() => w.Flush());
+            w.Close(); w.Close();
+            Assert.Equal(WriteState.Closed, w.WriteState);
+            Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
+        }
+        else
+        {
+            w.WriteEndElement(); w.Flush(); w.Close();
+            Assert.Equal(Encoding.UTF8.GetBytes(prior + "</p:r>"), sink.WrittenSpan.ToArray());
+        }
+    }
+
     [Fact]
     public void Namespace_free_default_and_explicit_false_keep_old_wire_and_rejections()
     {
