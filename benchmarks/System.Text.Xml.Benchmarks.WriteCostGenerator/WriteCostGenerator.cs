@@ -110,6 +110,49 @@ public sealed class WriteCostGenerator : ISourceGenerator
                     }
                     return buffer.ToString();
                 }
+
+                // Benchmark-only bounds: depth 2, names 64 UTF-16 units, 2 attributes per element,
+                // text 1 Mi UTF-16 units per member, document and pending start tag at most 8 MiB.
+                // The public writer bounds pending tags by the remaining document quota; this fixed
+                // model emits only constant namespace/nil attributes, never member text in a tag.
+                // Borrow the supplied sink; no BOM, declaration, flush, disposal, retry or fallback.
+                internal static void WriteUtf8(global::System.Buffers.IBufferWriter<byte> sink, global::WriteCostSample value)
+                {
+                    global::System.ArgumentNullException.ThrowIfNull(value);
+                    var writer = new global::System.Text.Xml.Utf8XmlWriter(sink,
+                        maxDepth: 2, maxNameLength: 64, maxAttributes: 2,
+                        maxDocumentBytes: 8 * 1024 * 1024, namespaceMode: true);
+                    writer.StartElement("WriteCostSample");
+            """);
+        // Reuse the exact prevalidated symbols and order from the string handler.
+        foreach (var property in properties)
+        {
+            string local = "member" + properties.IndexOf(property);
+            source.AppendLine().Append("            var ").Append(local).Append(" = value.@").Append(property.Name).AppendLine(";");
+            if (property.Type.SpecialType == SpecialType.System_String)
+            {
+                source.Append("            if (").Append(local).AppendLine(" is { Length: > 1024 * 1024 })");
+                source.AppendLine("                throw new global::System.InvalidOperationException(\"Text length quota exceeded.\");");
+            }
+            source.Append("            writer.StartElement(\"").Append(property.Name).AppendLine("\");");
+            if (property.Type.SpecialType == SpecialType.System_String)
+            {
+                source.Append("            if (").Append(local).AppendLine(" is null)");
+                source.AppendLine("            {");
+                source.AppendLine("                writer.Attribute(\"xsi:nil\", \"true\");");
+                source.AppendLine("                writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\");");
+                source.AppendLine("            }");
+                source.AppendLine("            else");
+                source.Append("                writer.Text(").Append(local).AppendLine(");");
+            }
+            else
+                source.Append("            writer.Text(global::System.Xml.XmlConvert.ToString(").Append(local).AppendLine("));");
+            source.AppendLine("            writer.EndElement();");
+        }
+        source.AppendLine("""
+                    writer.EndElement();
+                    writer.Complete();
+                }
             }
             """);
         context.AddSource(HintName, SourceText.From(source.ToString(), Encoding.UTF8));
