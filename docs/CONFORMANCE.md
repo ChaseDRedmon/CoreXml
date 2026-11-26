@@ -67,7 +67,8 @@ with one quoted replacement literal, external general ENTITY ([71]/[75]/[76])
 with SYSTEM S quoted SystemLiteral or PUBLIC S quoted PubidLiteral S quoted
 SystemLiteral, optionally followed by S NDATA S complete Name, NOTATION with
 SYSTEM plus one quoted literal or PUBLIC plus one or two quoted literals,
-ELEMENT with EMPTY or ANY, and empty or nonempty ATTLIST declarations. Each
+ELEMENT with EMPTY or ANY plus the finite children/mixed recognition contract below,
+and empty or nonempty ATTLIST declarations. Each
 attribute definition is a native-established attribute Name, XML S, an attribute type,
 XML S, and #IMPLIED,
 #REQUIRED, a quoted literal, or #FIXED S quoted literal. Multiple definitions
@@ -79,6 +80,53 @@ Native parsing already establishes XML Name syntax; the guard adds no name
 admission or character validation. It examines complete top-level ENTITY and
 NOTATION declaration names, NDATA notation references and names in ATTLIST NOTATION lists. The pinned `DtdParser.ParseAttlistType` consumes `Token.Name` in a NOTATION list and `Token.Nmtoken` in an enumeration. Alongside CDATA and the seven tokenized attribute types, the guard recognizes both lists, with optional XML whitespace around members and separators. Under [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance), XML production [58] notation Names must be NCNames; production [59] enumeration Nmtokens need not be. A colon in an enumeration member, default literal or instance value is not grounds for this diagnostic. Native `XmlTextReaderImpl.ParsePI` already checks PI targets before publishing `DocumentType`.
 Notation existence and DTD validity are not checked.
+
+### Trusted finite ELEMENT content-model recognition (source contract, unverified)
+
+The extension contract follows XML 1.0 Fifth Edition, W3C Recommendation
+**26 November 2008**, [productions [46]–[51]](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-contentspec):
+contentspec, children, cp, choice, seq and Mixed. EMPTY and ANY remain admitted.
+This is the implemented recognition contract, not a measured change in corpus outcomes.
+
+Children recognition covers nested choice/sequence groups, Names and optional
+`?`, `*` or `+` occurrence indicators on particles and the outer group. A seq
+may contain a single child, so `(child)` and `(child*)` are included; a choice
+requires at least two particles. XML S is allowed around particles and separators,
+but an occurrence indicator must immediately follow its Name or closing `)`.
+Each group uses commas or pipes, never both at the same level; nesting may use
+a different separator. Empty groups, missing particles, trailing separators and
+repeated occurrence indicators do not establish recognition.
+
+Mixed recognition includes `(#PCDATA)`, `(#PCDATA)*`, and
+`(#PCDATA | child | other)*`, with XML S in the positions allowed by [51].
+The starred alternative permits zero or many Name alternatives; with any Names,
+the final star is required and must be adjacent to `)`. No nested groups,
+commas or per-Name occurrence indicators are admitted in Mixed.
+
+The children recognizer is iterative and nonallocating, with a fixed cap of
+**64 simultaneously nested children groups, including the outer group**.
+Depth 64 is within the recognition contract; entering group 65 declines the
+whole guard check, including any accumulated colon verdict. This is a guard
+recognition ceiling, **not a native parser quota or a new document rejection**.
+Native parsing and creation of the subset Value have already occurred and are
+outside this cap. The existing 65,536-UTF-16-code-unit whole-subset limit remains.
+
+Particle names rely on trusted native parsing for syntax. This extension adds
+no namespace checks on particle names or ELEMENT declaration names, and does
+not resolve prefixes, match instance content to the model, enforce determinism,
+check duplicate mixed alternatives, or perform other DTD validity matching.
+The existing entity/notation/NDATA/ATTLIST NOTATION diagnostics, their precedence,
+event locations and sticky failure behavior remain unchanged. Any unsupported
+model or depth excess delegates the entire check, not just that declaration.
+
+Source confirmation uses pinned
+[`System/Xml/Schema/DtdParser.cs`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Schema/DtdParser.cs),
+revision `b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`:
+`ParseElementDecl`, `ParseElementOnlyContent`, `ParseHowMany` and
+`ParseElementMixedContent`. The native children routine uses allocating local
+frames, not this guard's fixed nonallocating cap. The mixed routine consumes a
+star even with no Names; [51] independently permits `(#PCDATA)*`. These are
+pinned-source and dated-spec observations, not runtime test results.
 
 Only after recognizing the entire subset does a colon in one of those tokens
 produce the sticky `XmlException` diagnostic
@@ -95,10 +143,15 @@ including for NS10 negatives rmt-ns10-043/044.
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
 over 65,536 UTF-16 code units declines the **entire** check: no partial verdict,
-new rejection or claim of general DTD namespace conformance. In particular, ELEMENT content models and unknown ATTLIST types stay native, even when accompanied by a colon-bearing declaration or NDATA reference before or after the unsupported form. The scan is linear,
+new rejection or claim of general DTD namespace conformance. Under the extension
+contract, recognized finite ELEMENT children/mixed models no longer cause delegation;
+unsupported models, children depth excess and unknown ATTLIST types still do,
+even with a colon-bearing declaration or NDATA reference before or after them.
+Any percent still delegates, including PE syntax; no PE expansion or external
+subset recognition is added. The scan is linear,
 bounded and nonallocating; native parsing and creation of Value precede it and
 are outside that bound. Existing external resolution denial remains unchanged.
-This ATTLIST extension is implemented but not yet execution-verified. The historical matrix results do not establish any change in corpus outcomes from it.
+These ATTLIST and ELEMENT extensions are implemented but not yet execution-verified. The historical matrix results do not establish any change in corpus outcomes from it.
 
 Synchronous serializer reflection, context and explicit-metadata input routes
 converge on these factories (string/character spans through TextReader; bytes and
