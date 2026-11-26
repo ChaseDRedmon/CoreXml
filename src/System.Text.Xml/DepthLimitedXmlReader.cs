@@ -12,6 +12,42 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     private Dictionary<string, string>? _namespaceOverrides;
     private List<(int Depth, string Prefix, string? Previous)>? _namespaceChanges;
     private int _scopeExitDepth = -1;
+    private readonly long _namespaceWorkLimit = inner.Settings is { MaxCharactersInDocument: > 0 } settings ? settings.MaxCharactersInDocument : 1024 * 1024;
+    private long _namespaceWork;
+    private bool _namespaceWorkExceeded;
+    private bool _namespaceWorkRequired;
+
+    private void ChargeNamespaceWork(long units)
+    {
+        // Saturate while corrections are absent: ordinary native documents have no new limit.
+        if (units > _namespaceWorkLimit - _namespaceWork) _namespaceWorkExceeded = true;
+        else _namespaceWork += units;
+        CheckNamespaceWork();
+    }
+
+    private void CheckNamespaceWork()
+    {
+        if (_namespaceWorkRequired && _namespaceWorkExceeded)
+            throw new XmlException("XML namespace comparison resource limit exceeded.", null, LineNumber, LinePosition);
+    }
+
+    private bool NamespaceEquals(string? left, string? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Length != right.Length) return false;
+        ChargeNamespaceWork((long)left.Length + right.Length);
+        return string.Equals(left, right, StringComparison.Ordinal);
+    }
+
+    private sealed class NamespaceComparer(DepthLimitedXmlReader owner) : IEqualityComparer<string>
+    {
+        public bool Equals(string? left, string? right) => owner.NamespaceEquals(left, right);
+        public int GetHashCode(string value)
+        {
+            owner.ChargeNamespaceWork(value.Length);
+            return StringComparer.Ordinal.GetHashCode(value);
+        }
+    }
 
     internal void ThrowIfFailed() => _failure?.Throw();
 
@@ -84,9 +120,14 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                 _namespaceOverrides?.TryGetValue(prefix, out previous);
                 // Value is already normalized by the native DTD-aware reader. Do not
                 // trim or expand it again, or use it to project the reader's DOM/URI APIs.
-                string? corrected = string.Equals(inner.Value, inner.LookupNamespace(prefix), StringComparison.Ordinal)
+                string? corrected = NamespaceEquals(inner.Value, inner.LookupNamespace(prefix))
                     ? null : inner.Value;
-                if (string.Equals(previous, corrected, StringComparison.Ordinal)) continue;
+                if (corrected is not null)
+                {
+                    _namespaceWorkRequired = true;
+                    CheckNamespaceWork();
+                }
+                if (NamespaceEquals(previous, corrected)) continue;
                 _namespaceOverrides ??= new(StringComparer.Ordinal);
                 _namespaceChanges ??= new();
                 _namespaceChanges.Add((inner.Depth - 1, prefix, previous));
@@ -106,7 +147,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         {
             namespaceReferences ??= new(ReferenceEqualityComparer.Instance);
             if (namespaceReferences.TryGetValue(uri, out int id)) return id;
-            namespaceIds ??= new(StringComparer.Ordinal);
+            namespaceIds ??= new(new NamespaceComparer(this));
             if (!namespaceIds.TryGetValue(uri, out id))
             {
                 id = namespaceIds.Count;
@@ -116,14 +157,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             return id;
         }
 
-        // Only repeated local names need URI comparison. Ordinal interning runs on
-        // each URI instance's first encounter only; subsequent uses take the identity
-        // cache, then tag-local integer IDs (including corrected strings).
-        // Expected work is linear in attribute/name units plus distinct URI-instance
-        // units, not attributes times a shared URI's length. Hash collisions and
-        // non-atomized readers preclude a strict worst-case linear guarantee. These
-        // caches expire per tag: siblings may rehash inherited URIs; no NameTable
-        // mutation or document-history retention is needed.
+        // Reference hits stay cheap. Content hashes and comparisons (including
+        // collision probes) are cumulatively charged before ordinal work. Caches
+        // expire per tag; sibling rehashing spends the same document-wide budget.
+        // This bounds URI-content work, not all dictionary/name/native-reader work.
         if (inner.MoveToFirstAttribute())
         {
             do

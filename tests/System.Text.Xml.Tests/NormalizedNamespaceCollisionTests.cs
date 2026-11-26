@@ -119,6 +119,34 @@ public sealed class NormalizedNamespaceCollisionTests
         // Async APIs intentionally prohibit DTDs and are not enabled by these tests.
     }
 
+    [Theory]
+    [InlineData(1, true, false)]
+    [InlineData(16, true, true)]
+    [InlineData(16, false, false)]
+    public void Legitimate_siblings_have_a_cumulative_uri_work_boundary(int siblings, bool correction, bool exhausted)
+    {
+        string uri = "urn:" + new string('u', 508);
+        string xml = Dtd + $"<r xmlns:a='{(correction ? " " + uri + " " : uri)}' xmlns:b='urn:b'>"
+            + string.Concat(Enumerable.Repeat("<next a:x='1' b:x='2'/>", siblings)) + "</r>";
+        Assert.True(xml.Length < 4096);
+        using var text = new CountingTextReader(xml);
+        using var reader = Options().CreateReader(text);
+        if (!exhausted)
+        {
+            while (reader.Read()) { }
+            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            return;
+        }
+        var failure = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
+        Assert.StartsWith("XML namespace comparison resource limit exceeded.", failure.Message);
+        Assert.Equal("resource-limit-policy", XmlConformance.Selection.PolicyReason(failure));
+        Assert.Equal(ReadState.Error, reader.ReadState);
+        int reads = text.Reads;
+        Assert.False(reader.Read());
+        Assert.False(reader.Read());
+        Assert.Equal(reads, text.Reads);
+    }
+
     private static void AssertGuardFailure(XmlException failure)
     {
         Assert.StartsWith(DiagnosticPrefix, failure.Message);
