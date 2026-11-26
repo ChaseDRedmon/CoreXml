@@ -68,6 +68,68 @@ class RuleIndexTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'rule missing'):
                 index.curated(case, 'XML10-ed5', [])
 
+    def test_named_constraints_identity_controls_and_validity_boundary(self):
+        self.assertEqual(sum(p['Kind'] == 'WFC' for p in index.CURATED_NAMED.values()), 9)
+        for id, pin in index.CURATED_NAMED.items():
+            rules = [{'Kind': pin['Kind'], 'Key': pin['Key'], 'Name': 'Entity Declared'},
+                     {'Kind': 'VC' if pin['Kind'] == 'WFC' else 'WFC',
+                      'Key': pin['Key'], 'Name': 'Entity Declared'}]
+            for status in ('pass', 'fail', 'policy-excluded', 'not-run'):
+                case = dict(Id=id, Attributes=dict(pin['CatalogAttributes']), Status=status,
+                            InputSha256=None if status == 'not-run' else pin['Sha256'])
+                before = index.encode(case)
+                evidence = index.curated(case, pin['Profile'], rules)[0]
+                self.assertEqual(index.encode(case), before)
+                self.assertEqual((evidence['Kind'], evidence['Key']), (pin['Kind'], pin['Key']))
+                self.assertEqual(evidence['RequiresValidation'], pin['Kind'] == 'VC')
+                self.assertNotIn('Status', evidence)
+                self.assertNotIn('Diagnostic', evidence)
+                self.assertEqual(evidence['InputHashMatched'], status != 'not-run')
+            case['InputSha256'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                index.curated(case, pin['Profile'], rules)
+            case['InputSha256'] = pin['Sha256']
+            with self.assertRaisesRegex(ValueError, 'rule missing'):
+                index.curated(case, pin['Profile'], rules[1:])
+            case['Attributes']['TYPE'] = 'valid' if pin['CatalogAttributes']['TYPE'] != 'valid' else 'not-wf'
+            with self.assertRaisesRegex(ValueError, 'metadata mismatch'):
+                index.curated(case, pin['Profile'], rules)
+            other = 'NS10-ed3' if pin['Profile'] == 'XML10-ed5' else 'XML10-ed5'
+            self.assertEqual(index.curated(case, other, rules), [])
+        for id in ('rmt-ns10-034', 'ht-ns10-047', 'ht-ns10-048'):
+            self.assertEqual(index.curated({'Id': id}, 'NS10-ed3', []), [])
+
+    def test_original_named_bytes_and_catalog(self):
+        import hashlib
+        import re
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.exists():
+            self.skipTest('original ZIP not supplied; unit controls remain runnable offline')
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), index.ARCHIVE)
+        with zipfile.ZipFile(archive) as source:
+            for id, pin in index.CURATED_NAMED.items():
+                self.assertEqual(hashlib.sha256(source.read(pin['Member'])).hexdigest(), pin['Sha256'])
+                catalog = source.read(pin['Catalog']).decode('utf-8')
+                entries = []
+                for tag in re.findall(r'<TEST\b([^>]+)>', catalog):
+                    attrs = {k: v for k, quote, v in re.findall(r'''([A-Z]+)\s*=\s*(["'])(.*?)\2''', tag)}
+                    if attrs.get('ID') == id:
+                        entries.append(attrs)
+                self.assertEqual(entries, [pin['CatalogAttributes']])
+
+    def test_dated_recommendation_bytes(self):
+        import hashlib
+        root = Path('/var/tmp/stx-rule-registry-evidence-20261126T051046Z')
+        if not root.exists():
+            self.skipTest('dated REC snapshots not supplied')
+        for filename, profile in (('xml.html', 'XML10-ed5'), ('ns.html', 'NS10-ed3')):
+            raw = (root / filename).read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), index.NAMED_SOURCES[profile])
+            for pin in index.CURATED_NAMED.values():
+                if pin['Profile'] == profile:
+                    self.assertIn(('id="' + pin['Key'] + '"').encode(), raw)
+
     def test_bounded_regular_input_and_duplicates(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'input.json'
