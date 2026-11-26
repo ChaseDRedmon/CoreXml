@@ -77,6 +77,45 @@ existing case/oracle inputs. Native interop, serializer, generated contracts and
 `XmlConverter` remain unchanged. Package-only consumption, not a project reference
 back into experiments, must eventually prove the public boundary.
 
+## Matching token expanded names
+
+`Token.HasExpandedName(ReadOnlySpan<char> localName, ReadOnlySpan<char> namespaceUri)`
+uses local-name-first order, like `XmlReader.GetAttribute(localName, namespaceURI)`.
+It compares exact ordinal UTF-16 spans over the token's already-owned lexical `Name`
+and `NamespaceUri`, without allocation, caching, prefix/URI normalization or reader
+re-entry. It neither changes those snapshots nor adds local-name/prefix getters or
+changes record equality. Only `StartElement`, `EndElement`, `Attribute` and
+`NamespaceDeclaration` can match; all other kinds, including processing instructions
+and XML declarations, return false. Compare `Kind` too when start versus end matters.
+
+For namespace-aware input
+`<p:item xmlns:p="urn:items" xmlns:q="urn:items" xmlns="urn:default" id="7"><q:item/></p:item>`,
+both `p:item` and `q:item` element tokens match
+`token.HasExpandedName("item", "urn:items")`; their lexical `Name` values remain
+`p:item` and `q:item`. The unprefixed `id` attribute matches
+`token.HasExpandedName("id", "")`, not `("id", "urn:default")`: default namespaces
+do not apply to unprefixed attributes. For example:
+
+```csharp
+if (token.Kind == Utf8XmlReader.TokenKind.StartElement &&
+    token.HasExpandedName("item", "urn:items"))
+{
+    // Handle either prefix alias, but not its end token.
+}
+```
+
+Namespace declarations match their own expanded name, not the binding in `Value`:
+default `xmlns="urn:default"` matches `("xmlns", "http://www.w3.org/2000/xmlns/")`,
+and `xmlns:p="urn:items"` matches `("p", "http://www.w3.org/2000/xmlns/")`.
+Namespace-free reader names match with an empty namespace URI.
+
+An empty requested local name never matches. Null stored `Name` or `NamespaceUri`
+returns false. Caller-created tokens are not NCName-validated or namespace-resolved;
+leading/trailing colons and multiple separators return false rather than matching a
+misleading suffix. Otherwise comparison uses only the stored name and URI; it does
+not inspect `Value` or prove a caller-created token is valid XML. The matching method
+allocates nothing; creating tokens and parsing batches still allocate.
+
 ## Grammar, encoding and security
 
 The base profile is one XML 1.0 document: namespace-free NCNames, attributes, text,

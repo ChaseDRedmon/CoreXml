@@ -30,6 +30,28 @@ public sealed partial class Utf8XmlReader
     public sealed record Token(TokenKind Kind, string Name, string Value)
     {
         public string NamespaceUri { get; init; } = "";
+
+        /// <summary>Matches an element, attribute or namespace declaration's stored expanded
+        /// name using allocation-free ordinal comparisons (local name first). Other kinds and
+        /// empty local names never match. Does not validate names or resolve namespaces.</summary>
+        public bool HasExpandedName(ReadOnlySpan<char> localName, ReadOnlySpan<char> namespaceUri)
+        {
+            if (Kind is not (TokenKind.StartElement or TokenKind.EndElement or
+                TokenKind.Attribute or TokenKind.NamespaceDeclaration) ||
+                localName.IsEmpty || Name is null || NamespaceUri is null)
+                return false;
+
+            ReadOnlySpan<char> name = Name.AsSpan();
+            int colon = name.IndexOf(':');
+            if (colon >= 0)
+            {
+                // Caller-created tokens are not revalidated, but malformed separators must not match.
+                if (colon == 0 || colon == name.Length - 1) return false;
+                name = name[(colon + 1)..];
+                if (name.IndexOf(':') >= 0) return false;
+            }
+            return name.SequenceEqual(localName) && NamespaceUri.AsSpan().SequenceEqual(namespaceUri);
+        }
     }
 
     /// <summary>All limits are positive. Character limits count UTF-16 code units; document
