@@ -461,6 +461,43 @@ metadata and ancestor drift, duplicate IDs, preserved policy/optional outcomes,
 all twelve original/adjudicated coverage rows, and unchanged old oracles. Fresh
 independent source review and authorized execution remain required.
 
+## Offline hosted CI smoke (#147)
+
+After the existing Release solution build, the manual workflow runs once:
+
+```sh
+python3 tools/XmlConformance/verify-ci.py artifacts/edition-matrix-ci
+```
+
+Run the same command from the repository root locally, with the already fetched
+`corpus/w3c-20130923/xmlconf` and compiled Release tool present. The output
+folder must be new. The script neither fetches nor builds. It records exact
+CLI commands and retains both reports, process logs and scope metadata. Two
+bounded invocations (inventory and seven selected production IDs, each with a
+120-second process timeout) stay within the existing matrix budgets. Selection
+uses fixed IDs: `valid-sa-001`, `not-wf-sa-001`, the three
+`rmt-ns-e1.0-13a/b/c` NE13 negatives, `not-wf-sa-140` (unresolved), and
+`not-wf-sa-081` (declared external, policy-excluded). Expected coverage and
+execution dispositions are fixed independently of actual results. Exactly two
+XML10-ed5 and three NS10-ed3 results must execute and pass; all other results
+remain unexecuted. Every row retains all 2,585 ordered identities and effective
+TEST attributes and must match the independent historical SHA-256 pin
+`378392b2f3210b545c266c0f45321b945713aaaa721fd8d4f94573b805979da8`.
+The pin was computed independently from retained raw/overlay reports as
+`hashlib.sha256(json.dumps([{'Id': x['Id'], 'Attributes': x['Attributes']} for x in results], sort_keys=True, separators=(',', ':')).encode()).hexdigest()`.
+No local catalog resolver or result-driven representative selection is used.
+Exit status or aggregate counts alone are never acceptance.
+
+The current fetcher validates the pinned ZIP before extraction but does not
+retain it. This smoke therefore explicitly verifies **local catalog scope**,
+not archive-bound consumed bytes. The historical pin verifies ordered IDs and
+effective attributes only; it does not authenticate physical input bytes.
+Execution hashes describe local consumed bytes. No historical report is needed
+on hosted runners, and the CLI's own baseline identity and archive-verification
+flags remain false. Archive verification and the authenticated historical adjudication mode remain separate
+checks requiring the retained archive; this smoke does not claim those gates,
+all-applicable engine parity, unresolved-reference behavior, or certification.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles

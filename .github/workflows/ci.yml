@@ -54,5 +54,8 @@ jobs:
           export STX_XML_TEST_IMAGE_ROOT
           dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
+      - name: Verify edition matrix identity and bounded execution offline
+        if: matrix.configuration == 'Release'
+        run: python3 tools/XmlConformance/verify-ci.py artifacts/edition-matrix-ci
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug
