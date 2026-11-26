@@ -1,0 +1,858 @@
+{
+  "Profiles": [
+    {
+      "Id": "XML10-ed5",
+      "RecommendationUri": "https://www.w3.org/TR/2008/REC-xml-20081126/",
+      "SourceSha256": "f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec",
+      "Rules": [
+        {
+          "Kind": "production",
+          "Key": "1",
+          "Name": "document",
+          "Anchor": "NT-document"
+        },
+        {
+          "Kind": "production",
+          "Key": "2",
+          "Name": "Char",
+          "Anchor": "NT-Char"
+        },
+        {
+          "Kind": "production",
+          "Key": "3",
+          "Name": "S",
+          "Anchor": "NT-S"
+        },
+        {
+          "Kind": "production",
+          "Key": "4",
+          "Name": "NameStartChar",
+          "Anchor": "NT-NameStartChar"
+        },
+        {
+          "Kind": "production",
+          "Key": "4a",
+          "Name": "NameChar",
+          "Anchor": "NT-NameChar"
+        },
+        {
+          "Kind": "production",
+          "Key": "5",
+          "Name": "Name",
+          "Anchor": "NT-Name"
+        },
+        {
+          "Kind": "production",
+          "Key": "6",
+          "Name": "Names",
+          "Anchor": "NT-Names"
+        },
+        {
+          "Kind": "production",
+          "Key": "7",
+          "Name": "Nmtoken",
+          "Anchor": "NT-Nmtoken"
+        },
+        {
+          "Kind": "production",
+          "Key": "8",
+          "Name": "Nmtokens",
+          "Anchor": "NT-Nmtokens"
+        },
+        {
+          "Kind": "production",
+          "Key": "9",
+          "Name": "EntityValue",
+          "Anchor": "NT-EntityValue"
+        },
+        {
+          "Kind": "production",
+          "Key": "10",
+          "Name": "AttValue",
+          "Anchor": "NT-AttValue"
+        },
+        {
+          "Kind": "production",
+          "Key": "11",
+          "Name": "SystemLiteral",
+          "Anchor": "NT-SystemLiteral"
+        },
+        {
+          "Kind": "production",
+          "Key": "12",
+          "Name": "PubidLiteral",
+          "Anchor": "NT-PubidLiteral"
+        },
+        {
+          "Kind": "production",
+          "Key": "13",
+          "Name": "PubidChar",
+          "Anchor": "NT-PubidChar"
+        },
+        {
+          "Kind": "production",
+          "Key": "14",
+          "Name": "CharData",
+          "Anchor": "NT-CharData"
+        },
+        {
+          "Kind": "production",
+          "Key": "15",
+          "Name": "Comment",
+          "Anchor": "NT-Comment"
+        },
+        {
+          "Kind": "production",
+          "Key": "16",
+          "Name": "PI",
+          "Anchor": "NT-PI"
+        },
+        {
+          "Kind": "production",
+          "Key": "17",
+          "Name": "PITarget",
+          "Anchor": "NT-PITarget"
+        },
+        {
+          "Kind": "production",
+          "Key": "18",
+          "Name": "CDSect",
+          "Anchor": "NT-CDSect"
+        },
+        {
+          "Kind": "production",
+          "Key": "19",
+          "Name": "CDStart",
+          "Anchor": "NT-CDStart"
+        },
+        {
+          "Kind": "production",
+          "Key": "20",
+          "Name": "CData",
+          "Anchor": "NT-CData"
+        },
+        {
+          "Kind": "production",
+          "Key": "21",
+          "Name": "CDEnd",
+          "Anchor": "NT-CDEnd"
+        },
+        {
+          "Kind": "production",
+          "Key": "22",
+          "Name": "prolog",
+          "Anchor": "NT-prolog"
+        },
+        {
+          "Kind": "production",
+          "Key": "23",
+          "Name": "XMLDecl",
+          "Anchor": "NT-XMLDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "24",
+          "Name": "VersionInfo",
+          "Anchor": "NT-VersionInfo"
+        },
+        {
+          "Kind": "production",
+          "Key": "25",
+          "Name": "Eq",
+          "Anchor": "NT-Eq"
+        },
+        {
+          "Kind": "production",
+          "Key": "26",
+          "Name": "VersionNum",
+          "Anchor": "NT-VersionNum"
+        },
+        {
+          "Kind": "production",
+          "Key": "27",
+          "Name": "Misc",
+          "Anchor": "NT-Misc"
+        },
+        {
+          "Kind": "production",
+          "Key": "28",
+          "Name": "doctypedecl",
+          "Anchor": "NT-doctypedecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "28a",
+          "Name": "DeclSep",
+          "Anchor": "NT-DeclSep"
+        },
+        {
+          "Kind": "production",
+          "Key": "28b",
+          "Name": "intSubset",
+          "Anchor": "NT-intSubset"
+        },
+        {
+          "Kind": "production",
+          "Key": "29",
+          "Name": "markupdecl",
+          "Anchor": "NT-markupdecl"
+        },
+        {
+          "Kind": "VC",
+          "Key": "vc-roottype",
+          "Name": "Root Element Type",
+          "Anchor": "vc-roottype"
+        },
+        {
+          "Kind": "VC",
+          "Key": "vc-PEinMarkupDecl",
+          "Name": "Proper Declaration/PE Nesting",
+          "Anchor": "vc-PEinMarkupDecl"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "wfc-PEinInternalSubset",
+          "Name": "PEs in Internal Subset",
+          "Anchor": "wfc-PEinInternalSubset"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "ExtSubset",
+          "Name": "External Subset",
+          "Anchor": "ExtSubset"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "PE-between-Decls",
+          "Name": "PE Between Declarations",
+          "Anchor": "PE-between-Decls"
+        },
+        {
+          "Kind": "production",
+          "Key": "30",
+          "Name": "extSubset",
+          "Anchor": "NT-extSubset"
+        },
+        {
+          "Kind": "production",
+          "Key": "31",
+          "Name": "extSubsetDecl",
+          "Anchor": "NT-extSubsetDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "32",
+          "Name": "SDDecl",
+          "Anchor": "NT-SDDecl"
+        },
+        {
+          "Kind": "VC",
+          "Key": "vc-check-rmd",
+          "Name": "Standalone Document Declaration",
+          "Anchor": "vc-check-rmd"
+        },
+        {
+          "Kind": "production",
+          "Key": "39",
+          "Name": "element",
+          "Anchor": "NT-element"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "GIMatch",
+          "Name": "Element Type Match",
+          "Anchor": "GIMatch"
+        },
+        {
+          "Kind": "VC",
+          "Key": "elementvalid",
+          "Name": "Element Valid",
+          "Anchor": "elementvalid"
+        },
+        {
+          "Kind": "production",
+          "Key": "40",
+          "Name": "STag",
+          "Anchor": "NT-STag"
+        },
+        {
+          "Kind": "production",
+          "Key": "41",
+          "Name": "Attribute",
+          "Anchor": "NT-Attribute"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "uniqattspec",
+          "Name": "Unique Att Spec",
+          "Anchor": "uniqattspec"
+        },
+        {
+          "Kind": "VC",
+          "Key": "ValueType",
+          "Name": "Attribute Value Type",
+          "Anchor": "ValueType"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "NoExternalRefs",
+          "Name": "No External Entity References",
+          "Anchor": "NoExternalRefs"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "CleanAttrVals",
+          "Name": "No < in Attribute Values",
+          "Anchor": "CleanAttrVals"
+        },
+        {
+          "Kind": "production",
+          "Key": "42",
+          "Name": "ETag",
+          "Anchor": "NT-ETag"
+        },
+        {
+          "Kind": "production",
+          "Key": "43",
+          "Name": "content",
+          "Anchor": "NT-content"
+        },
+        {
+          "Kind": "production",
+          "Key": "44",
+          "Name": "EmptyElemTag",
+          "Anchor": "NT-EmptyElemTag"
+        },
+        {
+          "Kind": "production",
+          "Key": "45",
+          "Name": "elementdecl",
+          "Anchor": "NT-elementdecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "46",
+          "Name": "contentspec",
+          "Anchor": "NT-contentspec"
+        },
+        {
+          "Kind": "VC",
+          "Key": "EDUnique",
+          "Name": "Unique Element Type Declaration",
+          "Anchor": "EDUnique"
+        },
+        {
+          "Kind": "production",
+          "Key": "47",
+          "Name": "children",
+          "Anchor": "NT-children"
+        },
+        {
+          "Kind": "production",
+          "Key": "48",
+          "Name": "cp",
+          "Anchor": "NT-cp"
+        },
+        {
+          "Kind": "production",
+          "Key": "49",
+          "Name": "choice",
+          "Anchor": "NT-choice"
+        },
+        {
+          "Kind": "production",
+          "Key": "50",
+          "Name": "seq",
+          "Anchor": "NT-seq"
+        },
+        {
+          "Kind": "VC",
+          "Key": "vc-PEinGroup",
+          "Name": "Proper Group/PE Nesting",
+          "Anchor": "vc-PEinGroup"
+        },
+        {
+          "Kind": "production",
+          "Key": "51",
+          "Name": "Mixed",
+          "Anchor": "NT-Mixed"
+        },
+        {
+          "Kind": "VC",
+          "Key": "vc-MixedChildrenUnique",
+          "Name": "No Duplicate Types",
+          "Anchor": "vc-MixedChildrenUnique"
+        },
+        {
+          "Kind": "production",
+          "Key": "52",
+          "Name": "AttlistDecl",
+          "Anchor": "NT-AttlistDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "53",
+          "Name": "AttDef",
+          "Anchor": "NT-AttDef"
+        },
+        {
+          "Kind": "production",
+          "Key": "54",
+          "Name": "AttType",
+          "Anchor": "NT-AttType"
+        },
+        {
+          "Kind": "production",
+          "Key": "55",
+          "Name": "StringType",
+          "Anchor": "NT-StringType"
+        },
+        {
+          "Kind": "production",
+          "Key": "56",
+          "Name": "TokenizedType",
+          "Anchor": "NT-TokenizedType"
+        },
+        {
+          "Kind": "VC",
+          "Key": "id",
+          "Name": "ID",
+          "Anchor": "id"
+        },
+        {
+          "Kind": "VC",
+          "Key": "one-id-per-el",
+          "Name": "One ID per Element Type",
+          "Anchor": "one-id-per-el"
+        },
+        {
+          "Kind": "VC",
+          "Key": "id-default",
+          "Name": "ID Attribute Default",
+          "Anchor": "id-default"
+        },
+        {
+          "Kind": "VC",
+          "Key": "idref",
+          "Name": "IDREF",
+          "Anchor": "idref"
+        },
+        {
+          "Kind": "VC",
+          "Key": "entname",
+          "Name": "Entity Name",
+          "Anchor": "entname"
+        },
+        {
+          "Kind": "VC",
+          "Key": "nmtok",
+          "Name": "Name Token",
+          "Anchor": "nmtok"
+        },
+        {
+          "Kind": "production",
+          "Key": "57",
+          "Name": "EnumeratedType",
+          "Anchor": "NT-EnumeratedType"
+        },
+        {
+          "Kind": "production",
+          "Key": "58",
+          "Name": "NotationType",
+          "Anchor": "NT-NotationType"
+        },
+        {
+          "Kind": "production",
+          "Key": "59",
+          "Name": "Enumeration",
+          "Anchor": "NT-Enumeration"
+        },
+        {
+          "Kind": "VC",
+          "Key": "notatn",
+          "Name": "Notation Attributes",
+          "Anchor": "notatn"
+        },
+        {
+          "Kind": "VC",
+          "Key": "OneNotationPer",
+          "Name": "One Notation Per Element Type",
+          "Anchor": "OneNotationPer"
+        },
+        {
+          "Kind": "VC",
+          "Key": "NoNotationEmpty",
+          "Name": "No Notation on Empty Element",
+          "Anchor": "NoNotationEmpty"
+        },
+        {
+          "Kind": "VC",
+          "Key": "NoDuplicateTokens",
+          "Name": "No Duplicate Tokens",
+          "Anchor": "NoDuplicateTokens"
+        },
+        {
+          "Kind": "VC",
+          "Key": "enum",
+          "Name": "Enumeration",
+          "Anchor": "enum"
+        },
+        {
+          "Kind": "production",
+          "Key": "60",
+          "Name": "DefaultDecl",
+          "Anchor": "NT-DefaultDecl"
+        },
+        {
+          "Kind": "VC",
+          "Key": "RequiredAttr",
+          "Name": "Required Attribute",
+          "Anchor": "RequiredAttr"
+        },
+        {
+          "Kind": "VC",
+          "Key": "defattrvalid",
+          "Name": "Attribute Default Value Syntactically Correct",
+          "Anchor": "defattrvalid"
+        },
+        {
+          "Kind": "VC",
+          "Key": "FixedAttr",
+          "Name": "Fixed Attribute Default",
+          "Anchor": "FixedAttr"
+        },
+        {
+          "Kind": "production",
+          "Key": "61",
+          "Name": "conditionalSect",
+          "Anchor": "NT-conditionalSect"
+        },
+        {
+          "Kind": "production",
+          "Key": "62",
+          "Name": "includeSect",
+          "Anchor": "NT-includeSect"
+        },
+        {
+          "Kind": "production",
+          "Key": "63",
+          "Name": "ignoreSect",
+          "Anchor": "NT-ignoreSect"
+        },
+        {
+          "Kind": "production",
+          "Key": "64",
+          "Name": "ignoreSectContents",
+          "Anchor": "NT-ignoreSectContents"
+        },
+        {
+          "Kind": "production",
+          "Key": "65",
+          "Name": "Ignore",
+          "Anchor": "NT-Ignore"
+        },
+        {
+          "Kind": "VC",
+          "Key": "condsec-nesting",
+          "Name": "Proper Conditional Section/PE Nesting",
+          "Anchor": "condsec-nesting"
+        },
+        {
+          "Kind": "production",
+          "Key": "66",
+          "Name": "CharRef",
+          "Anchor": "NT-CharRef"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "wf-Legalchar",
+          "Name": "Legal Character",
+          "Anchor": "wf-Legalchar"
+        },
+        {
+          "Kind": "production",
+          "Key": "67",
+          "Name": "Reference",
+          "Anchor": "NT-Reference"
+        },
+        {
+          "Kind": "production",
+          "Key": "68",
+          "Name": "EntityRef",
+          "Anchor": "NT-EntityRef"
+        },
+        {
+          "Kind": "production",
+          "Key": "69",
+          "Name": "PEReference",
+          "Anchor": "NT-PEReference"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "wf-entdeclared",
+          "Name": "Entity Declared",
+          "Anchor": "wf-entdeclared"
+        },
+        {
+          "Kind": "VC",
+          "Key": "vc-entdeclared",
+          "Name": "Entity Declared",
+          "Anchor": "vc-entdeclared"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "textent",
+          "Name": "Parsed Entity",
+          "Anchor": "textent"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "norecursion",
+          "Name": "No Recursion",
+          "Anchor": "norecursion"
+        },
+        {
+          "Kind": "WFC",
+          "Key": "indtd",
+          "Name": "In DTD",
+          "Anchor": "indtd"
+        },
+        {
+          "Kind": "production",
+          "Key": "70",
+          "Name": "EntityDecl",
+          "Anchor": "NT-EntityDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "71",
+          "Name": "GEDecl",
+          "Anchor": "NT-GEDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "72",
+          "Name": "PEDecl",
+          "Anchor": "NT-PEDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "73",
+          "Name": "EntityDef",
+          "Anchor": "NT-EntityDef"
+        },
+        {
+          "Kind": "production",
+          "Key": "74",
+          "Name": "PEDef",
+          "Anchor": "NT-PEDef"
+        },
+        {
+          "Kind": "production",
+          "Key": "75",
+          "Name": "ExternalID",
+          "Anchor": "NT-ExternalID"
+        },
+        {
+          "Kind": "production",
+          "Key": "76",
+          "Name": "NDataDecl",
+          "Anchor": "NT-NDataDecl"
+        },
+        {
+          "Kind": "VC",
+          "Key": "not-declared",
+          "Name": "Notation Declared",
+          "Anchor": "not-declared"
+        },
+        {
+          "Kind": "production",
+          "Key": "77",
+          "Name": "TextDecl",
+          "Anchor": "NT-TextDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "78",
+          "Name": "extParsedEnt",
+          "Anchor": "NT-extParsedEnt"
+        },
+        {
+          "Kind": "production",
+          "Key": "80",
+          "Name": "EncodingDecl",
+          "Anchor": "NT-EncodingDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "81",
+          "Name": "EncName",
+          "Anchor": "NT-EncName"
+        },
+        {
+          "Kind": "production",
+          "Key": "82",
+          "Name": "NotationDecl",
+          "Anchor": "NT-NotationDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "83",
+          "Name": "PublicID",
+          "Anchor": "NT-PublicID"
+        },
+        {
+          "Kind": "VC",
+          "Key": "UniqueNotationName",
+          "Name": "Unique Notation Name",
+          "Anchor": "UniqueNotationName"
+        }
+      ]
+    },
+    {
+      "Id": "NS10-ed3",
+      "RecommendationUri": "https://www.w3.org/TR/2009/REC-xml-names-20091208/",
+      "SourceSha256": "b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8",
+      "Rules": [
+        {
+          "Kind": "production",
+          "Key": "1",
+          "Name": "NSAttName",
+          "Anchor": "NT-NSAttName"
+        },
+        {
+          "Kind": "production",
+          "Key": "2",
+          "Name": "PrefixedAttName",
+          "Anchor": "NT-PrefixedAttName"
+        },
+        {
+          "Kind": "production",
+          "Key": "3",
+          "Name": "DefaultAttName",
+          "Anchor": "NT-DefaultAttName"
+        },
+        {
+          "Kind": "production",
+          "Key": "4",
+          "Name": "NCName",
+          "Anchor": "NT-NCName"
+        },
+        {
+          "Kind": "NSC",
+          "Key": "xmlReserved",
+          "Name": "Reserved Prefixes and Namespace Names",
+          "Anchor": "xmlReserved"
+        },
+        {
+          "Kind": "production",
+          "Key": "7",
+          "Name": "QName",
+          "Anchor": "NT-QName"
+        },
+        {
+          "Kind": "production",
+          "Key": "8",
+          "Name": "PrefixedName",
+          "Anchor": "NT-PrefixedName"
+        },
+        {
+          "Kind": "production",
+          "Key": "9",
+          "Name": "UnprefixedName",
+          "Anchor": "NT-UnprefixedName"
+        },
+        {
+          "Kind": "production",
+          "Key": "10",
+          "Name": "Prefix",
+          "Anchor": "NT-Prefix"
+        },
+        {
+          "Kind": "production",
+          "Key": "11",
+          "Name": "LocalPart",
+          "Anchor": "NT-LocalPart"
+        },
+        {
+          "Kind": "production",
+          "Key": "12",
+          "Name": "STag",
+          "Anchor": "NT-STag"
+        },
+        {
+          "Kind": "production",
+          "Key": "13",
+          "Name": "ETag",
+          "Anchor": "NT-ETag"
+        },
+        {
+          "Kind": "production",
+          "Key": "14",
+          "Name": "EmptyElemTag",
+          "Anchor": "NT-EmptyElemTag"
+        },
+        {
+          "Kind": "production",
+          "Key": "15",
+          "Name": "Attribute",
+          "Anchor": "NT-Attribute"
+        },
+        {
+          "Kind": "NSC",
+          "Key": "nsc-NSDeclared",
+          "Name": "Prefix Declared",
+          "Anchor": "nsc-NSDeclared"
+        },
+        {
+          "Kind": "NSC",
+          "Key": "nsc-NoPrefixUndecl",
+          "Name": "No Prefix Undeclaring",
+          "Anchor": "nsc-NoPrefixUndecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "16",
+          "Name": "doctypedecl",
+          "Anchor": "NT-doctypedecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "17",
+          "Name": "elementdecl",
+          "Anchor": "NT-elementdecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "18",
+          "Name": "cp",
+          "Anchor": "NT-cp"
+        },
+        {
+          "Kind": "production",
+          "Key": "19",
+          "Name": "Mixed",
+          "Anchor": "NT-Mixed"
+        },
+        {
+          "Kind": "production",
+          "Key": "20",
+          "Name": "AttlistDecl",
+          "Anchor": "NT-AttlistDecl"
+        },
+        {
+          "Kind": "production",
+          "Key": "21",
+          "Name": "AttDef",
+          "Anchor": "NT-AttDef"
+        },
+        {
+          "Kind": "NSC",
+          "Key": "nsc-AttrsUnique",
+          "Name": "Attributes Unique",
+          "Anchor": "nsc-AttrsUnique"
+        }
+      ]
+    }
+  ]
+}
