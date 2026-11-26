@@ -475,7 +475,7 @@ Fresh independent source review and coordinator-authorized execution remain requ
 
 ## Opt-in original selected diagnostics (#4/#148)
 
-Run the original seven-case diagnostic comparison against a fresh report path (the eighth, 007, requires the explicit overlay below):
+Run the original seven-case diagnostic comparison against a fresh report path (the eighth and ninth, 007/008, require the explicit overlay below):
 
 ```sh
 dotnet run --project tools/XmlConformance -- --diagnostics \
@@ -533,7 +533,7 @@ requires candidate `InvalidEncoding` plus the owned phrase
 production requires `The XML encoding declaration conflicts with the UTF-8 byte order mark.`.
 Unsupported encodings, quotas and arbitrary decoder failures cannot corroborate it.
 
-Only the 007 row adds `DecodedControls`: two actual TextReader runs, independently
+Only the 007/008 rows add `DecodedControls` (008's decoding and expectations are specified below). For 007 these are two actual TextReader runs, independently
 using strict UTF-8 decoding after verifying and skipping exactly the three BOM bytes.
 Each records `Engine`, `DeclaredEncoding`, `RootName`, `Eof`, `Outcome`.
 Exit 0 additionally requires observed `iso-8859-1`, `x`, true and
@@ -541,6 +541,38 @@ Exit 0 additionally requires observed `iso-8859-1`, `x`, true and
 These controls retain the declaration without rewriting XML; they are reported
 separately and establish neither byte parity nor corpus acceptance. The previous
 seven row schemas, validation and oracles remain unchanged. In the compiled run, both byte readers rejected the original with the expected cause, while both decoded controls reported `iso-8859-1`, root `x` and EOF. Release CI runs the combined verifier against the retained original archive.
+
+### Ninth original: hst-lhs-008
+
+Independently inspected in the same authenticated original ZIP, catalog
+`xmlconf/eduni/misc/ht-bh.xml` retains SHA-256
+`ef18c32b7867c63ab08caf6e8fd6ce7cad08939378b3fc161443b6e34ae986c3`.
+Effective TEST attributes are ID=hst-lhs-008, URI=008.xml, SECTIONS=4.3.3,
+TYPE=not-wf, RECOMMENDATION=XML1.0, ENTITIES=none, NAMESPACE=yes; no VERSION/EDITION.
+Their oracle-format digest is `7789453dd3ec42363a55e640dae4e8cec8f4c1a5925b1cd1b5b5d9de5ff10084`.
+Original `eduni/misc/008.xml` is 86 bytes, SHA-256
+`b79f9e33fed1756114406089b89d7dd77edd7d5e10512703c6d35cd1281f8783`.
+Physical BOM `FE FF` and raw span 62/10 pin `utf-8` encoded in UTF-16BE.
+XML 1.0 §4.3.3 supplies the contradiction rule, not declaration syntax.
+
+Add `--case hst-lhs-008` with the same explicitly supplied misc overlay as 007;
+there is no implicit base repair. Add `--transport-parity` to compare both engine
+baselines and both 1/7-byte capped routes per engine. Candidate corroboration
+requires `InvalidEncoding` plus the owned contradiction phrase specified for 007.
+For 008 only, production requires exactly the owned guard phrase
+`The XML encoding declaration conflicts with the byte order mark.`
+The UTF-8-specific production cause remains required for 007. An unmarked
+signature guard, generic decoder error, policy refusal or native short-read
+failure before the owned guard cannot corroborate 008; do not infer a cause.
+
+008 uses the same optional `DecodedControls` schema: two actual TextReader runs
+strictly decode UTF-16BE after verifying and excluding exactly the two BOM bytes.
+They preserve the declaration spelling `utf-8` without rewriting XML. Exit 0
+additionally requires both controls to observe `utf-8`, root `x`, EOF true and
+`accepted-decoded-control`. These character-only controls prove neither byte
+parity nor corpus acceptance. Other rows and historical oracles remain unchanged.
+This is source-only implementation; actual runtime and short-read outcomes await
+the coordinator-authorized gate, with no execution or readiness claim here.
 
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
