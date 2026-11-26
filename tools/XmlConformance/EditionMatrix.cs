@@ -34,7 +34,8 @@ internal static class EditionMatrix
     {
         try
         {
-            if (args.Length < 3) throw new ArgumentException(Usage);
+            if (args.Length < 3 || args[1].StartsWith("--", StringComparison.Ordinal)
+                || args[2].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException(Usage);
             string manifest = Path.GetFullPath(args[1]);
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null, archivePath = null, engine = null, baselinePath = null;
@@ -58,7 +59,8 @@ internal static class EditionMatrix
                 { historicalEditions = true; continue; }
                 if (args[i] == "--all-applicable" && !allApplicable)
                 { allApplicable = true; continue; }
-                if (i + 1 == args.Length) throw new ArgumentException(Usage);
+                if (i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                    throw new ArgumentException(Usage);
                 string option = args[i];
                 string value = args[++i];
                 switch (option)

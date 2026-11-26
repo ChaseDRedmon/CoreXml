@@ -559,6 +559,8 @@ all-applicable engine parity, unresolved-reference behavior, or certification.
 --edition-matrix <manifest> <new-report.json> --engine experimental --all-applicable --token-xml10-version-numbers
 ```
 
+The edition-matrix CLI reserves tokens beginning with `--` for options, not operands. Use `./--name` (or an absolute path) for a filename beginning with `--`.
+
 `--token-xml10-version-numbers` is a single-use boolean option requiring explicit
 `--engine experimental` and behavioral selection (`--case` or `--all-applicable`).
 Duplicate use, inventory, missing/wrong engine, and any XML 1.1 feature flag are
