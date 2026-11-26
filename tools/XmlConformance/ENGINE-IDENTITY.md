@@ -17,7 +17,46 @@ Components follow the actual EditionMatrix branches:
 - production: System.Text.Xml secure wrapper assembly plus System.Xml parser;
 - experimental: public Utf8XmlReader assembly (not the decoded candidate);
 - decoded: CandidateXmlReader assembly plus System.Xml support assembly (not a
-  claim that the production parser evaluated the document).
+  claim that the production parser evaluated the document);
+- decoded-xml11: the same assemblies, with role `decoded-xml11-experimental`.
+
+## Archive-required XML 1.1 subset
+
+`--edition-matrix <manifest> <new-report.json> --archive <pinned-archive>
+--engine decoded-xml11 (--all-applicable | --case <id>)` selects the original-byte
+candidate with `xml11:true`, `xml11ElementDeclarations:true`, `allowDtd:false`.
+Only XML11-ed2/NS11-ed2 rows execute. Eligibility requires an applicable
+`Classify` result, explicit VERSION=1.1, and XML1.1, NS1.1 or XML1.0-errata2e
+provenance. Omitted/shared EDITION is permitted when Classify admits it;
+EDITION remains an XML constraint, not a Namespaces edition selector. Unknown
+and other cross-version provenance, shared VERSION and NS1.1 VERSION=1.0 are
+excluded. Running a shared original under the ed2 processor does not attribute
+that original exclusively to ed2.
+The reader must also publish a complete validated version=1.1 declaration
+before syntax rejection can adjudicate a negative case, using the parser's
+Xml11VersionEstablished property. Malformed precommit failures are indeterminate;
+absent declarations and valid different versions are outside-profile policy.
+UnsupportedXml11Profile is always policy, never syntax.
+
+Baseline-report and authenticated-historical-editions options are rejected.
+Other engines retain their serialized row fields and policy/ledger values.
+For this engine only, existing profile status, availability, reason, execution
+policy and processing combination describe the experimental bounded subset;
+no row simultaneously advertises unsupported processing and available execution.
+Internal ELEMENT declarations are the only enabled DTD slice; unsupported DTD
+features, external entities, namespace-disabled profiles, optional errors and
+unexecuted rows are not passes. Invalid cases remain syntax-only, not validity
+verification. Snapshot archive verification, budgets and source identity apply
+unchanged. This is neither complete XML/Namespaces 1.1 support nor certification.
+
+Coordinator behavioral checks (deferred; no SDK used in source authorship):
+exercise original-byte UTF8/UTF16 input and validated 1.1 declaration followed by
+valid/not-wf content; missing, malformed and 1.0 declarations must not produce
+negative-case passes. Assert UnsupportedXml11Profile stays policy; assert NS1.1
+VERSION=1.0, XML edition exclusions, unknown/cross-version provenance, external
+and namespace-disabled cases are unexecuted. Check omitted/shared editions and
+applicable XML1.0-errata2e VERSION=1.1 cases execute without exclusive attribution. Assert missing archive, baseline and historical options fail
+closed; compare old engine rows/keys and identity components with old oracles.
 
 Each component and the tool report loaded assembly name, assembly/file/
 informational versions and SHA-256 of its assembly-location file where available.
