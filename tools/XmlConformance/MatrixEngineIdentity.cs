@@ -23,9 +23,9 @@ internal static class MatrixEngineIdentity
                 Describe("System.Xml-parser", typeof(XmlReader).Assembly)
             },
             "experimental" => new[] { Describe("public-experimental-UTF8-token", typeof(Utf8XmlReader).Assembly) },
-            "decoded" => new[]
+            "decoded" or "decoded-xml11" => new[]
             {
-                Describe("decoded-experimental", typeof(CandidateXmlReader).Assembly),
+                Describe(engine == "decoded-xml11" ? "decoded-xml11-experimental" : "decoded-experimental", typeof(CandidateXmlReader).Assembly),
                 Describe("System.Xml-support-not-production-parser", typeof(XmlReader).Assembly)
             },
             _ => throw new ArgumentOutOfRangeException(nameof(engine), engine, "Unknown matrix engine.")
