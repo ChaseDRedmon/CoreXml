@@ -50,6 +50,8 @@ internal sealed record EntityDefinition(string Name, bool IsParameter, string Te
     string BaseUri = "", int Line = 1, int Column = 1, DeclarationOrigin? Origin = null,
     string? PublicId = null, string? SystemId = null, string? NotationName = null)
 {
+    internal string? NormalizedPublicId => PublicIdNormalization.Normalize(PublicId);
+
     // Nullness matters: an empty SYSTEM identifier is still external, never an empty expansion.
     internal bool IsExternal => SystemId is not null || PublicId is not null;
     internal bool IsUnparsed => NotationName is not null;

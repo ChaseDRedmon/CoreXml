@@ -150,14 +150,13 @@ internal static class CandidateCanonicalOutput
                 {
                     Write("<!NOTATION ");
                     Write(notation.Name);
-                    if (notation.PublicId is { } publicId)
+                    if (notation.NormalizedPublicId is { } publicId)
                     {
                         // The canonical grammar has no escape for a single quote in a literal.
                         if (publicId.Contains('\''))
                             throw new NotSupportedException("Canonical public identifier cannot contain a single quote.");
                         Write(" PUBLIC '");
-                        Write(string.Join(" ", publicId.Split(new[] { ' ', '\r', '\n' },
-                            StringSplitOptions.RemoveEmptyEntries)));
+                        Write(publicId);
                         Write("'");
                     }
                     if (notation.SystemId is { } systemId)
