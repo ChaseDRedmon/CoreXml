@@ -9,10 +9,10 @@ namespace SystemTextXml.Tests;
 public sealed class FifthEditionBinHexContentTests
 {
     [Fact]
-    public void Binhex_switch_is_the_final_optional_false_constructor_parameter()
+    public void Binhex_switch_retains_its_original_position_and_optional_false_default()
     {
         var parameters = Assert.Single(typeof(FifthEditionXmlWriter).GetConstructors()).GetParameters();
-        var option = parameters[^1];
+        var option = parameters[12];
         Assert.Equal("binHexContent", option.Name);
         Assert.Equal(typeof(bool), option.ParameterType);
         Assert.True(option.IsOptional);
