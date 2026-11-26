@@ -114,14 +114,24 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         {
             do
             {
-                if (inner.Prefix != "xmlns") continue;
-                string prefix = inner.LocalName;
+                bool prefixed = inner.Prefix == "xmlns";
+                if (!prefixed && !(inner.Prefix.Length == 0 && inner.LocalName == "xmlns")) continue;
+                string prefix = prefixed ? inner.LocalName : string.Empty;
+                string uri = inner.Value;
+                // Namespaces 1.0 §3 applies to the actual normalized value, even
+                // when native binding checks used a different, pre-DTD value.
+                // Constant comparisons are length-gated ordinal checks, bounded
+                // by the reserved names/URIs; no arbitrary URI scan is added.
+                if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri))
+                    throw new XmlException("Invalid namespace declaration.", null, LineNumber, LinePosition);
+                // Default bindings do not qualify attributes and need no override.
+                if (!prefixed) continue;
                 string? previous = null;
                 _namespaceOverrides?.TryGetValue(prefix, out previous);
                 // Value is already normalized by the native DTD-aware reader. Do not
                 // trim or expand it again, or use it to project the reader's DOM/URI APIs.
-                string? corrected = NamespaceEquals(inner.Value, inner.LookupNamespace(prefix))
-                    ? null : inner.Value;
+                string? corrected = NamespaceEquals(uri, inner.LookupNamespace(prefix))
+                    ? null : uri;
                 if (corrected is not null)
                 {
                     _namespaceWorkRequired = true;

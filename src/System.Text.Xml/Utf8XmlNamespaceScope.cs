@@ -14,6 +14,9 @@ internal sealed class Utf8XmlNamespaceScope
     public string ElementNamespace => frames.Peek().ElementNamespace;
     public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
 
+    internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == Xmlns ||
+        (prefix == "xml" ? uri != Xml : uri == Xml) || (prefix.Length != 0 && uri.Length == 0);
+
     public void Push(string elementName, IReadOnlyList<KeyValuePair<string, string>> attributes)
     {
         Split(elementName, out string prefix, out _);
@@ -27,9 +30,7 @@ internal sealed class Utf8XmlNamespaceScope
             if (!IsDeclaration(attribute.Key)) continue;
             string declared = p.Length == 0 ? "" : name;
             string uri = attribute.Value;
-            if (declared == "xmlns" || uri == Xmlns ||
-                (declared == "xml" ? uri != Xml : uri == Xml) ||
-                (declared.Length != 0 && uri.Length == 0))
+            if (InvalidBinding(declared, uri))
                 throw new FormatException("Invalid namespace declaration.");
             local.Add(declared, uri);
         }
