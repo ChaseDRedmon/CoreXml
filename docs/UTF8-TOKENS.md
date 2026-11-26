@@ -131,6 +131,18 @@ fixed. Reader events and writer current-tag sink callbacks still follow validati
 Returned namespace strings retain the same ordinal content, not a promised object
 identity. This adds no quota, profile or public API.
 
+Push skips the lexical duplicate set for a single attribute, but still validates every
+QName and declaration in the first pass, preserving lexical-duplicate and binding
+error precedence. Only ordinary prefixed attributes need a second pass, after all
+same-tag declarations and element-prefix resolution. Every such prefix is resolved,
+even for a singleton attribute. Unprefixed attributes always use the empty binding;
+ordinary prefixes cannot bind an empty URI, so their expanded names cannot collide
+with unprefixed attributes. The expanded-name set is allocated lazily for prefixed
+attributes only when the total attribute count exceeds one. Tags without ordinary
+prefixed attributes skip that pass entirely. Indexed iteration avoids interface
+enumerator allocations on the single ordinary-attribute, declaration-free path.
+These are source-level changes, not new measured allocation or throughput results.
+
 In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
 
 A separate prefix-depth probe used 32 nested elements, with the binding on the outermost element and 32 siblings carrying eight prefixed attributes each at the bottom. Across three warm Release processes, median time per document changed from 172–179 to 126–140 µs for reading (including URI checks) and from 126–129 to 98–101 µs for writing. Both routes allocated 9,928 fewer bytes per document. At depth one the reduction was 3,448 bytes. Before/after wire digests and event counts matched for each input. These results include the declaration-free frame changes, not just lookup time.
