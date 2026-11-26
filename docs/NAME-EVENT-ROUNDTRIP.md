@@ -24,8 +24,8 @@ used by the writer experiment, never `OutputBase64` or projected output, and is
 called even for rows whose projection subsequently fails.
 
 The helper owns three independent observations: direct production reader,
-`System.Xml.XmlDocument` loaded over the production reader, and
-`System.Xml.XmlDocument` loaded over the candidate reader. Their outcomes are
+`System.Xml.XmlDocument` loaded over the production reader's root subtree, and
+`System.Xml.XmlDocument` loaded over the candidate reader's root subtree. Each reader starts with the original document; only the bounded source reader sees the DTD. The DOM does not reparse the internal subset or load prolog nodes. Subtree EOF and a DOM root are required before the source reader checks the remainder through document EOF. A recognized native policy message is weaker attribution than a structured candidate error code. Their outcomes are
 not additional writer passes. Existing `Status`, witnesses, event equality and
 wire evidence retain their original meanings. A helper's observation must not
 be used to infer why a native parser or DOM rejected an input. Acceptance does
