@@ -133,6 +133,16 @@ internal static class DtdValidationOracle
             {
                 new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i04.dtd",
                     "cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654", 83)
+            }),
+        new DtdCasePin(
+            "ibm-invalid-P49-ibm49i01.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.2.1, VC: Proper Group/PE Nesting (https://www.w3.org/TR/2008/REC-xml-20081126/#vc-PEinGroup)",
+            new DtdFilePin("xmlconf/ibm/invalid/P49/ibm49i01.xml",
+                "661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59", 226),
+            new[]
+            {
+                new DtdFilePin("xmlconf/ibm/invalid/P49/ibm49i01.dtd",
+                    "c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a", 241)
             })
     });
 }

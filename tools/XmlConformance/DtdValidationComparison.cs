@@ -28,8 +28,14 @@ internal static class DtdValidationComparison
     private sealed record DefaultAttributeResult(string Name, string Value, bool IsDefault);
     private sealed record ThirdFormResult(string Classification, string Detail, string? Utf8Base64 = null,
         string? Sha256 = null, int? Bytes = null);
-    private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired);
-    internal sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
+    private const string GroupCase = "ibm-invalid-P49-ibm49i01.xml";
+    private const string GroupDtd = "xmlconf/ibm/invalid/P49/ibm49i01.dtd";
+    private const string GroupRepairHash = "4315834c2623bb4b216d5ab58854a41d476e4c73995c02607d1a182562b4bd85";
+    private const int GroupRepairLength = 241;
+    private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? RepairedMember = null);
+    internal sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files, bool RepairedDependency = false);
 
     internal static int Run(string[] args)
     {
@@ -228,22 +234,28 @@ internal static class DtdValidationComparison
             "ibm-invalid-P32-ibm32i01.xml" => (Target: "<animal/>", Replacement: "<animal color=\"yellow\"/>"),
             "ibm-invalid-P32-ibm32i03.xml" => (Target: "class=\"   NMTOKEN_with_leading_and_trailing_space\t \"", Replacement: "class=\"NMTOKEN_with_leading_and_trailing_space\""),
             "ibm-invalid-P32-ibm32i04.xml" => (Target: "</a> <b/>\r\n<c/>\r\n\r\n</animal>", Replacement: "</a><b/><c/></animal>"),
+            GroupCase => (Target: "<!ENTITY % choice1 \"(a|b\">\r\n<!ENTITY % choice2 \"|c)\">", Replacement: "<!ENTITY % choice1 \"(a|b|c)\">\r\n<!ENTITY % choice2 \"\">"),
             _ => (Target: "", Replacement: "")
         };
         if (runControls && repair.Target.Length != 0)
         {
-            string original = Encoding.UTF8.GetString(fixture.Files[fixture.Pin.Input.Path]);
+            bool repairDependency = fixture.Pin.Id == GroupCase;
+            string repairedMember = repairDependency ? GroupDtd : fixture.Pin.Input.Path;
+            string original = Encoding.UTF8.GetString(fixture.Files[repairedMember]);
             string target = repair.Target;
             if (original.IndexOf(target, StringComparison.Ordinal) < 0
                 || original.IndexOf(target, StringComparison.Ordinal) != original.LastIndexOf(target, StringComparison.Ordinal))
                 throw new InvalidDataException("Repair target is not unique.");
             byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, repair.Replacement, StringComparison.Ordinal));
+            if (repairDependency && (repaired.Length != GroupRepairLength || Hash(repaired) != GroupRepairHash))
+                throw new InvalidDataException("Derived DTD hash/length mismatch.");
             var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
-            { [fixture.Pin.Input.Path] = repaired };
+            { [repairedMember] = repaired };
             controls = new($"Only {target} -> {repair.Replacement}; derived bytes, not a corpus member",
                 Hash(repaired),
                 Validate(fixture with { Pin = fixture.Pin with { Expected = "valid" } }, ordinal, false, false),
-                Validate(new(fixture.Pin with { Expected = "valid" }, files), ordinal, true, false));
+                Validate(new(fixture.Pin with { Expected = "valid" }, files, repairDependency), ordinal, true, false),
+                repairDependency ? repairedMember : null);
         }
         // A warning is never validity-error proof. Only i04 requires three errors (one per
         // direct whitespace group); all earlier invalid controls still require exactly one.
@@ -330,6 +342,7 @@ internal static class DtdValidationComparison
         private readonly string inputUri;
         private readonly string[] requestOrder;
         private int servedBytes;
+        private readonly bool repairedDependency;
         internal List<Request> Requests { get; } = [];
         internal bool Rejected { get; private set; }
         internal FixtureResolver(Fixture fixture, int ordinal)
@@ -337,12 +350,26 @@ internal static class DtdValidationComparison
             origin = $"https://dtd-fixture-{ordinal}.invalid/";
             inputUri = Origin(fixture.Pin.Input.Path).AbsoluteUri;
             requestOrder = fixture.Pin.Dependencies.Select(p => Origin(p.Path).AbsoluteUri).ToArray();
-            foreach (var file in fixture.Pin.Dependencies) allowed.Add(Origin(file.Path).AbsoluteUri, fixture.Files[file.Path]);
+            repairedDependency = fixture.RepairedDependency;
+            if (repairedDependency && (fixture.Pin.Id != GroupCase || fixture.Pin.Expected != "valid"
+                || fixture.Pin.Input.Path != "xmlconf/ibm/invalid/P49/ibm49i01.xml"
+                || Hash(fixture.Files[fixture.Pin.Input.Path]) != "661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59"
+                || fixture.Pin.Dependencies.Length != 1 || fixture.Pin.Dependencies[0] != new DtdFilePin(GroupDtd,
+                    "c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a", 241)))
+                throw new InvalidDataException("Derived dependency outside exact repaired control.");
+            foreach (var file in fixture.Pin.Dependencies)
+            {
+                byte[] content = fixture.Files[file.Path];
+                if (repairedDependency && (content.Length != GroupRepairLength || Hash(content) != GroupRepairHash))
+                    throw new InvalidDataException("Derived dependency authentication failed before serving.");
+                allowed.Add(Origin(file.Path).AbsoluteUri, content);
+            }
         }
         internal bool Complete(DtdFilePin[] dependencies) => !Rejected && Requests.Count == dependencies.Length
             && dependencies.Select((pin, i) => Requests[i].Uri == Origin(pin.Path).AbsoluteUri
-                && Requests[i].Status == "served-authenticated-bytes" && Requests[i].Bytes == pin.Length
-                && string.Equals(Requests[i].Sha256, pin.Sha256, StringComparison.OrdinalIgnoreCase)).All(match => match);
+                && Requests[i].Status == (repairedDependency ? "served-derived-repair-bytes" : "served-authenticated-bytes")
+                && Requests[i].Bytes == (repairedDependency ? GroupRepairLength : pin.Length)
+                && string.Equals(Requests[i].Sha256, repairedDependency ? GroupRepairHash : pin.Sha256, StringComparison.OrdinalIgnoreCase)).All(match => match);
         internal Uri Origin(string path) => new(origin + string.Join("/", path.Split('/').Select(Uri.EscapeDataString)));
         public override ICredentials? Credentials { set { if (value is not null) throw Reject("", "Credentials forbidden."); } }
         public override Uri ResolveUri(Uri? baseUri, string? relativeUri)
@@ -369,7 +396,9 @@ internal static class DtdValidationComparison
                 throw Reject(absoluteUri.AbsoluteUri, "Not allowlisted/type");
             if (bytes.Length > TotalLimit - servedBytes) throw Reject(absoluteUri.AbsoluteUri, "Served byte limit");
             servedBytes += bytes.Length;
-            Requests.Add(new(absoluteUri.AbsoluteUri, "served-authenticated-bytes", bytes.Length, Hash(bytes)));
+            if (repairedDependency && (bytes.Length != GroupRepairLength || Hash(bytes) != GroupRepairHash))
+                throw Reject(absoluteUri.AbsoluteUri, "Derived dependency changed before serving");
+            Requests.Add(new(absoluteUri.AbsoluteUri, repairedDependency ? "served-derived-repair-bytes" : "served-authenticated-bytes", bytes.Length, Hash(bytes)));
             return new MemoryStream(bytes, false);
         }
         private PolicyError Reject(string uri, string reason)
