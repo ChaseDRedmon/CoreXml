@@ -92,6 +92,10 @@ PINS += (
     ('id05', 'xmlconf/sun/invalid/id05.xml', 182,
      '64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a'),
 )
+P60_ID = 'ibm-invalid-P60-ibm60i02.xml'
+P60_RULE = ('XML 1.0 Fifth Edition section 3.3.2, VC: Fixed Attribute Default '
+            '(https://www.w3.org/TR/2008/REC-xml-20081126/#FixedAttr)')
+P60_OMITTED = (423, 'cfc4f8e417b93c554f40906259b595b37f83e6d25d14a02983d45b8d7171e7e1')
 ID04_RULE = ('XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default '
              '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default); '
              'section 3, VC: Element Valid '
@@ -103,7 +107,11 @@ ID04_PINS = {
     'Both': (177, 'f200f5644963565590556836827d0408ee0555201e52ba1b24ca732be5fc6b81'),
 }
 PINS += (('id04', 'xmlconf/sun/invalid/id04.xml', *ID04_PINS['Syntax']),)
+PINS += ((P60_ID, 'xmlconf/ibm/invalid/P60/ibm60i02.xml', 443,
+          'b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9'),)
 REPAIRS = {
+    P60_ID: (b'<one chapter="JavaBeans">', b'<one chapter="Introduction">',
+             'f7f50417d64bd4c474bbf93e40c1db5777e7a0fbb80b8c0de27d6714308be9b1'),
     'id05': (b'#FIXED "x23"', b'#IMPLIED',
              'a5d61daf084ef3c7443217adbcc6491332bbf47f85d7519eae9cebe9bd0a09f0'),
     P49_ID: (b'<!ENTITY % choice1 "(a|b">\r\n<!ENTITY % choice2 "|c)">',
@@ -257,6 +265,17 @@ def authenticate(path):
                  b'ID="ibm-invalid-P49-ibm49i01.xml" ENTITIES="parameter" '
                  b'SECTIONS="3.2.1" OUTPUT="invalid/P49/out/ibm49i01.xml">')
         require(catalog.count(entry) == 1, 'Unique original IBM P49 catalog entry')
+        entry = (b'<TEST URI="invalid/P60/ibm60i02.xml" TYPE="invalid" '
+                 b'ID="ibm-invalid-P60-ibm60i02.xml" ENTITIES="none" SECTIONS="3.3.2" '
+                 b'OUTPUT="invalid/P60/out/ibm60i02.xml">')
+        require(catalog.count(entry) == 1 and b'OUTPUT3' not in entry,
+                'Unique original IBM P60 catalog entry with OUTPUT, not OUTPUT3')
+        original = source.read('xmlconf/ibm/invalid/P60/ibm60i02.xml')
+        target, replacement, _ = REPAIRS[P60_ID]
+        require(original.count(target) == 1, 'P60 unique instance target')
+        omitted = original.replace(target, b'<one>')
+        require((len(omitted), digest(omitted)) == P60_OMITTED,
+                'P60 independent omission pin')
     return authentication, repaired_hashes
 
 
@@ -271,9 +290,9 @@ def validate_report(report, authentication, repaired_hashes):
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
             'valid-not-sa-007', 'valid-not-sa-005',
             'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml',
-            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04'],
-            'Exact ordered nineteen-case set')
-    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2)):
+            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04', P60_ID],
+            'Exact ordered twenty-case set')
+    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2, 1)):
         # P32 i04 has three direct element-content whitespace groups; the
         # three-error expectation remains subject to the compiled gate.
         result(row, row['Id'], 'invalid' if errors else 'valid', errors)
@@ -441,7 +460,38 @@ def validate_report(report, authentication, repaired_hashes):
         require(witness['Requests'] == [] and witness.get('DefaultAttribute') is None,
                 'id04: no requests or default charges')
     excluded.extend(witnesses)
+    require(all(r.get('OmittedControl') is None for r in rows[:19]),
+            'Old rows cannot claim omission controls')
+    row = rows[19]
+    controls = row['Controls']
+    target, replacement, pinned = REPAIRS[P60_ID]
+    require(set(controls) == {'Repair', 'RepairedSha256', 'Syntax', 'Repaired'}
+            and controls['Repair'] == f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member'
+            and controls['RepairedSha256'] == pinned == repaired_hashes[P60_ID],
+            'P60 exact instance-only repair')
+    proof = row['OmittedControl']
+    require(set(proof) == {'Sha256', 'Bytes', 'Observation'}
+            and proof['Sha256'] == P60_OMITTED[1]
+            and type(proof['Bytes']) is int and proof['Bytes'] == P60_OMITTED[0],
+            'P60 exact omission pin')
+    for witness, value, default in ((row, 'JavaBeans', False),
+            (controls['Syntax'], 'JavaBeans', False),
+            (controls['Repaired'], 'Introduction', False),
+            (proof['Observation'], 'Introduction', True)):
+        if witness is not row:
+            result(witness, P60_ID, 'valid', classification=(
+                'nonvalidating-syntax' if witness is controls['Syntax'] else 'schema-validity'))
+            require(witness['Controls'] is None and witness.get('OmittedControl') is None,
+                    'P60 no nested controls')
+        require(witness.get('Rule') == P60_RULE and witness['Requests'] == []
+                and witness.get('CompoundControls') is None, 'P60 rule/requests/controls')
+        attribute = witness.get('DefaultAttribute')
+        require(attribute == dict(Name='chapter', Value=value, IsDefault=default)
+                and type(attribute['IsDefault']) is bool, 'P60 actual default provenance')
+        excluded.append(witness)
     for row in excluded:
+        require(row is rows[19] or row.get('OmittedControl') is None,
+                'Unexpected nested or previous omission controls')
         require(row is rows[18] or row.get('CompoundControls') is None,
                 'Unexpected nested or previous compound controls')
         require(row['ThirdForm'] == dict(
