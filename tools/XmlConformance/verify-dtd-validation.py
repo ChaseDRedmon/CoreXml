@@ -54,6 +54,18 @@ PINS += (
     ('ibm-valid-P54-ibm54v01.xml', 'xmlconf/ibm/valid/P54/ibm54v01.xml', 1857,
      'dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370'),
 )
+PINS += (
+    ('valid-not-sa-007', 'xmlconf/xmltest/valid/not-sa/007.xml', 46,
+     '8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511'),
+    ('valid-not-sa-007', 'xmlconf/xmltest/valid/not-sa/007.ent', 56,
+     'cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851'),
+    ('valid-not-sa-005', 'xmlconf/xmltest/valid/not-sa/005.xml', 48,
+     '0b1a5f842a0debc4f027c3e16662a9e19a5bfa053f554ffb73ff3e92fca879a8'),
+    ('valid-not-sa-005', 'xmlconf/xmltest/valid/not-sa/005-1.ent', 61,
+     '40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113'),
+    ('valid-not-sa-005', 'xmlconf/xmltest/valid/not-sa/005-2.ent', 30,
+     'ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b'),
+)
 REPAIRS = {
     'ibm-invalid-P56-ibm56i01.xml': (b'UniqueName = "@c999"', b'UniqueName = "Ac999"',
         'd5169ef34ded5ec528cbb9b9576d9b9c4d9ca175f4db439bc60ca9592cdf02fd'),
@@ -109,6 +121,10 @@ def authenticate(path):
             ('xmlconf/xmltest/valid/sa/out/091.xml', 78, 'ee16ad8c52f9962cba4e388546d63de7c45c6e79f12aa322b1597544822cb5a9'),
             ('xmlconf/ibm/valid/P54/out/ibm54v01.xml', 660,
              '1ebe45f5fb5036e72f31ae46d67ca23b4d60c2a4de6b2bfad2b1a8354584a004'),
+            ('xmlconf/xmltest/valid/not-sa/out/007.xml', 19,
+             '47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078'),
+            ('xmlconf/xmltest/valid/not-sa/out/005.xml', 19,
+             '47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078'),
             ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
         ):
             require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
@@ -131,6 +147,11 @@ def authenticate(path):
                  b'\tURI="valid/sa/091.xml" SECTIONS="3.3.1"\n'
                  b'\tOUTPUT="valid/sa/out/091.xml">')
         require(catalog.count(entry) == 1, 'Unique original xmltest valid-sa-091 catalog entry')
+        for number, section in (('007', '3.3 [52]'), ('005', '4.1 [69]')):
+            entry = (f'<TEST TYPE="valid" ENTITIES="both" ID="valid-not-sa-{number}"\n'
+                     f'\tURI="valid/not-sa/{number}.xml" SECTIONS="{section}"\n'
+                     f'\tOUTPUT="valid/not-sa/out/{number}.xml">').encode()
+            require(catalog.count(entry) == 1, 'Unique original external-default catalog entry')
         catalog = source.read('xmlconf/sun/sun-invalid.xml')
         require(len(catalog) == 15563 and digest(catalog) ==
                 '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132',
@@ -166,8 +187,9 @@ def validate_report(report, authentication, repaired_hashes):
     rows = report['Results']
     require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
-            'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml'], 'Exact ordered eleven-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid', 'valid')):
+            'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
+            'valid-not-sa-007', 'valid-not-sa-005'], 'Exact ordered thirteen-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid', 'valid', 'valid', 'valid', 'valid')):
         result(row, row['Id'], expected, int(expected == 'invalid'))
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
@@ -177,6 +199,19 @@ def validate_report(report, authentication, repaired_hashes):
             'valid-sa-091: original valid row has no controls or resolver requests')
     require(rows[10]['Controls'] is None and rows[10]['Requests'] == [],
             'IBM P54: original valid row has no controls or resolver requests')
+    for ordinal, pins in ((11, PINS[-4:-3]), (12, PINS[-2:])):
+        row = rows[ordinal]
+        require(row['Controls'] is None, f"{row['Id']}: unexpected controls")
+        require(row['DefaultAttribute'] == dict(Name='a1', Value='v1', IsDefault=True)
+                and type(row['DefaultAttribute']['IsDefault']) is bool,
+                f"{row['Id']}: actual default attribute evidence")
+        require(row['Requests'] == [
+            dict(Uri=f'https://dtd-fixture-{ordinal}.invalid/{member}',
+                 Status='served-authenticated-bytes', Bytes=length, Sha256=sha)
+            for _, member, length, sha in pins],
+            f"{row['Id']}: exact ordered case-scoped dependency requests")
+    for row in rows[:11]:
+        require(row.get('DefaultAttribute') is None, 'Unexpected default evidence on old row')
     excluded = [rows[7]]
     require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
     for row in (rows[1], rows[3], rows[4], rows[5], rows[6]):
@@ -225,6 +260,10 @@ def validate_report(report, authentication, repaired_hashes):
          b"]>\n"
          b"<root>&#10;  <a aattr1=\"a1\"> Element type a </a>&#10;  <b battr1=\"anyvalue\" battr2=\"good\" battr3=\"b1\"> Element type b </b>&#10;  <c c_reference=\"b1\"> Element type c </c>&#10;  <d d_reference=\"a1 b1\"> Element type d </d>&#10;  <e eattr1=\"xmltech\"> Element type e </e>&#10;  <f fattr1=\"xmltech IBMlogo\"> Element type f </f>&#10;  <g gattr1=\"xml4j3_0_0_EA3\"> Element type g </g>&#10;  <h hattr1=\"xml4j3_0_0_EA3 Xerces-J_1_0_1\"> Element type h </h>&#10;  <i iattr1=\"UTF-8\"> Element type i </i>&#10;  <j jattr1=\"anyvalue\" jattr2=\"good\" jattr3=\"fixed\"> Element type j </j>&#10;</root>",
          'afc9652595b27166c290006baaa61fb1dba1f77db335fa07f1f68d1680609586'),
+        (rows[11], b'<doc a1="v1"></doc>',
+         '47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078'),
+        (rows[12], b'<doc a1="v1"></doc>',
+         '47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078'),
         (rows[0], b'<doc a="v"></doc>',
          '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
         (rows[2], b'<doc>Data&#10;</doc>',

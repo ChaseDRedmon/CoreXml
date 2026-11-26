@@ -46,7 +46,7 @@ class OracleTests(unittest.TestCase):
                 row('id08', 'invalid'), row('id09', 'invalid'),
                 row('ibm-invalid-P56-ibm56i01.xml', 'invalid'),
                 row('ibm-invalid-P56-ibm56i02.xml', 'invalid'),
-                row('ibm-valid-P56-ibm56v04.xml'), row('sa01'), row('valid-sa-091'), row('ibm-valid-P54-ibm54v01.xml')]
+                row('ibm-valid-P56-ibm56v04.xml'), row('sa01'), row('valid-sa-091'), row('ibm-valid-P54-ibm54v01.xml'), row('valid-not-sa-007'), row('valid-not-sa-005')]
         for r in (rows[1], rows[3], rows[4], rows[5], rows[6]):
             identity = r['Id']
             target, replacement, _ = v.REPAIRS[identity]
@@ -54,7 +54,17 @@ class OracleTests(unittest.TestCase):
                                  RepairedSha256=self.hashes[identity], Syntax=row(identity, syntax=True), Repaired=row(identity))
         rows[2]['Requests'] = [dict(Uri='https://dtd-fixture-2.invalid/xmlconf/xmltest/valid/ext-sa/001.ent',
                                    Status='served-authenticated-bytes', Bytes=6, Sha256=v.PINS[3][3])]
-        for r, literal in ((rows[0], b'<doc a="v"></doc>'), (rows[2], b'<doc>Data&#10;</doc>'), (rows[8], SA01), (rows[9], SA091), (rows[10], P54)):
+        for ordinal, dependencies in ((11, (
+                ('007.ent', 56, 'cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851'),)),
+                (12, (
+                ('005-1.ent', 61, '40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113'),
+                ('005-2.ent', 30, 'ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b')))):
+            rows[ordinal]['DefaultAttribute'] = dict(Name='a1', Value='v1', IsDefault=True)
+            rows[ordinal]['Requests'] = [
+                dict(Uri=f'https://dtd-fixture-{ordinal}.invalid/xmlconf/xmltest/valid/not-sa/{name}',
+                     Status='served-authenticated-bytes', Bytes=length, Sha256=sha)
+                for name, length, sha in dependencies]
+        for r, literal in ((rows[11], b'<doc a1="v1"></doc>'), (rows[12], b'<doc a1="v1"></doc>'), (rows[0], b'<doc a="v"></doc>'), (rows[2], b'<doc>Data&#10;</doc>'), (rows[8], SA01), (rows[9], SA091), (rows[10], P54)):
             r['ThirdForm'] = dict(Classification='actual-third-form-utf8', Detail='Bounded finite subset only; not compared to OUTPUT3.',
                                   Utf8Base64=base64.b64encode(literal).decode(), Sha256=v.digest(literal), Bytes=len(literal))
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
@@ -201,6 +211,63 @@ class OracleTests(unittest.TestCase):
                 mutate(report)
                 with self.assertRaises((RuntimeError, KeyError, TypeError)):
                     self.verify(report)
+
+    def test_external_defaults_falsifications(self):
+        mutations = [
+            lambda r: r['Results'].__setitem__(slice(11, 13), r['Results'][11:13][::-1]),
+            lambda r: r['Results'][12]['Requests'].reverse(),
+            lambda r: r['Results'][11].update(Id='valid-not-sa-005'),
+            lambda r: r['Results'][11].update(Requests=copy.deepcopy(r['Results'][12]['Requests'])),
+            lambda r: r['Results'][0].update(DefaultAttribute=dict(Name='a1', Value='v1', IsDefault=True)),
+        ]
+        for index in (11, 12):
+            mutations.extend([
+                lambda r, i=index: r['Results'].pop(i),
+                lambda r, i=index: r['Results'].append(copy.deepcopy(r['Results'][i])),
+                lambda r, i=index: r['Results'][i].update(Eof=False),
+                lambda r, i=index: r['Results'][i].update(ValidityErrors=1),
+                lambda r, i=index: r['Results'][i]['Diagnostics'].append(dict(Severity='Warning')),
+                lambda r, i=index: r['Results'][i].update(Controls={}),
+                lambda r, i=index: r['Results'][i].update(DefaultAttribute=None),
+                lambda r, i=index: r['Results'][i]['DefaultAttribute'].update(IsDefault=False),
+                lambda r, i=index: r['Results'][i]['DefaultAttribute'].update(IsDefault=1),
+                lambda r, i=index: r['Results'][i]['DefaultAttribute'].update(Name='a2'),
+                lambda r, i=index: r['Results'][i]['DefaultAttribute'].update(Value='v2'),
+                lambda r, i=index: r['Results'][i].update(ThirdForm=copy.deepcopy(EXCLUDED)),
+                # Same wire/hash/length cannot masquerade as another renderer route.
+                lambda r, i=index: r['Results'][i]['ThirdForm'].update(Classification='historical-output'),
+                lambda r, i=index: r['Results'][i]['ThirdForm'].update(Detail='Compared to OUTPUT3.'),
+            ])
+            for request in range(index - 10):
+                for key, value in (
+                        ('Uri', 'https://dtd-fixture-99.invalid/xmlconf/xmltest/valid/not-sa/007.ent'),
+                        ('Uri', 'http://dtd-fixture-11.invalid/xmlconf/xmltest/valid/not-sa/007.ent'),
+                        ('Sha256', '0' * 64), ('Bytes', 0), ('Status', 'rejected')):
+                    mutations.append(lambda r, i=index, j=request, k=key, val=value:
+                                     r['Results'][i]['Requests'][j].update({k: val}))
+                mutations.extend([
+                    lambda r, i=index, j=request: r['Results'][i]['Requests'].pop(j),
+                    lambda r, i=index, j=request: r['Results'][i]['Requests'].append(
+                        copy.deepcopy(r['Results'][i]['Requests'][j])),
+                ])
+        for number, mutate in enumerate(mutations):
+            with self.subTest(mutation=number):
+                report = copy.deepcopy(self.report)
+                mutate(report)
+                with self.assertRaises((RuntimeError, KeyError, TypeError)):
+                    self.verify(report)
+
+    def test_external_defaults_canonical_drift(self):
+        for index in (11, 12):
+            for wire in (b'<doc></doc>', b'<doc a1="v2"></doc>',
+                         b'<doc a1="v1"/>', b'<doc a1="v1"></doc>\n'):
+                with self.subTest(index=index, wire=wire):
+                    report = copy.deepcopy(self.report)
+                    report['Results'][index]['ThirdForm'].update(
+                        Utf8Base64=base64.b64encode(wire).decode(),
+                        Sha256=v.digest(wire), Bytes=len(wire))
+                    with self.assertRaises(RuntimeError):
+                        self.verify(report)
 
     def test_mutations(self):
         mutations = [

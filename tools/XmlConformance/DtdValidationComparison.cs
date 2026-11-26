@@ -17,16 +17,19 @@ internal static class DtdValidationComparison
     private const int DocumentLimit = 4 * 1024 * 1024, EntityLimit = 1024 * 1024;
     private const int DepthLimit = 128, DiagnosticLimit = 16, TextLimit = 512, OutputLimit = 4 * 1024 * 1024;
     private sealed class PolicyError(string message) : IOException(message) { }
-    private sealed record Request(string Uri, string Status, int Bytes, string? Sha256);
+    internal sealed record Request(string Uri, string Status, int Bytes, string? Sha256);
     private sealed record Diagnostic(string Severity, string Message, int Line, int Position);
     private sealed record Result(string Id, string Expected, string Rule, string Status, string Stage,
         string Classification, bool Eof, int ValidityErrors, IReadOnlyList<Diagnostic> Diagnostics,
         IReadOnlyList<Request> Requests, string Detail, DerivedControls? Controls = null,
-        ThirdFormResult? ThirdForm = null);
+        ThirdFormResult? ThirdForm = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        DefaultAttributeResult? DefaultAttribute = null);
+    private sealed record DefaultAttributeResult(string Name, string Value, bool IsDefault);
     private sealed record ThirdFormResult(string Classification, string Detail, string? Utf8Base64 = null,
         string? Sha256 = null, int? Bytes = null);
     private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired);
-    private sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
+    internal sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
 
     internal static int Run(string[] args)
     {
@@ -144,6 +147,8 @@ internal static class DtdValidationComparison
             "Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.");
         var diagnostics = new List<Diagnostic>();
         var resolver = new FixtureResolver(fixture, ordinal);
+        bool requiresDefault = validating && runControls && fixture.Pin.Id is "valid-not-sa-007" or "valid-not-sa-005";
+        DefaultAttributeResult? defaultAttribute = null;
         int errors = 0;
         bool eof = false, hasDtd = false, policyFailure = false;
         string classification = "schema-validity", stage = "reader-create", detail = "";
@@ -170,6 +175,12 @@ internal static class DtdValidationComparison
             {
                 if (reader.NodeType == XmlNodeType.DocumentType) hasDtd = true;
                 if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
+                if (requiresDefault && reader.NodeType == XmlNodeType.Element && reader.Depth == 0 && reader.Name == "doc"
+                    && reader.MoveToAttribute("a1"))
+                {
+                    defaultAttribute = new(reader.Name, reader.Value, reader.IsDefault);
+                    reader.MoveToElement();
+                }
                 if (thirdForm is not null)
                 {
                     try
@@ -203,6 +214,9 @@ internal static class DtdValidationComparison
         bool dependenciesComplete = resolver.Complete(fixture.Pin.Dependencies);
         if (classification == "schema-validity" && !dependenciesComplete)
         { classification = "harness"; detail = "Expected dependency request set/count/digests not observed."; }
+        if (classification == "schema-validity" && requiresDefault
+            && defaultAttribute is not { Name: "a1", Value: "v1", IsDefault: true })
+        { classification = "harness"; detail = "Validating reader default doc.a1=v1 was not observed."; }
         DerivedControls? controls = null;
         var repair = fixture.Pin.Id switch
         {
@@ -253,7 +267,7 @@ internal static class DtdValidationComparison
         }
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
             !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
-            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult);
+            eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute);
     }
 
     private static IReadOnlyDictionary<string, ThirdFormWriter.ContentModel>? ThirdFormModel(Fixture fixture)
@@ -272,6 +286,20 @@ internal static class DtdValidationComparison
                 && p.Dependencies[0].Path == "xmlconf/xmltest/valid/ext-sa/001.ent"
                 && Hash(fixture.Files[p.Dependencies[0].Path]) == "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142" =>
                 new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
+            ("valid-not-sa-007", "xmlconf/xmltest/valid/not-sa/007.xml",
+                "8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511") when
+                p.Dependencies.Length == 1
+                && p.Dependencies[0].Path == "xmlconf/xmltest/valid/not-sa/007.ent"
+                && Hash(fixture.Files[p.Dependencies[0].Path]) == "cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851" =>
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
+            ("valid-not-sa-005", "xmlconf/xmltest/valid/not-sa/005.xml",
+                "0b1a5f842a0debc4f027c3e16662a9e19a5bfa053f554ffb73ff3e92fca879a8") when
+                p.Dependencies.Length == 2
+                && p.Dependencies[0].Path == "xmlconf/xmltest/valid/not-sa/005-1.ent"
+                && Hash(fixture.Files[p.Dependencies[0].Path]) == "40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113"
+                && p.Dependencies[1].Path == "xmlconf/xmltest/valid/not-sa/005-2.ent"
+                && Hash(fixture.Files[p.Dependencies[1].Path]) == "ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b" =>
+                new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.ElementOnly },
             ("sa01", "xmlconf/sun/valid/sa01.xml",
                 "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b") when p.Dependencies.Length == 0 =>
                 new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["root"] = ThirdFormWriter.ContentModel.ElementOnly, ["child"] = ThirdFormWriter.ContentModel.Mixed },
@@ -290,11 +318,12 @@ internal static class DtdValidationComparison
         };
     }
 
-    private sealed class FixtureResolver : XmlResolver
+    internal sealed class FixtureResolver : XmlResolver
     {
         private readonly Dictionary<string, byte[]> allowed = new(StringComparer.Ordinal);
         private readonly string origin;
         private readonly string inputUri;
+        private readonly string[] requestOrder;
         private int servedBytes;
         internal List<Request> Requests { get; } = [];
         internal bool Rejected { get; private set; }
@@ -302,12 +331,13 @@ internal static class DtdValidationComparison
         {
             origin = $"https://dtd-fixture-{ordinal}.invalid/";
             inputUri = Origin(fixture.Pin.Input.Path).AbsoluteUri;
+            requestOrder = fixture.Pin.Dependencies.Select(p => Origin(p.Path).AbsoluteUri).ToArray();
             foreach (var file in fixture.Pin.Dependencies) allowed.Add(Origin(file.Path).AbsoluteUri, fixture.Files[file.Path]);
         }
         internal bool Complete(DtdFilePin[] dependencies) => !Rejected && Requests.Count == dependencies.Length
-            && dependencies.All(pin => Requests.Count(r => r.Uri == Origin(pin.Path).AbsoluteUri
-                && r.Status == "served-authenticated-bytes" && r.Bytes == pin.Length
-                && string.Equals(r.Sha256, pin.Sha256, StringComparison.OrdinalIgnoreCase)) == 1);
+            && dependencies.Select((pin, i) => Requests[i].Uri == Origin(pin.Path).AbsoluteUri
+                && Requests[i].Status == "served-authenticated-bytes" && Requests[i].Bytes == pin.Length
+                && string.Equals(Requests[i].Sha256, pin.Sha256, StringComparison.OrdinalIgnoreCase)).All(match => match);
         internal Uri Origin(string path) => new(origin + string.Join("/", path.Split('/').Select(Uri.EscapeDataString)));
         public override ICredentials? Credentials { set { if (value is not null) throw Reject("", "Credentials forbidden."); } }
         public override Uri ResolveUri(Uri? baseUri, string? relativeUri)
@@ -325,6 +355,10 @@ internal static class DtdValidationComparison
         public override object GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn)
         {
             if (Requests.Count >= RequestLimit) throw Reject(absoluteUri.AbsoluteUri, "Request limit");
+            // Enforce single-use ordered retrieval BEFORE returning any bytes, for every case.
+            // This establishes served-byte order, not the caller's original URI spelling/base provenance.
+            if (Rejected || Requests.Count >= requestOrder.Length || absoluteUri.AbsoluteUri != requestOrder[Requests.Count])
+                throw Reject(absoluteUri.AbsoluteUri, "Unexpected dependency request order/reuse");
             if ((ofObjectToReturn is not null && ofObjectToReturn != typeof(Stream))
                 || !allowed.TryGetValue(absoluteUri.AbsoluteUri, out var bytes))
                 throw Reject(absoluteUri.AbsoluteUri, "Not allowlisted/type");

@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
 Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Eleven original, benign fixtures; no vendored XML and no parser-derived expected
+Thirteen original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -37,7 +37,7 @@ wrapper a second time to the external catalog's directory. No overlay is used.
 referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
 resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All eleven entries omit VERSION and EDITION: no
+and ENTITIES to `none`. All thirteen entries omit VERSION and EDITION: no
 edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
@@ -244,16 +244,58 @@ ANY has a distinct content model: its whitespace is data even if the validating
 reader reports ordinary Whitespace. Mixed/element-only consistency gates and
 all previous case models remain unchanged. The compiled eleven-case verifier checks the complete emitted bytes as well as their digest.
 
+## Twelfth and thirteenth originals: external-subset/PE chain
+
+Append order is `valid-not-sa-007`, then `valid-not-sa-005`; the previous eleven
+oracle rows are unchanged. Both catalog entries have TYPE valid, ENTITIES both,
+no VERSION/EDITION or OUTPUT3. SECTIONS are `3.3 [52]` and `4.1 [69]`, respectively.
+URIs are `valid/not-sa/007.xml` and `valid/not-sa/005.xml` under the existing
+xmltest wrapper. Exact raw pins under `xmlconf/xmltest/valid/not-sa/`:
+
+| Member | Bytes | SHA-256 |
+|---|---:|---|
+| `007.xml` | 46 | `8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511` |
+| `007.ent` | 56 | `cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851` |
+| `005.xml` | 48 | `0b1a5f842a0debc4f027c3e16662a9e19a5bfa053f554ffb73ff3e92fca879a8` |
+| `005-1.ent` | 61 | `40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113` |
+| `005-2.ent` | 30 | `ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b` |
+
+007.xml requests 007.ent, declaring doc PCDATA and its CDATA default a1="v1".
+005.xml requests 005-1.ent, declaring doc EMPTY and external parameter entity e;
+its expansion requests 005-2.ent, declaring the same default. Neither root XML
+contains a1. XML 1.0 §§3.3/3.3.2/4.1 require the expanded declaration/default.
+Only these exact dependency paths and hashes, in this order, admit the finite
+Third Form models: Mixed for 007, ElementOnly for 005 (EMPTY).
+
+Only these two results add `DefaultAttribute: { Name, Value, IsDefault }`, captured
+by moving the actual validating reader to doc.a1 and restoring its element.
+Passing requires Name a1, Value v1, IsDefault true, correct complete request
+sequence, validating EOF and clean diagnostics. Missing or nondefault observations
+fail and withhold Third Form; defaults are never synthesized. Null observations
+are omitted; all prior result rows omit this additive property.
+
+Catalog OUTPUT members `out/007.xml` and `out/005.xml` are authenticated separately
+in Python, never resolver dependencies or original OUTPUT3. Both are 19 bytes,
+SHA-256 `47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078`.
+See [Third Form derivation](THIRD-FORM-CONTROLS.md#external-subsetpe-chain-007-then-005).
+Source authorship and Python byte checks are not compilation or runtime acceptance.
+
 ## Resolver boundary and verification limits
 
-The only fetched case-specific external literal is `001.ent`: a flat, simple relative
-filename beside its input. The tenth case also declares inert absolute SYSTEM
-identifiers, as detailed below. All ten other dependency arrays are empty;
-id08/id09, all three IBM originals, sa01 and their controls require zero dependency requests. A future
-consumer must hash-check archive and members, authorize only the active case's
-listed dependencies, and deny every other resolution. No PUBLIC identifiers,
-fetchable remote system IDs, absolute paths, subdirectory traversal, recursive entities,
-parameter-entity chains, stress payloads or network access are needed. Catalog
+Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`
+and `005-2.ent`, all flat relative filenames beside their input. The tenth case
+also declares inert absolute SYSTEM identifiers. All ten other dependency arrays
+are empty; id08/id09, all three IBM originals, sa01 and their controls require zero
+dependency requests. Archive and members must authenticate before reader creation.
+Only the active case's listed dependencies can be served from memory. Every
+GetEntity call must match the next exact dependency URI before any bytes are
+returned: repeat, extra, reversed and cross-case requests reject. Completion also
+checks ordered URI/length/digest receipts. This applies to all cases, preserving
+001's singleton sequence. ResolveUri's existing allowlist remains unchanged.
+This proves served-byte order, not the caller's original relative URI spelling or
+base-URI provenance: equivalent absolute URIs may reach the same allowlisted key.
+No PUBLIC identifiers, fetchable remote system IDs, absolute paths, traversal,
+recursive entities, unbounded PE chains, stress payloads or network access are needed. Catalog
 resolution is provenance work, not authority for a fixture resolver to read any
 catalog member or sibling case. Do not use a permissive filesystem resolver.
 
@@ -267,14 +309,14 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 12
+assert len(pins) == 17
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and twelve exact member pins')
+print('PASS: archive and seventeen exact member pins')
 PY
 ```
 
