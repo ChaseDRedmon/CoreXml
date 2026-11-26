@@ -327,10 +327,56 @@ controls remain Third Form excluded; historical OUTPUT is not a dependency or
 canonical comparison oracle. These are source contracts, not observed runtime
 results or backend/certification claims.
 
+## Sixteenth original: standalone external element content
+
+Append `ibm-invalid-P32-ibm32i04.xml` at zero-based ordinal 15 without changing
+any of the previous fifteen oracle objects. The same authenticated IBM invalid
+catalog has TYPE invalid, SECTIONS `2.9`, ENTITIES `parameter`, URI
+`invalid/P32/ibm32i04.xml` and OUTPUT `invalid/P32/out/ibm32i04.xml`, with no
+OUTPUT3, VERSION or EDITION. The existing IBM XML 1.0 wrapper applies.
+
+| Member under `xmlconf/ibm/invalid/P32/` | Bytes | SHA-256 |
+|---|---:|---|
+| `ibm32i04.xml` | 493 | `b5abd4e775d8e021478a075a01266184712d6059107b78105c2feeed6fa3fabe` |
+| `ibm32i04.dtd` | 83 | `cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654` |
+
+The original declares standalone='yes' and internally defaults animal's
+xml:space to preserve. Its sole same-directory external subset declares animal
+`(a,b,c)`, a ANY, and b/c EMPTY; it has no nested dependencies. The three direct
+XML S groups under animal are a space after a, CRLF after b, and two CRLFs after
+c. XML 1.0 §2.9 [VC: Standalone Document Declaration](https://www.w3.org/TR/2008/REC-xml-20081126/#standalone)
+forbids this whitespace in externally declared element content when standalone
+is yes. xml:space preserve does not waive the constraint. The comment/catalog's
+“mixed content” wording does not describe animal's actual element-only model.
+Whitespace and text inside a are permitted by ANY and must remain unchanged.
+
+Exactly one contiguous ordinal replacement repairs only the direct whitespace
+(`\r\n` below denotes raw CRLF bytes):
+
+```text
+</a> <b/>\r\n<c/>\r\n\r\n</animal> -> </a><b/><c/></animal>
+```
+
+The target must occur exactly once. All other bytes, including child a's text,
+standalone=yes, xml:space declaration and terminal CRLF, are retained. The derived
+repair has its own reported hash and is not a corpus original.
+
+Only this original requires exactly **three** validity Errors, clean validating
+EOF, no warnings and no syntax, policy/resource or harness failures. All prior
+one-error controls remain exactly-one. The unmodified nonvalidating syntax
+control and validating repaired control must each reach clean EOF; all three
+runs must retrieve the same authenticated original DTD exactly once. These are
+expected gates, not observed event counts: no SDK/runtime execution was performed
+for this source change. A differing runtime count must fail and be reported,
+not relaxed or credited as rejection. Isolated derived attribution controls, if
+needed, remain a coordinator follow-up after execution. Third Form and
+DefaultAttribute remain excluded for this original and its derived controls;
+OUTPUT is neither a dependency nor a comparison oracle. No production change.
+
 ## Resolver boundary and verification limits
 
 Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`,
-`005-2.ent`, `ibm32i01.dtd` and `ibm32i03.dtd`, all flat relative filenames beside their input. The tenth case
+`005-2.ent`, `ibm32i01.dtd`, `ibm32i03.dtd` and `ibm32i04.dtd`, all flat relative filenames beside their input. The tenth case
 also declares inert absolute SYSTEM identifiers. All ten other dependency arrays
 are empty; id08/id09, all three P56 IBM originals, sa01 and their controls require zero
 dependency requests. Archive and members must authenticate before reader creation.
@@ -356,14 +402,14 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 21
+assert len(pins) == 23
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and twenty-one exact member pins')
+print('PASS: archive and twenty-three exact member pins')
 PY
 ```
 

@@ -123,6 +123,16 @@ internal static class DtdValidationOracle
             {
                 new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i03.dtd",
                     "81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9", 40)
+            }),
+        new DtdCasePin(
+            "ibm-invalid-P32-ibm32i04.xml", "invalid",
+            "XML 1.0 Fifth Edition section 2.9, VC: Standalone Document Declaration, whitespace in externally declared element content (https://www.w3.org/TR/2008/REC-xml-20081126/#standalone)",
+            new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i04.xml",
+                "b5abd4e775d8e021478a075a01266184712d6059107b78105c2feeed6fa3fabe", 493),
+            new[]
+            {
+                new DtdFilePin("xmlconf/ibm/invalid/P32/ibm32i04.dtd",
+                    "cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654", 83)
             })
     });
 }
