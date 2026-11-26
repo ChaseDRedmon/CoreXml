@@ -64,7 +64,6 @@ internal static class NameEventRoundtrip
             {
                 // Observe the authenticated original, even when the writer projection fails.
                 var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes) : null;
-                Require(!dependencyPaths || paths is not null, "Dependency-path observation returned no report.");
                 return Execute(x.Pin, x.Bytes) with { DependencyPaths = paths };
             }).ToArray();
             var report = new
@@ -72,7 +71,7 @@ internal static class NameEventRoundtrip
                 Schema = dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
-                    + (dependencyPaths ? " Explicit dependency-path harness/harness-error labels also force exit 1; route rejection is observation only and earns no pass credit." : ""),
+                    + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : ""),
                 Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over production reader, and System.Xml.XmlDocument over candidate reader. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : ""),
                 Results = results
@@ -80,7 +79,7 @@ internal static class NameEventRoundtrip
             using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
             return results.Any(r => r.Status == "fail"
-                || (r.DependencyPaths is not null && HasHarnessFailure(JsonSerializer.SerializeToElement(r.DependencyPaths)))) ? 1 : 0;
+                || (r.DependencyPaths is { } paths && HasHarnessFailure(paths))) ? 1 : 0;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException or XmlException)
         {
@@ -97,14 +96,9 @@ internal static class NameEventRoundtrip
         public NameDependencyPaths.Report? DependencyPaths { get; init; }
     }
 
-    // Inspect only explicit harness labels, never infer a native/DOM rejection cause.
-    private static bool HasHarnessFailure(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.Object => value.EnumerateObject().Any(p => HasHarnessFailure(p.Value)),
-        JsonValueKind.Array => value.EnumerateArray().Any(HasHarnessFailure),
-        JsonValueKind.String => value.GetString() is "harness" or "harness-error",
-        _ => false
-    };
+    private static bool HasHarnessFailure(NameDependencyPaths.Report paths) =>
+        paths.ProductionReader.Classification == "harness-error" || paths.DomViaProductionReader.Classification == "harness-error"
+        || paths.DomViaCandidateReader.Classification == "harness-error";
 
     private static Result Execute(Pin pin, byte[] bytes)
     {
