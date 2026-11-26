@@ -206,6 +206,10 @@ whitespace removal are unchanged. No preamble/body literal is special-cased.
 Successful validating EOF, diagnostics and dependency gates still withhold
 publication on failure. The compiled verifier produced the independently transcribed 758 bytes (SHA-256 `afc9652595b27166c290006baaa61fb1dba1f77db335fa07f1f68d1680609586`). A 660-byte file exists under `valid/P54/out/`, but the catalog assigns neither OUTPUT nor OUTPUT3 for this fixture.
 
+## External subset/PE chain: 007 then 005
+
+Neither original document specifies an attribute on `doc`. In `valid-not-sa-007`, `007.ent` declares `a1 CDATA "v1"` directly. In `valid-not-sa-005`, `005-1.ent` declares `doc EMPTY` and references an external parameter entity; `005-2.ent` supplies the attribute declaration. Both validating readers report `a1="v1"` with `IsDefault=true`. Neither root contains character data. Explicit end tags therefore give the same derived UTF-8 bytes, `<doc a1="v1"></doc>`. Each catalog OUTPUT agrees, but neither is an assigned OUTPUT3. Request receipts distinguish the one- and two-dependency paths; the bytes alone cannot.
+
 ## Independently derived expected bytes (NOT original OUTPUT3)
 
 Normative inputs: archived `xmlconf/xmltest/canonxml.html` grammar (UTF-8,
@@ -231,7 +235,7 @@ Each output below is ASCII/UTF-8 without BOM or terminal newline:
 
 Python hashlib independently calculated these literal hashes during source
 preparation. This establishes byte consistency, not runtime acceptance or archive
-authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks all four
+authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks all seven
 exact report base64/hash/length tuples, excludes ineligible originals and derived controls, and requires report details disclaiming OUTPUT3 comparison.
 These are independently derived bytes, never an original OUTPUT3 comparison.
 Existing OUTPUT/OUTPUT3 oracles remain untouched. Fresh independent
