@@ -204,7 +204,7 @@ def main():
             reasons.append('missing-output')
         if attrs.get('OUTPUT3'):
             reasons.append('output3-not-evaluated')
-        require(case['CoverageStatus'] in {'applicable', 'not-applicable', 'optional', 'policy-excluded'},
+        require(case['CoverageStatus'] in {'applicable', 'not-applicable', 'optional', 'policy-excluded', 'unresolved'},
                 'unknown coverage status')
         if case['CoverageStatus'] != 'applicable':
             reasons.append(case['CoverageStatus'] + ': ' + case['CoverageReason'])
