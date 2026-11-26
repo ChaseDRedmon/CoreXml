@@ -32,6 +32,7 @@ internal sealed partial class CandidateXmlReader
     private readonly Stack<ElementFrame> _elements = new();
     private readonly Stack<(long Id, int Depth)> _entityBoundaries = new();
     private readonly bool _allowDtd;
+    private readonly bool _xml11ElementDeclarations;
     private readonly int _elementDepthLimit;
     private Node _node = new();
     private Node? _pendingReference;
@@ -43,15 +44,20 @@ internal sealed partial class CandidateXmlReader
     internal CandidateXmlReader(Stream source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
-        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false)
+        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
+        bool xml11ElementDeclarations = false)
         : this(new XmlStreamTextReader(source), allowDtd, documentLimit, entityLimit,
-            elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11) { }
+            elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
+            xml11ElementDeclarations) { }
 
     internal CandidateXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
-        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false)
+        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
+        bool xml11ElementDeclarations = false)
     {
+        if (xml11ElementDeclarations && (!xml11 || allowDtd))
+            throw new ArgumentException("XML 1.1 element declarations require xml11:true and allowDtd:false.", nameof(xml11ElementDeclarations));
         if (allowDtd && xml11) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
         if (elementDepthLimit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(elementDepthLimit));
         _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11);
@@ -59,6 +65,7 @@ internal sealed partial class CandidateXmlReader
         _streamInput?.Attach(_input);
         _namespaces = new XmlNamespaceManager(_nameTable);
         _allowDtd = allowDtd;
+        _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
         _lexer = new InternalSubsetReader(_input,
             (value, location) => { if (!_inSubset) _node = ValueNode(XmlNodeType.Comment, value, location); },
@@ -68,7 +75,7 @@ internal sealed partial class CandidateXmlReader
                 else _node = new Node(XmlNodeType.ProcessingInstruction,
                     Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location);
             },
-            contentModelDepthLimit);
+            contentModelDepthLimit, xml11ElementDeclarations);
     }
 
     // Opt-in canonical capture only; subset PIs are not XmlReader nodes.
@@ -358,7 +365,7 @@ internal sealed partial class CandidateXmlReader
     {
         HasExternalSubset = null;
         Expect("DOCTYPE");
-        if (!_allowDtd) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
+        if (!_allowDtd && !_xml11ElementDeclarations) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
         if (_doctypeSeen || _rootSeen || _elements.Count != 0) Error("DOCTYPE must occur once before the root.");
         RequireSpace();
         string name = _lexer.ReadQName();
