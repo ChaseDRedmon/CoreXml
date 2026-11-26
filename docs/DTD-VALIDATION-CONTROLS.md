@@ -1,12 +1,30 @@
 # Finite DTD validation controls (#4)
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Twenty-two original fixtures; no vendored XML and no parser-derived expected
+Twenty-two previously verified originals plus `valid-sa-069` in source; no vendored XML or parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
+
+## Paired original processing (source only)
+
+`--validate-dtd --paired-originals <pinned-archive> <new-report.json>` keeps each
+validating result and adds `NonvalidatingOriginal`. A fresh `ValidationType.None`
+reader consumes the same authenticated bytes with DTD parsing enabled and its
+own case-local resolver. `Expected` remains the original catalog TYPE, even for
+an invalid document consumed cleanly to EOF. The observation records input
+identity, EOF, diagnostics, classification and the actual dependency requests.
+Paired success requires both the existing validating result and clean syntax EOF
+with no diagnostics and the exact expected dependency sequence for that reader.
+A denied or missing request is not a validity finding. Neither a repair nor a
+Third Form output can stand in for the second read.
+
+Without the flag, the runner omits the paired field. No paired outcomes have
+yet been measured. At the milestone gate compare legacy and paired validating
+rows, including the P49 external-DTD repair, P32 standalone controls and
+external-default cases. Compare each original's resolver log independently.
 
 ## Original archive and catalog provenance
 
