@@ -320,7 +320,7 @@ public sealed class XmlSerializerOptions
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
         var transport = new BomObservingStream(input);
-        return new DepthLimitedXmlReader(XmlReader.Create(transport, ReaderSettings()), MaxDepth, transport);
+        return new DepthLimitedXmlReader(XmlReader.Create(transport, ReaderSettings()), MaxDepth, transport, trustedDtdSubset: AllowDtd);
     }
 
     /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding.</summary>
@@ -328,7 +328,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth);
+        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd);
     }
 
     internal XmlReaderSettings ReaderSettings() => new()

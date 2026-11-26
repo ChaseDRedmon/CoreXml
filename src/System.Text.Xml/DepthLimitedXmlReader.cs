@@ -5,7 +5,7 @@ using System.Runtime.ExceptionServices;
 namespace System.Text.Xml;
 
 /// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
-internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
+internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null, bool trustedDtdSubset = false) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
     private ExceptionDispatchInfo? _failure;
     private bool _checkDtdNamespaces;
@@ -61,7 +61,12 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             if (!result) return false;
             RejectEntityReference();
             // Observe the document, not Settings: injected readers need not expose settings.
-            if (inner.NodeType == XmlNodeType.DocumentType) _checkDtdNamespaces = true;
+            if (inner.NodeType == XmlNodeType.DocumentType)
+            {
+                if (trustedDtdSubset && NativeDtdNameGuard.HasColonName(inner.Value.AsSpan()))
+                    throw new XmlException("DTD entity and notation declaration names must not contain a colon.", null, LineNumber, LinePosition);
+                _checkDtdNamespaces = true;
+            }
             if (inner.NodeType == XmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
