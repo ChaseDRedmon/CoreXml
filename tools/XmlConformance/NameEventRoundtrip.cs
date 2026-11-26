@@ -78,7 +78,7 @@ internal static class NameEventRoundtrip
 
     private sealed record Result(string Id, string Path, string InputSha256, string Status,
         string Detail, Witness[] ObservedLocations,
-        Event[] SourceEvents, Event[] OutputEvents, string? OutputSha256);
+        Event[] SourceEvents, Event[] OutputEvents, string? OutputSha256, string? OutputBase64);
 
     private static Result Execute(Pin pin, byte[] bytes)
     {
@@ -125,7 +125,9 @@ internal static class NameEventRoundtrip
                 Require(reader.EOF, "Copy source did not reach EOF.");
                 writer.Flush();
             }
-            using (var output = new MemoryStream(sink.WrittenSpan.ToArray(), false))
+            byte[] outputBytes = sink.WrittenSpan.ToArray();
+            Require(outputBytes.Length <= 4 * FileLimit, "Output exceeds limit.");
+            using (var output = new MemoryStream(outputBytes, false))
             using (var reader = Reader(output))
             {
                 while (reader.Read()) Capture(reader, emitted, null);
@@ -135,12 +137,12 @@ internal static class NameEventRoundtrip
             return new(pin.Id, pin.Path, pin.Sha256, observed.Count == 0 ? "no target witness" : "pass",
                 observed.Count == 0 ? "No non-native PI/element/attribute name in the projected events; not a writer success."
                     : "Projected events and actual non-native names preserved.", observed.ToArray(),
-                source.ToArray(), emitted.ToArray(), Hash(sink.WrittenSpan.ToArray()));
+                source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes));
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
-                source.ToArray(), emitted.ToArray(), null);
+                source.ToArray(), emitted.ToArray(), null, null);
         }
     }
 

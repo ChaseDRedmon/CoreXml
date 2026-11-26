@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Verify a finite name-event projection report against immutable original inputs."""
 import argparse
+import base64
+import binascii
 import collections
 import hashlib
 import json
@@ -133,6 +135,47 @@ def projected(text, cohort, names):
     return result + [node('end', 'LegalNameChar')]
 
 
+def projected_wire(text, cohort, names):
+    """Exact bytes for the five hash-qualified templates, not an XML serializer.
+
+    WriteNode preserves empty source tags via WriteEndElement and explicit end
+    tags via WriteFullEndElement. The structured writer emits no indentation,
+    uses '/>', and inserts one PI separator only for nonempty data.
+    """
+    pis = ''.join('<?' + m[1] + (' ' + m[2] if m[2] else '') + '?>'
+                  for m in re.finditer(r'<\?([^\s<>?]+) ([^<>]*)\?>',
+                                       text.replace('\r\n', '\n').replace('\r', '\n')))
+    if cohort == 'subset-pi':
+        wire = pis + '<animal/>'
+    elif cohort == 'prolog-pi-element':
+        wire = pis + '<' + names[-1]['Target'] + '/>'
+    elif cohort == 'entity-element':
+        name = names[0]['Target']
+        wire = '<doc><' + name + '></' + name + '></doc>'
+    elif cohort == 'element':
+        wire = '<' + names[0]['Target'] + '/>'
+    else:
+        require(cohort == 'dtd-element', 'unknown wire cohort')
+        # The frozen body contains only tabs/LFs and empty child tags. No
+        # entities, escaping, attributes, namespaces or arbitrary XML accepted.
+        wire = '<LegalNameChar>' + text.split('<LegalNameChar>', 1)[1]
+    return wire.encode('utf-8', errors='strict')
+
+
+def verify_wire(actual, expected, label):
+    encoded = actual['OutputBase64']
+    limit = 4 * 1024 * 1024
+    require(isinstance(encoded, str) and len(encoded) <= 4 * ((limit + 2) // 3),
+            label + ': output base64 limit/type')
+    wire = base64.b64decode(encoded, validate=True)
+    require(len(wire) <= limit and base64.b64encode(wire).decode('ascii') == encoded,
+            label + ': output base64 noncanonical or oversized')
+    wire.decode('utf-8', errors='strict')
+    require(hashlib.sha256(wire).hexdigest() == actual['OutputSha256'],
+            label + ': output digest mismatch')
+    require(wire == expected, label + ': emitted wire differs from independent finite projection')
+
+
 def bind_report(path, archive, rows):
     report = json.loads(snapshot(path, 32 * 1024 * 1024))
     require(report['Schema'] == 'name-event-roundtrip-v1', 'report schema: require NameEventRoundtrip Results with SourceEvents, OutputEvents and ObservedLocations')
@@ -156,7 +199,9 @@ def bind_report(path, archive, rows):
             with z.open(info) as stream:
                 raw = stream.read(1024 * 1024 + 1)
             require(hashlib.sha256(raw).hexdigest() == row['Sha256'], label + ': source identity')
-            expected = projected(raw.decode('utf-8'), row['Cohort'], row['ExpectedNameEvents'])
+            text = raw.decode('utf-8', errors='strict')
+            verify_wire(actual, projected_wire(text, row['Cohort'], row['ExpectedNameEvents']), label)
+            expected = projected(text, row['Cohort'], row['ExpectedNameEvents'])
             for field in ('SourceEvents', 'OutputEvents'):
                 require(actual[field] == expected, label + ': ' + field + ' differs from independent literal PI/data/element projection; require complete ordered events including native controls')
             observed = []
@@ -171,6 +216,48 @@ def bind_report(path, archive, rows):
             require(actual['ObservedLocations'] == observed, label + ': observed target roles/order/multiplicity')
 
 
+def self_test():
+    # Synthetic representatives only; never substitute for authenticated corpus.
+    samples = [
+        ('<!DOCTYPE animal [\r\n<!ELEMENT animal ANY>\r\n<?\u037f data\r\nnext?>\r\n]>\r\n<animal/>\r\n',
+         '<?\u037f data\nnext?><animal/>'),
+        ('<?\u037f ?>\r\n<\u037f/>\r\n', '<?\u037f?><\u037f/>'),
+        ('<!DOCTYPE doc [\r\n<!ENTITY e "<&#x309a;></&#x309a;>">\r\n]>\r\n<doc>&e;</doc>\r\n',
+         '<doc><\u309a></\u309a></doc>'),
+        ('<!--control-->\n<\u037f/>\n', '<\u037f/>'),
+        ('<!DOCTYPE LegalNameChar [\n<!ELEMENT LegalNameChar ANY>\n<!ELEMENT LegalNameCharA ANY>\n]>\n<!--control-->\n<LegalNameChar>\t\n\t<LegalNameCharA/>\n</LegalNameChar>',
+         '<LegalNameChar>\t\n\t<LegalNameCharA/>\n</LegalNameChar>'),
+    ]
+    for source, literal in samples:
+        cohort, names = derive(source)
+        expected = literal.encode('utf-8')
+        require(projected_wire(source, cohort, names) == expected, 'self-test projection')
+        def report(wire):
+            return dict(OutputBase64=base64.b64encode(wire).decode('ascii'),
+                        OutputSha256=hashlib.sha256(wire).hexdigest())
+        verify_wire(report(expected), expected, 'self-test')
+        # Wire-only changes with a matching digest must still fail.
+        for wire in (expected + b' ', expected.replace(b'/>', b'></wrong>'),
+                     expected.replace(b'<?', b'<!--'), expected.replace(b'data', b'edit'),
+                     expected.replace(b'\t', b' '), expected.replace(b'next', b'lost'), b'\xff'):
+            if wire == expected:
+                continue
+            try:
+                verify_wire(report(wire), expected, 'self-test mutation')
+            except ValueError:
+                pass
+            else:
+                raise ValueError('self-test accepted mutated wire')
+        for encoded in ('!', 'Zg===', 'Zh==', base64.b64encode(expected).decode('ascii')):
+            try:
+                verify_wire(dict(OutputBase64=encoded, OutputSha256='0' * 64), expected, 'self-test base64')
+            except ValueError:
+                pass
+            else:
+                raise ValueError('self-test accepted invalid base64/digest')
+    print('PASS: finite wire projections and tamper rejection')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path, required=True)
@@ -181,11 +268,14 @@ def main():
         oracle = verify(args.archive, args.pins)
         bind_report(args.report, args.archive, oracle['Cases'])
         print(json.dumps({'Status': 'pass', 'CaseCount': 313, 'OracleSha256': ORACLE_SHA256}, sort_keys=True))
-    except (ValueError, KeyError, TypeError, RecursionError, OSError, zipfile.BadZipFile) as error:
+    except (ValueError, binascii.Error, KeyError, TypeError, RecursionError, OSError, zipfile.BadZipFile) as error:
         print('FAIL: ' + str(error), file=sys.stderr)
         return 1
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    if sys.argv[1:] == ['--self-test']:
+        self_test()
+    else:
+        sys.exit(main())

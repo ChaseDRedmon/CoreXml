@@ -1,5 +1,34 @@
 # Verification checkpoint
 
+## Finite name-event wire binding (source only)
+
+`NameEventRoundtrip` retains canonical `OutputBase64` on every successful row
+(including `no target witness`), capped by the existing 4 MiB writer quota.
+`OutputSha256` hashes the same byte array consumed by the output reader through
+EOF. Failed rows have null output fields. The Python verifier still requires
+all 313 rows to pass and preserves the frozen archive, pin and ordered-name
+oracle hash checks.
+
+`verify-name-events.py` strictly decodes bounded canonical base64 and UTF-8,
+checks the digest, and compares exact projected UTF-8 bytes independently derived
+from the five authenticated source templates, not C# events or emitted bytes.
+This finite alternative to scanning is deliberately stricter than semantic XML
+comparison: it rejects even wire-only changes with matching events and digest.
+The templates preserve source empty versus explicit end tags (`WriteNode` uses
+`WriteEndElement` versus `WriteFullEndElement`); the structured writer emits
+`/>`, no indentation or declaration, one PI separator only for nonempty data,
+and normalized LF in PI data. DTDs/comments and outside-root whitespace are not
+projected; subset PIs are lifted. The bulk body has only tabs, LF and empty tags;
+the two entity templates have explicit full end tags. No native XML parser,
+general XML reproduction, backend readiness or certification is claimed.
+
+Runnable Python-only check:
+`python3 tools/XmlConformance/verify-name-events.py --self-test`.
+It covers all five templates, PI empty-data/EOL behavior, strict decoding and
+wire mutations with recomputed digests. This is not the authenticated 313-row
+execution gate; coordinator-authorized SDK execution and fresh independent
+review remain due.
+
 ## Generator/native name boundary controls (source only)
 
 `GeneratorTests.Native_contract_name_admission_reports_diagnostics_without_generator_failure`

@@ -24,8 +24,7 @@ of duplicated fixture literals or verbose oracle file are produced.
 Both event streams must independently equal literal PI targets, XML end-of-line
 normalized PI data, element/end names, depths and other projected event fields.
 The bulk fixture includes native-compatible controls. Actual observed locations
-must match roles, order and multiplicity, including end events; diagnostic
-`ExpectedLocations` is not trusted as an oracle. Native classification is finite:
+must match roles, order and multiplicity. End events participate in stream comparison, not the count of observed names. Native classification is finite:
 the bulk legacy NameChar controls are explicitly identified, not inferred from
 non-ASCII spelling. The two equal-byte pins remain separate identities.
 
@@ -40,8 +39,7 @@ this is not faithful full-document or canonical roundtrip verification.
 Archive, manifest and report snapshots are bounded at 64 MiB, 1 MiB and 32 MiB;
 selected ZIP members are bounded at 1 MiB. Duplicate members, identity drift,
 oracle drift, malformed data and event/role tampering fail nonzero. Success emits
-only a compact summary. OutputSha256 is checked for presence/shape, not output
-byte authentication: the report does not contain serialized bytes. Hashes prove
+only a compact summary. The verifier decodes the retained `OutputBase64`, checks `OutputSha256`, and compares the wire bytes against the independently derived finite projection. Hashes prove
 consistency, not upstream authenticity or execution provenance. No backend
 adoption, XML certification, production readiness or independent review follows
 from this finite check.
