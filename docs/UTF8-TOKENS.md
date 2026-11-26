@@ -1,0 +1,244 @@
+# Bounded UTF-8 XML tokens (#155)
+
+**Planned Core surface, not shipped API or backend adoption.**
+[#155](https://github.com/ChaseDRedmon/System.Text.Xml/issues/155), child of
+[#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), moves the reviewed finite
+#140–146/#144 engine into Core; it does not fork a second engine. This document
+records the source contract and future gates, not execution evidence. The supported
+serializer remains on System.Xml. No XML certification, complete parity, zero-copy,
+general AOT safety or throughput claim follows from exposing these types.
+
+## Compare before reusing
+
+The native .NET comparison is **dotnet/runtime v10.0.8**, commit
+`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`; see the
+[pinned declared API inventory](evidence/json-api-inventory-net10.json) and
+[design requirements](NEXT-DESIGN-STAGE.md#3-utf8xmlwriter-and-utf8xmlreader).
+
+| Implementation | Actual shape and useful pattern | Boundary for this decision |
+|---|---|---|
+| Native `System.Text.Json.Utf8JsonReader` | Mutable `ref struct`; span/sequence constructors, including `isFinalBlock` plus `JsonReaderState`; `Read()`, `CurrentState`, `BytesConsumed`, `Position`, `ValueSpan`/`ValueSequence`, `HasValueSequence`. Caller retains incomplete input when resuming with state. | Borrowed UTF-8 value views and caller-managed continuation are not the owned XML batch model below. JSON has no XML namespace scopes, attributes, entity references or lexical nodes. This is an API architecture reference, never an equivalent-wire benchmark. |
+| Native `System.Text.Json.Utf8JsonWriter` | Sealed class accepting `IBufferWriter<byte>` or `Stream`; typed writes, `BytesCommitted`/`BytesPending`, `Flush`/`FlushAsync`, `Dispose`/`DisposeAsync`, `Reset` overloads. | Do not infer the XML writer's completion, cancellation, sink ownership or reset behavior from JSON. The finite XML engine has explicit completion, terminal failure and no reset or unchecked raw-output API. |
+| Platform `System.Xml.XmlReader`/`XmlWriter` | Stateful pull reader and structured writer, character/string-facing node operations, namespace and lexical support; stream factories handle XML encodings. Existing serializer/converters use these actual native objects. | Reuse remains the supported transport and interoperability path. Native name/edition gaps remain documented in [conformance](CONFORMANCE.md); platform reuse is not Fifth Edition certification. |
+| Existing experimental decoded parser | `ParserInput`/`InternalSubsetReader`/`CandidateXmlReader` consume decoded characters; stream decoding is a separate layer. Includes bounded internal-DTD work and structured source locations. | Broader/different grammar and character-budget semantics, not a UTF-8 token fast path. Remains isolated; no Core reference to experiments and no fallback to it. See [feasibility and provenance](PARSER-FEASIBILITY.md). |
+| Expat | Incremental C parser with callbacks and namespace support; permissive MIT-style license. | Reuse requires a managed binding, callback/error/lifetime mapping, native ABI/RID packaging, supported-version security updates and explicit entity/resource policy. Its feature list does not prove our quotas, wire behavior or conformance. |
+| libxml2 | Native C library with push/SAX, reader/writer and richer XML facilities; permissive MIT license (retain the selected release's copyright/license notices). | Larger native deployment/configuration surface; optional components and transitive licenses must be audited for the exact build. Resolver/network/entity settings, ownership, allocator crossings, ABI and RID delivery remain integration work. No blanket security or conformance assertion. |
+
+Expat/libxml2 are alternatives, not new dependencies authorized here. Consult their
+[license](https://github.com/libexpat/libexpat/blob/master/expat/COPYING) and
+[license](https://gitlab.gnome.org/GNOME/libxml2/-/blob/master/Copyright) for evaluation;
+pin actual versions/builds and audit their notices before adoption. A permissive
+license alone does not settle deployment, maintenance or API compatibility. Managed
+source movement avoids adding a native runtime dependency, but still requires retaining
+all original license/provenance notices, including adapted runtime MIT attribution.
+Use one shared XML 1.0 Fifth Edition name table, not diverging reader/writer copies.
+The intended final Core source anchors are the
+[token reader](../src/System.Text.Xml/Utf8XmlReader.cs),
+[lexical reader](../src/System.Text.Xml/Utf8XmlReader.Lexical.cs),
+[writer](../src/System.Text.Xml/Utf8XmlWriter.cs),
+[stream reader](../src/System.Text.Xml/Utf8XmlStreamReader.cs) and
+[stream writer](../src/System.Text.Xml/Utf8XmlStreamWriter.cs), with shared
+[name validation](../src/System.Text.Xml/XmlNameCharacters.cs) and
+[namespace scope](../src/System.Text.Xml/Utf8XmlNamespaceScope.cs).
+These candidate sources do not establish shipped or verified API status.
+Historical migration inputs are pinned to immutable commit
+[`9429a937b37d82389e94e58e0e46cb966dbdf46f`](https://github.com/ChaseDRedmon/System.Text.Xml/tree/9429a937b37d82389e94e58e0e46cb966dbdf46f/experiments/System.Text.Xml.Reader)
+(`9429a93`), not moving experimental paths that disappear during migration.
+
+## Finite planned Core surface
+
+The four top-level types are exactly `System.Text.Xml.Utf8XmlReader`,
+`System.Text.Xml.Utf8XmlWriter`, `System.Text.Xml.Utf8XmlStreamReader` and
+`System.Text.Xml.Utf8XmlStreamWriter`. These are stateful classes, not a renamed JSON
+ref-struct API. Supporting reader types remain nested: `TokenKind`, `Token`, `Limits`,
+`FailureKind` and `PolicyException`. This is not a promise of additional public
+state/options/DOM/converter types.
+
+- **Utf8XmlReader** moves `CandidateUtf8XmlTokenReader`: constructor with optional
+  `Limits`, `namespaceAware=false`, `lexicalMode=false`; `Feed(ReadOnlySpan<byte>,
+  bool finalBlock, out int consumed)` and `Feed(ReadOnlySequence<byte>, bool finalBlock,
+  out SequencePosition consumed)` return owned `Token[]` batches. Continuation stays
+  in the instance; there is no exported resumable state, reset or callback API.
+- **Utf8XmlWriter** moves `CandidateUtf8XmlWriter`: borrowed `IBufferWriter<byte>`,
+  explicit depth/name/attribute/document-byte limits and independent namespace/lexical
+  switches. Operations are `StartElement`, `Attribute`, `Text`, `EndElement`,
+  `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
+  includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
+- **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
+  (default 4096; 1–65536), reader limits and switches; `ReadAsync(CancellationToken)`
+  returns `ValueTask<Utf8XmlReader.Token[]?>`; `Dispose` releases only the adapter.
+- **Utf8XmlStreamWriter** moves the stream writer: borrowed `Stream`, explicit writer
+  limits, staging budget (1 byte–1 MiB) and switches; asynchronous counterparts of
+  the writer operations, `CompleteAsync`, explicit `FlushAsync` and `BytesWritten`.
+  No implicit flush/close/dispose operation is added.
+
+The evaluation tool must move to these exact public symbols without changing any
+existing case/oracle inputs. Native interop, serializer, generated contracts and
+`XmlConverter` remain unchanged. Package-only consumption, not a project reference
+back into experiments, must eventually prove the public boundary.
+
+## Grammar, encoding and security
+
+The base profile is one XML 1.0 document: namespace-free NCNames, attributes, text,
+empty elements, predefined references and numeric character references. Empty elements
+produce start and end events. Literal CR/CRLF normalize to LF; literal attribute XML
+whitespace normalizes to space; referenced characters retain their values. Text events
+occur at markup boundaries, not feed boundaries, with empty text omitted.
+
+`namespaceAware` (writer: `namespaceMode`) independently opts into scoped QNames,
+explicit namespace declarations and resolved namespace URIs. Default mode rejects
+colons and `xmlns`. Namespace mode validates complete start tags before publishing
+reader start/attribute events, preserves source attribute order, enforces reserved
+bindings and expanded-name attribute uniqueness, and does not apply the default
+namespace to unprefixed attributes. Writers require explicit declarations; they do
+not synthesize prefixes. `lexicalMode` independently enables validated XML declarations,
+comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
+`EndElement`, `NamespaceDeclaration`, `XmlDeclaration`, `ProcessingInstruction`,
+`Comment`, `CData`; `Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
+Lexical support is not byte-preserving roundtrip or canonicalization. Writer lexical
+literals reject CR rather than silently normalize it; comments reject `--` and a trailing
+hyphen, PIs reject reserved `xml` targets and `?>`, and CDATA rejects `]]>`.
+Declarations must be first; `Complete` does not implicitly close open elements.
+
+Strict UTF-8 rejects malformed/overlong encodings, surrogates, forbidden XML characters,
+and truncated final scalars. An optional BOM is consumed only at byte zero, even split
+across feeds. Later U+FEFF is ordinary data/name content, not XML whitespace outside
+the root. UTF-16/32 input and non-UTF-8 declaration encodings reject; lexical declarations
+are XML 1.0 and, when encoding is supplied, UTF-8. Output is strict BOMless UTF-8.
+DTD and external entities remain prohibited in every switch combination: no resolver,
+network/file fetching or parser retry. There is no unchecked raw-output bypass.
+
+**Compatibility is explicit path selection, not fallback.** Existing general serializer
+stream and copying byte-span routes continue using System.Xml's encoding-aware behavior,
+including supported BOM UTF-16 and declared Latin-1 inputs. The `utf8` parameter name
+on an old API is not permission to narrow that contract. New token and token-stream
+paths are strictly UTF-8. Never automatically route non-UTF-8 input, retry after a syntax
+error, or silently switch engines. Future serializer adoption requires a separate decision.
+
+Reader `Limits` defaults and units are:
+
+| Limit | Default | Accounting |
+|---|---:|---|
+| MaxDepth | 64 | Open elements |
+| MaxAttributes | 256 | Attributes per element |
+| MaxNameCharacters | 1024 | UTF-16 code units |
+| MaxTokenScalars | 1048576 | Physical Unicode scalars since preceding event, including syntax; staged namespace start tag is one interval |
+| MaxOutputCharacters | 16777216 | Cumulative event name/value/namespace-URI UTF-16 units |
+| MaxTokens | 1048576 | Published events |
+| MaxDocumentBytes | 67108864 | Physical input bytes, including BOM |
+
+All reader limits must be positive and are checked before bounded growth. Writer
+limits are explicit: positive depth, name UTF-16 length and emitted UTF-8 document bytes
+(including escaping/markup); attribute count may be zero. Stream writer staging also
+caps the retained pending namespace tag. A pending tag plus the next operation can
+exceed staging even if each individually fits. Split ordinary large text only at scalar
+boundaries. These budgets are not a total process-memory, allocation-free or CPU-time
+promise: output strings/batches and caller-retained events allocate and remain live.
+Reader malformed syntax uses `FormatException`; structured `PolicyException` derives
+from it with `ResourceLimit` or `Unsupported`. Preserve the existing error categories,
+not invented conformance passes for policy exclusions.
+
+## Positions, lifetimes and terminal behavior
+
+Input span/sequence memory and segment chain must remain stable during `Feed`; no input
+memory is retained afterward. Returned arrays and immutable strings are owned and remain
+valid across calls (the caller can mutate its array). This is not borrowed zero-copy.
+A successful feed consumes its whole supplied slice, even incomplete syntax/UTF-8.
+The span count and sequence position are **relative to that call**, after the detecting
+byte on parse/quota error, including the byte rejected by the document-byte quota before
+decoding. EOF errors report input length/end. A sequence access failure before reading
+bytes in a segment reports that segment's start. Positions are not token-start locations,
+line/column diagnostics or stream delivery receipts; normalization prevents interpreting
+UTF-16 value lengths as byte offsets.
+
+`finalBlock=true`, including an empty final feed, validates complete UTF-8, closed grammar
+and exactly one root. Success seals the reader; later feeds reject. A failed feed returns
+no events from that call and permanently invalidates the reader, including allocation
+failures. Earlier successful batches remain provisional until final EOF. No rollback,
+reset or recovery. Nested feeds reject before mutation; concurrency is unsupported.
+
+The stream reader treats a zero-byte read as final EOF, returns final tokens before
+`null`, and later successful EOF calls return `null` without more I/O. Disposal is
+idempotent and does not drain/validate unread input or close the stream. Overlaps and
+reentrant disposal reject without changing the active operation. Disposed/faulted state
+precedes cancellation. An admitted cancellation, even pre-cancellation or cancellation
+on an otherwise idempotent EOF call, faults the adapter. Pre-cancellation does no stream
+or parser work. Pending reads are awaited to settlement, even on non-cooperative streams;
+read faults/invalid counts precede post-read cancellation, which is checked before feed
+and publication. Streams remain open at possibly read-ahead offsets.
+
+The buffer writer borrows its sink and never flushes/disposes it. `Complete` validates
+one closed document, not transport delivery; later operations reject. Sink callback
+reentry rejects before mutation and may be caught by the sink. Other admitted operation
+failures latch terminal state; advanced bytes cannot be rolled back.
+
+Stream writes stage one bounded operation before transport: staging failure sends no bytes
+from that operation, but preserves no whole-document atomicity. Completion validates only;
+explicit flush remains available after successful completion. Overlaps/reentry reject
+without poisoning the active owner. Other admitted failures and observed cancellation
+are terminal. Await writes/flushes to settlement before releasing state; transport faults
+win over cancellation observed afterward. A failed write may have delivered an unknown
+prefix. `BytesWritten` counts model/staged bytes, not acknowledged delivery. No borrowed
+stream is closed, completed or implicitly flushed; no cancellation-as-settlement shortcut.
+
+## Predeclared future performance protocol (no results)
+
+The following is a **proposed measurement protocol**, not observed measurements or
+accepted performance promises for #155. The **95%, 1.20× and 80% figures are proposed
+targets**, not acceptance criteria; they require separate approval before any future
+performance gate. They never authorize silently adopting this backend. The existing
+[string probe](PERFORMANCE.md) is not a UTF-8 baseline. The historical experimental
+source baseline is immutable commit `9429a937b37d82389e94e58e0e46cb966dbdf46f`
+(`9429a93`), not a moving branch or the post-migration Core tree. Record measurements
+of that exact baseline before optimization, then compare exact candidate inputs under
+the same protocol:
+
+1. Freeze source heads, runtime/SDK, OS/architecture/CPU, power/affinity/tiering/GC settings,
+   switches/quotas, fixture hashes and command lines. Measure reader and writer separately,
+   plus end-to-end adapters separately; never compare a token loop against model construction.
+2. Use fixed small (~256 B), medium (~16 KiB) and large (~1 MiB) documents covering ASCII,
+   supplementary Unicode, escaping/references, many attributes, depth and repeated collections.
+   Before timing, pin each fixture's repository/path and immutable revision (or retained
+   artifact), SHA-256, exact byte size, expected ordered events/values/EOF and writer
+   output bytes/hash in a retained manifest. Pin generator source revision, parameters
+   and seed for generated fixtures; size labels alone are not reproducible fixtures.
+   Use the same manifest for baseline and candidate; no fixture/oracle edits to improve results.
+   Publish actual byte sizes. Include span, segmented sequence (1/7/4096-byte chunks), and
+   stream (4096-byte buffer) cases; namespace/lexical modes are separate labelled strata.
+3. Preflight all fixtures outside timing: identical reader input bytes and independently
+   expected ordered events/values/EOF; writer output must match frozen exact UTF-8 bytes.
+   Compare against equivalent System.Xml token traversal/writing with matching settings,
+   validation and full EOF, and against the unchanged finite experimental engine at
+   `9429a937b37d82389e94e58e0e46cb966dbdf46f` for migration regression. Unsupported unequal-grammar cases are exclusions, not wins. JSON/native-library
+   comparisons cannot substitute for equivalent XML work. Keep old oracles unchanged.
+4. Include construction, owned event materialization and required buffers in per-document
+   costs; report reused-state/sink experiments separately. Use identical sink/reset policy.
+   Warm each case for at least 1000 operations, calibrate batches to at least 250 ms, collect
+   at least 15 measured batches per case across 3 fresh processes, rotating comparison order.
+   Measure cold first-operation latency separately in fresh processes, never mix it into warm data.
+5. Retain raw elapsed times, operation counts, bytes, allocated bytes, GC counts and process
+   metadata; report median ns/document, MiB/s (physical bytes / 1048576 / seconds), B/document
+   and B/input-byte. Synchronous allocation counters exclude other threads; async adapter
+   measurements require process-wide allocation accounting with isolated background activity.
+   Managed counters exclude native allocation; report that limitation if native reuse is measured.
+6. Proposed migration target: each equivalent case's median throughput is at least **95%**
+   of the pinned experimental baseline and allocations no more than **baseline B/document
+   + max(0.05 × baseline B/document, 256 B/document)**. Proposed optimization target versus
+   System.Xml on the medium/large base-profile span/buffer-writer cases is **at least 1.20×
+   throughput and at most 80% allocated B/document**; the proposal also reports small and
+   opt-in cases with no more than 5% throughput regression or the same allocation tolerance.
+   These are proposals for separate approval, not #155 acceptance promises or a
+   generalized “20% faster XML” claim. Baseline zero allocation uses the absolute allowance;
+   no ratio is reported for a zero denominator.
+7. If separately approved, a throughput threshold is met only when the process-level ratios' 95% confidence
+   interval clears it. Batch variability above 5% coefficient of variation is inconclusive;
+   investigate and rerun under controlled conditions, retaining failures. Never remove a
+   failing case, change thresholds after measurement or select only the fastest run.
+
+Future acceptance separately requires fresh independent review, preserved regression
+oracles, every-byte-split/segmented/final-position and negative UTF-8 controls, preserved
+non-UTF-8 System.Xml routing, quota/namespace/lexical/ownership/cancellation controls,
+a real package-only public consumer, relevant conformance evidence and benchmark evidence.
+Follow [verification cadence](VERIFICATION.md) and retain all failures. Documentation,
+source review, compilation, package execution, corpus adjudication and measured performance
+are distinct evidence; this document supplies none of those runtime results.

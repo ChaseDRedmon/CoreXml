@@ -24,6 +24,10 @@ An explicit path overlay makes all nine missing cases runnable: **1,398 passes, 
 867 not-run cases, zero harness errors**. Four malformed cases are fixed; full conformance still fails.
 See [conformance](docs/CONFORMANCE.md); this is not a full-spec-conforming release.
 
+[Planned bounded UTF-8 token APIs](docs/UTF8-TOKENS.md) document #155's separate Core surface,
+ownership/security contracts and a proposed performance protocol (95%/1.20×/80% are targets,
+not acceptance promises); they do not replace serializer transport.
+
 ## P2: bounded async streaming and deployment
 
 P2 adds async scalar reads, pull-based scalar-list enumeration and flat-object
