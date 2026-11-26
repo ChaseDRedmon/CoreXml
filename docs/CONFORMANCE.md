@@ -33,6 +33,24 @@ names stay native without a folded-string allocation. Declaration syntax checks
 still precede either BOM policy, and UTF-8 names are scanned only once.
 These are source changes, not executed test or readiness evidence.
 
+## No-BOM wide signature declaration guard (#148, source only)
+
+When native System.Xml exposes an `XmlDeclaration` event, the production Stream
+paths also apply the same finite wide conflict table to the exact initial bytes
+`00 3C 00 3F` (UTF-16BE), `3C 00 3F 00` (UTF-16LE),
+`00 00 00 3C` (UTF-32BE) and `3C 00 00 00` (UTF-32LE), the standard
+XML Appendix F no-BOM layouts. The existing passive four-byte observer adds no
+reads or redecoding. A contradiction reports an initial-byte-signature error,
+not a byte-order-mark error; existing marked messages and alias policy remain
+unchanged. Known marks use the shared comparison only once.
+
+Absence of a BOM alone establishes no encoding constraint. ASCII-compatible,
+EBCDIC, unusual byte orders, incomplete/unrecognized prefixes and unknown aliases
+remain native. No declaration event means no added declaration check. Decoded
+TextReader input has no transport observer and gains no byte-encoding constraint.
+This is production source only: no tests, SDK execution, independent acceptance,
+broader encoding conformance or readiness evidence is asserted.
+
 ## Native DTD namespace guard: compatibility/resource boundary
 
 The synchronous reader's normalized-namespace duplicate guard now has a cumulative
