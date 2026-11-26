@@ -11,7 +11,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
-    private readonly bool _namespaceAware, _autoAttributePrefixes;
+    private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
     private int _generatedPrefixNumber;
     // Only active depth and the current tag are retained.
     private readonly List<Dictionary<string, string>> _scopes = new();
@@ -23,16 +23,21 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private string? _attribute;
     private int _stagedCharacters, _depth;
     private long _uriWorkCharacters;
-    private bool _startOpen, _busy, _closed, _failed;
+    private bool _startOpen, _busy, _closed, _failed, _completed;
     private WriteState _state = WriteState.Start;
 
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
-        bool namespaceAware = false, bool autoAttributePrefixes = false)
+        bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
+        bool scalarRawText = false)
     {
+        if (scalarRawText && !documentOperations)
+            throw new ArgumentException("Scalar raw text requires document operations.", nameof(scalarRawText));
+        _scalarRawText = scalarRawText;
         if (autoAttributePrefixes && !namespaceAware)
             throw new ArgumentException("Automatic attribute prefixes require namespace-aware mode.", nameof(autoAttributePrefixes));
         _autoAttributePrefixes = autoAttributePrefixes;
+        _documentOperations = documentOperations;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
         ArgumentNullException.ThrowIfNull(sink);
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
@@ -49,7 +54,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override XmlSpace XmlSpace => !_closed && !_failed && _contexts.Count != 0
         ? _contexts[^1].Space : XmlSpace.None;
 
-    private void Run(Action action)
+    private void Run(Action action, bool allowCompleted = false)
     {
         if (_busy) _failed = true;
         if (_closed || _failed)
@@ -57,6 +62,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _busy = true;
         try
         {
+            if (_completed && !allowCompleted)
+                throw new InvalidOperationException("The document is complete.");
             action();
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
         }
@@ -382,7 +389,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
     });
 
-    public override void Flush() => Run(() => { });
+    public override void Flush() => Run(() => { }, allowCompleted: true);
     public override void Close()
     {
         if (_closed) return;
@@ -392,7 +399,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             throw new InvalidOperationException("Cannot close during a sink callback.");
         }
         if (_failed) { ClearAttribute(); _contexts.Clear(); _closed = true; return; }
-        try { Run(() => { NoAttribute(); _writer.Complete(); }); }
+        try { Run(() => { NoAttribute(); if (!_completed) _writer.Complete(); }, allowCompleted: true); }
         finally { ClearAttribute(); _contexts.Clear(); _closed = true; }
     }
 
@@ -415,14 +422,53 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         });
         return result;
     }
-    public override void WriteStartDocument() => Unsupported();
-    public override void WriteStartDocument(bool standalone) => Unsupported();
-    public override void WriteEndDocument() => Unsupported();
+    private void StartDocument(bool? standalone) => Run(() =>
+    {
+        if (!_documentOperations)
+            throw new NotSupportedException("Document operations are not enabled.");
+        _writer.XmlDeclaration(true, standalone);
+        _state = WriteState.Prolog;
+    });
+    public override void WriteStartDocument() => StartDocument(null);
+    public override void WriteStartDocument(bool standalone) => StartDocument(standalone);
+    public override void WriteEndDocument() => Run(() =>
+    {
+        if (!_documentOperations)
+            throw new NotSupportedException("Document operations are not enabled.");
+        NoAttribute();
+        _writer.Complete(); // Requires an explicitly balanced root; never closes elements.
+        _completed = true;
+        _state = WriteState.Content;
+    });
     public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => Unsupported();
     public override void WriteEntityRef(string name) => Unsupported();
     public override void WriteCharEntity(char ch) => Unsupported();
     public override void WriteSurrogateCharEntity(char lowChar, char highChar) => Unsupported();
-    public override void WriteRaw(string data) => Unsupported();
+    public override void WriteRaw(string data) => Run(() =>
+    {
+        if (!_scalarRawText)
+            throw new NotSupportedException("Scalar raw text is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Scalar raw text requires an active element.");
+        if (data is null || data.Length == 0 || data.Length > 64 || !IsScalarToken(data))
+            throw new ArgumentException("A bounded ASCII boolean or decimal token is required.", nameof(data));
+        Text(data); // Validated, escaped Core text only; never raw XML.
+    });
+
+    private static bool IsScalarToken(string data)
+    {
+        if (data is "true" or "false") return true;
+        int i = data[0] == '-' ? 1 : 0;
+        int start = i;
+        while (i < data.Length && data[i] is >= '0' and <= '9') i++;
+        if (i == start) return false;
+        if (i == data.Length) return true;
+        if (data[i++] != '.') return false;
+        start = i;
+        while (i < data.Length && data[i] is >= '0' and <= '9') i++;
+        return i > start && i == data.Length;
+    }
     public override void WriteRaw(char[] buffer, int index, int count) => Unsupported();
     public override void WriteBase64(byte[] buffer, int index, int count) => Unsupported();
     public override void WriteBinHex(byte[] buffer, int index, int count) => Unsupported();

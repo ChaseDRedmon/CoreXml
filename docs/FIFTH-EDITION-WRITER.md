@@ -168,6 +168,59 @@ prefix declaration on the input tree, rather than manually replaying DOM events.
 The fixture verifies the emitted prefix and expanded attribute name for that DOM call. It does not establish arbitrary LINQ-to-XML serialization or production backend compatibility.
 It establishes no general serializer, arbitrary DOM, backend or parity claim.
 
+## Optional document operations
+
+The appended constructor option `documentOperations: true` enables only
+`WriteStartDocument()`, `WriteStartDocument(bool standalone)` and
+`WriteEndDocument`. Omitted or explicit `false` keeps all three unsupported.
+This option is independent of the namespace options.
+
+Start-document emits `<?xml version="1.0" encoding="UTF-8"?>` through Core's
+`XmlDeclaration(true, standalone)`; the bool overload adds `standalone="yes"`
+or `standalone="no"`. It must precede all logical document events, including
+comments and processing instructions, and cannot be repeated. `Flush` is not a
+logical document event. Successful declaration sets `WriteState.Prolog`.
+
+End-document requires one already explicitly closed root and no open attribute
+or element. It never auto-closes anything. A declaration is optional. Core's
+`Complete` validates and completes the document once; success leaves
+`WriteState.Content` and seals further content, including epilog comments/PIs
+and repeated document operations. Epilog comments/PIs may precede completion.
+`Flush` remains output-free and repeatable after completion; `Close`/`Dispose`
+are idempotent and do not complete Core again. Close after an earlier failure
+never retries output or masks the primary failure. A rejected operation is still
+terminal, and all declaration bytes consume the existing UTF-8 byte quota and
+pass through the same synchronous, reentrant-sink fences.
+
+Document operations do not enable raw XML, DTDs, explicit `xmlns`, async writes, or general `XmlWriter`/DOM compatibility. They do not change shipping Core.
+
+## Optional bounded scalar raw-text compatibility
+
+Preselect both `documentOperations: true, scalarRawText: true` when constructing
+an adapter for the finite framework `System.Xml.Serialization.XmlSerializer`
+flat model (string attribute/text, int, bool and decimal elements).
+`scalarRawText` defaults to false and requires document operations; selecting it
+without document operations throws before sink access. Document operations alone
+still reject the framework model's `WriteElementStringRaw` / `WriteRaw(string)`
+route. This is separate from namespace and generated-prefix selection.
+
+With both options, `WriteRaw(string)` accepts only 1–64 ASCII characters matching
+exactly `true`, `false`, or `-?[0-9]+(\.[0-9]+)?`. The length includes the minus
+and decimal point. Leading zeroes and negative zero are allowed; no numeric
+range, precision or canonicalization is inferred. Null, empty, markup, entities,
+whitespace, Unicode digits, plus signs, exponents, NaN and infinity reject before
+sink access. Only active element text is allowed, including a pending element
+start tag: attributes, prolog, outside-root and completed-document writes reject.
+Each call validates one complete token; this is not a streaming numeric parser.
+
+Accepted tokens go through the existing escaped Core `Text` path, never raw
+output. `WriteRaw(char[], int, int)` remains unsupported even for valid tokens.
+Terminal errors, completed-document fences, sink reentry protection, primary
+exception propagation and UTF-8 byte quotas remain unchanged. Existing literal
+model/native oracles are preserved; the three positive model cases select both
+options. Additional tests cover the default-off framework failure, token grammar,
+64/65-character bounds, context rejection, quotas and sink failures. The framework consumer test verifies literal output and typed deserialization for that flat model; it is not evidence of general serializer or AOT compatibility.
+
 ## Evidence and limits
 
 The adapter shares one cumulative URI-work counter across the document. Before
