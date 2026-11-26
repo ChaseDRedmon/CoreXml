@@ -173,6 +173,11 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: Notation Attributes (https://www.w3.org/TR/2008/REC-xml-20081126/#notatn)",
             new DtdFilePin("xmlconf/ibm/invalid/P58/ibm58i02.xml",
                 "33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00", 547),
-            System.Array.Empty<DtdFilePin>())
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+        "valid-sa-069", "valid",
+        "XML 1.0 Fifth Edition section 4.7 [82] NotationDecl and [83] PublicID (https://www.w3.org/TR/2008/REC-xml-20081126/#Notations)",
+        new DtdFilePin("xmlconf/xmltest/valid/sa/069.xml",
+            "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2", 93), [])
     });
 }

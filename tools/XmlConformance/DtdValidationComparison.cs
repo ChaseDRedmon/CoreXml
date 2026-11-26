@@ -282,9 +282,9 @@ internal static class DtdValidationComparison
                     try
                     {
                         if (reader.NodeType == XmlNodeType.DocumentType
-                            && fixture.Pin.Id is "valid-sa-091" or "ibm-valid-P54-ibm54v01.xml")
+                            && fixture.Pin.Id is "valid-sa-091" or "ibm-valid-P54-ibm54v01.xml" or "valid-sa-069")
                             thirdForm.ObserveDeclarations(fixture.Files[fixture.Pin.Input.Path],
-                                fixture.Pin.Id == "ibm-valid-P54-ibm54v01.xml");
+                                fixture.Pin.Id == "ibm-valid-P54-ibm54v01.xml", fixture.Pin.Id == "valid-sa-069");
                         thirdForm.Observe(reader);
                     }
                     catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
@@ -457,6 +457,9 @@ internal static class DtdValidationComparison
                 { thirdFormResult = new("unsupported", Clip(e.Message)); }
             }
         }
+        // This profile is admitted end-to-end, not merely as a validity observation.
+        if (fixture.Pin.Id == "valid-sa-069")
+            matched &= model is not null && thirdFormResult.Classification == "actual-third-form-utf8";
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
             !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
             eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute, compoundControls, omittedControl);
@@ -467,6 +470,14 @@ internal static class DtdValidationComparison
         // Independent exact eligibility allowlist, not an inference from Expected=valid.
         var p = fixture.Pin;
         if (p.Expected != "valid") return null;
+        if (p.Id == "valid-sa-069")
+            return p.Input.Path == "xmlconf/xmltest/valid/sa/069.xml"
+                && p.Dependencies.Length == 0 && fixture.Files.Count == 1
+                && fixture.Files[p.Input.Path].Length == 93
+                && Hash(fixture.Files[p.Input.Path]) == "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2"
+                ? new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
+                    { ["doc"] = ThirdFormWriter.ContentModel.Mixed }
+                : null;
         return (p.Id, p.Input.Path, Hash(fixture.Files[p.Input.Path])) switch
         {
             ("valid-sa-078", "xmlconf/xmltest/valid/sa/078.xml",
