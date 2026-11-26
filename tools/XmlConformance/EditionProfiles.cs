@@ -53,18 +53,28 @@ internal static class EditionProfiles
         if (namespaceProfile)
         {
             // EDITION is an XML edition, never a Namespaces edition. Do not invent a pairing.
+            // The pinned errata-1e catalog explicitly shares these three NE13 cases.
+            bool sharedErratum = recommendation == "NS1.0-errata1e"
+                && Get("ID") is "rmt-ns-e1.0-13a" or "rmt-ns-e1.0-13b" or "rmt-ns-e1.0-13c"
+                && Get("SECTIONS") == "NE13" && Get("TYPE") == "not-wf"
+                && Get("URI") == "NE13" + Get("ID")![^1] + ".xml"
+                && Get("VERSION") is null && Get("EDITION") is null;
             bool ns11 = recommendation == "NS1.1";
-            if (ns11 != profile.Id.StartsWith("NS11", StringComparison.Ordinal))
+            if (!sharedErratum && ns11 != profile.Id.StartsWith("NS11", StringComparison.Ordinal))
                 return ("not-applicable", "Different Namespaces recommendation version.");
         }
         else
         {
+            if (editions.Length != 0 && versions.Length != 1)
+                return ("unresolved", "EDITION requires one explicit XML VERSION for unambiguous edition attribution; no cross-version assumption is made.");
             string version = profile.Id.StartsWith("XML10", StringComparison.Ordinal) ? "1.0" : "1.1";
             if (versions.Length != 0 && !versions.Contains(version))
                 return ("not-applicable", "VERSION excludes this XML version.");
             if (editions.Length != 0 && !editions.Contains(profile.Id[^1..]))
                 return ("not-applicable", "EDITION excludes this XML edition.");
         }
+        if (namespaceProfile && editions.Length != 0 && versions.Length != 1)
+            return ("unresolved", "XML EDITION lacks one explicit XML VERSION; execution compatibility is unresolved.");
         if (namespaces == "no")
             return ("policy-excluded", "Namespace-disabled processing is outside the namespace-aware harness policy.");
         if (entities != "none")
