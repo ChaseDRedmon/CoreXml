@@ -113,10 +113,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         var markupOrigin = _input.Location;
         Expect('<');
-        if (_xml11ElementDeclarations && _input.Peek() == '?') RejectElementOnlyProfile();
         if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
         Expect('!');
-        if (_xml11ElementDeclarations && _input.Peek() is '-' or '[') RejectElementOnlyProfile();
+        if (_xml11ElementDeclarations && _input.Peek() == '[') RejectElementOnlyProfile();
         if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
         if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = ReadName();
@@ -386,7 +385,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         "The XML 1.1 simple-attribute profile permits only CDATA/NMTOKENS and numeric or predefined references.");
 
     private void RejectElementOnlyProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
-        "The XML 1.1 element-only profile permits only ELEMENT declarations with ANY or EMPTY content.");
+        "The XML 1.1 element-declaration profile permits comments, processing instructions and only explicitly selected declaration kinds and content models.");
 
     private void Truncated(string message) => _input.Throw(ParserErrorCode.TruncatedToken, message);
 }
