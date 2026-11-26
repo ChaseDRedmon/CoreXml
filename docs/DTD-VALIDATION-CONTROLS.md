@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
 Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Thirteen original, benign fixtures; no vendored XML and no parser-derived expected
+Fifteen original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -37,7 +37,7 @@ wrapper a second time to the external catalog's directory. No overlay is used.
 referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
 resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All thirteen entries omit VERSION and EDITION: no
+and ENTITIES to `none`. All fifteen entries omit VERSION and EDITION: no
 edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
@@ -280,12 +280,59 @@ SHA-256 `47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078`.
 See [Third Form derivation](THIRD-FORM-CONTROLS.md#external-subsetpe-chain-007-then-005).
 Source authorship and Python byte checks are not compilation or runtime acceptance.
 
+## Fourteenth and fifteenth originals: standalone external markup
+
+Append `ibm-invalid-P32-ibm32i01.xml`, then `ibm-invalid-P32-ibm32i03.xml`
+at zero-based ordinals 13 and 14, preserving all previous thirteen objects.
+The authenticated IBM invalid catalog above has TYPE invalid, SECTIONS `2.9`,
+ENTITIES `parameter`, URI `invalid/P32/ibm32i01.xml` / `invalid/P32/ibm32i03.xml`,
+and OUTPUT `invalid/P32/out/ibm32i01.xml` / `invalid/P32/out/ibm32i03.xml`.
+Neither has OUTPUT3, VERSION or EDITION. The existing IBM XML 1.0 wrapper
+resolves these under `xmlconf/ibm/`; catalog ENTITIES is metadata, not proof
+of actual parameter-entity references. Each instance requests only its same-
+directory external subset, with no entity references or nested dependencies.
+
+| Member under `xmlconf/ibm/invalid/P32/` | Bytes | SHA-256 |
+|---|---:|---|
+| `ibm32i01.xml` | 434 | `cb07173bc18c649c7ea949f2ec15b96ddcff3175fa90e6004bbb303a6c1fc3b0` |
+| `ibm32i01.dtd` | 45 | `64e55647c7ac58ac8a735caa4ccc2eac9f797de71aacfddd33577dbb864d1ce1` |
+| `ibm32i03.xml` | 416 | `948502a42d43a8021639d2bb860125ef90a53518e2eeaef5274f0d53e7acf99e` |
+| `ibm32i03.dtd` | 40 | `81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9` |
+
+Both raw originals declare `standalone="yes"` and internally declare animal
+EMPTY. XML 1.0 §2.9 [VC: Standalone Document Declaration](https://www.w3.org/TR/2008/REC-xml-20081126/#standalone)
+forbids these externally declared attributes affecting the standalone document:
+
+- i01's DTD is exactly `<!ATTLIST animal color CDATA #FIXED "yellow">`.
+  Its actual `<animal/>` omits color, contrary to catalog/comment prose saying
+  specified values. The sole repair is `<animal/>` → `<animal color="yellow"/>`.
+- i03's DTD is exactly `<!ATTLIST animal class NMTOKEN #IMPLIED>`.
+  Actual class contains three leading spaces, the legal token, a literal tab
+  (U+0009), then one trailing space; no character reference occurs despite the
+  instance comment. Catalog prose correctly identifies normalization changes.
+  The sole repair, with `\t` denoting that literal tab, is
+  `class="   NMTOKEN_with_leading_and_trailing_space\t "` →
+  `class="NMTOKEN_with_leading_and_trailing_space"`.
+  XML 1.0 §3.3.3 tokenized normalization otherwise changes this supplied value.
+
+Existing unique-target repair machinery preserves every other byte, including
+standalone=yes, CRLF and terminal whitespace, and reports the derived SHA-256
+separately. Each original must reach validating EOF with exactly one Error;
+its unmodified nonvalidating syntax control and one-edit validating repair must
+reach clean EOF. All three runs must retrieve exactly the same authenticated
+original DTD once. Missing retrieval, warnings, policy/resource failures and
+fatal/syntax failures cannot establish validity attribution. No diagnostic text
+matching, resolver changes or new I/O are introduced. Both originals and all
+controls remain Third Form excluded; historical OUTPUT is not a dependency or
+canonical comparison oracle. These are source contracts, not observed runtime
+results or backend/certification claims.
+
 ## Resolver boundary and verification limits
 
-Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`
-and `005-2.ent`, all flat relative filenames beside their input. The tenth case
+Fetched case-specific external literals are `001.ent`, `007.ent`, `005-1.ent`,
+`005-2.ent`, `ibm32i01.dtd` and `ibm32i03.dtd`, all flat relative filenames beside their input. The tenth case
 also declares inert absolute SYSTEM identifiers. All ten other dependency arrays
-are empty; id08/id09, all three IBM originals, sa01 and their controls require zero
+are empty; id08/id09, all three P56 IBM originals, sa01 and their controls require zero
 dependency requests. Archive and members must authenticate before reader creation.
 Only the active case's listed dependencies can be served from memory. Every
 GetEntity call must match the next exact dependency URI before any bytes are
@@ -309,14 +356,14 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 17
+assert len(pins) == 21
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and seventeen exact member pins')
+print('PASS: archive and twenty-one exact member pins')
 PY
 ```
 
