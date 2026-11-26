@@ -407,7 +407,7 @@ serializer, XML certification or AOT compatibility claim.
 
 ## Optional lexical name element content
 
-The final constructor option `bool nameContent = false` enables
+The constructor option `bool nameContent = false` enables
 `WriteName(string name)`. Omitted or explicit false keeps it unsupported before
 argument validation. It is independent of namespace awareness and all other
 options, including `qualifiedNameContent` and `nmTokenContent`.
@@ -441,6 +441,41 @@ failures, borrowed-sink ownership and no-rollback behavior remain unchanged.
 Common spellings match native `XmlWriter.WriteName` output, including an unbound prefix in text. In a separate bound example, native typed readback yields `{urn:n}Value`; native string readback alone does not validate Fifth Edition QName syntax. This changes only the
 experimental adapter, not shipping Core or the serializer backend, and implies
 no general writer, serializer, XML certification or AOT compatibility.
+
+## Optional numeric character-reference element content
+
+The final constructor option `bool characterReferenceContent = false` enables
+`WriteCharEntity(char ch)` and
+`WriteSurrogateCharEntity(char lowChar, char highChar)`. Omitted or explicit
+false keeps both unsupported before operand validation. This option is
+independent of all other options.
+
+Only active element content is accepted, including a pending start tag. Open
+attributes (including namespace declarations), prolog, post-root and completed
+documents reject. All operand and state validation runs inside the terminal
+operation fence. An active base64 sequence rejects before option, state or
+operand checks, without committing a tag or finalizing padding.
+
+`WriteCharEntity` passes the supplied character to Core
+`CharacterReference(int scalar)`, which validates XML 1.0 character legality,
+including rejection of lone surrogates, before output. The surrogate overload
+uses the `XmlWriter` parameter order: low surrogate first, high surrogate second.
+It validates both supplied halves before converting the high/low pair to one
+scalar and calling the same Core primitive. Reversed, non-surrogate and
+mismatched halves reject before tag commitment or output.
+
+Success emits a numeric character reference, commits a pending tag, seals
+attributes and sets `WriteState.Content`. Normal supported element operations
+remain allowed afterward; there is no new modal state or attribute staging.
+This adds no raw-text API, named entity or `WriteEntityRef` support. Existing
+emitted-byte quotas, borrowed-sink ownership, reentry fences, sticky failure and
+no-rollback behavior remain unchanged; a quota or sink failure can retain prior
+advances and is never retried by close.
+
+This adapter delta is source-only: no SDK, test or build execution was performed.
+Fresh independent review and coordinator-authorized verification remain due.
+It does not change the serializer backend or establish general writer parity,
+XML certification or AOT compatibility.
 
 ## Evidence and limits
 
