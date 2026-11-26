@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "issue": 152,
+  "baseCommit": "2eb120bfaf06519aacc2dda593b7b257a91f8fc1",
+  "evidenceRoot": "/var/tmp/stx-p3-xsd-acquisition01",
+  "acquisitionStartUtc": "2026-11-26T00:58:02Z",
+  "acquisitionEndUtc": "2026-11-26T00:59:52.352332+00:00",
+  "upstream": {
+    "repository": "https://github.com/w3c/xsdtests",
+    "commit": "7bc3365c652a322f3d762021b3879eb92dae7e30",
+    "scope": "selected files only, not a complete checkout or dependency closure",
+    "suiteAttributes": {
+      "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ nistMeta/AnnotatedTSSchema.xsd",
+      "name": "TS_2006",
+      "releaseDate": "2007-06-15",
+      "schemaVersion": "W3C XML Schema 1.0 2nd edition"
+    },
+    "licenseWording": "The entire contents of this directory and all its sub-directories are\n          ***Copyright (C) World Wide Web Consortium 2006, 2007***\n\nThey are made available under the terms of the\n W3C DOCUMENT NOTICE AND LICENSE,\navailable online at\nhttp://www.w3.org/Consortium/Legal/copyright-documents-19990405.html\n",
+    "metadataSchema": "common/xsts.xsd",
+    "staleSuiteSchemaLocation": "nistMeta/AnnotatedTSSchema.xsd (HTTP 404 at pinned raw URL; use explicit current metadata schema pin, not silent substitution)"
+  },
+  "limits": {
+    "historicalDownloadMaxBytes": 33554432,
+    "historicalDownloadDeadlineSeconds": 90,
+    "selectedDownloadMaxBytes": 8388608,
+    "selectedDownloadDeadlineSeconds": 40,
+    "archiveMembersMax": 100000,
+    "selectedMemberMaxBytes": 1048576,
+    "extraction": "none; regular selected members read in memory after raw archive SHA-256 capture",
+    "execution": "none; no SDK/build/test or fixture execution",
+    "authentication": "HTTPS acquisition and locally observed SHA-256, not independently signed release digests",
+    "failedAcquisitions": [
+      "recursive GitHub tree exceeded 8 MiB (curl exit 63); partial tree.json retained, not a pin",
+      "stale nistMeta/AnnotatedTSSchema.xsd returned HTTP error (curl exit 22)"
+    ]
+  },
+  "profiles": [
+    {
+      "id": "xsd-1.0-first-edition",
+      "specification": "XML Schema 1.0 First Edition (2001)",
+      "historicalRelease": "2002-01-16",
+      "status": "provenance only; current-suite selection requires edition/errata adjudication"
+    },
+    {
+      "id": "xsd-1.0-second-edition",
+      "specification": "XML Schema 1.0 Second Edition (2004)",
+      "historicalRelease": "2007-06-20",
+      "status": "provenance only; current-suite selection requires version/status adjudication"
+    },
+    {
+      "id": "xsd-1.1",
+      "specification": "XML Schema 1.1 (2012)",
+      "historicalRelease": null,
+      "status": "current combined suite includes 1.1 tests; unsupported by System.Xml backend; no .NET XSD 1.1 claim"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "xsts-2002-01-16.tar.gz",
+      "url": "https://www.w3.org/XML/2004/xml-schema-test-suite/xmlschema2002-01-16/xsts-2002-01-16.tar.gz",
+      "bytes": 6894439,
+      "sha256": "55e5c08db29946a91ea8e70e8f2418d3fd30d8b6777941dfba7f54726ffd9914"
+    },
+    {
+      "path": "xsts-2007-06-20.tar.gz",
+      "url": "https://www.w3.org/XML/2004/xml-schema-test-suite/xmlschema2006-11-06/xsts-2007-06-20.tar.gz",
+      "bytes": 4367182,
+      "sha256": "902176b25e4111cf96b08663107521a4992e8ea67aad6b815592a6a5b4b9ea06"
+    },
+    {
+      "path": "suite.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/suite.xml",
+      "bytes": 7658,
+      "sha256": "c64c3b12e9a3dc2d1ad75d4ac1acd7e097cabb82cc017a7cfaee1b09387b98b2"
+    },
+    {
+      "path": "root-tree.json",
+      "url": "https://api.github.com/repos/w3c/xsdtests/git/trees/7bc3365c652a322f3d762021b3879eb92dae7e30",
+      "bytes": 7211,
+      "sha256": "b3c3b454a358c774998992ca896eab93abe20549ed264517a610c865347e3e9a"
+    },
+    {
+      "path": "common__xsts.xsd",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/common/xsts.xsd",
+      "bytes": 78544,
+      "sha256": "af78908435d928f0d076fbf723617f62c173a4b753d75594fc4efb960707b48e"
+    },
+    {
+      "path": "00COPYRIGHT",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/00COPYRIGHT",
+      "bytes": 308,
+      "sha256": "7eed412023877d15a3900b6802afb9e6365c0ea0a71a1456c5bf5f3a591e7fb2"
+    },
+    {
+      "path": "README.md",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/README.md",
+      "bytes": 2702,
+      "sha256": "be2973d51cb705db2fb31c508e6511d58618c18e920a2ead88e8307c7560925f"
+    },
+    {
+      "path": "saxonMeta__Assert.testSet",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/saxonMeta/Assert.testSet",
+      "bytes": 59407,
+      "sha256": "4c1946ed84958098979843ec584be0cd9e6cd4bd5a03a62fda9bc2cf97107ec2"
+    },
+    {
+      "path": "sunMeta__ElemDecl.testSet",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/sunMeta/ElemDecl.testSet",
+      "bytes": 275847,
+      "sha256": "8dd39a8a0c40af89625afeac3d479edf78b0e906b6cd8fa3c99f991f0cf76a86"
+    },
+    {
+      "path": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m.xsd",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/sunData/ElemDecl/abstract/abstract00101m/abstract00101m.xsd",
+      "bytes": 830,
+      "sha256": "70c2d8b821108aa2bad4ab2933f1e31ecd1c465102718a4d0d2e4ef94959212b"
+    },
+    {
+      "path": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_p.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_p.xml",
+      "bytes": 385,
+      "sha256": "54006dab08e75927c16e9d9cae07f9a03d493ad778d864d715a0740ec1a90f11"
+    },
+    {
+      "path": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_n.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_n.xml",
+      "bytes": 415,
+      "sha256": "e1ed03564d0269323a69c30791ff7b38d18cb36ed1c17000bb3d3749818436e7"
+    },
+    {
+      "path": "saxonData/Assert/assert001.xsd",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/saxonData/Assert/assert001.xsd",
+      "bytes": 423,
+      "sha256": "7cac459c1b5cd3b2fc044eaa83a940058eef7d3fb0f448c808fbf7704601da04"
+    },
+    {
+      "path": "saxonData/Assert/assert001.v1.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/saxonData/Assert/assert001.v1.xml",
+      "bytes": 15,
+      "sha256": "7478cb29a5a41705dcdbb77ae90ba7f8e1d71b11642e042320b2662fd73c6186"
+    },
+    {
+      "path": "saxonData/Assert/assert001.n1.xml",
+      "url": "https://raw.githubusercontent.com/w3c/xsdtests/7bc3365c652a322f3d762021b3879eb92dae7e30/saxonData/Assert/assert001.n1.xml",
+      "bytes": 15,
+      "sha256": "efe28fe5a83aa0cb67e2bbd5e45aa4227dc7dea588e73c293690e283f828470a"
+    }
+  ],
+  "representativeTests": [
+    {
+      "metadata": "sunMeta/ElemDecl.testSet",
+      "testSet": {
+        "name": "ElemDecl",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ ../common/xsts.xsd",
+        "contributor": "SUN"
+      },
+      "testGroup": {
+        "name": "abstract00101m"
+      },
+      "kind": "schemaTest",
+      "name": "abstract00101m",
+      "fixture": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m.xsd",
+      "expected": [
+        {
+          "validity": "valid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2005-06-21"
+        }
+      ],
+      "selection": "representative source expectation only; not executed or edition-adjudicated"
+    },
+    {
+      "metadata": "sunMeta/ElemDecl.testSet",
+      "testSet": {
+        "name": "ElemDecl",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ ../common/xsts.xsd",
+        "contributor": "SUN"
+      },
+      "testGroup": {
+        "name": "abstract00101m"
+      },
+      "kind": "instanceTest",
+      "name": "abstract00101m1_p",
+      "fixture": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_p.xml",
+      "expected": [
+        {
+          "validity": "valid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2005-06-21"
+        }
+      ],
+      "selection": "representative source expectation only; not executed or edition-adjudicated"
+    },
+    {
+      "metadata": "sunMeta/ElemDecl.testSet",
+      "testSet": {
+        "name": "ElemDecl",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ ../common/xsts.xsd",
+        "contributor": "SUN"
+      },
+      "testGroup": {
+        "name": "abstract00101m"
+      },
+      "kind": "instanceTest",
+      "name": "abstract00101m1_n",
+      "fixture": "sunData/ElemDecl/abstract/abstract00101m/abstract00101m1_n.xml",
+      "expected": [
+        {
+          "validity": "invalid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2005-06-21"
+        }
+      ],
+      "selection": "representative source expectation only; not executed or edition-adjudicated"
+    },
+    {
+      "metadata": "saxonMeta/Assert.testSet",
+      "testSet": {
+        "name": "Assert",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ ../common/xsts.xsd",
+        "contributor": "Saxonica",
+        "version": "1.1"
+      },
+      "testGroup": {
+        "name": "assert001",
+        "version": "1.1"
+      },
+      "kind": "schemaTest",
+      "name": "assert001.xsd",
+      "fixture": "saxonData/Assert/assert001.xsd",
+      "expected": [
+        {
+          "validity": "valid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2007-03-05"
+        }
+      ],
+      "selection": "representative source expectation only; not executed or edition-adjudicated"
+    },
+    {
+      "metadata": "saxonMeta/Assert.testSet",
+      "testSet": {
+        "name": "Assert",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ ../common/xsts.xsd",
+        "contributor": "Saxonica",
+        "version": "1.1"
+      },
+      "testGroup": {
+        "name": "assert001",
+        "version": "1.1"
+      },
+      "kind": "instanceTest",
+      "name": "assert001.v1.xml",
+      "fixture": "saxonData/Assert/assert001.v1.xml",
+      "expected": [
+        {
+          "validity": "valid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2007-03-05"
+        }
+      ],
+      "selection": "representative source expectation only; not executed or edition-adjudicated"
+    },
+    {
+      "metadata": "saxonMeta/Assert.testSet",
+      "testSet": {
+        "name": "Assert",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation": "http://www.w3.org/XML/2004/xml-schema-test-suite/ ../common/xsts.xsd",
+        "contributor": "Saxonica",
+        "version": "1.1"
+      },
+      "testGroup": {
+        "name": "assert001",
+        "version": "1.1"
+      },
+      "kind": "instanceTest",
+      "name": "assert001.n1.xml",
+      "fixture": "saxonData/Assert/assert001.n1.xml",
+      "expected": [
+        {
+          "validity": "invalid"
+        }
+      ],
+      "current": [
+        {
+          "status": "accepted",
+          "date": "2007-03-05"
+        }
+      ],
+      "selection": "representative source expectation only; not executed or edition-adjudicated"
+    }
+  ],
+  "historicalOverlap": "Historical collections are not disjoint edition-specific corpora. The 2007 suite says its NIST 2004 contribution is unchanged, Sun updated/extended, and Microsoft supersedes/extends 2004. Current suite retains these and adds 1.1 contributors. Do not sum releases or count profile rows as separate suites.",
+  "historicalWordingEvidence": "historical-wording.json (exact selected release/license text; 2002 collection contains contributor-specific IPR notices requiring review before redistribution)",
+  "claims": "No vendoring, fixture modifications, conformance pass, certification, full corpus coverage, or execution/readiness approval."
+}
