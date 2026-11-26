@@ -105,6 +105,13 @@ must contain every pinned original attribute unchanged; inherited attributes
 remain untouched. Non-null wrong hashes, wrong metadata and missing **kind +
 key** registry entries fail closed. Same titles or keys in WFC and VC do not
 alias: rule-level IDs are joined by both kind and key, never title alone.
+Each pin retains its primary `Kind`, `Key`, `Expectation`, `Rationale`; only
+id04 has `AdditionalRules`, a list with those same four fields. Links are
+emitted primary first, then additional rules in listed order. Every exact
+kind/key pair must exist before any links are returned; duplicate pairs in
+one pin are rejected. All links share the same original-byte hash, catalog
+attributes and case identity; each has its own rationale. Output schema remains
+version 1, with separate flat evidence entries, not an AdditionalRules field.
 
 The exact dated REC snapshots reviewed were
 `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/{xml,ns}.html`:
@@ -139,6 +146,39 @@ another VC, so it is not an isolated one-rule oracle. No external retrieval is
 needed to inspect that attribute constraint. `RequiresValidation=true` is
 explicit: a nonvalidating syntax pass cannot prove this expectation, and no
 validating execution was run or inferred. Catalog TYPE remains invalid.
+
+Five further XML10-ed5 validity-only pins were adjudicated directly from the
+same original ZIP and pinned XML REC bytes, not validation reports:
+
+- **id05 — VC id-default (§3.3.1):** id2 is ID with `#FIXED "x23"`,
+  not the required `#IMPLIED` or `#REQUIRED`.
+- **id04 — VC id-default, then VC elementvalid:** id2 has literal default
+  `"x23"`; independently, root has no element declaration at all. The second
+  link is Element Valid in **§3**, established by the raw internal subset and
+  root instance, not inferred from the catalog's unchanged `SECTIONS="3.3.1"`.
+  This is deliberately a multi-rule witness, not an isolated ID-default oracle.
+- **ibm-invalid-P60-ibm60i02.xml — VC FixedAttr (§3.3.2):** chapter is
+  `JavaBeans`, not its declared fixed value `Introduction` (case preserved).
+- **id08 — VC idref (§3.3.1):** IDREF `d36d` has no matching ID.
+- **id09 — VC idref (§3.3.1):** IDREFS `d36 ee38` has a matching `d36`
+  but no matching `ee38`; one resolved token does not satisfy the entire list.
+
+All six links require validation; no validating execution or new execution
+credit is claimed. Null hashes retain relevance only. Nonvalidating pass,
+fail, policy exclusion and not-run observations are not validity verdicts.
+These five fixtures do not authorize neighboring ID fixtures, all defaults,
+all IDREFS, production links, or additional inferred constraints. Original
+SECTIONS, existing pins, registry rules and observations remain unchanged.
+
+| ID | Original ZIP member | Original byte SHA-256 |
+| --- | --- | --- |
+| id05 | xmlconf/sun/invalid/id05.xml | `64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a` |
+| id04 | xmlconf/sun/invalid/id04.xml | `dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d` |
+| ibm-invalid-P60-ibm60i02.xml | xmlconf/ibm/invalid/P60/ibm60i02.xml | `b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9` |
+| id08 | xmlconf/sun/invalid/id08.xml | `3ab56a1a41817eda6dc7cd277b6c5961a1b46efb23e02281dae4ea1f6d81301a` |
+| id09 | xmlconf/sun/invalid/id09.xml | `dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f` |
+
+Existing pins:
 
 | ID | Original ZIP member | Original byte SHA-256 |
 | --- | --- | --- |
