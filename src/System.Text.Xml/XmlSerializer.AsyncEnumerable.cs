@@ -137,7 +137,7 @@ public static partial class XmlSerializer
         // Always advances once, then skips only nodes that MoveToContent ignores.
         private async ValueTask Content()
         {
-            while (await ReadAsyncNode(reader!, options, token).ConfigureAwait(false) &&
+            while (await ReadAsyncNode(reader!, options, token, transport).ConfigureAwait(false) &&
                 reader!.NodeType is XmlNodeType.XmlDeclaration or XmlNodeType.Comment or
                     XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace) { }
         }

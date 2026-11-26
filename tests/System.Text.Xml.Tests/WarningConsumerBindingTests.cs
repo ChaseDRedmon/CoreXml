@@ -310,8 +310,11 @@ public sealed class WarningConsumerBindingTests
                 "global using System; global using System.IO; global using System.Linq; " +
                 "global using System.Collections.Generic; global using System.Threading; global using System.Threading.Tasks;",
                 (CSharpParseOptions)trees[0].Options);
+            // Shared by every normal/mutated overlay; dependency methods are not serializer declarations.
+            var transport = ParseResource("WarningConsumers.BomObservingStream.cs");
             Compilation = consumerCompilation.WithOptions(consumerCompilation.Options
-                .WithMetadataImportOptions(MetadataImportOptions.All)).AddSyntaxTrees(trees.Append(globals));
+                .WithMetadataImportOptions(MetadataImportOptions.All))
+                .AddSyntaxTrees(trees.Append(transport).Append(globals));
             Methods = trees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Where(c => c.Identifier.ValueText == "XmlSerializer" && c.Parent is BaseNamespaceDeclarationSyntax)
                 .SelectMany(c => c.Members.OfType<MethodDeclarationSyntax>()))
