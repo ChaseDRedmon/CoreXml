@@ -91,7 +91,7 @@ class OracleTests(unittest.TestCase):
             repaired = witness is r['Controls']['Repaired']
             witness['Requests'] = [dict(
                 Uri=f'https://dtd-fixture-16.invalid/{v.P49_MEMBER}', Bytes=241,
-                Sha256=sha if repaired else v.PINS[-1][3],
+                Sha256=sha if repaired else v.P49_DTD_SHA256,
                 Status='served-derived-repair-bytes' if repaired else 'served-authenticated-bytes')]
         rows.append(r)
         r = row('id05', 'invalid')
@@ -175,7 +175,7 @@ class OracleTests(unittest.TestCase):
                     ('Uri', 'https://dtd-fixture-16.invalid/xmlconf/ibm/invalid/P49/ibm49i01.xml'),
                     ('Uri', 'https://dtd-fixture-15.invalid/' + v.P49_MEMBER),
                     ('Status', 'served-authenticated-bytes' if route == 'Repaired' else 'served-derived-repair-bytes'),
-                    ('Sha256', v.PINS[-1][3] if route == 'Repaired' else self.hashes[v.P49_ID]),
+                    ('Sha256', v.P49_DTD_SHA256 if route == 'Repaired' else self.hashes[v.P49_ID]),
                     ('Bytes', 0)):
                 report = copy.deepcopy(self.report)
                 r = report['Results'][16]
@@ -192,7 +192,7 @@ class OracleTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.verify(report)
         for key, value in (('RepairedMember', 'xmlconf/ibm/invalid/P49/ibm49i01.xml'),
-                           ('RepairedSha256', v.PINS[-2][3]), ('Repair', 'root repair')):
+                           ('RepairedSha256', v.P49_DTD_SHA256), ('Repair', 'root repair')):
             report = copy.deepcopy(self.report)
             report['Results'][16]['Controls'][key] = value
             with self.assertRaises(RuntimeError):
