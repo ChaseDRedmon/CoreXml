@@ -84,7 +84,7 @@ public sealed class Utf8BomDeclarationTests
         {
             byte[] bytes = Utf8(Declaration(encoding) + Body(route, "éΩ"), bom);
             string? nativeValue = null;
-            var nativeError = Record.Exception(() =>
+            var nativeError = Xunit.Record.Exception(() =>
             {
                 using var nativeStream = new MemoryStream(bytes);
                 using var native = XmlReader.Create(nativeStream, new XmlReaderSettings { XmlResolver = null });
@@ -100,7 +100,7 @@ public sealed class Utf8BomDeclarationTests
             }
             else
             {
-                var error = await Record.ExceptionAsync(async () => { await Read(route, stream); });
+                var error = await Xunit.Record.ExceptionAsync(async () => { await Read(route, stream); });
                 Assert.NotNull(error);
                 Assert.Equal(nativeError.GetType(), error.GetType());
                 Assert.Equal(nativeError.Message, error.Message);
@@ -166,8 +166,7 @@ public sealed class Utf8BomDeclarationTests
             Assert.False(reader.Read());
         }
         Assert.Equal(-1, text.Peek()); // Reader disposal must not close borrowed decoded input.
-        using var other = new StringReader(xml);
-        Assert.Equal("éΩ", XmlSerializer.Deserialize<string>(other));
+        Assert.Equal("éΩ", XmlSerializer.Deserialize<string>(xml));
     }
 
     [Theory]
@@ -243,7 +242,7 @@ public sealed class Utf8BomDeclarationTests
         public Exception? Fault;
         public bool InvalidCount;
         public CancellationTokenSource? Cancel;
-        public CancellationToken LastToken;
+        public CancellationToken LastToken { get; private set; }
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
