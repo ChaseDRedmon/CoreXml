@@ -32,7 +32,7 @@ internal sealed partial class CandidateXmlReader
     private readonly Stack<ElementFrame> _elements = new();
     private readonly Stack<(long Id, int Depth)> _entityBoundaries = new();
     private readonly bool _allowDtd;
-    private readonly bool _xml11ElementDeclarations;
+    private readonly bool _xml11ElementDeclarations, _xml11TextEntities;
     private readonly int _elementDepthLimit;
     private Node _node = new();
     private Node? _pendingReference;
@@ -71,6 +71,7 @@ internal sealed partial class CandidateXmlReader
         _streamInput?.Attach(_input);
         _namespaces = new XmlNamespaceManager(_nameTable);
         _allowDtd = allowDtd;
+        _xml11TextEntities = xml11TextEntities;
         _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
         _lexer = new InternalSubsetReader(_input,
@@ -212,8 +213,11 @@ internal sealed partial class CandidateXmlReader
 
     private bool EnsureContent()
     {
-        while (_input.Peek() < 0)
+        while (true)
         {
+            if (_xml11TextEntities && _input.InEntity && !_input.InValidatedXml11TextEntity)
+                _input.Throw(ParserErrorCode.UnsupportedDtdProfile, "Unvalidated replacement frame in XML 1.1 text-entity mode.");
+            if (_input.Peek() >= 0) return true;
             if (!_input.InEntity) return false;
             if (_entityBoundaries.Count == 0 || _entityBoundaries.Peek().Id != _input.Location.EntityId ||
                 _entityBoundaries.Peek().Depth != _elements.Count)
@@ -221,7 +225,6 @@ internal sealed partial class CandidateXmlReader
             _entityBoundaries.Pop();
             _input.PopEntity();
         }
-        return true;
     }
 
     private void ReadText(SourceLocation origin)
