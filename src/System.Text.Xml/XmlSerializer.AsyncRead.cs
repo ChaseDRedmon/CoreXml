@@ -32,7 +32,7 @@ public static partial class XmlSerializer
         using var transport = new AsyncReadStream(xml, cancellationToken);
         using var reader = XmlReader.Create(transport, settings);
 
-        ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken);
+        ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken, transport);
         while (await ReadNode().ConfigureAwait(false) && reader.NodeType is XmlNodeType.XmlDeclaration or
             XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace) { }
         if (reader.NodeType != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
@@ -53,7 +53,7 @@ public static partial class XmlSerializer
     }
 
     private static async ValueTask<bool> ReadAsyncNode(XmlReader reader, XmlSerializerOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, BomObservingStream? transport = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool read = await reader.ReadAsync().ConfigureAwait(false);
@@ -65,7 +65,7 @@ public static partial class XmlSerializer
             if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
         }
         if (reader.NodeType == XmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
-        if (reader.NodeType == XmlNodeType.XmlDeclaration && DepthLimitedXmlReader.DeclarationError(reader) is string error)
+        if (reader.NodeType == XmlNodeType.XmlDeclaration && DepthLimitedXmlReader.DeclarationError(reader, transport?.HasUtf8Bom == true) is string error)
             throw Error(reader, error);
         return true;
     }
@@ -108,21 +108,19 @@ public static partial class XmlSerializer
 
     // XmlReader has no token parameter. Forward the operation token at the transport boundary;
     // never race pending reads against cancellation or release their buffers before settlement.
-    private sealed class AsyncReadStream(Stream input, CancellationToken token) : Stream
+    private sealed class AsyncReadStream(Stream input, CancellationToken token) : BomObservingStream(input)
     {
-        public override bool CanRead => input.CanRead;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Synchronous reads are prohibited.");
+        public override int Read(Span<byte> buffer) => throw new NotSupportedException("Synchronous reads are prohibited.");
         public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {
             using var linked = Link(cancellationToken);
             var effective = linked?.Token ?? token;
             effective.ThrowIfCancellationRequested();
-            int countRead = await input.ReadAsync(buffer, offset, count, effective).ConfigureAwait(false);
+            int countRead = await Input.ReadAsync(buffer, offset, count, effective).ConfigureAwait(false);
             effective.ThrowIfCancellationRequested();
+            ValidateReadCount(countRead, count);
+            Observe(buffer.AsSpan(offset, countRead));
             return countRead;
         }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -130,16 +128,13 @@ public static partial class XmlSerializer
             using var linked = Link(cancellationToken);
             var effective = linked?.Token ?? token;
             effective.ThrowIfCancellationRequested();
-            int countRead = await input.ReadAsync(buffer, effective).ConfigureAwait(false);
+            int countRead = await Input.ReadAsync(buffer, effective).ConfigureAwait(false);
             effective.ThrowIfCancellationRequested();
+            ValidateReadCount(countRead, buffer.Length);
+            Observe(buffer.Span[..countRead]);
             return countRead;
         }
         private CancellationTokenSource? Link(CancellationToken other) => other.CanBeCanceled && other != token
             ? CancellationTokenSource.CreateLinkedTokenSource(token, other) : null;
-        public override void Flush() => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { } // The caller owns input.
     }
 }
