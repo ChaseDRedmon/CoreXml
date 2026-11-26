@@ -8,6 +8,7 @@ if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return Can
 if (args.Length > 0 && args[0] == "--edition-matrix") return EditionMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--schema-matrix") return SchemaValidationMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--diagnostics") return SelectedDiagnostics.Run(args);
+if (args.Length > 0 && args[0] == "--validate-dtd") return DtdValidationComparison.Run(args);
 
 if (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay"))
 {

@@ -1,0 +1,268 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text;
+using System.Xml;
+using System.Xml.Schema;
+
+namespace XmlConformance;
+
+// Tool-only, finite pinned-fixture experiment. Never used by a serializer or another engine.
+internal static class DtdValidationComparison
+{
+    private const string ArchiveHash = "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb";
+    private const int FileLimit = 4 * 1024 * 1024, TotalLimit = 32 * 1024 * 1024;
+    private const int CaseLimit = 32, DependencyLimit = 128, RequestLimit = 64;
+    private const int DocumentLimit = 4 * 1024 * 1024, EntityLimit = 1024 * 1024;
+    private const int DepthLimit = 128, DiagnosticLimit = 16, TextLimit = 512, OutputLimit = 4 * 1024 * 1024;
+    private sealed class PolicyError(string message) : IOException(message) { }
+    private sealed record Request(string Uri, string Status, int Bytes, string? Sha256);
+    private sealed record Diagnostic(string Severity, string Message, int Line, int Position);
+    private sealed record Result(string Id, string Expected, string Rule, string Status, string Stage,
+        string Classification, bool Eof, int ValidityErrors, IReadOnlyList<Diagnostic> Diagnostics,
+        IReadOnlyList<Request> Requests, string Detail, DerivedControls? Controls = null);
+    private sealed record DerivedControls(string Repair, string RepairedSha256, Result Syntax, Result Repaired);
+    private sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files);
+
+    internal static int Run(string[] args)
+    {
+        if (args.Length != 3)
+        {
+            Console.Error.WriteLine("Usage: XmlConformance --validate-dtd <pinned-archive> <new-report.json>");
+            return 2;
+        }
+        string stage = "archive-authentication";
+        var results = new List<Result>();
+        var authentication = new List<object>();
+        string? failure = null, failureClassification = null;
+        try
+        {
+            // Snapshot once: both hashing and ZIP parsing consume these exact bounded bytes.
+            byte[] bytes;
+            using (var input = File.OpenRead(args[1]))
+            {
+                if (input.Length > MatrixArchiveVerification.ArchiveLimit) throw new PolicyError("Archive byte limit.");
+                bytes = new byte[checked((int)input.Length)];
+                input.ReadExactly(bytes);
+                if (input.ReadByte() != -1) throw new IOException("Archive changed while snapshotting.");
+            }
+            if (Hash(bytes) != ArchiveHash) throw new InvalidDataException("Archive SHA-256 mismatch.");
+            using var source = new MemoryStream(bytes, false);
+            using var archive = new ZipArchive(source, ZipArchiveMode.Read);
+            if (archive.Entries.Count > MatrixArchiveVerification.MemberLimit) throw new PolicyError("Archive member limit.");
+            var members = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            long expanded = 0;
+            foreach (var entry in archive.Entries)
+            {
+                string name = entry.FullName;
+                bool directory = name.EndsWith('/');
+                CheckPath(directory ? name[..^1] : name);
+                int kind = (entry.ExternalAttributes >> 16) & 0xf000;
+                if (kind != 0 && kind != (directory ? 0x4000 : 0x8000)) throw new InvalidDataException("Nonregular ZIP member.");
+                if (!members.TryAdd(name, entry)) throw new InvalidDataException("Duplicate ZIP member.");
+                if (entry.Length > MatrixArchiveVerification.ExpandedLimit - expanded || (directory && entry.Length != 0))
+                    throw new PolicyError("ZIP expanded layout limit.");
+                expanded += entry.Length;
+            }
+            stage = "fixture-authentication";
+            var pins = DtdValidationOracle.Cases.ToArray();
+            if (pins.Length is 0 or > CaseLimit || pins.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != pins.Length)
+                throw new InvalidDataException("Invalid finite case set.");
+            int total = 0;
+            var fixtures = new List<Fixture>();
+            foreach (var pin in pins)
+            {
+                if (pin.Expected is not ("valid" or "invalid") || pin.Dependencies.Length > DependencyLimit)
+                    throw new InvalidDataException("Invalid case contract.");
+                var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                foreach (var file in new[] { pin.Input }.Concat(pin.Dependencies))
+                {
+                    CheckPath(file.Path);
+                    if (!file.Path.StartsWith("xmlconf/", StringComparison.Ordinal) || file.Length is < 0 or > FileLimit
+                        || file.Length > TotalLimit - total) throw new PolicyError("Fixture path/byte limit.");
+                    if (!members.TryGetValue(file.Path, out var entry) || entry.Length != file.Length)
+                        throw new InvalidDataException("Missing member or length mismatch: " + file.Path);
+                    using var stream = entry.Open();
+                    var content = new byte[file.Length];
+                    stream.ReadExactly(content);
+                    if (stream.ReadByte() != -1 || !Hash(content).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Member hash/length mismatch: " + file.Path);
+                    if (!files.TryAdd(file.Path, content)) throw new InvalidDataException("Duplicate per-case member.");
+                    total += content.Length;
+                    authentication.Add(new { Case = pin.Id, Member = file.Path, Bytes = content.Length, Sha256 = Hash(content) });
+                }
+                fixtures.Add(new(pin, files));
+            }
+            // No XML reader is created until ALL case inputs and dependencies have authenticated.
+            stage = "validation";
+            for (int i = 0; i < fixtures.Count; i++) results.Add(Validate(fixtures[i], i));
+            stage = "complete";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or XmlException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            failure = Clip(e.Message);
+            failureClassification = HasPolicyCause(e) ? "policy-resource" : "harness";
+        }
+        try
+        {
+            var report = new
+            {
+                Mode = "finite-pinned-dtd-validation", Stage = stage, Failure = failure, FailureClassification = failureClassification,
+                Scope = "System.Xml DTD schema-validity for immutable finite fixtures only; syntax/policy/harness failures are not validity evidence. No OUTPUT3 comparison, general certification, production behavior or general resolver claim.",
+                Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                ArchiveSha256 = ArchiveHash, Authenticated = stage is "validation" or "complete",
+                Limits = new { FileLimit, TotalLimit, CaseLimit, DependencyLimit, RequestLimit, DocumentLimit,
+                    EntityLimit, DepthLimit, DiagnosticLimit, TextLimit, OutputLimit,
+                    ServedDependencyBytesPerCase = TotalLimit,
+                    DepthScope = "Observed XML reader element depth; not a general DTD parser stack guarantee",
+                    ArchiveLimit = MatrixArchiveVerification.ArchiveLimit,
+                    ArchiveMemberLimit = MatrixArchiveVerification.MemberLimit,
+                    ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
+                Authentication = authentication, Results = results
+            };
+            byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
+            if (output.Length > OutputLimit) throw new PolicyError("Report byte limit.");
+            using var destination = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            destination.Write(output);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { Console.Error.WriteLine("Report failure: " + Clip(e.Message)); return 2; }
+        return failure is not null || results.Any(r => r.Status != "pass") ? 1 : 0;
+    }
+
+    private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true)
+    {
+        var diagnostics = new List<Diagnostic>();
+        var resolver = new FixtureResolver(fixture, ordinal);
+        int errors = 0;
+        bool eof = false, hasDtd = false, policyFailure = false;
+        string classification = "schema-validity", stage = "reader-create", detail = "";
+        try
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
+                XmlResolver = resolver, MaxCharactersInDocument = DocumentLimit,
+                MaxCharactersFromEntities = EntityLimit,
+                ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings
+            };
+            settings.ValidationEventHandler += (_, e) =>
+            {
+                if (diagnostics.Count == DiagnosticLimit) throw new PolicyError("Diagnostic count limit.");
+                policyFailure |= HasPolicyCause(e.Exception) || Selection.PolicyReason(e.Exception) is not null;
+                if (e.Severity == XmlSeverityType.Error) errors++;
+                diagnostics.Add(new(e.Severity.ToString(), Clip(e.Message), e.Exception.LineNumber, e.Exception.LinePosition));
+            };
+            using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
+            using var reader = XmlReader.Create(input, settings, resolver.Origin(fixture.Pin.Input.Path).AbsoluteUri);
+            stage = "read-to-eof";
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.DocumentType) hasDtd = true;
+                if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
+            }
+            if (!hasDtd) throw new IOException("No DTD grammar observed; validity is not established.");
+            eof = reader.EOF;
+            if (!eof) throw new IOException("Reader did not reach EOF.");
+            stage = "complete";
+        }
+        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            detail = Clip(e.Message);
+            classification = resolver.Rejected || HasPolicyCause(e) || (e is XmlException x && Selection.PolicyReason(x) is not null)
+                ? "policy-resource" : e is XmlException ? "syntax" : "harness";
+        }
+        // Native validation may translate resolver/limit failures into events rather than throw.
+        if (resolver.Rejected || policyFailure) classification = "policy-resource";
+        bool dependenciesComplete = resolver.Complete(fixture.Pin.Dependencies);
+        if (classification == "schema-validity" && !dependenciesComplete)
+        { classification = "harness"; detail = "Expected dependency request set/count/digests not observed."; }
+        DerivedControls? controls = null;
+        if (runControls && fixture.Pin.Id == "o-p08fail1")
+        {
+            string original = Encoding.UTF8.GetString(fixture.Files[fixture.Pin.Input.Path]);
+            const string target = "att=\"\"";
+            if (original.IndexOf(target, StringComparison.Ordinal) < 0
+                || original.IndexOf(target, StringComparison.Ordinal) != original.LastIndexOf(target, StringComparison.Ordinal))
+                throw new InvalidDataException("Repair target is not unique.");
+            byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, "att=\"token\"", StringComparison.Ordinal));
+            var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
+            { [fixture.Pin.Input.Path] = repaired };
+            controls = new("Only att=\"\" -> att=\"token\"; derived bytes, not a corpus member",
+                Hash(repaired),
+                Validate(fixture with { Pin = fixture.Pin with { Expected = "valid" } }, ordinal, false, false),
+                Validate(new(fixture.Pin with { Expected = "valid" }, files), ordinal, true, false));
+        }
+        // A warning is never validity-error proof. This finite invalid oracle requires exactly
+        // one error plus syntax EOF and a successful single-rule repair, not arbitrary rejection.
+        bool attributed = fixture.Pin.Id == "o-p08fail1" && errors == 1
+            && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
+        bool matched = eof && classification == "schema-validity" && dependenciesComplete
+            && diagnostics.All(d => d.Severity == "Error")
+            && (fixture.Pin.Expected == "valid" ? errors == 0 : attributed);
+        return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
+            classification, eof, errors, diagnostics, resolver.Requests, detail, controls);
+    }
+
+    private sealed class FixtureResolver : XmlResolver
+    {
+        private readonly Dictionary<string, byte[]> allowed = new(StringComparer.Ordinal);
+        private readonly string origin;
+        private readonly string inputUri;
+        private int servedBytes;
+        internal List<Request> Requests { get; } = [];
+        internal bool Rejected { get; private set; }
+        internal FixtureResolver(Fixture fixture, int ordinal)
+        {
+            origin = $"https://dtd-fixture-{ordinal}.invalid/";
+            inputUri = Origin(fixture.Pin.Input.Path).AbsoluteUri;
+            foreach (var file in fixture.Pin.Dependencies) allowed.Add(Origin(file.Path).AbsoluteUri, fixture.Files[file.Path]);
+        }
+        internal bool Complete(DtdFilePin[] dependencies) => !Rejected && Requests.Count == dependencies.Length
+            && dependencies.All(pin => Requests.Count(r => r.Uri == Origin(pin.Path).AbsoluteUri
+                && r.Status == "served-authenticated-bytes" && r.Bytes == pin.Length
+                && string.Equals(r.Sha256, pin.Sha256, StringComparison.OrdinalIgnoreCase)) == 1);
+        internal Uri Origin(string path) => new(origin + string.Join("/", path.Split('/').Select(Uri.EscapeDataString)));
+        public override ICredentials? Credentials { set { if (value is not null) throw Reject("", "Credentials forbidden."); } }
+        public override Uri ResolveUri(Uri? baseUri, string? relativeUri)
+        {
+            if (relativeUri is null || relativeUri.Length > 2048) throw Reject("", "URI limit/null");
+            if (!Uri.TryCreate(relativeUri, UriKind.Absolute, out var resolved)
+                && (baseUri is null || !Uri.TryCreate(baseUri, relativeUri, out resolved)))
+                throw Reject(relativeUri, "Invalid URI");
+            // XmlReader also resolves the supplied input base URI during construction.
+            // It is never available from GetEntity as a dependency.
+            if (!(baseUri is null && resolved.AbsoluteUri == inputUri) && !allowed.ContainsKey(resolved.AbsoluteUri))
+                throw Reject(resolved.AbsoluteUri, "Not allowlisted");
+            return resolved;
+        }
+        public override object GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn)
+        {
+            if (Requests.Count >= RequestLimit) throw Reject(absoluteUri.AbsoluteUri, "Request limit");
+            if ((ofObjectToReturn is not null && ofObjectToReturn != typeof(Stream))
+                || !allowed.TryGetValue(absoluteUri.AbsoluteUri, out var bytes))
+                throw Reject(absoluteUri.AbsoluteUri, "Not allowlisted/type");
+            if (bytes.Length > TotalLimit - servedBytes) throw Reject(absoluteUri.AbsoluteUri, "Served byte limit");
+            servedBytes += bytes.Length;
+            Requests.Add(new(absoluteUri.AbsoluteUri, "served-authenticated-bytes", bytes.Length, Hash(bytes)));
+            return new MemoryStream(bytes, false);
+        }
+        private PolicyError Reject(string uri, string reason)
+        {
+            Rejected = true;
+            if (Requests.Count < RequestLimit) Requests.Add(new(Clip(uri), "rejected: " + reason, 0, null));
+            return new PolicyError(reason);
+        }
+    }
+
+    private static bool HasPolicyCause(Exception e) => e is PolicyError || (e.InnerException is not null && HasPolicyCause(e.InnerException));
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit];
+    private static void CheckPath(string path)
+    {
+        if (path.Length is 0 or > 1024 || path.Contains('\\') || path.Contains(':')
+            || path.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.Any(char.IsControl)))
+            throw new InvalidDataException("Unsafe member path.");
+    }
+}
