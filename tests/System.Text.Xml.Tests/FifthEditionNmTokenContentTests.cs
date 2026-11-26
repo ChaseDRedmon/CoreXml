@@ -10,9 +10,9 @@ namespace SystemTextXml.Tests;
 public sealed class FifthEditionNmTokenContentTests
 {
     [Fact]
-    public void NmToken_switch_is_final_optional_boolean_defaulting_to_false()
+    public void NmToken_switch_follows_binhex_and_is_an_optional_boolean_defaulting_to_false()
     {
-        var option = Assert.Single(typeof(FifthEditionXmlWriter).GetConstructors()).GetParameters()[^1];
+        var option = Assert.Single(typeof(FifthEditionXmlWriter).GetConstructors()).GetParameters()[13];
         Assert.Equal("nmTokenContent", option.Name);
         Assert.Equal(typeof(bool), option.ParameterType);
         Assert.True(option.IsOptional);
