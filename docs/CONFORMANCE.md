@@ -158,9 +158,24 @@ The shared emitter supplies lexical Unicode-sorted attributes, explicit end tags
 UTF-8 text/reference escaping, PI separators and comment/declaration omission.
 The pinned `sun/cxml.html` requires **all** notation declarations, normalized public IDs,
 relative/absolute URI normalization, fragment removal and non-ASCII URI escaping.
-This finite mode deliberately rejects every notation-bearing DTD with an explicit
-unsupported diagnostic rather than silently omitting declarations or guessing URIs.
-It therefore does not claim complete Second Canonical Form support.
+This finite mode emits all internal notations, sorted by Unicode scalar ordinal name,
+inside `<!DOCTYPE declared-name [\n...]>\n` **before** all prolog PIs, as required
+by `CanonXML2 ::= DTD2? CanonXML` (not at the original DTD's PI-relative position).
+The declared DOCTYPE name is retained. Without notations no DTD is emitted.
+PUBLIC whitespace is trimmed/collapsed; absent system identifiers remain absent.
+Both identifier literals use single quotes, as the actual canonical grammar requires;
+a public identifier containing an apostrophe is explicitly unsupported, not XML-escaped
+or silently switched to double quotes.
+
+No input base URI is available to the emitter. System identifiers are therefore eligible
+only when already-normalized ASCII absolute HTTP(S) authority-root URIs (for example
+`http://www.w3.org/`), with no credentials, percent escapes, query or fragment, and
+exact equality to `Uri.AbsoluteUri`. Relative identifiers, non-root paths, other schemes,
+non-ASCII and noncanonical spellings are explicitly unsupported, never guessed or fetched.
+Existing candidate syntax errors (including forbidden system fragments) remain unchanged.
+PUBLIC-only declarations require no invented system ID. PUBLIC plus eligible SYSTEM
+uses `PUBLIC 'public' 'system'`; SYSTEM-only uses `SYSTEM 'system'`.
+No identifier is dereferenced. This is not complete Second Canonical Form support.
 
 Original corpus candidate identities below were obtained by hashing local files,
 not by executing the evaluator. Paths are relative to pinned v20130923 `xmlconf/`;
@@ -172,9 +187,26 @@ input is `xmltest/valid/sa/NNN.xml`, expected OUTPUT is `xmltest/valid/sa/out/NN
 | valid-sa-016 | `5d5c7afef797d84876ee6275566f977dd87f1d1bb70be31404928041bf9f837f` | `bb34b16a5dcbfa2d7b9553cfd81c77d38c621aff73d751f38e312e1049595a84` |
 | valid-sa-018 | `6439222060b97bb670285371dcbd0259c263e01eb2d37a1d766c1c0739f607e2` | `b8f9f3c5f7f3442003452390eb8233f2fa48e521dae5db0f33dcd10c2aabda80` |
 
+Original notation samples inspected directly (input / expected bytes and SHA-256):
+
+| ID | Bytes input / OUTPUT | Input SHA-256 | OUTPUT SHA-256 |
+|---|---|---|---|
+| valid-sa-069 | 93 / 62 | `66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2` | `c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007` |
+| valid-sa-076 | 192 / 116 | `92e3fdfc55940f38c1fab2e5c8fa982c97d62161df38e2a708c6744df2aab738` | `4e6d5789a7013d88efe65ba0dc08c28ca2a2959d18df4c44fc3d7790cd5f5b16` |
+| valid-sa-090 | 150 / 62 | `793f6032c33f4fafa13f93e20568172147c80590b74aca8f020447f47ad06804` | `c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007` |
+| valid-sa-091 | 181 / 78 | `c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278` | `ee16ad8c52f9962cba4e388546d63de7c45c6e79f12aa322b1597544822cb5a9` |
+
+The inspected `sun/cxml.html` is 5683 bytes, SHA-256
+`a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc`.
+These are file identities, not evaluator passes. Notation output uses the same byte-capped
+writer as every other emitted byte (4 MiB/file and 64 MiB aggregate in the harness;
+64 MiB direct-render input cap). Decoded limits remain 16 Mi document / 1 Mi entity
+characters and depth 64. OUTPUT3 remains unrun and #153 UTF8 emission is unchanged.
+
 No SDK, test, build or candidate execution evidence is asserted here. Fresh independent
 source review and coordinator-authorized verification remain required, including
-unresolved content/attribute references, defaults, quotas and notation rejection.
+unresolved content/attribute references, defaults, quotas, PI ordering, sorting,
+identifier normalization and explicit unsupported identifier controls.
 
 ## Opt-in edition matrix (#147)
 

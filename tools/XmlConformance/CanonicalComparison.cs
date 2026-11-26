@@ -141,7 +141,7 @@ internal static class CanonicalComparison
             JsonSerializer.Serialize(report, new
             {
                 Profile = dtdAware
-                    ? "Experimental decoded Stream XML1.0 internal-DTD Second Canonical Form subset; no notations/parameter references/external IO; not certification"
+                    ? "Experimental decoded Stream XML1.0 internal-DTD Second Canonical Form subset; finite notation identifiers, no parameter references/external IO; not certification"
                     : "Experimental XML1.0 DTD-free UTF8 Second Canonical Form; not certification",
                 Manifest = manifest, ManifestIdentity = Identity(manifestBytes), AppliedOverlay = overlay,
                 FileLimit, TotalLimit, SnapshotAndOutputBytes = snapshot.Total, Results = rows
