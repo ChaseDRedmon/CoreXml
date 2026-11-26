@@ -10,7 +10,7 @@ namespace System.Text.Xml.Experimental.Reader;
 internal sealed partial class InternalSubsetReader(ParserInput input,
     Action<string, SourceLocation>? onComment = null,
     Action<string, string, SourceLocation>? onProcessingInstruction = null,
-    int contentModelDepthLimit = 64)
+    int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
@@ -22,6 +22,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private readonly List<(string Name, SourceLocation Location)> _entityValueReferences = new();
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
+    private readonly bool _xml11ElementDeclarations = xml11ElementDeclarations;
     private bool _read, _hasParameterEntityReferences;
 
     // Only the whole-document reader can establish the supported non-standalone profile.
@@ -53,7 +54,11 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (stopAtEndBracket && ch == ']' && _input.Location.EntityId == subsetEntityId)
                 return PublishModel(retainEntityValueReferences);
             if (ch == '<') { ReadDeclaration(); continue; }
-            if (ch == '%') { ExpandReference(); continue; }
+            if (ch == '%')
+            {
+                if (_xml11ElementDeclarations) RejectElementOnlyProfile();
+                ExpandReference(); continue;
+            }
             _input.Throw(ParserErrorCode.MalformedSubset, "Invalid internal subset token.");
         }
     }
@@ -92,11 +97,14 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         var markupOrigin = _input.Location;
         Expect('<');
+        if (_xml11ElementDeclarations && _input.Peek() == '?') RejectElementOnlyProfile();
         if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
         Expect('!');
+        if (_xml11ElementDeclarations && _input.Peek() is '-' or '[') RejectElementOnlyProfile();
         if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
         if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = ReadName();
+        if (_xml11ElementDeclarations && keyword != "ELEMENT") RejectElementOnlyProfile();
         var declarationOrigin = new DeclarationOrigin(markupOrigin, _input.InParameterEntity);
         if (keyword == "ATTLIST") { ReadAttlistDeclaration(declarationOrigin); return; }
         if (keyword == "ELEMENT") { ReadElementDeclaration(declarationOrigin); return; }
@@ -321,6 +329,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (actual != expected) _input.Throw(ParserErrorCode.MalformedSubset, $"Expected '{expected}'.");
         _input.Read();
     }
+
+    private void RejectElementOnlyProfile() => _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+        "The XML 1.1 element-only profile permits only ELEMENT declarations with ANY or EMPTY content.");
 
     private void Truncated(string message) => _input.Throw(ParserErrorCode.TruncatedToken, message);
 }

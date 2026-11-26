@@ -20,6 +20,7 @@ internal sealed partial class InternalSubsetReader
         DtdContentKind kind;
         if (_input.Peek() == '(')
         {
+            if (_xml11ElementDeclarations) RejectElementOnlyProfile();
             Expect('('); model.Append('('); SkipWhitespace();
             if (_input.Peek() == '#') { kind = DtdContentKind.Mixed; ReadMixedContent(model); }
             else { kind = DtdContentKind.Children; ReadChildrenContent(model); }
