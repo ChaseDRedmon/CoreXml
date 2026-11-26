@@ -100,7 +100,7 @@ catalog and test-oracle review, not inference from numeric citations.
 ## Metadata-pinned production relevance (original bytes, not diagnostics)
 
 XML10-ed5 **production [26] VersionNum** has one additional curated witness,
-`x-rmt-008b`, reusing the full metadata-pinned `CURATED_NAMED` machinery.
+`x-rmt-008b`. Its `CURATED_PRODUCTIONS` entry uses the same catalog, byte-hash and kind/key checks as the named constraints.
 Directly read `/var/tmp/stx-p3-corpuszip01/original.zip`: 1,574,648 bytes,
 SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
 Member `xmlconf/eduni/errata-4e/008.xml` is 110 bytes, SHA-256
