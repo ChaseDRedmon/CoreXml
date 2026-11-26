@@ -10,7 +10,7 @@ and forbids `allowDtd: true`. Invalid combinations must throw before reading
 either Stream or TextReader. The element-only profile still excludes ATTLIST;
 ordinary XML 1.1 still prohibits DTD processing.
 
-The finite admitted attribute types are CDATA and NMTOKENS, with
+The finite admitted attribute types are CDATA, ID, IDREF, IDREFS, NMTOKEN and NMTOKENS, with
 #IMPLIED, #REQUIRED, literal defaults and #FIXED defaults. This is normalization
 and default application, **not validation**. Missing #REQUIRED, a supplied value
 unequal to #FIXED, duplicate declarations (first binding wins), and content
@@ -18,8 +18,14 @@ contrary to EMPTY are not well-formedness failures. Referenced whitespace can
 therefore produce a value that would fail a tokenized-type validity constraint
 without failing this nonvalidating reader.
 
-ID/IDREF/IDREFS, ENTITY/ENTITIES, enumerations and NOTATION attribute types
-remain policy exclusions. General/parameter entity declarations, PE references
+ID/IDREF/IDREFS/NMTOKEN use the existing non-CDATA space-only collapse for
+explicit values, literal defaults and #FIXED defaults. No name/token lexical
+validity, single-token cardinality, ID uniqueness or IDREF lookup is enforced;
+ID defaults are not rejected as validity violations. Referenced non-space
+whitespace remains unchanged. Constructor defaults and profile prerequisites
+are unchanged; unknown types remain fail-closed policy exclusions.
+
+ENTITY/ENTITIES, enumerations and NOTATION attribute types remain policy exclusions. General/parameter entity declarations, PE references
 and notation declarations remain excluded. Predefined and numeric references
 are admitted; undeclared general entity references fail rather than being
 silently retained. The profile does not authorize external resources, general
@@ -56,6 +62,19 @@ or validation from this value observation. System.Xml is not an XML 1.1 oracle.
 
 ## Test witnesses and evidence disposition
 
+The named-token extension is source-only pending coordinator-owned tests and
+verification. Existing denial rows for ID, IDREF, IDREFS and NMTOKEN in
+`Denied_attribute_types_fail_even_on_unused_elements` are obsolete and must be
+migrated to positive/nonvalidating coverage; ENTITY/ENTITIES, enumeration and
+NOTATION denial rows remain required. The witnesses below describe the prior
+CDATA/NMTOKENS coverage, not executed evidence for the extension.
+
+Matrix reports retain the existing `ProcessingAxes.Dtd` label and
+`DecodedPolicy.Xml11SimpleAttributes=true`, adding
+`DecodedPolicy.Xml11TokenizedNames=true` only when simple attributes are selected.
+Older reports without the new field describe the narrower historical profile;
+they are not evidence for named-token support. Unselected reports are unchanged.
+
 `tests/System.Text.Xml.Tests/CandidateXml11SimpleAttributeTests.cs` uses the
 existing CorpusFact / `STX_XML5_CORPUS_ROOT` convention. Configure an absolute
 original checkout `xmlconf` directory containing `eduni`. Missing configuration
@@ -72,7 +91,7 @@ TextReader checks are not byte-decoder evidence.
 Synthetic tests cover both source kinds and buffers 1 and 7 for literal
 whitespace, NEL/LS, CR+NEL versus CR+LS, numeric-reference preservation and
 space-only tokenized collapse in instance values, defaults and #FIXED.
-CDATA retains repeated spaces; NMTOKENS trims and collapses spaces,
+CDATA retains repeated spaces; all admitted tokenized types trim and collapse spaces,
 not referenced tab/LF/CR/NEL/LS. Numeric restricted-character references and
 predefined references remain distinguishable from forbidden literal controls.
 Explicit attributes precede defaults in declaration order, with IsDefault

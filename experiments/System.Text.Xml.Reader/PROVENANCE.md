@@ -30,7 +30,7 @@ still required; no SDK execution or corpus result is asserted here.
 Both internal `CandidateXmlReader` constructors append `bool xml11SimpleAttributes = false`.
 It requires `xml11:true`, `xml11ElementDeclarations:true` and `allowDtd:false`, checked before
 source reads. Leaving it false preserves the element-only profile. The refinement admits
-`ATTLIST` with QName element/attribute names, CDATA or NMTOKENS, #IMPLIED, #REQUIRED,
+`ATTLIST` with QName element/attribute names, CDATA/ID/IDREF/IDREFS/NMTOKEN/NMTOKENS, #IMPLIED, #REQUIRED,
 quoted defaults and #FIXED quoted defaults through the existing `ReadAttlistDeclaration`.
 Enumeration/group openers and all other named types (including NOTATION) fail at type dispatch,
 before their bodies. Unsupported definitions fail even when an earlier binding would win.
@@ -40,7 +40,7 @@ The existing bounded literal reader handles numeric/predefined references; other
 fail UnsupportedDtdProfile before lookup or expansion, including preloaded bindings. Physical XML 1.1
 CRLF/CRNEL/CR/NEL/LS normalization remains in ParserInput; literal attribute whitespace becomes
 space. Reference results bypass physical/literal normalization: referenced tabs, CR, NEL, LS and
-RestrictedChar retain their scalar values (literal RestrictedChar fails). NMTOKENS collapses/trims
+RestrictedChar retain their scalar values (literal RestrictedChar fails). Every admitted non-CDATA type collapses/trims
 only spaces after this pass. Already-normalized defaults are inserted without re-normalization.
 Document quotas, sticky failures and closing-DOCTYPE model-publication guards are unchanged.
 
@@ -48,12 +48,12 @@ Existing first lexical bindings win; explicit attributes suppress defaults by le
 Defaults enter the existing namespace pass before element/attribute prefix resolution. Default
 namespace declarations affect unprefixed elements, not unprefixed attributes; expanded-name
 attribute collisions still fail even across distinct lexical aliases or explicit/defaulted pairs.
-No required-presence, fixed-value, token membership, declared-element or other validity enforcement
-is added. No model is published for a failed subset, including unsupported losing declarations.
+No required-presence, fixed-value, token membership, name/token lexical validity, single-token
+cardinality, ID uniqueness, IDREF lookup, ID-default restriction or other validity enforcement is added. No model is published for a failed subset, including unsupported losing declarations.
 
 Source tracing covered these paths, not execution. Coordinator-owned fixtures should exercise
 both constructors and invalid flag combinations without reads; buffers 1/7/64; default/explicit
-CDATA and NMTOKENS; numeric versus literal whitespace/restricted characters; namespace defaults,
+CDATA and all admitted named token types; numeric versus literal whitespace/restricted characters; namespace defaults,
 alias collisions and explicit suppression; unsupported types/declarations/references (including
 losing declarations); quotas and terminal no-publication behavior. No SDK/build/test was run here;
 fresh independent source review and coordinator-authorized verification remain required. This is
