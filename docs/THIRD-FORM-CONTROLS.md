@@ -165,6 +165,47 @@ Form must include the unparsed entity as well (UTF-8, no BOM/terminal newline):
 
 The compiled verifier observed these 126 bytes. The draft’s printed `Unparsed` production omits a separator before `NDATA`; the output uses one space as required by XML 1.0 §4.2.2, production [76] `NDataDecl`. This is an independently derived byte oracle, not an archived OUTPUT3.
 
+## Eleventh original: IBM P54 multiple declarations
+
+Exact admission is ID `ibm-valid-P54-ibm54v01.xml`, path
+`xmlconf/ibm/valid/P54/ibm54v01.xml`, 1,857 bytes, SHA-256
+`dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370`,
+valid-original scope and empty dependencies. The original catalog supplies
+neither OUTPUT nor OUTPUT3. All ten earlier observations/controls retain their
+models and admission criteria; the existing bool dictionary constructor and
+one-argument declaration API remain available.
+
+A separate bounded XmlDocument load of the same authenticated bytes supplies
+metadata only; actual validating EOF/defaults/attributes/body remain on the
+validating event route. Both metadata resolvers deny external access. No raw
+InternalSubset is copied. Exactly the original two notations and two unparsed
+entities are admitted, including their literal SYSTEM values and NDATA links.
+The declarations are sorted independently by the existing Unicode scalar
+`CompareNames` comparator, with all notations before all entities:
+
+```xml
+<!DOCTYPE root [
+<!NOTATION UTF-8 SYSTEM 'UTF-8'>
+<!NOTATION gif SYSTEM 'gif'>
+<!ENTITY IBMlogo SYSTEM 'IBMlogo.gif' NDATA gif>
+<!ENTITY xmltech SYSTEM 'xmltech.gif' NDATA gif>
+]>
+```
+
+This is a declaration-order illustration, not a literal-output implementation
+or an archived oracle. Every byte uses the existing capped writer. Relative
+SYSTEM literals must be the four direct ASCII filenames shown above. No decoding, retargeting, resolution
+or general relative-URI support is introduced.
+
+Root ANY is a distinct finite `ContentModel.Any`, not mixed or element-only.
+XML 1.0 §§2.10/3.2 make its whitespace character data, not ignorable whitespace.
+The writer preserves both Whitespace and SignificantWhitespace in ANY, including
+the root's LF/indentation as decimal escapes. Children a through k remain
+PCDATA/mixed; existing mixed-content inconsistent-event rejection and element-only
+whitespace removal are unchanged. No preamble/body literal is special-cased.
+Successful validating EOF, diagnostics and dependency gates still withhold
+publication on failure. The compiled verifier produced the independently transcribed 758 bytes (SHA-256 `afc9652595b27166c290006baaa61fb1dba1f77db335fa07f1f68d1680609586`). A 660-byte file exists under `valid/P54/out/`, but the catalog assigns neither OUTPUT nor OUTPUT3 for this fixture.
+
 ## Independently derived expected bytes (NOT original OUTPUT3)
 
 Normative inputs: archived `xmlconf/xmltest/canonxml.html` grammar (UTF-8,

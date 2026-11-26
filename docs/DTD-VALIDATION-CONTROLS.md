@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
 Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Ten original, benign fixtures; no vendored XML and no parser-derived expected
+Eleven original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -37,7 +37,7 @@ wrapper a second time to the external catalog's directory. No overlay is used.
 referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
 resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All ten entries omit VERSION and EDITION: no
+and ENTITIES to `none`. All eleven entries omit VERSION and EDITION: no
 edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
@@ -217,15 +217,42 @@ the separate metadata route denies all resolution/retrieval but has no report
 counter. Source denial is not observed zero-I/O runtime evidence. No invalid
 or derived scope is enabled; no general parser/backend change is made.
 
+## Eleventh original: IBM P54 multiple declarations
+
+Appended after the ten unchanged originals: `ibm-valid-P54-ibm54v01.xml`,
+TYPE `valid`, SECTIONS `3.3.1`, ENTITIES `none`, URI
+`valid/P54/ibm54v01.xml`, with neither OUTPUT nor OUTPUT3.
+Input `xmlconf/ibm/valid/P54/ibm54v01.xml` is 1,857 raw bytes, SHA-256
+`dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370`.
+Dependencies are empty. The IBM XML 1.0 wrapper/catalog resolution above applies.
+
+The internal subset declares root ANY and a through k PCDATA. XML 1.0
+§§3.2/3.3.1/3.3.2/4.2.2 govern its attribute types, defaults, unparsed
+entities and notations. IDs a1/b1 are unique and referenced by IDREF/IDREFS;
+ENTITY/ENTITIES name admitted unparsed entities, and NOTATION names UTF-8.
+Actual validating events provide normalized attributes and character data;
+no body/default values are synthesized. Successful validating EOF, no diagnostics
+and complete empty dependencies remain required before output publication.
+
+Only exact ID/path/hash and empty dependencies authorize this new finite model.
+The separate bounded secure DOM metadata route consumes the same authenticated
+bytes and admits exactly two notations and two unparsed entities. Literal SYSTEM
+identifiers are direct filenames, not fetch authority. No external resolution,
+URI rewriting, traversal or self alias is admitted. Declaration output uses
+Unicode name order within each class, not source order, with notations first.
+ANY has a distinct content model: its whitespace is data even if the validating
+reader reports ordinary Whitespace. Mixed/element-only consistency gates and
+all previous case models remain unchanged. The compiled eleven-case verifier checks the complete emitted bytes as well as their digest.
+
 ## Resolver boundary and verification limits
 
 The only fetched case-specific external literal is `001.ent`: a flat, simple relative
 filename beside its input. The tenth case also declares inert absolute SYSTEM
-identifiers, as detailed below. All nine other dependency arrays are empty;
+identifiers, as detailed below. All ten other dependency arrays are empty;
 id08/id09, all three IBM originals, sa01 and their controls require zero dependency requests. A future
 consumer must hash-check archive and members, authorize only the active case's
 listed dependencies, and deny every other resolution. No PUBLIC identifiers,
-remote system IDs, absolute paths, subdirectory traversal, recursive entities,
+fetchable remote system IDs, absolute paths, subdirectory traversal, recursive entities,
 parameter-entity chains, stress payloads or network access are needed. Catalog
 resolution is provenance work, not authority for a fixture resolver to read any
 catalog member or sibling case. Do not use a permissive filesystem resolver.
@@ -240,14 +267,14 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 11
+assert len(pins) == 12
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and eleven exact member pins')
+print('PASS: archive and twelve exact member pins')
 PY
 ```
 
