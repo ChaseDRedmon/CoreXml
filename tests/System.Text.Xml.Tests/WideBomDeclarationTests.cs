@@ -1,0 +1,243 @@
+using System.Text.Xml;
+using System.Xml;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+/// <summary>#148 production guard tests; byte oracles do not use production encoding classification.</summary>
+public sealed class WideBomDeclarationTests
+{
+    public static TheoryData<int, string> Matches => new()
+    {
+        { 0, "utf-16" }, { 0, "utf-16le" }, { 1, "utf-16" }, { 1, "utf-16be" },
+        { 2, "utf-32" }, { 2, "utf-32le" }, { 3, "utf-32" }, { 3, "utf-32be" }
+    };
+
+    public static TheoryData<int, string> Conflicts => new()
+    {
+        { 0, "utf-16be" }, { 1, "utf-16le" }, { 2, "utf-32be" }, { 3, "utf-32le" },
+        { 0, "utf-32" }, { 1, "utf-8" }, { 2, "utf-16" }, { 3, "utf-8" },
+        { 0, "iso-8859-1" }, { 1, "us-ascii" }, { 2, "windows-1252" }, { 3, "latin1" }
+    };
+
+    [Theory]
+    [MemberData(nameof(Matches))]
+    public void Matched_generic_and_explicit_orders_pass_the_guard(int order, string name)
+    {
+        using var input = new Fragmented(Wire(order, "<String/>"), 1, false);
+        using var observed = new BomObservingStream(input);
+        Drain(observed, 1);
+        using var reader = Guard(observed, name);
+        Assert.True(reader.Read());
+        Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+    }
+
+    [Theory]
+    [MemberData(nameof(Conflicts))]
+    public void Conflicts_are_rejected_by_guard_not_native_decoding(int order, string name)
+    {
+        // Native TextReader parsing accepts this declaration. Only the observed byte prefix
+        // supplies the contradiction: this is a production behavior-change witness, not a
+        // claim that native byte decoding reaches the declaration for every conflicting name.
+        using var native = XmlReader.Create(new StringReader(Declaration(name) + "<String/>"));
+        Assert.True(native.Read());
+        Assert.Equal(XmlNodeType.XmlDeclaration, native.NodeType);
+        foreach (int fragment in new[] { 1, 2, 4096 })
+        foreach (int request in new[] { 1, 2, 4096 })
+        {
+            using var input = new Fragmented(Wire(order, "<String/>"), fragment, false);
+            using var observed = new BomObservingStream(input);
+            Assert.Equal(0, input.Reads); // Construction is passive.
+            Assert.Equal(0, observed.Read(Array.Empty<byte>(), 0, 0));
+            Drain(observed, request);
+            using var reader = Guard(observed, name);
+            var error = Assert.Throws<XmlException>(() => reader.Read());
+            Assert.Contains("byte order mark", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.False(input.Closed);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Matches))]
+    public async Task Matched_byte_documents_follow_native_support_on_all_routes(int order, string name)
+    {
+        for (int route = 0; route < 4; route++)
+        foreach (int fragment in new[] { 1, 2, 4096 })
+        foreach (bool bom in new[] { false, true })
+        foreach (bool declaration in new[] { false, true })
+        {
+            byte[] bytes = Wire(order, (declaration ? Declaration(name) : "") + Body(route));
+            if (!bom) bytes = bytes.Skip(order < 2 ? 2 : 4).ToArray();
+            string? expected = null;
+            var nativeError = Record.Exception(() =>
+            {
+                using var source = new MemoryStream(bytes);
+                using var native = XmlReader.Create(source);
+                native.MoveToContent();
+                if (route == 3) { native.ReadStartElement("List"); native.MoveToContent(); }
+                expected = native.ReadElementContentAsString();
+                while (native.Read()) { }
+            });
+            using var input = new Fragmented(bytes, fragment, route >= 2);
+            if (nativeError is null)
+            {
+                Assert.Equal("éΩ", expected);
+                Assert.Equal(expected, await Read(route, input));
+            }
+            else
+            {
+                // In particular, do not assert unconditional UTF-32 support in both orders.
+                var actual = await Record.ExceptionAsync(async () => { await Read(route, input); });
+                Assert.NotNull(actual);
+                Assert.Equal(nativeError.GetType(), actual.GetType());
+                Assert.Equal(nativeError.Message, actual.Message);
+            }
+            Assert.False(input.Closed);
+            if (route >= 2) Assert.True(input.AsyncReads > 0);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Conflicts))]
+    public async Task Conflicting_byte_documents_reject_on_all_routes(int order, string name)
+    {
+        for (int route = 0; route < 4; route++)
+        {
+            using var input = new Fragmented(Wire(order, Declaration(name) + Body(route)), 1, route >= 2);
+            // Either native decoding rejects first or the declaration guard does. The isolated
+            // test above, not this assertion alone, proves the guard-specific observation.
+            await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
+            Assert.False(input.Closed);
+        }
+    }
+
+    [Fact]
+    public void Incomplete_absent_and_swapped_ucs4_prefixes_establish_no_constraint()
+    {
+        byte[][] prefixes =
+        [
+            [], [0xff], [0xfe], [0x00], [0x00, 0x00], [0x00, 0x00, 0xfe],
+            [0xef], [0xef, 0xbb], [0x00, 0x00, 0xff, 0xfe], [0xfe, 0xff, 0x00, 0x00],
+            [0x3c, 0x53, 0x74, 0x72]
+        ];
+        foreach (byte[] prefix in prefixes)
+        {
+            using var source = new Fragmented(prefix, 1, false);
+            using var observed = new BomObservingStream(source);
+            Drain(observed, 2);
+            using var reader = Guard(observed, "iso-8859-1");
+            Assert.True(reader.Read());
+        }
+        // FF FE is already a complete UTF-16LE BOM, even if a later byte could
+        // have extended it into UTF-32LE. It is intentionally not a no-BOM case.
+    }
+
+    [Fact]
+    public void Current_position_unknown_names_and_decoded_text_preserve_compatibility()
+    {
+        for (int order = 0; order < 4; order++)
+        {
+            byte[] bytes = new byte[] { 0xef, 0xbb, 0xbf, 0x42 }.Concat(Wire(order, "<String/>")).ToArray();
+            using var source = new MemoryStream(bytes) { Position = 4 };
+            using var observed = new BomObservingStream(source);
+            Drain(observed, 1);
+            using (var unknown = Guard(observed, "x-stx-unknown-encoding")) Assert.True(unknown.Read());
+            using var conflict = Guard(observed, "iso-8859-1");
+            Assert.Throws<XmlException>(() => conflict.Read());
+            Assert.True(source.CanRead);
+        }
+        using var text = new StringReader(Declaration("utf-32be") + "<String>éΩ</String>");
+        using var reader = new XmlSerializerOptions().CreateReader(text);
+        reader.MoveToContent();
+        Assert.Equal("éΩ", reader.ReadElementContentAsString());
+    }
+
+    private static DepthLimitedXmlReader Guard(BomObservingStream transport, string name) =>
+        new(XmlReader.Create(new StringReader(Declaration(name) + "<String/>")), 64, transport);
+
+    private static void Drain(Stream input, int request)
+    {
+        byte[] buffer = new byte[request + 4];
+        // Alternate buffer-offset and Span requests; neither may observe untouched bytes.
+        while (input.Read(buffer, 2, request) != 0)
+            if (input.Read(buffer.AsSpan(1, request)) == 0) break;
+    }
+
+    private static string Declaration(string name) => $"<?xml version='1.0' encoding='{name}'?>";
+    private static string Body(int route) => route == 3 ? "<List><Item>éΩ</Item></List>" : "<String>éΩ</String>";
+
+    private static byte[] Wire(int order, string xml)
+    {
+        // Literal signatures and independent code-unit packing, never Encoding.GetPreamble.
+        byte[][] signatures = [[0xff, 0xfe], [0xfe, 0xff], [0xff, 0xfe, 0x00, 0x00], [0x00, 0x00, 0xfe, 0xff]];
+        var bytes = new List<byte>(signatures[order]);
+        foreach (char c in xml)
+        {
+            int width = order < 2 ? 2 : 4;
+            for (int i = 0; i < width; i++)
+                bytes.Add((byte)((uint)c >> (8 * (order % 2 == 0 ? i : width - i - 1))));
+        }
+        return bytes.ToArray();
+    }
+
+    private static async Task<string?> Read(int route, Stream input)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var options = new XmlSerializerOptions();
+        if (route == 0)
+        {
+            using var reader = options.CreateReader(input);
+            reader.MoveToContent();
+            string value = reader.ReadElementContentAsString();
+            Assert.False(reader.Read());
+            return value;
+        }
+        if (route == 1) return XmlSerializer.Deserialize<string>(input, options);
+        if (route == 2) return await XmlSerializer.DeserializeAsync<string>(input, options, deadline.Token);
+        await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(input, options, deadline.Token).GetAsyncEnumerator();
+        Assert.True(await iterator.MoveNextAsync());
+        string? item = iterator.Current;
+        Assert.False(await iterator.MoveNextAsync());
+        return item;
+    }
+
+    private sealed class Fragmented(byte[] bytes, int fragment, bool asyncOnly) : Stream
+    {
+        private int offset;
+        public int Reads, AsyncReads;
+        public bool Closed;
+        public override bool CanRead => !Closed;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        private int Copy(Span<byte> target)
+        {
+            Reads++;
+            int count = Math.Min(Math.Min(fragment, target.Length), bytes.Length - offset);
+            bytes.AsSpan(offset, count).CopyTo(target);
+            offset += count;
+            return count;
+        }
+        public override int Read(byte[] buffer, int start, int count) => Read(buffer.AsSpan(start, count));
+        public override int Read(Span<byte> buffer)
+        {
+            if (asyncOnly) throw new InvalidOperationException("Synchronous fallback");
+            return Copy(buffer);
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            AsyncReads++;
+            return ValueTask.FromResult(Copy(buffer.Span));
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int start, int count, CancellationToken token) =>
+            ReadAsync(buffer.AsMemory(start, count), token).AsTask();
+        protected override void Dispose(bool disposing) { Closed = true; base.Dispose(disposing); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int start, int count) => throw new NotSupportedException();
+    }
+}
