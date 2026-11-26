@@ -87,7 +87,7 @@ public sealed class FifthEditionNmTokenContentTests
     public static IEnumerable<object?[]> InvalidTokens()
     {
         foreach (string? value in new string?[] { null, "", " ", "\t", "\r", "\n", "a b", "a\tb", "a\nb",
-            "\0", "a<", "a&", "a/", "\uD800", "\uDC00", "a\uD800z", "\uDC00\uD800" })
+            "\0", "a<", "a&", "a/" })
             yield return new object?[] { value };
         yield return new object?[] { new string('a', 255) + "!" };
         foreach (int scalar in new[] { 0xB6, 0xD7, 0xF7, 0x37E, 0x200B, 0x200E, 0x206F, 0x2190,
@@ -97,7 +97,16 @@ public sealed class FifthEditionNmTokenContentTests
 
     [Theory]
     [MemberData(nameof(InvalidTokens))]
-    public void Entire_token_is_validated_before_start_commit_or_sink_access(string? token)
+    public void Entire_token_is_validated_before_start_commit_or_sink_access(string? token) => RejectToken(token);
+
+    [Fact]
+    public void Malformed_utf16_is_rejected_before_start_commit()
+    {
+        // Keep ill-formed strings out of test-case serialization (U+FFFD is a valid NameChar).
+        foreach (string token in new[] { "\uD800", "\uDC00", "a\uD800z", "\uDC00\uD800" }) RejectToken(token);
+    }
+
+    private static void RejectToken(string? token)
     {
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
