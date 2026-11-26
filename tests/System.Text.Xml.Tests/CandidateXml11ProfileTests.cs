@@ -183,8 +183,8 @@ public sealed class CandidateXml11ProfileTests
         ];
         foreach (var pin in pins)
         {
-            var entry = Assert.Single(catalogs[Path.GetDirectoryName(pin.Path)!].Elements("TEST")
-                .Where(e => (string?)e.Attribute("URI") == Path.GetFileName(pin.Path)));
+            var entry = Assert.Single(catalogs[Path.GetDirectoryName(pin.Path)!].Elements("TEST"),
+                e => (string?)e.Attribute("URI") == Path.GetFileName(pin.Path));
             Assert.Equal("1.1", (string?)entry.Attribute("VERSION"));
             Assert.Null(entry.Attribute("EDITION"));
             bool ns11 = pin.Path.Contains("namespaces");
