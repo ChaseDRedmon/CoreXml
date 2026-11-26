@@ -45,6 +45,16 @@ internal static class DiagnosticOracle
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
         // Original ZIP SHA256 f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb.
+        // Authenticated member xmlconf/xmltest/not-wf/sa/074.xml; catalog xmltest.xml
+        // has the pin above. Explicit ENTITIES=none, ID/URI/SECTIONS/TYPE below;
+        // defaults NAMESPACE=yes and RECOMMENDATION=XML1.0; no VERSION/EDITION.
+        new DiagnosticCase(
+            "not-wf-sa-074", "xmltest/not-wf/sa/074.xml",
+            "71c02ff05652c206803bc2d2051fae75210bcfb5921dc6be448ef32c77051c5f", 79,
+            "28206d87fe9ca865bd0507b113a18be851c76fc70a3951619a814671b96aa47a",
+            "XML 1.0 section 4.3.2 (https://www.w3.org/TR/2008/REC-xml-20081126/#wf-entities)",
+            "parsed-entity-content", 29, 6,
+            "Internal parsed entity e has replacement text </foo><foo>, which cannot match content: its leading end tag closes an element opened outside this entity invocation. The raw span is </foo> in the declaration, not the reference or a required parser cursor. Matching names and balanced combined document text do not satisfy the entity well-formedness constraint. Production acceptance is not corroboration; candidate classification requires actual throw-site general-entity evidence and a positive invocation ID.") ,
         // ht-bh.xml SHA256 ef18c32b7867c63ab08caf6e8fd6ce7cad08939378b3fc161443b6e34ae986c3.
         // Effective defaults: ENTITIES=none, NAMESPACE=yes, RECOMMENDATION=XML1.0;
         // explicit ID/URI/SECTIONS/TYPE below, no VERSION/EDITION. Physical BOM EF BB BF.

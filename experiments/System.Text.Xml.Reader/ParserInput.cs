@@ -216,7 +216,9 @@ internal sealed class ParserInput : IDisposable
     internal void Throw(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
         UnresolvedEntityReference? unresolvedReference = null)
     {
-        var error = new ParserFailure(code, message, location, inner, unresolvedReference);
+        bool? inReplacement = code == ParserErrorCode.EntityBoundaryMismatch && location.EntityId == Location.EntityId
+            ? InEntity && !InParameterEntity : null;
+        var error = new ParserFailure(code, message, location, inner, unresolvedReference, inReplacement);
         Fault();
         throw error;
     }

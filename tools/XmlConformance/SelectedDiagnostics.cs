@@ -17,7 +17,8 @@ internal static class SelectedDiagnostics
     private sealed record Observation(string Engine, string Outcome, string? Category,
         string? ExceptionType, string? Code, int? HResult, string? Message,
         int? Line, int? Column, string? SourceUri, long? EntityId,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublishedElements? PublishedElements = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublishedElements? PublishedElements = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsInGeneralEntityReplacement = null);
 
     private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
         long ReadCalls, Observation Observation, bool MatchesBaseline);
@@ -257,6 +258,10 @@ internal static class SelectedDiagnostics
                     else if (HasGuardMessage(e, "The xmlns prefix cannot name an element.")) category = "reserved-xmlns-element-prefix";
                     else if (HasGuardMessage(e, "Duplicate expanded attribute name.")) category = "duplicate-expanded-attribute";
                 }
+                if (oracle.Id == "not-wf-sa-074" && failure.Code == ParserErrorCode.EntityBoundaryMismatch
+                    && HasGuardMessage(e, "End element does not match its start element/entity.")
+                    && failure.IsInGeneralEntityReplacement == true && failure.Location.EntityId > 0)
+                    category = "parsed-entity-content";
                 if (failure.Code == ParserErrorCode.InvalidEncoding
                     && HasGuardMessage(e, "XML encoding declaration contradicts the byte-order mark or signature."))
                     category = "encoding-bom-conflict";
@@ -295,7 +300,8 @@ internal static class SelectedDiagnostics
                 && published is not { Count: 1, LastName: "foo", RootNamespaceA: "urn:xyzzy", RootNamespaceB: "urn:xyzzy" })
                 outcome = "rejection-publication-mismatch";
             return new(engine, outcome, category, e.GetType().FullName, failure?.Code.ToString(), e.HResult,
-                e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId, published);
+                e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId, published,
+                oracle.Id == "not-wf-sa-074" ? failure?.IsInGeneralEntityReplacement : null);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, e is NotSupportedException ? "policy-error" : "harness-error", null,
@@ -306,6 +312,9 @@ internal static class SelectedDiagnostics
         baseline.Outcome == actual.Outcome && baseline.Category == actual.Category
         && baseline.Code == actual.Code && baseline.ExceptionType == actual.ExceptionType
         && baseline.Line == actual.Line && baseline.Column == actual.Column
+        && (baseline.IsInGeneralEntityReplacement is null && actual.IsInGeneralEntityReplacement is null
+            || baseline.SourceUri == actual.SourceUri && baseline.EntityId == actual.EntityId
+                && baseline.IsInGeneralEntityReplacement == actual.IsInGeneralEntityReplacement)
         && baseline.PublishedElements == actual.PublishedElements;
 
     // XmlException appends runtime/localized location text; only the owned phrase is matched.
@@ -314,6 +323,7 @@ internal static class SelectedDiagnostics
         || error.Message.StartsWith(phrase + " ", StringComparison.Ordinal);
 
     private static string? ExpectedCategory(string id) => id switch {
+        "not-wf-sa-074" => "parsed-entity-content",
         "not-wf-sa-102" or "o-p26fail1" or "o-p26fail2" => "invalid-version-number",
         "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
         "rmt-ns10-043" or "rmt-ns10-044" => "colon-in-dtd-declaration-name",
