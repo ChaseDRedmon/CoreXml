@@ -192,9 +192,36 @@ comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Te
 `EndElement`, `NamespaceDeclaration`, `XmlDeclaration`, `ProcessingInstruction`,
 `Comment`, `CData`; `Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
 Lexical support is not byte-preserving roundtrip or canonicalization. Writer lexical
-literals reject CR rather than silently normalize it; comments reject `--` and a trailing
+comment, PI and CDATA literals reject CR rather than silently normalize it; comments reject `--` and a trailing
 hyphen, PIs reject reserved `xml` targets and `?>`, and single-section `CData` rejects `]]>`.
 Declarations must be first; `Complete` does not implicitly close open elements.
+
+Writer `void DocumentWhitespace(string value)` and stream writer
+`ValueTask DocumentWhitespaceAsync(string value, CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and depth zero: before the root or after its explicit
+`EndElement`/`EndElementAsync` close, before `Complete`/`CompleteAsync`. They do not
+close an open element or create an implicit root. The whole operand is validated
+before any output: null throws `ArgumentNullException`; empty or any character
+other than space, TAB, CR or LF (XML 1.0 Fifth Edition S [3]) throws
+`ArgumentException`. This is not general Unicode whitespace, escaped text or raw
+output. A successful nonempty operation consumes the first declaration slot, so
+an XML declaration must precede it.
+
+Whitespace is emitted as literal UTF-8 bytes, including CR; it is never escaped as
+`&#xD;` (character references are not legal in document Misc). Physical output thus
+preserves CR/CRLF, while XML readback normalizes literal CR and CRLF to LF. The
+existing token readers ignore whitespace outside the root and emit no token for
+it, even in lexical mode; no reader token contract changes or byte-preserving
+roundtrip is implied.
+
+Normal active-state/reentry precedence, terminal admitted failures, sink callbacks
+and document-byte quotas apply. Buffer-sink quota/callback failures can leave a
+prefix committed; there is no rollback. The async method uses the existing
+exclusion lease and cancellation fences as one bounded staged operation. Staging
+failure sends no bytes from that operation; earlier output remains committed.
+Transport is awaited to settlement, and failures can leave an unknown delivered
+prefix. Neither API flushes, closes, disposes or changes ownership of its borrowed
+sink/stream. These source contracts are not execution or readiness evidence.
 
 Writer `void CDataSections(string value)` and stream writer
 `ValueTask CDataSectionsAsync(string value, CancellationToken cancellationToken = default)`
