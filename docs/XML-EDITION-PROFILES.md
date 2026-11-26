@@ -137,6 +137,59 @@ unsupported profiles, skipped cases and absent execution evidence remain visible
 limits, never inferred successes. Existing legacy selection and old oracles are
 unchanged by this new helper; integration is a separate owned change.
 
+## Bounded all-applicable behavior (#147)
+
+Source change atop `aa3e8b4a783d540a1e6cf09bcfc8f2fdfcefc3d2`:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --all-applicable
+--edition-matrix <manifest> <new-report.json> --engine experimental --all-applicable
+```
+
+The explicit flag is mutually exclusive with the existing 1–32 `--case` IDs.
+Omitting both engine and selection remains inventory-only. Exactly one engine is
+selected per invocation: production uses the actual production Stream reader;
+experimental feeds the actual `Utf8XmlReader` UTF8 chunks, not a System.Xml
+substitute. Neither changes the serializer backend.
+
+All twelve rows and every catalog ordinal/ID/attribute record remain in the
+report. `CoverageStatus`/`CoverageReason` retain classifier disposition even when
+`Status`/`Reason` contain behavior, missing-file, duplicate-ID or URI errors.
+Only XML10-ed5 and NS10-ed3 may execute, under the existing independent XML10
+Fifth / NS10 Third semantics and legacy selector. Historical/unsupported rows
+stay inventory-only (`not-evaluated` for requested applicable entries); no
+historical semantics are simulated. Other coverage categories remain visible.
+One invocation caches behavior by case ordinal under its single engine and
+implemented semantics; distinct IDs sharing a URI retain distinct expectations.
+No case is parsed again for another row with identical semantics.
+
+Limits are finite, not wall-clock guarantees: 4 MiB per snapshot file, 64 MiB
+aggregate retained input/metadata, 1 MiB catalog attribute text, 10,000 catalog
+cases and executions, 64 MiB serialized report. Each execution reserves 16 MiB
+of character allowance against a global 167,772,160,000-character allowance.
+This permits all 2,585 corpus cases without an artificial 32-ID selection cap.
+Production retains its 16 MiB document/1 MiB entity-character and depth-1024
+quotas. Experimental retains depth 64, 256 attributes, 1,024 name characters,
+1,048,576 token scalars/tokens and 16 MiB output characters, with an explicit
+4 MiB document-byte ceiling. Snapshot limits fail as harness errors; global
+reservation exhaustion records `not-evaluated` and makes the exit nonzero.
+Parser quota/unsupported-policy results remain `policy-excluded` with their
+specific reason, never negative-case passes. Aggregate input exhaustion remains
+visible for subsequent uncached inputs; existing cached results are reusable.
+
+Duplicate IDs, invalid metadata, missing inputs and malformed/unsafe URIs remain
+errors, including on otherwise irrelevant rows. Mismatches/errors exit nonzero;
+input/report failure exits 2. Reports use exclusive creation. Syntax expectations
+are nonvalidating: well-formed `invalid` cases expect acceptance. No validity,
+canonical-output, rejection-diagnostic, edition-certification or adoption claim.
+The historical 1,398/320/867 oracle is unchanged and is not a matrix oracle.
+
+Acceptance still requires coordinator-authorized compilation, full pinned-corpus
+runs for both engines, exact 2,585 identities/attributes and all-row coverage
+comparison, duplicate/metadata/URI and budget-exhaustion controls, old-oracle
+regression and fresh independent review. This source handoff runs no SDK or tests;
+corpus budget suitability is not yet execution evidence.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles

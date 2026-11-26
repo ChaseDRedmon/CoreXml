@@ -9,8 +9,12 @@ namespace XmlConformance;
 internal static class EditionMatrix
 {
     private const string PinnedArchive = "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb";
+    private const int CaseCharacters = 16 * 1024 * 1024;
+    private const int ExecutionLimit = 10000;
+    // Reserve the full per-case character allowance; this is not a CPU-time budget.
+    private const long WorkLimit = (long)ExecutionLimit * CaseCharacters;
     private sealed record Result(int Ordinal, string Id, string Status, string Reason,
-        Dictionary<string, string> Attributes, string? InputSha256);
+        Dictionary<string, string> Attributes, string? InputSha256, string CoverageStatus, string CoverageReason);
 
     internal static int Run(string[] args)
     {
@@ -21,11 +25,15 @@ internal static class EditionMatrix
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null, archivePath = null, engine = null;
             var selected = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 3; i < args.Length; i += 2)
+            bool allApplicable = false;
+            for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--all-applicable" && !allApplicable)
+                { allApplicable = true; continue; }
                 if (i + 1 == args.Length) throw new ArgumentException(Usage);
-                string value = args[i + 1];
-                switch (args[i])
+                string option = args[i];
+                string value = args[++i];
+                switch (option)
                 {
                     case "--overlay" when overlayPath is null: overlayPath = value; break;
                     case "--archive" when archivePath is null: archivePath = value; break;
@@ -34,8 +42,9 @@ internal static class EditionMatrix
                     default: throw new ArgumentException(Usage);
                 }
             }
-            if ((engine is null) != (selected.Count == 0))
-                throw new ArgumentException("Behavior requires both --engine and 1–32 unique --case IDs.");
+            if ((allApplicable && selected.Count != 0)
+                || (engine is null) != (!allApplicable && selected.Count == 0))
+                throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
             var snapshot = new MatrixSnapshot(root);
             byte[] manifestBytes = snapshot.Read(new Uri(manifest));
             using var source = new MemoryStream(manifestBytes, false);
@@ -96,6 +105,13 @@ internal static class EditionMatrix
             string? archiveHash = archivePath is null ? null : HashArchive(archivePath);
             if (archiveHash is not null && archiveHash != PinnedArchive)
                 throw new InvalidDataException("Supplied archive does not match the pinned SHA-256.");
+            var duplicateIds = cases.GroupBy(t => (string?)t.Attribute("ID"), StringComparer.Ordinal)
+                .Where(g => g.Count() > 1).Select(g => g.Key!).ToHashSet(StringComparer.Ordinal);
+            // Both supported rows use exactly the same namespace-aware XML10 Fifth / NS10 Third parser.
+            // Cache by catalog ordinal (not URI): separate cases retain their independent expectations.
+            var evaluated = new Dictionary<int, (string Status, string Reason, string Hash)>();
+            int executions = 0;
+            long reservedWork = 0;
             var rows = new List<object>();
             bool failed = false;
             foreach (var profile in EditionProfiles.All)
@@ -109,10 +125,13 @@ internal static class EditionMatrix
                     var (status, reason) = EditionProfiles.Classify(profile, test);
                     if (status is not ("applicable" or "not-applicable" or "policy-excluded" or "optional" or "unresolved" or "harness-error"))
                         throw new InvalidDataException("Unknown classifier status: " + status);
+                    string coverageStatus = status, coverageReason = reason;
                     string? inputHash = null;
                     // Inventory still checks paths: an absent input is never counted as applicable success.
                     try
                     {
+                        if (duplicateIds.Contains(Get("ID")))
+                            throw new ArgumentException("Duplicate TEST ID: " + Get("ID"));
                         Uri basis = new(manifest);
                         snapshot.Check(basis);
                         foreach (var ancestor in test.AncestorsAndSelf().Reverse())
@@ -122,7 +141,7 @@ internal static class EditionMatrix
                         string inputPath = snapshot.Check(inputUri);
                         if ((File.GetAttributes(inputPath) & FileAttributes.Directory) != 0)
                             throw new IOException("Test input must be a file.");
-                        if (selected.Contains(Get("ID")) && status == "applicable")
+                        if ((allApplicable || selected.Contains(Get("ID"))) && status == "applicable")
                         {
                             // The legacy selector identifies the one implemented behavior target without
                             // assuming another worker's profile IDs. Other recommendations remain inventory.
@@ -134,17 +153,29 @@ internal static class EditionMatrix
                             else if (skip is not null) { status = "not-evaluated"; reason = skip; }
                             else
                             {
-                                byte[] input = snapshot.Read(inputUri);
-                                inputHash = Hash(input);
-                                (status, reason) = Evaluate(input, engine! , Get("TYPE"));
+                                if (evaluated.TryGetValue(ordinal, out var previous))
+                                    (status, reason, inputHash) = previous;
+                                else if (executions == ExecutionLimit || reservedWork > WorkLimit - CaseCharacters)
+                                {
+                                    status = "not-evaluated"; reason = "Global execution/work reservation budget exhausted.";
+                                    failed = true;
+                                }
+                                else
+                                {
+                                    byte[] input = snapshot.Read(inputUri);
+                                    inputHash = Hash(input);
+                                    executions++; reservedWork += CaseCharacters;
+                                    (status, reason) = Evaluate(input, engine!, Get("TYPE"));
+                                    evaluated.Add(ordinal, (status, reason, inputHash));
+                                }
                             }
                         }
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or UriFormatException)
                     { status = "harness-error"; reason = e.Message; }
-                    failed |= status is "fail" or "harness-error";
+                    failed |= status is "fail" or "harness-error" || coverageStatus == "harness-error";
                     results.Add(new(ordinal, Get("ID"), status, reason,
-                        attributes[ordinal - 1], inputHash));
+                        attributes[ordinal - 1], inputHash, coverageStatus, coverageReason));
                 }
                 rows.Add(new { Profile = profile, Total = results.Count,
                     Counts = results.GroupBy(r => r.Status).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count()),
@@ -164,7 +195,9 @@ internal static class EditionMatrix
                     Detail = "Absent archive is not authenticated. Local snapshot identities only. Archive hash does not bind extracted files; manifest/overlay hash does not verify catalog entities or corpus." },
                 Baseline = new { ExpectedCases = 2585, ActualCases = cases.Count, CountMatches = cases.Count == 2585,
                     IdentityVerified = false, Detail = "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle." },
+                BehaviorSelection = allApplicable ? "all-applicable" : engine is null ? "inventory" : "selected-ids",
                 SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
+                CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions, ReservedWork = reservedWork,
                 MatrixSnapshot.FileLimit, MatrixSnapshot.TotalLimit, MatrixSnapshot.AttributeLimit, MatrixSnapshot.ReportLimit, SnapshotBytes = snapshot.Total,
                 Limitations = "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fifth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Experimental engine is not production adoption. Stable trusted files required, not a race-proof sandbox.",
                 Rows = rows
@@ -190,7 +223,9 @@ internal static class EditionMatrix
                 try { _ = new System.Text.UTF8Encoding(false, true).GetCharCount(input); }
                 catch (System.Text.DecoderFallbackException) { return ("policy-excluded", "Unsupported non-UTF8 or invalid UTF8 transport."); }
                 if (input.Contains((byte)0)) return ("policy-excluded", "Possible UTF16/32 transport; not evaluated as UTF8.");
-                var tokens = new Utf8XmlReader(namespaceAware: true, lexicalMode: true);
+                var tokens = new Utf8XmlReader(new Utf8XmlReader.Limits(MaxDepth: 64,
+                    MaxOutputCharacters: CaseCharacters, MaxDocumentBytes: MatrixSnapshot.FileLimit),
+                    namespaceAware: true, lexicalMode: true);
                 for (int offset = 0; offset < input.Length; offset += 4096)
                     tokens.Feed(input.AsSpan(offset, Math.Min(4096, input.Length - offset)), false, out _);
                 tokens.Feed([], true, out _);
@@ -198,7 +233,8 @@ internal static class EditionMatrix
             else
             {
                 using var stream = new MemoryStream(input, false);
-                using var parser = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 }.CreateReader(stream);
+                using var parser = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024,
+                    MaxCharactersInDocument = CaseCharacters, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(stream);
                 while (parser.Read()) { }
             }
         }
@@ -221,5 +257,5 @@ internal static class EditionMatrix
         if (stream.Length > 64 * 1024 * 1024) throw new IOException("Archive exceeds 64 MiB limit.");
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental --case <exact-id> (maximum 32)]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--engine production|experimental (--all-applicable | --case <exact-id> (maximum 32))]";
 }
