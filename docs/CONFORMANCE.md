@@ -7,6 +7,32 @@ XML1.1/Namespaces1.1 are separate unsupported profiles, not implicitly covered.
 The library's default is a secure, nonvalidating, namespace-aware document reader.
 The conformance runner opts into internal DTD processing to exercise more grammar; external access is still denied.
 
+## Wide-BOM declaration guard: compatibility boundary
+
+The production Stream reader rejects a recognized encoding declaration that conflicts
+with its observed wide byte order mark. This is stricter than native System.Xml:
+a finite byte fixture consisting of `FF FE`, a UTF-16LE declaration
+`<?xml version='1.0' encoding='utf-8'?>`, and UTF-8 bytes for
+`<String>witness</String>` was fully consumed by native System.Xml on .NET 10.0.8,
+returning `witness` and reaching EOF after switching decoders at the declaration.
+This is an actual native acceptance witness, not separate byte-prefix and decoded-text
+inputs. The new `WideBomDeclarationTests` case requires the guard-specific diagnostic
+on the reader, sync serializer, async serializer and async-enumerable routes using
+the same byte construction (a List/Item body for enumeration). Repository test
+execution and independent review remain pending; this finite native observation
+is not broader encoding conformance. Probe source, exact argv and results are retained
+at `/var/tmp/stx-p3-widebom-probe01/` (`Program.cs`, `argv-results.txt`).
+
+`unicode` (including mixed case) and `unicodeFFFE` are excluded from the wide-mark
+policy entirely pending independent qualification of native decoder-switch semantics.
+The additive UTF-16LE/BE tests compare native success/output or failure on all four
+routes, without assuming acceptance or intended characters for swapped aliases.
+Historical UTF-8 conflicts, including these names, remain unchanged. Wide-policy
+case folding is bounded by the longest admitted alias, `iso_8859-1:1987`; longer
+names stay native without a folded-string allocation. Declaration syntax checks
+still precede either BOM policy, and UTF-8 names are scanned only once.
+These are source changes, not executed test or readiness evidence.
+
 ## Native DTD namespace guard: compatibility/resource boundary
 
 The synchronous reader's normalized-namespace duplicate guard now has a cumulative
