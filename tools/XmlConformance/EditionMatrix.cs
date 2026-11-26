@@ -15,7 +15,20 @@ internal static class EditionMatrix
     // Reserve the full per-case character allowance; this is not a CPU-time budget.
     private const long WorkLimit = (long)ExecutionLimit * CaseCharacters;
     private sealed record Result(int Ordinal, string Id, string Status, string Reason,
-        Dictionary<string, string> Attributes, string? InputSha256, string CoverageStatus, string CoverageReason);
+        Dictionary<string, string> Attributes, string? InputSha256, string CoverageStatus, string CoverageReason)
+    {
+        // A hash is assigned only when Evaluate is invoked (or its result reused).
+        // Coverage, optionality and exclusions are not execution outcomes.
+        public string? OriginalCoverageStatus { get; init; }
+        public string? OriginalCoverageReason { get; init; }
+        public string ExecutionStatus => InputSha256 is null ? "not-run" : Status switch
+        {
+            "pass" => "pass",
+            "fail" => "mismatch",
+            "policy-excluded" => "policy-excluded",
+            _ => "indeterminate"
+        };
+    }
 
     internal static int Run(string[] args)
     {
@@ -26,9 +39,11 @@ internal static class EditionMatrix
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null, archivePath = null, engine = null, baselinePath = null;
             var selected = new HashSet<string>(StringComparer.Ordinal);
-            bool allApplicable = false;
+            bool allApplicable = false, historicalEditions = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--authenticated-historical-editions" && !historicalEditions)
+                { historicalEditions = true; continue; }
                 if (args[i] == "--all-applicable" && !allApplicable)
                 { allApplicable = true; continue; }
                 if (i + 1 == args.Length) throw new ArgumentException(Usage);
@@ -47,6 +62,8 @@ internal static class EditionMatrix
             if ((allApplicable && selected.Count != 0)
                 || (engine is null) != (!allApplicable && selected.Count == 0))
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
+            if (historicalEditions && archivePath is null)
+                throw new ArgumentException("--authenticated-historical-editions requires pinned --archive provenance.");
             using var archiveVerification = archivePath is null ? null
                 : new MatrixArchiveVerification(archivePath, PinnedArchive);
             var snapshot = new MatrixSnapshot(root);
@@ -111,6 +128,15 @@ internal static class EditionMatrix
                 throw new InvalidDataException("Historical overlay does not match consumed manifest bytes.");
             object? historicalIdentity = baselinePath is null ? null
                 : HistoricalCatalogIdentity.Verify(baselinePath, snapshot, attributes, overlay);
+            HashSet<XElement>? historicalCohort = null;
+            if (historicalEditions)
+            {
+                // Retain and authenticate the cited provenance as well as all consumed catalog entities.
+                snapshot.Read(new Uri(Path.Combine(root, "ibm/ibm_oasis_readme.txt")));
+                snapshot.Read(new Uri(Path.Combine(root, "xmltest/readme.html")));
+                archiveVerification!.Verify(root, snapshot);
+                historicalCohort = HistoricalEditionAdjudication.Verify(cases);
+            }
             string? archiveHash = archiveVerification?.Sha256;
             var duplicateIds = cases.GroupBy(t => (string?)t.Attribute("ID"), StringComparer.Ordinal)
                 .Where(g => g.Count() > 1).Select(g => g.Key!).ToHashSet(StringComparer.Ordinal);
@@ -129,7 +155,10 @@ internal static class EditionMatrix
                 {
                     ordinal++;
                     string Get(string name) => (string?)test.Attribute(name) ?? "";
-                    var (status, reason) = EditionProfiles.Classify(profile, test);
+                    var original = EditionProfiles.Classify(profile, test);
+                    bool adjudicated = historicalCohort?.Contains(test) == true;
+                    var (status, reason) = adjudicated
+                        ? HistoricalEditionAdjudication.Classify(profile, test) : original;
                     if (status is not ("applicable" or "not-applicable" or "policy-excluded" or "optional" or "unresolved" or "harness-error"))
                         throw new InvalidDataException("Unknown classifier status: " + status);
                     string coverageStatus = status, coverageReason = reason;
@@ -154,9 +183,8 @@ internal static class EditionMatrix
                             // assuming another worker's profile IDs. Other recommendations remain inventory.
                             string? skip = Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"), Get("VERSION"),
                                 Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES"));
-                            bool implementedTarget = profile.RecommendationUri.Contains("REC-xml-20081126", StringComparison.Ordinal)
-                                || profile.RecommendationUri.Contains("REC-xml-names-20091208", StringComparison.Ordinal);
-                            if (!implementedTarget) { status = "not-evaluated"; reason = "Behavior target is XML10 Fifth / NS10 Third only; this row is inventory-only."; }
+                            bool implementedTarget = profile.ExecutionPolicy != "inventory-only";
+                            if (!implementedTarget) { status = "not-evaluated"; reason = profile.AvailabilityReason; }
                             else if (skip is not null) { status = "not-evaluated"; reason = skip; }
                             else
                             {
@@ -182,7 +210,11 @@ internal static class EditionMatrix
                     { status = "harness-error"; reason = e.Message; }
                     failed |= status is "fail" or "harness-error" || coverageStatus == "harness-error";
                     results.Add(new(ordinal, Get("ID"), status, reason,
-                        attributes[ordinal - 1], inputHash, coverageStatus, coverageReason));
+                        attributes[ordinal - 1], inputHash, coverageStatus, coverageReason)
+                    {
+                        OriginalCoverageStatus = adjudicated ? original.Status : null,
+                        OriginalCoverageReason = adjudicated ? original.Reason : null
+                    });
                 }
                 rows.Add(new { Profile = profile, Total = results.Count,
                     Counts = results.GroupBy(r => r.Status).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count()),
@@ -218,6 +250,11 @@ internal static class EditionMatrix
                     IdentityVerified = historicalIdentity is not null, HistoricalIdentity = historicalIdentity,
                     Detail = historicalIdentity is null ? "Count comparison only; historical 1398 pass/320 mismatch/867 not-run is syntax-only and is not a matrix oracle."
                         : "Ordered effective TEST identity verified against named retained bytes; not physical input or syntax-result identity." },
+                HistoricalEditionAdjudication = historicalCohort is null ? null : new {
+                    CohortSha256 = XmlConformance.HistoricalEditionAdjudication.Digest, Cases = historicalCohort.Count,
+                    Rationale = XmlConformance.HistoricalEditionAdjudication.Rationale,
+                    Scope = "Applicability only; no historical execution mode or new passes"
+                },
                 BehaviorSelection = allApplicable ? "all-applicable" : engine is null ? "inventory" : "selected-ids",
                 SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
                 CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions, ReservedWork = reservedWork,
@@ -337,5 +374,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--baseline-report <file>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--baseline-report <file>] [--engine production|experimental|decoded (--all-applicable | --case <exact-id> (maximum 32))]";
 }
