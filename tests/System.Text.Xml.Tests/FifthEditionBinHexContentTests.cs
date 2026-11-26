@@ -185,7 +185,7 @@ public sealed class FifthEditionBinHexContentTests
         int index = invalid == 1 ? -1 : invalid == 3 ? 4098 : invalid == 4 ? int.MaxValue : 0;
         int count = invalid == 2 ? -1 : invalid == 5 ? 4098 : 1;
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.IsAssignableFrom<ArgumentException>(Record.Exception(() => writer.WriteBinHex(bytes!, index, count)));
+        Assert.IsAssignableFrom<ArgumentException>(Xunit.Record.Exception(() => writer.WriteBinHex(bytes!, index, count)));
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray()); Assert.Equal(calls, sink.Calls);
         AssertFaulted(writer, sink);
     }
@@ -248,7 +248,7 @@ public sealed class FifthEditionBinHexContentTests
             if (reenter) Assert.Throws<InvalidOperationException>(() => writer.WriteBinHex(Array.Empty<byte>(), 0, 0));
             else throw primary;
         };
-        var error = Record.Exception(() => writer.WriteBinHex(Bytes(4097), 0, 4097));
+        var error = Xunit.Record.Exception(() => writer.WriteBinHex(Bytes(4097), 0, 4097));
         if (reenter) Assert.IsType<InvalidOperationException>(error); else Assert.Same(primary, error);
         AssertFaulted(writer, sink);
     }
