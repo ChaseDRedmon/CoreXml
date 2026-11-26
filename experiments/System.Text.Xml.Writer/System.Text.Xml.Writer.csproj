@@ -8,5 +8,6 @@
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <Compile Include="../../src/System.Text.Xml/XmlNameCharacters.cs" Link="XmlNameCharacters.cs" />
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
+    <InternalsVisibleTo Include="XmlConformance" />
   </ItemGroup>
 </Project>
