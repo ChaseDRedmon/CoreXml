@@ -21,6 +21,11 @@ internal sealed record DiagnosticCase(string Id, string RelativePath, string Sha
 // concatenate name + '=' + value + '\n' per attribute, including the final LF; SHA256
 // the UTF-8 bytes without BOM, rendered lowercase hex. All selected names/values are ASCII.
 // These entries have exactly ENTITIES, ID, NAMESPACE, RECOMMENDATION, SECTIONS, TYPE, URI.
+// Seventh original 012 authenticated directly from W3C xmlts20130923.zip
+// (https://www.w3.org/XML/Test/xmlts20130923.zip), SHA256
+// f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb.
+// Catalog pin above: rmt-ns10.xml. 012 has NS1.0, SECTIONS=1, URI=012.xml,
+// TYPE=not-wf, default ENTITIES=none/NAMESPACE=yes, no VERSION/EDITION.
 // The original three version cases have RECOMMENDATION=XML1.0; the reserved-prefix
 // case has NS1.0-errata1e. The two declaration-name cases have NS1.0 (SECTIONS=NE08),
 // no VERSION/EDITION, and LF bytes; their wrapper resolves under eduni/namespaces/1.0/.
@@ -39,6 +44,13 @@ internal static class DiagnosticOracle
 
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
+        new DiagnosticCase(
+            "rmt-ns10-012", "eduni/namespaces/1.0/012.xml",
+            "4dede8c9498eadf6d39dbec5f1afa489d5ef6df95b9a1bdc4d453bb99344671b", 472,
+            "4a86c6f2d0afb15e6f7ae883ff5608971daaf59ad57782ef126a13b7e0997054",
+            "XML 1.0 section 3.3.3 (https://www.w3.org/TR/2008/REC-xml-20081126/#AVNormalize); Namespaces in XML 1.0 section 6.3 (https://www.w3.org/TR/2009/REC-xml-names-20091208/#uniqAttrs)",
+            "duplicate-expanded-attribute", 450, 6,
+            "Catalog NS1.0 section 1: xmlns:b is declared NMTOKEN, so attribute-value normalization strips its surrounding spaces, making both root namespace declaration values urn:xyzzy. The distinct lexical names a:attr and b:attr on bar therefore have the same expanded name. The raw span is the second attribute name b:attr in the bar start tag, not its DTD declaration. Only foo may be published before rejection; actual root GetAttribute values must both be urn:xyzzy. This is namespace attribute uniqueness, not validity checking or an ordinary lexical duplicate."),
         new DiagnosticCase(
             "rmt-ns10-043", "eduni/namespaces/1.0/043.xml",
             "8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7", 119,
