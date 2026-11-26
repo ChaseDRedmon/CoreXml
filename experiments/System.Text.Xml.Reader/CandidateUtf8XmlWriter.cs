@@ -7,6 +7,7 @@ namespace System.Text.Xml.Experimental.Tokens;
 /// <summary>
 /// Experimental, synchronous XML 1.0 Fifth Edition document writer. Names are namespace-free
 /// NCNames by default; opt-in namespace mode accepts explicit lexical QNames and declarations.
+/// Independent opt-in lexical mode permits validated comments, PIs, CDATA and a typed XML declaration.
 /// The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
 /// Sink callback reentry is rejected before mutation; a sink may catch that rejection and continue.
 /// Other failed operations, including escaping sink errors, make this instance terminal;
@@ -16,6 +17,8 @@ internal sealed class CandidateUtf8XmlWriter
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly IBufferWriter<byte> _sink;
+    private readonly bool _lexicalMode;
+    private bool _operationStarted;
     private readonly int _maxDepth;
     private readonly int _maxNameLength;
     private readonly int _maxAttributes;
@@ -48,6 +51,13 @@ internal sealed class CandidateUtf8XmlWriter
     /// </summary>
     public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode, lexicalMode: false)
+    {
+    }
+
+    /// <summary>Lexical mode independently enables validated comments, PIs, CDATA and a typed declaration.</summary>
+    public CandidateUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false)
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
@@ -55,6 +65,7 @@ internal sealed class CandidateUtf8XmlWriter
         ArgumentOutOfRangeException.ThrowIfNegative(maxAttributes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
+        _lexicalMode = lexicalMode;
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
@@ -141,6 +152,97 @@ internal sealed class CandidateUtf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    public void Comment(string value)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateLiteral(value);
+            if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith("-", StringComparison.Ordinal))
+                throw new ArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
+            CloseStart();
+            Write("<!--");
+            Write(value);
+            Write("-->");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void ProcessingInstruction(string target, string value)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateLiteral(value);
+            ValidateName(target, allowQName: false);
+            if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("The PI target xml is reserved.", nameof(target));
+            if (value.Contains("?>", StringComparison.Ordinal) ||
+                (value.Length != 0 && value[0] is ' ' or '\t' or '\n' or '\r'))
+                throw new ArgumentException("PI data cannot contain ?> or start with XML whitespace.", nameof(value));
+            CloseStart();
+            Write("<?");
+            Write(target);
+            if (value.Length != 0)
+            {
+                Write(" ");
+                Write(value);
+            }
+            Write("?>");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void CData(string value)
+    {
+        EnsureActive();
+        try
+        {
+            ValidateLiteral(value);
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("CDATA requires an element.");
+            if (value.Contains("]]>", StringComparison.Ordinal))
+                throw new ArgumentException("CDATA cannot contain ]]>.", nameof(value));
+            CloseStart();
+            Write("<![CDATA[");
+            Write(value);
+            Write("]]>");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void XmlDeclaration(bool includeEncoding, bool? standalone)
+    {
+        EnsureActive(declaration: true);
+        try
+        {
+            EnsureLexicalMode();
+            if (_operationStarted)
+                throw new InvalidOperationException("The declaration must be the first operation.");
+            _operationStarted = true;
+            Write("<?xml version=\"1.0\"");
+            if (includeEncoding) Write(" encoding=\"UTF-8\"");
+            if (standalone.HasValue) Write(standalone.Value ? " standalone=\"yes\"" : " standalone=\"no\"");
+            Write("?>");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    private void EnsureLexicalMode()
+    {
+        if (!_lexicalMode)
+            throw new InvalidOperationException("Lexical mode is not enabled.");
+    }
+
+    private void ValidateLiteral(string value)
+    {
+        EnsureLexicalMode();
+        ArgumentNullException.ThrowIfNull(value);
+        ValidateCharacters(value);
+        if (value.Contains('\r'))
+            throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
+    }
+
     public void EndElement()
     {
         EnsureActive();
@@ -179,12 +281,13 @@ internal sealed class CandidateUtf8XmlWriter
         _completed = true;
     }
 
-    private void EnsureActive()
+    private void EnsureActive(bool declaration = false)
     {
         if (_inSinkCallback)
             throw new InvalidOperationException("Sink callbacks cannot reenter the writer.");
         if (_faulted || _completed)
             throw new InvalidOperationException("The writer is faulted or completed.");
+        if (!declaration) _operationStarted = true;
     }
 
     private void CloseStart()
@@ -242,7 +345,7 @@ internal sealed class CandidateUtf8XmlWriter
         }
     }
 
-    private void ValidateName(string name)
+    private void ValidateName(string name, bool allowQName = true)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length == 0 || name.Length > _maxNameLength)
@@ -251,7 +354,7 @@ internal sealed class CandidateUtf8XmlWriter
         {
             bool first = i == 0;
             int scalar = ReadScalar(name, ref i);
-            if (scalar == ':' && _namespaceScope is not null) continue; // Full QName validation at commit.
+            if (scalar == ':' && allowQName && _namespaceScope is not null) continue; // Full QName validation at commit.
             if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
                 throw new ArgumentException("An XML 1.0 Fifth Edition NCName is required.", nameof(name));
         }
