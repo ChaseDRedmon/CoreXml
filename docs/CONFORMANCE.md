@@ -571,8 +571,7 @@ They preserve the declaration spelling `utf-8` without rewriting XML. Exit 0
 additionally requires both controls to observe `utf-8`, root `x`, EOF true and
 `accepted-decoded-control`. These character-only controls prove neither byte
 parity nor corpus acceptance. Other rows and historical oracles remain unchanged.
-This is source-only implementation; actual runtime and short-read outcomes await
-the coordinator-authorized gate, with no execution or readiness claim here.
+On the pinned original, both byte readers reported their specific contradiction on the ordinary stream and on both capped streams. Both character-only controls reported `utf-8`, `x` and EOF. This distinguishes physical encoding from declaration metadata on this fixture only.
 
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
