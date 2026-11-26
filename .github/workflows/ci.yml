@@ -42,7 +42,14 @@ jobs:
           sha256sum "$roslyn/csc.dll" "$roslyn/Microsoft.CodeAnalysis.dll" "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
       - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
       - run: dotnet restore System.Text.Xml.slnx
-      - run: tools/stx-workflow/target/release/stx-workflow fetch-conformance
+      - name: Fetch pinned corpus; retain original archive for Release validation
+        shell: bash
+        run: |
+          args=()
+          if [[ '${{ matrix.configuration }}' == Release ]]; then
+            args+=(--keep-archive "$RUNNER_TEMP/stx-original.zip")
+          fi
+          tools/stx-workflow/target/release/stx-workflow fetch-conformance "${args[@]}"
       - name: Run complete regression with pinned corpus and private image root
         shell: bash
         env:
@@ -65,6 +72,12 @@ jobs:
         run: >-
           dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
           --namespace-copy "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/namespace-copy.json"
+      - name: Verify compiled DTD validation against the retained original archive
+        if: matrix.configuration == 'Release'
+        run: >-
+          python3 -I -S -B tools/XmlConformance/verify-dtd-validation.py
+          --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
+          --zip "$RUNNER_TEMP/stx-original.zip" --evidence "$RUNNER_TEMP/stx-dtd-validation"
       - name: Verify edition matrix identity and bounded execution offline
         if: matrix.configuration == 'Release'
         run: python3 tools/XmlConformance/verify-ci.py artifacts/edition-matrix-ci
