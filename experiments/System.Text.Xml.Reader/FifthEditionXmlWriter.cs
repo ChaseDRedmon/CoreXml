@@ -19,6 +19,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
         _writer = new Utf8XmlWriter(sink, maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: false, lexicalMode: true);
         _maxNameLength = maxNameLength;
@@ -59,7 +60,16 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (localName.Length == 0 || localName.Length > _maxNameLength || localName.Contains(':'))
             throw new ArgumentException("A bounded, unqualified NCName is required.", nameof(localName));
         if (attribute && localName == "xmlns") throw new NotSupportedException("Namespace declarations are not supported.");
-        // The token writer validates Fifth Edition scalar ranges, not the platform's older name tables.
+        // Attribute events are buffered, so validate the name before accepting value fragments.
+        if (attribute)
+            for (int i = 0; i < localName.Length; i++)
+            {
+                bool first = i == 0;
+                int scalar = char.ConvertToUtf32(localName, i);
+                if (!(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
+                    throw new ArgumentException("Invalid XML attribute name.", nameof(localName));
+                if (scalar > char.MaxValue) i++;
+            }
     }
 
     public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
