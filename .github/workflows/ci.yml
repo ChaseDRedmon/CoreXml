@@ -73,6 +73,14 @@ jobs:
         run: >-
           dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
           --namespace-copy "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/namespace-copy.json"
+      - name: Verify byte-encoding diagnostics and decoded controls against the original archive
+        if: matrix.configuration == 'Release'
+        run: >-
+          python3 -I -S -B tests/System.Text.Xml.Tests/verify-diagnostic-transport.py
+          --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
+          --corpus "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" --zip "$RUNNER_TEMP/stx-original.zip"
+          --overlay "$GITHUB_WORKSPACE/tools/XmlConformance/overlays/w3c-20130923-paths.json"
+          --evidence "$RUNNER_TEMP/stx-diagnostic-transport"
       - name: Verify compiled DTD validation against the retained original archive
         if: matrix.configuration == 'Release'
         run: >-
