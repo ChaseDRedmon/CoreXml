@@ -6,9 +6,9 @@ python3 tools/XmlConformance/rule-index.py --matrix /explicit/production.json \
 python3 -B -m unittest discover -s tools/XmlConformance -p test_rule_index.py
 ```
 
-Python standard library only. No SDK invocation, network, subprocess, XML parser,
-archive extraction or following paths/URLs from reports. Only the two explicit
-input files are opened. Each must be a regular non-symlink file, at most 128 MiB;
+Python standard library only. No SDK invocation, network, subprocess,
+archive extraction or following paths/URLs from reports. By default no XML or
+ZIP parsing occurs and only the two explicit input files are opened. Each must be a regular non-symlink file, at most 128 MiB;
 output is at most 32 MiB and created exclusively. Existing output is never
 replaced. Parent directories must exist. JSON duplicate keys are rejected.
 Bounds limit serialized bytes, not Python heap usage or CPU time. An interrupted
@@ -36,6 +36,43 @@ must occur in that snapshot assertion. Engine component hashes remain
 **observed on disk, not verified loaded images**. Supplied provenance assertions
 are not an independently authenticated execution or clean-source build.
 No arbitrary report-level `pass` or exit code is used as acceptance evidence.
+
+## Opt-in original archive member binding
+
+Add `--archive /explicit/pinned-original.zip` to authenticate original catalog
+and input identities. The archive must be a regular non-symlink file. It is
+snapshotted once (64 MiB bound), then its SHA-256 must match the fixed original
+pin **before** ZIP or XML parsing. Parsing consumes those same retained bytes,
+not a reopened file. The fixed repository sibling `verify-canonical-corpus.py`
+is loaded by explicit importlib path for its existing `catalog()` parser; this
+also supports Python `-I -S -B`, without relying on module search paths.
+No verifier main, child process or binary is executed.
+
+Both target rows must match the original 2,585 ordered catalog IDs and full
+attributes. Every non-null input hash must match the bytes and length of its
+catalog-selected ZIP member and the **same named** selected-snapshot Member
+record, not merely a hash found elsewhere. Both rows share one catalog inventory
+and one digest per distinct observed input member. Member reads are bounded
+at 4 MiB (the fixed authenticated archive bounds the population).
+
+Only the nine original misc cases (`hst-bh-001`–`006`, `hst-lhs-007`–`009`)
+receive the known path correction. Their authenticated raw catalog paths must
+be exactly `xmlconf/eduni/namespaces/misc/001.xml`–`009.xml`; actual bytes
+come only from the corresponding `xmlconf/eduni/misc/` members. The supplied
+`AppliedOverlay` must equal the existing canonical correction fields and
+ordered nine IDs, including its reason. No returned path is opened or used
+to select an archive member. Null hashes remain not-run; null pass/fail is
+rejected in this mode.
+
+`ArchiveBinding` records the authenticated archive hash/length, scope and each
+non-null binding's profile, ordinal, ID, raw catalog path and actual member
+hash/length. This authenticates selected input identity, **not execution,
+loaded binaries, outcomes or conformance**. Other snapshot entries and null
+inputs are not independently byte-verified. All validation and serialization
+finish before the existing exclusive output creation. Without `--archive`,
+the legacy report shape and `build(matrix, registry)` interface are unchanged.
+Source authorship alone is not execution/readiness approval; new-mode runtime
+verification remains deferred to the coordinator-authorized gate.
 
 ## Citation versus observation
 
