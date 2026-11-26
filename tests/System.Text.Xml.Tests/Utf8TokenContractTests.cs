@@ -57,7 +57,7 @@ public sealed class Utf8TokenContractTests
     [InlineData("<r xmlns:p='u' xmlns:q='u' p:a='1' q:a='2'/>", 44, true, false, false)]
     [InlineData("<r>]]></r>", 6, false, false, false)]
     [InlineData("<r>&#0;</r>", 7, false, false, false)]
-    [InlineData("<r>", 3, false, false, true, false)]
+    [InlineData("<r>", 3, false, false, true)]
     [InlineData("<r><!--x--x</r>", 11, false, true, false)]
     [InlineData("<?p?x><r/>", 5, false, true, false)]
     [InlineData(" <r/>\uFEFF", 8, false, false, false)]
