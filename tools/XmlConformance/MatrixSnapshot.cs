@@ -26,6 +26,8 @@ internal sealed class MatrixSnapshot(string root) : XmlResolver
             { CheckWrite(1); base.WriteByte(value); }
         }
         private readonly Dictionary<string, byte[]> files = new(StringComparer.Ordinal);
+        // Actual retained bytes only; callers must not reopen local paths for provenance.
+        internal IEnumerable<KeyValuePair<string, byte[]>> ConsumedFiles => files;
         internal int Total { get; private set; }
         public override ICredentials? Credentials { set { } }
         internal string Check(Uri uri)
