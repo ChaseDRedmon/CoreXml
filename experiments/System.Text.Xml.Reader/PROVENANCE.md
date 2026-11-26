@@ -120,6 +120,25 @@ a failed subset publishes no partial model. No public API, conformance matrix ro
 expectation, serializer backend or old oracle changes are included. SDK/build/test execution and
 fresh independent review remain coordinator gates; source authorship is not readiness approval.
 
+## Bounded XML declaration fields (source candidate; verification pending)
+
+`CandidateXmlReader.ReadDeclaration` follows XML 1.0 Fifth Edition productions [23]–[26],
+[32] and [80]–[81]: required version, optional encoding, optional standalone, then optional
+XML S and `?>`. Known field names use the existing bounded `Expect(string)` scanner,
+not an arbitrary Name scan or an unbounded pseudoattribute list. At most three fields are
+built; empty, repeated, out-of-order, unseparated or unknown fields fail before an extra
+field/value is built. Impossible syntax intentionally fails earlier than the old list scan;
+EOF on a viable partial keyword, separator, quoted value or terminator remains TruncatedToken.
+Valid values and declaration capture remain quota-bound, not constant-total-memory storage.
+
+Accepted Name/Value/Quote/Location and captured declaration Value retain their existing form.
+VersionNum (`1.` plus ASCII digits), EncName and yes/no validation all precede XML 1.1 profile
+and Stream encoding policy. Decoder selection, Standalone metadata and declaration publication
+remain after complete `?>`, with no payload peek after that delimiter. This changes no global
+name grammar, encoding policy, backend or other reader. P23 examples are source motivation,
+not new corpus matches or execution evidence. No tests/build/SDK verification has run for this
+source change; independent review and coordinator-authorized verification remain pending.
+
 ## Explicit XML 1.1 selection (source candidate; verification pending)
 
 `CandidateXmlReader` offers `bool xml11 = false` on both constructors. Explicit selection
