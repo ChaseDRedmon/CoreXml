@@ -1,6 +1,6 @@
 # Finite DTD validation controls (#4)
 
-Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
+Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
 Eighteen original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
@@ -34,11 +34,9 @@ wrappers with `xml:base="xmltest/"` and `xml:base="oasis/"`, respectively.
 Resolve TEST URI against those wrappers under `xmlconf/`, not by appending the
 wrapper a second time to the external catalog's directory. No overlay is used.
 `xmlconf.xml` also declares `sun-invalid SYSTEM "sun/sun-invalid.xml"`,
-referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
-resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
+referenced inside the Sun wrapper with `xml:base="sun/"`. The three selected TEST URIs resolve under `xmlconf/sun/invalid/` to `id08.xml`, `id09.xml` and `id05.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All fifteen entries omit VERSION and EDITION: no
-edition-specific restriction. Catalog metadata and descriptions were inspected
+and ENTITIES to `none`. For the selected Sun invalid entries, absent VERSION and EDITION metadata do not impose an edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
 | ID | TYPE | SECTIONS | ENTITIES (effective) | URI | OUTPUT |

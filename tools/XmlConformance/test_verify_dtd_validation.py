@@ -98,6 +98,9 @@ class OracleTests(unittest.TestCase):
         r['Controls'] = dict(
             Repair='Only #FIXED "x23" -> #IMPLIED; derived bytes, not a corpus member',
             RepairedSha256=self.hashes['id05'], Syntax=row('id05', syntax=True), Repaired=row('id05'))
+        for witness in (r, r['Controls']['Syntax'], r['Controls']['Repaired']):
+            witness['Rule'] = ('XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default '
+                               '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)')
         rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
@@ -134,6 +137,11 @@ class OracleTests(unittest.TestCase):
 
     def test_id05_falsifications(self):
         for route in (None, 'Syntax', 'Repaired'):
+            report = copy.deepcopy(self.report)
+            r = report['Results'][17]
+            del (r if route is None else r['Controls'][route])['Rule']
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
             for key, value in (
                     ('Rule', 'IDREF'), ('Eof', False), ('Expected', 'invalid' if route else 'valid'),
                     ('Status', 'fail'), ('Stage', 'syntax'), ('Classification', 'harness'),

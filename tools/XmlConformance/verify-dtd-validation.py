@@ -380,9 +380,9 @@ def validate_report(report, authentication, repaired_hashes):
             'Unexpected nested P49 controls')
     excluded.extend((row, controls['Syntax'], controls['Repaired']))
     require(rows[17]['Controls'].get('RepairedMember') is None,
-            'id05: repair must target the instance, not an external dependency')
+            'id05: repair must target the internal declaration in the document, not an external dependency')
     for witness in (rows[17], rows[17]['Controls']['Syntax'], rows[17]['Controls']['Repaired']):
-        require('Rule' not in witness or witness['Rule'] == (
+        require(witness.get('Rule') == (
                     'XML 1.0 Fifth Edition section 3.3.1, VC: ID Attribute Default '
                     '(https://www.w3.org/TR/2008/REC-xml-20081126/#id-default)'),
                 'id05: wrong rule attribution')
