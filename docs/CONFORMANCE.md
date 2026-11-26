@@ -93,9 +93,9 @@ Synchronous serializer reflection, context and explicit-metadata input routes
 converge on these factories (string/character spans through TextReader; bytes and
 byte spans through Stream). Async scalar and async-enumerable readers continue
 to reject `AllowDtd=true` before reader creation; no async DTD support is added.
-These are source-traced changes only: no SDK, tests, independent acceptance or
-readiness evidence is asserted. Old corpus/oracle expectations are not migrated
-here; coordinator-owned verification and fresh independent review remain due.
+On the pinned runtime source (`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`), `XmlTextReaderImpl.ParseDtd` publishes `InternalDtdSubset`. `DtdParser` captures root-buffer text between the subset brackets, stops before parsing an external subset, and suppresses capture inside replacement frames. Numeric references retain their source spelling in the saved value. This is source evidence for that revision, not a contract for arbitrary `XmlReader.Value` implementations.
+
+The archive-backed before/after production matrix changed exactly two observations: `rmt-ns10-043` (unused entity) and `rmt-ns10-044` (unused notation) changed from acceptance to the expected rejection. The Namespaces 1.0 Third Edition row now records 48 matches, three optional, and 2,534 not applicable. The XML 1.0 Fifth Edition row was unchanged, including its 316 mismatches; the full production comparison still exits 1.
 
 ## Native DTD namespace guard: compatibility/resource boundary
 
