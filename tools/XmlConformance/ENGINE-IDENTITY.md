@@ -49,6 +49,35 @@ unexecuted rows are not passes. Invalid cases remain syntax-only, not validity
 verification. Snapshot archive verification, budgets and source identity apply
 unchanged. This is neither complete XML/Namespaces 1.1 support nor certification.
 
+### Explicit content-model refinement
+
+Add `--xml11-content-models` to the archive-required decoded-xml11 behavior
+invocation. Other engines and inventory reject it; archive/baseline/historical
+restrictions remain unchanged. It may be combined with simple attributes.
+Both candidate constructors append `bool xml11ContentModels = false`; selection
+requires xml11 and element declarations with AllowDtd false before source I/O.
+The existing iterative EMPTY/ANY/Children/Mixed parser is reused, with bounded
+group frames (ContentModelDepth 64 in the matrix). No instance validation,
+determinism, duplicate-name or declared-child validity checks are added.
+
+ProcessingAxes.Validation stays `nonvalidating`. Dtd is
+`element-content-model-declarations`, or
+`element-content-models-and-simple-attribute-declarations` with both flags.
+DecodedPolicy.Xml11ContentModels is emitted only when enabled. Without this flag,
+existing profile output is unchanged. ContentModelNestingLimit remains a
+policy-excluded resource failure, never a negative-case syntax pass.
+
+PE references inside these models are rejected as UnsupportedDtdProfile before
+lookup/expansion, not used as corpus WFC passes. ENTITY, external identifiers,
+subset PIs/comments and parameter declarations remain excluded. Attribute default
+handling is unchanged and requires its separate refinement.
+
+Coordinator gate (not run): compare fresh no-flag, each single-flag and combined
+reports on identical pinned inputs. Preserve all old oracles. Exercise nested
+choice/sequence/occurrence and mixed models, malformed grammar, PE at every model
+token boundary, and depth 64 versus 65. Confirm depth exhaustion is policy, not
+syntax; no validity/certification or executed corpus result is claimed here.
+
 ### Explicit simple-attribute refinement
 
 Add `--xml11-simple-attributes` only to the archive-required

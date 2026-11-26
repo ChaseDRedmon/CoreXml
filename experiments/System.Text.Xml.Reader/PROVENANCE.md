@@ -11,6 +11,20 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## XML 1.1 content models (source candidate; verification pending)
+
+Both internal `CandidateXmlReader` constructors append `bool xml11ContentModels = false`.
+It requires `xml11:true`, `xml11ElementDeclarations:true`, `allowDtd:false` before reads.
+It independently refines the element profile using the existing iterative bounded
+EMPTY/ANY/Children/Mixed grammar; it may coexist with simple attributes. No DTD-wide
+switch, instance validation or new validity checks are enabled. First declarations,
+model publication and source/ownership/quota behavior are retained. Model PE tokens
+fail UnsupportedDtdProfile before lookup, not as normative syntax evidence. ENTITY,
+external resources and subset comments/PIs remain excluded; defaults still require
+the separate simple-attribute flag. Without this flag all previous profiles retain
+their grammar. Source review and coordinator-authorized behavioral verification are
+still required; no SDK execution or corpus result is asserted here.
+
 ## XML 1.1 simple attributes (source candidate; verification pending)
 
 Both internal `CandidateXmlReader` constructors append `bool xml11SimpleAttributes = false`.
