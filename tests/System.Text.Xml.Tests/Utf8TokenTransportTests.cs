@@ -175,7 +175,7 @@ public sealed class Utf8TokenTransportTests
         public int? Count;
         public bool GateRead, GateWrite, Disposed;
         public int ReadCalls, WriteCalls, FlushCalls, Active;
-        public ReadOnlyMemory<byte> Pending;
+        public ReadOnlyMemory<byte> Pending { get; private set; }
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => true;
