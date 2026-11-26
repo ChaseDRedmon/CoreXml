@@ -104,8 +104,8 @@ public sealed class FifthEditionWriterContextTests
         native.WriteStartElement("r"); candidate.WriteStartElement("r");
         native.WriteStartAttribute("xml", "space", Xml);
         candidate.WriteStartAttribute("xml", "space", Xml);
-        var nativeError = Record.Exception(() => { native.WriteString(value); native.WriteEndAttribute(); });
-        var candidateError = Record.Exception(() => { candidate.WriteString(value); candidate.WriteEndAttribute(); });
+        var nativeError = Xunit.Record.Exception(() => { native.WriteString(value); native.WriteEndAttribute(); });
+        var candidateError = Xunit.Record.Exception(() => { candidate.WriteString(value); candidate.WriteEndAttribute(); });
         if (nativeError is not null)
         {
             Assert.NotNull(candidateError);
