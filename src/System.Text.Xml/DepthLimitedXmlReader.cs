@@ -36,13 +36,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
                     inner.MoveToElement();
                 }
             }
-            else if (inner.NodeType == XmlNodeType.XmlDeclaration)
-            {
-                // XML 1.0 §2.8 [26]. Check the complete token, not just a "1.0" prefix.
-                ReadOnlySpan<char> version = inner.GetAttribute("version").AsSpan();
-                if (version.Length < 3 || !version.StartsWith("1.") || version[2..].ContainsAnyExceptInRange('0', '9'))
-                    throw new XmlException("An XML version must match '1.' followed by ASCII digits.", null, LineNumber, LinePosition);
-            }
+            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner) is string error)
+                throw new XmlException(error, null, LineNumber, LinePosition);
             return true;
         }
         catch (Exception error)
@@ -51,6 +46,21 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
             throw;
         }
     }
+    internal static string? DeclarationError(XmlReader reader)
+    {
+        ReadOnlySpan<char> version = reader.GetAttribute("version").AsSpan();
+        if (version.Length < 3 || !version.StartsWith("1.") || version[2..].ContainsAnyExceptInRange('0', '9'))
+            return "An XML version must match '1.' followed by ASCII digits.";
+        // XML 1.0 [81] also applies when a TextReader has already decoded the input.
+        if (reader.GetAttribute("encoding") is string name)
+        {
+            if (name.Length == 0 || !char.IsAsciiLetter(name[0])) return "Invalid XML encoding name.";
+            foreach (char ch in name.AsSpan(1))
+                if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')) return "Invalid XML encoding name.";
+        }
+        return null;
+    }
+
     private void RejectEntityReference()
     {
         if (inner.NodeType == XmlNodeType.EntityReference)
