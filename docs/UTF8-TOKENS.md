@@ -190,7 +190,8 @@ A separate prefix-depth probe used 32 nested elements, with the binding on the o
 `lexicalMode` independently enables validated XML declarations,
 comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
 `EndElement`, `NamespaceDeclaration`, `XmlDeclaration`, `ProcessingInstruction`,
-`Comment`, `CData`; `Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
+`Comment`, `CData`, `DocumentWhitespace` (appended last, with existing numeric values unchanged);
+`Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
 Lexical support is not byte-preserving roundtrip or canonicalization. Writer lexical
 comment, PI and CDATA literals reject CR rather than silently normalize it; comments reject `--` and a trailing
 hyphen, PIs reject reserved `xml` targets and `?>`, and single-section `CData` rejects `]]>`.
@@ -210,9 +211,9 @@ an XML declaration must precede it.
 Whitespace is emitted as literal UTF-8 bytes, including CR; it is never escaped as
 `&#xD;` (character references are not legal in document Misc). Physical output thus
 preserves CR/CRLF, while XML readback normalizes literal CR and CRLF to LF. The
-existing token readers ignore whitespace outside the root and emit no token for
-it, even in lexical mode; no reader token contract changes or byte-preserving
-roundtrip is implied.
+token readers by default ignore whitespace outside the root, even in lexical mode.
+Opt-in `DocumentWhitespace` tokens can be replayed through these writer methods
+for semantic read-to-write replay, not raw-byte EOL preservation.
 
 Normal active-state/reentry precedence, terminal admitted failures, sink callbacks
 and document-byte quotas apply. Buffer-sink quota/callback failures can leave a
@@ -311,6 +312,39 @@ representation remain unchanged. Malformed declarations, DTD denial, quotas and
 sticky failure/EOF lifetimes remain unchanged. The original `x-rmt-008b` input is
 expected to reach unsupported DTD policy, not fully pass. No serializer/backend,
 caller routing or edition-matrix selection changes.
+
+Document whitespace preservation is independently opt-in through new terminal overloads
+with **all arguments required** (the old signatures and optional defaults are unchanged):
+
+```csharp
+new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace);
+new Utf8XmlStreamReader(stream, bufferSize, limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace);
+```
+
+`preserveDocumentWhitespace=true` requires `lexicalMode=true`, otherwise construction
+throws `ArgumentException` before stream callbacks; existing null, buffer-size,
+version-switch and limit validation ordering and operation leases remain unchanged.
+Old overloads delegate with preservation disabled. When enabled, only exact XML S
+(space, TAB, CR, LF) at depth zero is buffered in the existing text buffer. Literal
+CR and CRLF normalize to LF through the existing scalar path, including across feeds.
+One contiguous run emits one nonempty `DocumentWhitespace` value at the next markup
+opener or after validated final EOF, never at a feed boundary. `Name` and
+`NamespaceUri` are empty. Element text and CDATA are unchanged. References and other
+outside-root text still reject; whitespace does not permit a late declaration,
+an empty document or a document with no root.
+
+Buffered whitespace uses existing bounded Append accounting; published values count
+against `MaxOutputCharacters` and each new event against `MaxTokens`. Physical XML S
+scalars, including both halves of CRLF, still count against `MaxTokenScalars`;
+only enabled whitespace emission introduces a new reset of that event interval.
+Disabled behavior and quota intervals are unchanged. `MaxDocumentBytes`, Feed positions
+and `BytesProcessed` retain physical-byte accounting, not normalized-value lengths.
+A failing feed returns no events from that call; earlier batches, including whitespace
+before a later invalid root or declaration, remain provisional until successful final
+EOF. No rollback is provided. Stream cancellation, read-ahead, settlement, terminal
+failure and borrowed-stream ownership remain unchanged; final whitespace tokens are
+returned before null, subject to the existing cancellation fences. These are source
+contracts, not executed verification or readiness evidence.
 
 Strict UTF-8 rejects malformed/overlong encodings, surrogates, forbidden XML characters,
 and truncated final scalars. An optional BOM is consumed only at byte zero, even split

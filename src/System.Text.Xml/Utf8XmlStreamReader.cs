@@ -39,13 +39,19 @@ public sealed class Utf8XmlStreamReader : IDisposable
     /// Invalid switch combinations reject before any stream callback.</summary>
     public Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
         bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers)
+        : this(stream, bufferSize, limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, false) { }
+
+    /// <summary>Optionally preserves normalized document whitespace tokens; requires lexicalMode.
+    /// All arguments are required. Invalid switches reject before stream callbacks.</summary>
+    public Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
+        bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers, bool preserveDocumentWhitespace)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (bufferSize < 1 || bufferSize > 65536)
             throw new ArgumentOutOfRangeException(nameof(bufferSize));
         this.stream = stream;
         buffer = new byte[bufferSize];
-        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers);
+        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace);
         // CanRead is virtual user code: validation is part of the protected operation.
         Enter();
         try
