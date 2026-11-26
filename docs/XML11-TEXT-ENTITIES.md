@@ -51,6 +51,24 @@ The tests separately require those selections, and preserve the old rejection
 when text entities are disabled. Malformed numeric references have syntax-error
 assertions separate from the corpus validity cases.
 
+## RestrictedChar correction (2026-11-26, source only)
+
+The final XML 1.1 Second Edition REC (16 August 2006), §§2.1, 4.3.2
+and 4.5, distinguishes the physical `document`/`extParsedEnt` restrictions
+from internal replacement text matching `content`. Numeric references in admitted
+internal general text entities may therefore produce RestrictedChar in content
+and explicit attributes. Literal controls in physical input or entity values
+remain malformed. No new option or policy label is introduced.
+
+The subset reader proves numeric origin by rejecting literal restricted controls
+before admitting each definition. Expansion stamps only that exact definition's
+frame, bound to the admitting subset reader/input; record copies and ordinary
+manual pushes receive no proof. The permission ends when the frame is popped.
+Nested/named, markup, PE/external restrictions and all quotas remain unchanged.
+The old `&#1;` profile-negative row is migrated to a positive oracle containing
+actual U+0001; historical gate evidence is retained, not relabeled as passing.
+New literal-control and unchecked-frame checks are uncompiled and unexecuted.
+
 ## Checks and execution boundary
 
 `tests/System.Text.Xml.Tests/CandidateXml11TextEntityTests.cs` adds bounded checks
@@ -62,9 +80,8 @@ Quota inputs are fixed small literals, not generated stress cases.
 
 Archive bytes, hashes and corpus classifications were inspected with Python's
 standard-library ZIP reader. No SDK, compiler, test or build was run in this
-source-authorship task. In this worktree's starting head the new constructor flag
-is not yet present; these tests require integration with the separately owned
-production change. They are uncompiled and unexecuted, not passing evidence.
+source-authorship task. The original source-authorship epoch preceded integration of the constructor
+flag; this correction is authored against the integrated production source. They are uncompiled and unexecuted, not passing evidence.
 
 After production integration and fresh source review, the coordinator must run
 the focused tests with `STX_XML5_CORPUS_ROOT` pointing at the original extracted
