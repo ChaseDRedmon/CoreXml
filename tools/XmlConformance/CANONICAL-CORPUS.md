@@ -59,6 +59,35 @@ and SHA-256 of that independently located ZIP member. Returned physical paths,
 effective attributes, ordered IDs and OUTPUT selection must also match. Expected
 bytes are never parsed, transformed, regenerated or supplied by the candidate.
 
+## Finite notation system identifiers
+
+The Second Form rule in the original ZIP's `sun/cxml.html` requires the shortest
+URI relative to the input document where possible. The renderer additionally
+admits already-normalized paths made only of nonempty unreserved ASCII segments,
+excluding `.` and `..`, when declaration origin is the document entity (ID 0,
+empty parser base, not a parameter entity). The caller supplies the input file
+name, not an expected-output value. A possible self-reference is excluded because
+an empty URI could be shorter. No base resolution or resource dereference occurs.
+Schemes, authorities, escapes, query/fragment, empty segments and other characters
+are not admitted by this relative-path extension. Existing remote authority-root
+support and external-entity profiles are unchanged.
+
+The four pending IBM originals use such direct paths. `sa02` remains unsupported:
+its absolute file URIs can be made relative to a file-based input, but the shortest
+spelling depends on the physical installation base. Leaving them absolute cannot
+be justified independently of that base. No IDs or expected bytes select behavior.
+
+`CanonXML2 ::= DTD2? CanonXML` places the DOCTYPE before even prolog PIs. The
+existing renderer buffers those PIs accordingly. The original P29 `ibm29v01`
+OUTPUT instead puts its `sound` PI before the DOCTYPE; that discrepancy remains
+visible as an expected mismatch, not an oracle rewrite or an ordering workaround.
+These are source findings, not fresh execution results.
+
+Coordinator gate checks should cover direct paths and relocated inputs, rejected
+self-references, dot/parent/empty segments, escapes, schemes/authorities,
+query/fragment, non-ASCII and parameter-entity origins; retain the P29 mismatch
+and `sa02` unsupported outcome separately from passes.
+
 ## Bounds and outcomes
 
 Canonical batches contain 1–32 explicit `--case ID OUTPUT` triples; default 32.
