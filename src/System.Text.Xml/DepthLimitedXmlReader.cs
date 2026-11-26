@@ -84,7 +84,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                     if (inner.IsEmptyElement) _scopeExitDepth = inner.Depth;
                 }
             }
-            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport?.HasUtf8Bom == true) is string error)
+            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport: transport) is string error)
                 throw new XmlException(error, null, LineNumber, LinePosition);
             if (_checkDtdNamespaces && inner.NodeType == XmlNodeType.EndElement) _scopeExitDepth = inner.Depth;
             return true;
@@ -180,7 +180,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         }
     }
 
-    internal static string? DeclarationError(XmlReader reader, bool hasUtf8Bom = false)
+    internal static string? DeclarationError(XmlReader reader, bool hasUtf8Bom = false, BomObservingStream? transport = null)
     {
         ReadOnlySpan<char> version = reader.GetAttribute("version").AsSpan();
         if (version.Length < 3 || !version.StartsWith("1.") || version[2..].ContainsAnyExceptInRange('0', '9'))
@@ -191,8 +191,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             if (name.Length == 0 || !char.IsAsciiLetter(name[0])) return "Invalid XML encoding name.";
             foreach (char ch in name.AsSpan(1))
                 if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')) return "Invalid XML encoding name.";
-            if (hasUtf8Bom && BomObservingStream.ConflictsWithUtf8(name))
+            if ((hasUtf8Bom || transport?.HasUtf8Bom == true) && BomObservingStream.ConflictsWithUtf8(name))
                 return "The XML encoding declaration conflicts with the UTF-8 byte order mark.";
+            if (transport?.ConflictsWithDeclaration(name) == true)
+                return "The XML encoding declaration conflicts with the byte order mark.";
         }
         return null;
     }
