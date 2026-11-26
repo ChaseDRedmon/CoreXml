@@ -46,7 +46,7 @@ values. Empty and full end tags have separate literal expectations. Negative
 cases cover names, values, namespace misuse, raw writes, structural errors and
 budget excess.
 
-## Optional namespace-aware contract (source-only)
+## Optional namespace-aware contract
 
 The additive `namespaceAware: true` constructor option targets automatic
 namespace declarations at first use. Callers supply prefix/local-name/URI
@@ -88,27 +88,35 @@ must neither retry output nor flush rejected staged attributes.
 wire expectations and expanded-name/value readback through `CandidateXmlReader`
 and the namespace-aware Core tokenizer at every byte split. Coverage includes
 BMP/supplementary names, default reset/restore, inherited/shadow mappings,
-attributes, aliases, conflicts, quotas and namespace-free compatibility. These
-are source-level acceptance assertions, not execution or readiness evidence.
-The implementation exposes the option; fresh independent review and a
-coordinator-authorized SDK gate remain required. No SDK invocation is authorized
-by this section.
+attributes, aliases, conflicts, quotas and namespace-free compatibility.
+The cumulative inherited-URI work boundary control uses a 128-character URI
+and 511/512-character work budgets: four sibling attributes fit exactly at 512,
+the fourth fails at 511, and the fifth fails at 512, despite identical-reference
+reuse and sufficient serialized-byte headroom. Rejection preserves completed
+parent/sibling bytes and emits zero bytes of the rejected current tag.
+These new assertions require fresh independent review and a coordinator-run
+gate; no SDK invocation is authorized by this section.
 
 ## Evidence and limits
 
-The adapter's cumulative URI-comparison budget covers `SameUri` comparisons,
-including lookup; identical string references bypass that comparison charge.
-It does not cover Core's `Utf8XmlNamespaceScope.Push`: its expanded-name tuple
-set hashes URI content for every ordinary attribute, even when attributes reuse
-an inherited URI string reference. For A ordinary attributes and longest resolved
-URI length U, URI hashing alone can cost O(A × U) per tag. Attribute count,
-URI length, depth and emitted bytes are finite configured limits, but inherited
-URIs need not be re-emitted, so emitted-byte accounting is not a cumulative
-URI-hashing work quota. Dictionary collisions, scope lookup and name processing
-add costs; this is not a worst-case linear-time or denial-of-service guarantee.
-Core is unchanged by this correction. A shared Core work budget or URI identity
-optimization requires separate scope and verification if hostile-input CPU
-bounds or measured workloads warrant it.
+The adapter shares one cumulative URI-work counter across the document. Before
+Core can hash an ordinary prefixed attribute's expanded name, the adapter charges
+its supplied URI's UTF-16 length, even for an identical string reference or an
+inherited binding that emits no declaration. `SameUri` also charges the supplied
+URI length before each non-reference-equal ordinal comparison, including lookup;
+reference equality still skips those comparisons and their comparison charge.
+Both charges share the `maxDocumentBytes` numeric ceiling; they do not reset at
+tag or scope boundaries. A non-reference-equal attribute can incur both charges.
+This is a conservative work policy, distinct from the serialized UTF-8 byte
+quota: valid small output can exhaust URI work first. Unprefixed attributes have
+empty namespace URIs and add no URI-content hashing charge. Generated declarations
+remain subject to existing staging, attribute-count and serialized-byte quotas.
+
+This bounds the cumulative URI lengths admitted for ordinary attribute hashing
+through this adapter, not every hash-table collision/equality probe or Core use
+outside it. Dictionary collisions, scope scans, name processing, allocation,
+callbacks and total CPU/memory are not bounded by this counter. It is not a
+worst-case linear-time or denial-of-service guarantee. Core is unchanged.
 
 Sink calls are fenced before and after each delegated GetSpan, GetMemory and
 Advance. Even if a callback catches a nested-operation rejection, no subsequent
@@ -116,10 +124,10 @@ sink callback or advancement is permitted. Prior advances are not rolled back.
 `tests/System.Text.Xml.Tests/FifthEditionXmlWriterFailureTests.cs` covers caught
 callback reentry, short buffers, primary sink failures and failed Close.
 
-This revision is source-only pending fresh independent review and the
-coordinator-authorized SDK gate. No compilation or execution result is claimed;
-wire formatting and failure-state expectations are acceptance assertions, not
-observations of a running writer.
+The URI-work accounting correction and its new boundary assertions have not
+been compiled or executed in this task. Fresh independent review and the
+coordinator-authorized gate remain required for this delta; this statement does
+not reclassify earlier writer revisions or their retained execution evidence.
 
 This finite bridge does not establish a replacement serializer backend,
 whole-library Fifth Edition support, complete `XmlWriter` parity, general namespace or

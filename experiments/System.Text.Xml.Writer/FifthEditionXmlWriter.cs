@@ -18,7 +18,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private StringBuilder? _value;
     private string? _attribute;
     private int _stagedCharacters, _depth;
-    private long _uriComparisonCharacters;
+    private long _uriWorkCharacters;
     private bool _startOpen, _busy, _closed, _failed;
     private WriteState _state = WriteState.Start;
 
@@ -132,12 +132,16 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private bool SameUri(string inherited, string supplied)
     {
         if (ReferenceEquals(inherited, supplied)) return true;
-        // Charge caller-supplied comparison work across the document, even when no
-        // declaration is emitted. Reusing an identical string reference costs nothing.
-        if (supplied.Length > _maxDocumentBytes - _uriComparisonCharacters)
-            throw new InvalidOperationException("Namespace comparison quota exceeded.");
-        _uriComparisonCharacters += supplied.Length;
+        ChargeUriWork(supplied.Length);
         return string.Equals(inherited, supplied, StringComparison.Ordinal);
+    }
+
+    private void ChargeUriWork(int count)
+    {
+        // Shared cumulative UTF-16 work policy, independent of emitted-byte accounting.
+        if (count > _maxDocumentBytes - _uriWorkCharacters)
+            throw new InvalidOperationException("Namespace work quota exceeded.");
+        _uriWorkCharacters += count;
     }
 
     private void NamespaceName(string prefix, string localName, string uri, bool attribute)
@@ -226,7 +230,13 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (_attributes.Count == _maxAttributes || !_attributes.Add(name))
             throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
         Reserve(name.Length);
-        if (_namespaceAware && !string.IsNullOrEmpty(prefix)) Bind(prefix, ns ?? string.Empty);
+        if (_namespaceAware && !string.IsNullOrEmpty(prefix))
+        {
+            // Core hashes every ordinary attribute's resolved URI on tag commit,
+            // including identical-reference inherited bindings that SameUri skips.
+            ChargeUriWork((ns ?? string.Empty).Length);
+            Bind(prefix, ns ?? string.Empty);
+        }
         _attribute = name;
         _value = new StringBuilder();
         _state = WriteState.Attribute;
