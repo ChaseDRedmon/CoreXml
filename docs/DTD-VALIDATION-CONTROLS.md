@@ -1,7 +1,7 @@
 # Finite DTD validation controls (#4)
 
 Source-only independent oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Nine original, benign fixtures; no vendored XML and no parser-derived expected
+Ten original, benign fixtures; no vendored XML and no parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
@@ -37,7 +37,7 @@ wrapper a second time to the external catalog's directory. No overlay is used.
 referenced inside the Sun wrapper with `xml:base="sun/"`. Its two TEST URIs
 resolve to `xmlconf/sun/invalid/id08.xml` and `xmlconf/sun/invalid/id09.xml`.
 The catalog DTD defaults absent RECOMMENDATION to `XML1.0`, NAMESPACE to `yes`,
-and ENTITIES to `none`. All nine entries omit VERSION and EDITION: no
+and ENTITIES to `none`. All ten entries omit VERSION and EDITION: no
 edition-specific restriction. Catalog metadata and descriptions were inspected
 without executing the subject parser or expanding the complete catalog tree.
 
@@ -192,10 +192,36 @@ record the distinct 156-byte original OUTPUT and independent 142-byte Third
 Form expectation, including exact bytes/hashes. Neither catalog nor OUTPUT
 is a validation dependency; there is no original OUTPUT3 comparison. The compiled nine-case check produced the expected 142 bytes. The verifier rejects the catalog OUTPUT substitution even when its length and digest are recomputed.
 
+## Tenth original: valid-sa-091
+
+Appended without changing the previous nine objects: `valid-sa-091`, exact
+`xmlconf/xmltest/valid/sa/091.xml`, 181 raw bytes, SHA-256
+`c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278`.
+No dependencies are admitted. The internal subset declares `doc (#PCDATA)`,
+notation `n SYSTEM "http://www.w3.org/"`, unparsed general entity
+`e SYSTEM "http://www.w3.org/" NDATA n`, and `doc.a ENTITY "e"`.
+XML 1.0 §§3.3.1/4.2.2 permit the default because e is an unparsed entity
+and its notation is declared. These identifiers are metadata, not fetch authority.
+
+Only exact ID/path/hash, valid-original scope and empty dependencies enable
+Third Form. A separate bounded XmlDocument load of the same authenticated bytes
+reports XmlNotation/XmlEntity metadata, with null document resolver and a
+reject-all reader resolver. This is not the native validating event stream;
+that stream still supplies the actual default attribute and body. Missing,
+mismatched or extra notation/entity shapes are unsupported, never raw DTD copies.
+The existing successful validating EOF/diagnostic/dependency gates still apply.
+See [Third Form controls](THIRD-FORM-CONTROLS.md#tenth-original-valid-sa-091).
+
+Zero resolver requests in the validating report concern its resolver only;
+the separate metadata route denies all resolution/retrieval but has no report
+counter. Source denial is not observed zero-I/O runtime evidence. No invalid
+or derived scope is enabled; no general parser/backend change is made.
+
 ## Resolver boundary and verification limits
 
-The only case-specific external literal is `001.ent`: a flat, simple relative
-filename beside its input. All eight other dependency arrays are empty;
+The only fetched case-specific external literal is `001.ent`: a flat, simple relative
+filename beside its input. The tenth case also declares inert absolute SYSTEM
+identifiers, as detailed below. All nine other dependency arrays are empty;
 id08/id09, all three IBM originals, sa01 and their controls require zero dependency requests. A future
 consumer must hash-check archive and members, authorize only the active case's
 listed dependencies, and deny every other resolution. No PUBLIC identifiers,
@@ -214,14 +240,14 @@ assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()
 pins = re.findall(r'new DtdFilePin\("([^"]+)",\s*"([0-9a-f]{64})", (\d+)\)', source)
-assert len(pins) == 10
+assert len(pins) == 11
 with zipfile.ZipFile(archive) as z:
     for name, digest, length in pins:
         assert z.namelist().count(name) == 1
         data = z.read(name)
         assert len(data) == int(length)
         assert hashlib.sha256(data).hexdigest() == digest
-print('PASS: archive and ten exact member pins')
+print('PASS: archive and eleven exact member pins')
 PY
 ```
 

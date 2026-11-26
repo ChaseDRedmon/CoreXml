@@ -125,6 +125,48 @@ That literal is an independent expectation for actual-stream serialization,
 not original OUTPUT3 or observed runtime evidence. Python hashlib checked
 both byte identities; no SDK, tests or parser execution was performed.
 
+## Tenth original: valid-sa-091
+
+Exact original `xmlconf/xmltest/valid/sa/091.xml` is 181 bytes, SHA-256
+`c0747b2aa09bbb96d70b03bfba6a9585e32b61492a4fa2c858d5d4439f0b3278`.
+Only this valid-original ID/path/hash and empty dependency set admit the new
+finite `doc: true` model. Previous nine objects and classifications are unchanged;
+invalid originals and all derived controls remain excluded.
+
+Declaration metadata comes from an additional bounded XmlDocument parse of the
+same authenticated bytes, not from canned output or raw InternalSubset injection.
+The document resolver is null and the reader resolver rejects every resolution
+and retrieval. Exactly one XmlNotation n and one XmlEntity e with NotationName n
+are required, with absent PUBLIC IDs and SYSTEM IDs restricted to the absolute
+ASCII authority-root `http://www.w3.org/`. No external identifier is opened.
+This separate route does not replace native validating events for attribute
+default `a="e"` or body. Resolver report counters cover only native validation;
+metadata source-level denial is not a measured zero-I/O claim or runtime approval.
+
+The singleton names are trivially ordinal-sorted within each declaration class;
+notation precedes entity, SYSTEM literals use single quotes, and separators use
+LF. Every preamble byte uses the same capped writer as body bytes. Unsupported
+metadata produces no published bytes; validation errors/incomplete EOF still
+withhold output. There is no general declaration parser/backend change.
+
+Historical `xmlconf/xmltest/valid/sa/out/091.xml` OUTPUT is 78 bytes, SHA-256
+`ee16ad8c52f9962cba4e388546d63de7c45c6e79f12aa322b1597544822cb5a9`.
+It contains the notation but **no entity**; the original catalog has no OUTPUT3.
+It is neither a dependency nor a Third Form oracle. Independently derived Third
+Form must include the unparsed entity as well (UTF-8, no BOM/terminal newline):
+
+```xml
+<!DOCTYPE doc [
+<!NOTATION n SYSTEM 'http://www.w3.org/'>
+<!ENTITY e SYSTEM 'http://www.w3.org/' NDATA n>
+]>
+<doc a="e"></doc>
+```
+
+This is a source-only implementation and independent expectation, not observed
+serializer output. No SDK/tests were run; coordinator-owned review and gates
+remain required.
+
 ## Independently derived expected bytes (NOT original OUTPUT3)
 
 Normative inputs: archived `xmlconf/xmltest/canonxml.html` grammar (UTF-8,
