@@ -26,7 +26,7 @@ namespace System.Text.Xml;
 public sealed partial class Utf8XmlReader
 {
     public enum TokenKind { StartElement, Attribute, Text, EndElement, NamespaceDeclaration,
-        XmlDeclaration, ProcessingInstruction, Comment, CData }
+        XmlDeclaration, ProcessingInstruction, Comment, CData, DocumentWhitespace }
     public sealed record Token(TokenKind Kind, string Name, string Value)
     {
         public string NamespaceUri { get; init; } = "";
@@ -68,6 +68,7 @@ public sealed partial class Utf8XmlReader
     private enum State { Content, Open, StartName, Between, AttributeName, BeforeEquals,
         BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
     private readonly Limits limits;
+    private readonly bool preserveDocumentWhitespace;
     private readonly Utf8XmlNamespaceScope? namespaces;
     private readonly List<KeyValuePair<string, string>> stagedAttributes = new();
     private int stagedCharacters;
@@ -99,9 +100,18 @@ public sealed partial class Utf8XmlReader
     /// <summary>With lexicalMode, allow any VersionNum 1.[0-9]+ under XML 1.0 Fifth
     /// Edition §2.8. This never enables XML 1.1 body semantics or rewrites input.</summary>
     public Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers)
+        : this(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, false) { }
+
+    /// <summary>Optionally emits normalized XML whitespace outside the root as
+    /// DocumentWhitespace tokens. Preservation requires lexicalMode; all arguments are required.</summary>
+    public Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode,
+        bool allowXml10VersionNumbers, bool preserveDocumentWhitespace)
     {
         if (allowXml10VersionNumbers && !lexicalMode)
             throw new ArgumentException("XML version-number opt-in requires lexical mode.", nameof(allowXml10VersionNumbers));
+        if (preserveDocumentWhitespace && !lexicalMode)
+            throw new ArgumentException("Document whitespace preservation requires lexical mode.", nameof(preserveDocumentWhitespace));
+        this.preserveDocumentWhitespace = preserveDocumentWhitespace;
         this.allowXml10VersionNumbers = allowXml10VersionNumbers;
         this.lexicalMode = lexicalMode;
         namespaces = namespaceAware ? new Utf8XmlNamespaceScope() : null;
@@ -261,7 +271,11 @@ public sealed partial class Utf8XmlReader
                 declarationStart = declarationAllowed;
                 declarationAllowed = false;
                 if (c == '<') { brackets = 0; state = State.Open; }
-                else if (elements.Count == 0) { if (!Space(c)) Fail("Text outside root."); }
+                else if (elements.Count == 0)
+                {
+                    if (!Space(c)) Fail("Text outside root.");
+                    if (preserveDocumentWhitespace) Append(c);
+                }
                 else if (c == '&') { brackets = 0; BeginReference(State.Content); }
                 else
                 {
@@ -405,7 +419,8 @@ public sealed partial class Utf8XmlReader
     }
     private void FlushText(List<Token> events)
     {
-        if (buffer.Length != 0) Emit(events, TokenKind.Text, "", Take());
+        if (buffer.Length != 0)
+            Emit(events, elements.Count == 0 ? TokenKind.DocumentWhitespace : TokenKind.Text, "", Take());
     }
     private void Emit(List<Token> events, TokenKind kind, string name, string value, string namespaceUri = "")
     {
