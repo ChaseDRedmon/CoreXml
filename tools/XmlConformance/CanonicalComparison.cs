@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Tokens;
 using System.Xml;
 using System.Xml.Linq;
@@ -17,10 +18,11 @@ internal static class CanonicalComparison
 
     internal static int Run(string[] args)
     {
+        bool dtdAware = args.Length > 0 && args[0] == "--canonical-dtd";
         var rows = new List<object>();
         try
         {
-            if (args.Length < 6) throw new ArgumentException("Expected --canonical <manifest> <report> [--overlay <json>] --case <exact-id> <OUTPUT|OUTPUT3> (maximum 32).");
+            if (args.Length < 6) throw new ArgumentException("Expected --canonical or --canonical-dtd <manifest> <report> [--overlay <json>] --case <exact-id> <OUTPUT|OUTPUT3> (maximum 32).");
             string manifest = Path.GetFullPath(args[1]);
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null;
@@ -98,7 +100,7 @@ internal static class CanonicalComparison
                     {
                         int outputLimit = Math.Min(FileLimit, TotalLimit - snapshot.Total);
                         if (outputLimit == 0) throw new CanonicalResourceLimitException("Aggregate snapshot/output byte limit exceeded.");
-                        actual = CandidateCanonicalOutput.Render(input, outputLimit);
+                        actual = CandidateCanonicalOutput.Render(input, outputLimit, dtdAware);
                         if (actual.Length > FileLimit) throw new CanonicalResourceLimitException("Output exceeds byte limit.");
                         snapshot.Charge(actual.Length);
                         int common = Math.Min(actual.Length, expected.Length), index = 0;
@@ -110,6 +112,19 @@ internal static class CanonicalComparison
                 catch (CanonicalResourceLimitException e) { status = "resource-limit"; detail = e.Message; }
                 catch (CandidateUtf8XmlTokenReader.PolicyException e)
                 { status = e.Kind == CandidateUtf8XmlTokenReader.FailureKind.ResourceLimit ? "resource-limit" : "unsupported"; detail = e.Message; }
+                catch (ParserFailure e)
+                {
+                    status = e.Code switch
+                    {
+                        ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit
+                            or ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit
+                            or ParserErrorCode.LocationLimit => "resource-limit",
+                        ParserErrorCode.ExternalResource or ParserErrorCode.UnsupportedDtdProfile
+                            or ParserErrorCode.UnsupportedEncoding => "unsupported",
+                        _ => "parse-error"
+                    };
+                    detail = $"{e.Code}: {e.Message}";
+                }
                 catch (NotSupportedException e) { status = "unsupported"; detail = e.Message; }
                 catch (XmlException e) { status = IsResourceLimit(e) ? "resource-limit" : "parse-error"; detail = e.Message; }
                 catch (FormatException e) { status = "parse-error"; detail = e.Message; }
@@ -125,7 +140,9 @@ internal static class CanonicalComparison
             using var report = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write);
             JsonSerializer.Serialize(report, new
             {
-                Profile = "Experimental XML1.0 DTD-free UTF8 Second Canonical Form; not certification",
+                Profile = dtdAware
+                    ? "Experimental decoded Stream XML1.0 internal-DTD Second Canonical Form subset; no notations/parameter references/external IO; not certification"
+                    : "Experimental XML1.0 DTD-free UTF8 Second Canonical Form; not certification",
                 Manifest = manifest, ManifestIdentity = Identity(manifestBytes), AppliedOverlay = overlay,
                 FileLimit, TotalLimit, SnapshotAndOutputBytes = snapshot.Total, Results = rows
             }, new JsonSerializerOptions { WriteIndented = true });

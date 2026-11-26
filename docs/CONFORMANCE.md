@@ -125,6 +125,57 @@ This tool-only experiment reference does not change the production backend or es
 canonical certification, validating-profile support or parser adoption. Independent source review,
 hand-pinned golden/traversal/quota controls and coordinator-authorized execution remain required.
 
+## Finite DTD-aware canonical OUTPUT (#148)
+
+Separate source-only opt-in mode (no execution or pass claim):
+
+```sh
+dotnet run --project tools/XmlConformance -c Release -- --canonical-dtd \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/canonical-dtd-selected.json \
+  --case valid-sa-001 OUTPUT --case valid-sa-016 OUTPUT --case valid-sa-018 OUTPUT
+```
+
+This mode retains the exact selection, snapshot, raw-byte comparison, report and exit
+contracts above. `--canonical` (#153) remains the DTD-free token route. The new mode
+uses the actual experimental `CandidateXmlReader(Stream)` decoder, not System.Xml
+for candidate input. Only the catalog uses the existing contained local resolver;
+candidate DTD/entity processing has no external resolver or external I/O.
+Internal declarations, internal general entity expansion, character references,
+normalized tokenized attributes and supplied default attributes use candidate APIs.
+Document/entity character limits are 16 Mi/1 Mi; element/entity/content-model depth
+limits are 64. Existing file/aggregate/output byte caps still apply. Output stays
+private until successful EOF. No unsupported/skipped selection counts as a match.
+
+Before flattening each attribute (including ordinary attributes such as `key`), all
+`ReadAttributeValue` segments are inspected for unresolved references. Content
+references are likewise rejected, with name, context and location in the diagnostic.
+Parameter-entity-reference documents are conservatively unsupported because declaration
+and default-attribute completeness is not established. External-resource attempts and
+unsupported candidate profiles/encodings report unsupported; quota failures report
+resource-limit, not a match. This is nonvalidating and does not compare OUTPUT3.
+
+The shared emitter supplies lexical Unicode-sorted attributes, explicit end tags,
+UTF-8 text/reference escaping, PI separators and comment/declaration omission.
+The pinned `sun/cxml.html` requires **all** notation declarations, normalized public IDs,
+relative/absolute URI normalization, fragment removal and non-ASCII URI escaping.
+This finite mode deliberately rejects every notation-bearing DTD with an explicit
+unsupported diagnostic rather than silently omitting declarations or guessing URIs.
+It therefore does not claim complete Second Canonical Form support.
+
+Original corpus candidate identities below were obtained by hashing local files,
+not by executing the evaluator. Paths are relative to pinned v20130923 `xmlconf/`;
+input is `xmltest/valid/sa/NNN.xml`, expected OUTPUT is `xmltest/valid/sa/out/NNN.xml`.
+
+| Original ID | Input SHA-256 | Expected OUTPUT SHA-256 |
+|---|---|---|
+| valid-sa-001 | `de65b0aef0514bd49ec2b2a415b0cc77c5af509ae0292111bb539f008a71fa0b` | `cb80096267f115dc1bf811dc7a6297fa988cd00e80124eee3afbdf366f8be191` |
+| valid-sa-016 | `5d5c7afef797d84876ee6275566f977dd87f1d1bb70be31404928041bf9f837f` | `bb34b16a5dcbfa2d7b9553cfd81c77d38c621aff73d751f38e312e1049595a84` |
+| valid-sa-018 | `6439222060b97bb670285371dcbd0259c263e01eb2d37a1d766c1c0739f607e2` | `b8f9f3c5f7f3442003452390eb8233f2fa48e521dae5db0f33dcd10c2aabda80` |
+
+No SDK, test, build or candidate execution evidence is asserted here. Fresh independent
+source review and coordinator-authorized verification remain required, including
+unresolved content/attribute references, defaults, quotas and notation rejection.
+
 ## Opt-in edition matrix (#147)
 
 Source-only CLI (execution gates pending):

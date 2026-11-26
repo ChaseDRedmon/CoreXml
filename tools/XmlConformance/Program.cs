@@ -4,7 +4,7 @@ using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
 
-if (args.Length > 0 && args[0] == "--canonical") return CanonicalComparison.Run(args);
+if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return CanonicalComparison.Run(args);
 if (args.Length > 0 && args[0] == "--edition-matrix") return EditionMatrix.Run(args);
 
 if (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay"))
