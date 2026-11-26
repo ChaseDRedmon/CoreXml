@@ -1,5 +1,19 @@
 # Verification checkpoint
 
+## Generator/native name boundary controls (source only)
+
+`GeneratorTests.Native_contract_name_admission_reports_diagnostics_without_generator_failure`
+uses the real Roslyn driver for root, property-element, field-element and
+property-attribute mappings. U+037F and U+10000 are valid XML 1.0 Fifth Edition
+NCNames but unsupported by the shipping native backend; the expected rejection
+retains `STXG002` and distinguishes that boundary from invalid NCNames (colon,
+empty and escaped lone surrogate). Native ASCII/accented names remain positive
+compile/emit controls. Rejections require no generated contract or generator
+exception/CS8785. `FifthEditionXmlWriterTests` pairs native metadata/writer
+rejections with literal-byte and candidate/token-reader preservation of the same
+names. These are source-authored expectations, not execution evidence or backend
+adoption; coordinator-authorized regression and independent review remain due.
+
 ## Internal XML11 gate02 expectation correction (source only)
 
 Retained `/var/tmp/stx-p3-xml11-gate02/test.log` reports 12 passed / 9 failed:
