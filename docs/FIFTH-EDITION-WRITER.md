@@ -46,6 +46,48 @@ values. Empty and full end tags have separate literal expectations. Negative
 cases cover names, values, namespace misuse, raw writes, structural errors and
 budget excess.
 
+## Optional namespace-aware contract (source-only)
+
+The additive `namespaceAware: true` constructor option targets automatic
+namespace declarations at first use. Callers supply prefix/local-name/URI
+triples, not `xmlns` attributes. The omitted option and explicit `false` retain
+the namespace-free contract above; existing tests and oracles remain unchanged.
+
+```csharp
+using var writer = new FifthEditionXmlWriter(sink, namespaceAware: true);
+writer.WriteStartElement("p", "root", "urn:example");
+writer.WriteAttributeString("p", "id", "urn:example", "42");
+writer.WriteEndElement();
+// <p:root xmlns:p="urn:example" p:id="42"/>
+```
+
+Declarations precede the first attribute needing them and are reused in children.
+Child shadow mappings disappear on scope exit. Unprefixed elements bind the
+default namespace, including `xmlns=""` resets; unprefixed attributes remain
+in no namespace. Namespaced attributes require a supplied nonempty prefix: no
+prefix synthesis. The predefined `xml` binding supports `xml:lang` without an
+emitted declaration. Lookup returns an in-scope alias, the empty prefix for an
+available default/empty binding, or null for a missing URI; callers must not
+rely on a particular alias when several prefixes map to the same URI.
+
+The contract rejects explicit declarations, reserved prefix/URI misuse,
+nonempty prefixes with empty URIs, conflicting uses of a prefix on one tag
+(including an inherited mapping already used by that tag's element), and
+duplicate expanded attribute names even with different prefix aliases.
+Generated declarations consume attribute-count and emitted-byte quotas. A
+rejected tag emits no current-tag bytes, including generated declarations;
+previously emitted parent bytes remain. Errors are terminal and repeated close
+must neither retry output nor flush rejected staged attributes.
+
+`tests/System.Text.Xml.Tests/FifthEditionNamespaceWriterTests.cs` adds literal
+wire expectations and expanded-name/value readback through `CandidateXmlReader`
+and the namespace-aware Core tokenizer at every byte split. Coverage includes
+BMP/supplementary names, default reset/restore, inherited/shadow mappings,
+attributes, aliases, conflicts, quotas and namespace-free compatibility. These
+are acceptance assertions for the pending production change, not execution
+or readiness evidence. The base writer in this test-authoring worktree does
+not yet expose the new option. No SDK invocation is authorized by this section.
+
 ## Evidence and limits
 
 Sink calls are fenced before and after each delegated GetSpan, GetMemory and
@@ -60,7 +102,7 @@ wire formatting and failure-state expectations are acceptance assertions, not
 observations of a running writer.
 
 This finite bridge does not establish a replacement serializer backend,
-whole-library Fifth Edition support, complete `XmlWriter` parity, namespace or
+whole-library Fifth Edition support, complete `XmlWriter` parity, general namespace or
 DTD support, XML certification, async/streaming transport guarantees, performance
 or general AOT safety. Native serializer, metadata, generator, converter and DOM
 name-validation boundaries remain separate. Existing reader/token test oracles
