@@ -190,6 +190,50 @@ comparison, duplicate/metadata/URI and budget-exhaustion controls, old-oracle
 regression and fresh independent review. This source handoff runs no SDK or tests;
 corpus budget suitability is not yet execution evidence.
 
+## Separate decoded engine (#4 / #7 / #147)
+
+Source addition at `f1726be161fc4f221986fff43c319da803c758df`:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine decoded --all-applicable
+--edition-matrix <manifest> <new-report.json> --engine decoded --case <exact-id>
+```
+
+`decoded` is the experimental `CandidateXmlReader` Stream constructor, not the
+production reader or the existing experimental UTF8 token engine. Both existing
+engine names and implementations remain unchanged. The input is the original
+bounded snapshot byte array, including any BOM and encoding declaration, wrapped
+in a read-only MemoryStream. No decoding/re-encoding, normalization, reconstruction
+or System.Xml substitute is used by this engine. The candidate owns decoding.
+The report identifies the reader, original-byte transport, detected encoding in
+each executed result reason (or `undetermined`), input hash and explicit budgets.
+
+The existing applicability, legacy selector, two executable rows, ordinal cache,
+input/report limits and execution reservations are unchanged. Decoded processing
+is nonvalidating, namespace-aware, internal-DTD-enabled with no resolver: 16 MiB
+document characters, 1 MiB entity characters, element/entity/content-model depths
+64 and a 4096-character parser buffer. Reads continue to EOF, including trailing
+content. Content and attribute-value navigation both inspect unresolved entity
+references; their presence, or a ParserFailure carrying unresolved-reference
+metadata, yields `unverified`, never normative acceptance or rejection. Parsing
+continues after surfaced references so EOF or a subsequent failure remains visible.
+
+Only ParserFailure codes `MalformedDocument`, `MalformedSubset`, `TruncatedToken`,
+`RecursiveEntity` and `InvalidEncoding` are syntax rejections. Quota, external
+resource, prohibited DTD, unsupported encoding/profile, navigation/capacity and
+unknown future codes are `policy-excluded`, not negative-case passes. An otherwise
+unclassified XmlException is `unverified`. Decoded exception detail is capped at
+2048 characters plus the short transport/encoding prefix. The existing bounded
+report remains authoritative. `unverified` does not by itself make the exit
+nonzero; it must be inspected separately from pass counts.
+
+No SDK/build/test was run for this source addition. Coordinator gates must cover
+original UTF8/UTF16 BOM and declaration bytes, unsupported and malformed encodings,
+trailing malformed content, positive and negative syntax, every quota/policy code,
+and unresolved references in content and attribute values (including later errors).
+Run the pinned corpus and old-engine regression independently; this source change
+is not execution approval, certification, backend adoption or XML 1.1 support.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles
