@@ -51,6 +51,21 @@ public sealed class FifthEditionWriterCopyTests
         Assert.Equal(Trace(source, true), Trace(Encoding.UTF8.GetString(sink.WrittenSpan), true));
     }
 
+    [Theory]
+    [InlineData(true, "<p:item xmlns:p=\"urn:p\" xmlns:q=\"urn:q\" kind=\"q:T\" flag=\"on\"/>")]
+    [InlineData(false, "<p:item xmlns:p=\"urn:p\" xmlns:q=\"urn:q\" kind=\"q:T\"/>")]
+    public void Copy_consumes_one_subtree_and_honors_default_attribute_selection(bool defaults, string expected)
+    {
+        const string source = "<!DOCTYPE r [<!ATTLIST p:item flag CDATA 'on'>]><r xmlns:p='urn:p'><p:item xmlns:q='urn:q' kind='q:T'/><next/></r>";
+        using var reader = new CandidateXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1);
+        Assert.True(reader.ReadToFollowing("item", "urn:p"));
+        var sink = new ArrayBufferWriter<byte>();
+        using (var writer = New(sink)) writer.WriteNode(reader, defaults);
+        Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        Assert.Equal("next", reader.LocalName);
+        Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.WrittenSpan.ToArray());
+    }
+
     [Fact]
     public void Explicit_alias_fragments_are_visible_and_attribute_auto_binding_coalesces()
     {
@@ -165,7 +180,7 @@ public sealed class FifthEditionWriterCopyTests
         rejected.WriteStartElement("r");
         Assert.NotNull(Xunit.Record.Exception(() => Declare(rejected, "p", "u")));
         Assert.Equal(WriteState.Error, rejected.WriteState);
-        Assert.Empty(sink.WrittenSpan.ToArray());
+        Assert.Equal(namespaceAware ? Array.Empty<byte>() : "<r"u8.ToArray(), sink.WrittenSpan.ToArray());
     }
 
     private static FifthEditionXmlWriter New(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576) =>
