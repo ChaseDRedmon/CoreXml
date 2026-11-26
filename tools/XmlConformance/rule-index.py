@@ -129,6 +129,54 @@ CURATED_PRODUCTIONS = {
     }
 }
 
+# Exact twelve original ZIP members reviewed against XML10-ed5 [23]; not P23 inference.
+# Literal filename, original-byte hash, expectation and bounded syntax rationale.
+XMLDECL_FIXTURES = (
+    ('ibm23v01.xml', 'f581fdc268846625b3ed26e91823985732168be9b58205873a01838943e0220e', 'production-satisfied',
+     'VersionInfo alone; EncodingDecl and SDDecl are optional.'),
+    ('ibm23v02.xml', '28deeba2172c3900ca29cab09574d06a161923528c5f70109b39f14a79a05042', 'production-satisfied',
+     'VersionInfo then EncodingDecl, no SDDecl, with permitted trailing S.'),
+    ('ibm23v03.xml', 'b7f9c1b3fe422d96bcbef53f6628ea217df34126b4fedc2316b10b2c1d8f1529', 'production-satisfied',
+     'VersionInfo then SDDecl, no EncodingDecl, with permitted trailing S.'),
+    ('ibm23v04.xml', '0fc25fbcb5ff762a3db493859191ce7a026e96338b88347b00170c5634ec473c', 'production-satisfied',
+     'VersionInfo alone with permitted trailing S before ?>.'),
+    ('ibm23v05.xml', '4d8824191238ece8c97832e784c6ae4887ee5f95d4577ecdeaeaec63de662d4d', 'production-satisfied',
+     'VersionInfo, EncodingDecl and SDDecl in order, immediately followed by ?>.'),
+    ('ibm23v06.xml', '333af516f3da5b3be09fb8c0f0afd34cd4f20889de70ba7ef7759989bb11b73a', 'production-satisfied',
+     'VersionInfo, EncodingDecl and SDDecl in order with permitted trailing S.'),
+    ('ibm23n01.xml', '84d195eeafd22f9ef8dc437db0633141c9345d3408bca27ee0e84d67d23c1070', 'production-violated',
+     'Required VersionInfo is absent; EncodingDecl cannot replace it.'),
+    ('ibm23n02.xml', '5e40ffd98e5c001faa785181a65a11466c61e444d1a3f72d71651bb77f13512c', 'production-violated',
+     'EncodingDecl precedes VersionInfo; XMLDecl requires VersionInfo first.'),
+    ('ibm23n03.xml', '1437cb8d5d686fcdcc5ce2384266f285d529b1af49b3a268b75b7c3213a69af6', 'production-violated',
+     'EncodingDecl and SDDecl precede VersionInfo, violating XMLDecl ordering.'),
+    ('ibm23n04.xml', 'cc3742ea4ce6ac930db82f714c6774802dcd9864ce12303ac5e88624100cf617', 'production-violated',
+     'Uppercase <?XML does not match the case-sensitive <?xml opener.'),
+    ('ibm23n05.xml', '6d6808159c2e63f40fa3baa7deb987aa3afdcb7649f724e87c7086f2a9350e22', 'production-violated',
+     'Declaration ends with > instead of the required ?>.'),
+    ('ibm23n06.xml', 'ed922abc3d777f8a4c8d890044f679d70be74c5bbcec84e18ea9bbe3a05d75e3', 'production-violated',
+     'Malformed prolog opener <!xml instead of <?xml; not a standalone or encoding problem.'),
+)
+for filename, sha, expectation, rationale in XMLDECL_FIXTURES:
+    category = 'valid' if expectation == 'production-satisfied' else 'not-wf'
+    uri = f'{category}/P23/{filename}'
+    case_id = f'ibm-{category}-P23-{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {
+            'URI': uri, 'TYPE': category, 'ID': case_id, 'ENTITIES': 'none',
+            'SECTIONS': '2.8',
+            **({'OUTPUT': f'valid/P23/out/{filename}'} if category == 'valid' else {})
+        },
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '23',
+        'Expectation': expectation, 'Rationale': rationale
+    }
+CURATED_PRODUCTIONS['ibm-not-wf-P23-ibm23n04.xml']['AdditionalRules'] = [{
+    'Kind': 'production', 'Key': '17', 'Expectation': 'production-violated',
+    'Rationale': 'PITarget excludes XML in every case combination; <?XML cannot be reinterpreted as a PI.'
+}]
+
 CURATED_NAMED = {
     "rmt-e3e-13": {
         "Member": "xmlconf/eduni/errata-3e/E13.xml",
