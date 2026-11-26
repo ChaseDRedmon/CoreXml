@@ -61,7 +61,7 @@ state/options/DOM/converter types.
   in the instance; there is no exported resumable state, reset or callback API.
 - **Utf8XmlWriter** moves `CandidateUtf8XmlWriter`: borrowed `IBufferWriter<byte>`,
   explicit depth/name/attribute/document-byte limits and independent namespace/lexical
-  switches. Operations are `StartElement`, `Attribute`, `Text`, `EndElement`,
+  switches. Operations are `StartElement`, `Attribute`, `Text`, `CharacterReference(int scalar)`, `EndElement`,
   `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
   includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
 - **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
@@ -156,6 +156,26 @@ Lexical support is not byte-preserving roundtrip or canonicalization. Writer lex
 literals reject CR rather than silently normalize it; comments reject `--` and a trailing
 hyphen, PIs reject reserved `xml` targets and `?>`, and CDATA rejects `]]>`.
 Declarations must be first; `Complete` does not implicitly close open elements.
+
+Writer `CharacterReference(int scalar)` and
+`CharacterReferenceAsync(int scalar, CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and an active element. They emit exactly `&#x` followed by
+uppercase invariant hexadecimal digits with no leading zeros and `;`, even for ASCII,
+XML whitespace, ampersands and quotes (for example `&#x41;`, `&#xD;`, `&#x26;`,
+`&#x22;`). Only XML 1.0 characters are admitted: TAB, LF, CR, U+0020–U+D7FF,
+U+E000–U+FFFD and U+10000–U+10FFFF. Invalid scalars throw
+`ArgumentOutOfRangeException` before closing a pending start tag or writing bytes;
+admitted failures still fault the writer. This is element content, not an attribute
+or unchecked raw-output API; reader tokens still expose decoded character values.
+The reference uses at most ten stack-allocated characters and is passed as one
+complete reference to the existing internal write path after closing the start tag.
+Its full wire spelling and any pending start-tag output count against the document
+byte quota and stream operation staging budget. A buffer-sink quota or callback
+failure may leave the start tag committed; advanced bytes are not rolled back.
+Stream validation and formatting run inside the existing operation exclusion lease,
+after the cancellation check, with the same staging and post-transport cancellation
+fences. Staging failure sends no bytes from that operation, not a rollback of earlier
+output. Constructors, defaults and ordinary text escaping are unchanged.
 
 The original optional reader constructors and defaults are unchanged and delegate
 with `allowXml10VersionNumbers=false`. Explicit opt-in uses required arguments only:
