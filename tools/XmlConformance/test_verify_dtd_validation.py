@@ -9,6 +9,9 @@ spec = importlib.util.spec_from_file_location('dtd', Path(__file__).with_name('v
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
+SA01 = (b'<root><child>&#10;    The whitespace around this element would be'
+        b'&#10;    invalid as standalone were the DTD external.&#10;    </child></root>')
+
 EXCLUDED = dict(Classification='excluded',
                 Detail='Finite authenticated valid originals only; no OUTPUT3 comparison or validity effect.',
                 Utf8Base64=None, Sha256=None, Bytes=None)
@@ -30,7 +33,7 @@ class OracleTests(unittest.TestCase):
                 row('id08', 'invalid'), row('id09', 'invalid'),
                 row('ibm-invalid-P56-ibm56i01.xml', 'invalid'),
                 row('ibm-invalid-P56-ibm56i02.xml', 'invalid'),
-                row('ibm-valid-P56-ibm56v04.xml')]
+                row('ibm-valid-P56-ibm56v04.xml'), row('sa01')]
         for r in (rows[1], rows[3], rows[4], rows[5], rows[6]):
             identity = r['Id']
             target, replacement, _ = v.REPAIRS[identity]
@@ -38,7 +41,7 @@ class OracleTests(unittest.TestCase):
                                  RepairedSha256=self.hashes[identity], Syntax=row(identity, syntax=True), Repaired=row(identity))
         rows[2]['Requests'] = [dict(Uri='https://dtd-fixture-2.invalid/xmlconf/xmltest/valid/ext-sa/001.ent',
                                    Status='served-authenticated-bytes', Bytes=6, Sha256=v.PINS[3][3])]
-        for r, literal in ((rows[0], b'<doc a="v"></doc>'), (rows[2], b'<doc>Data&#10;</doc>')):
+        for r, literal in ((rows[0], b'<doc a="v"></doc>'), (rows[2], b'<doc>Data&#10;</doc>'), (rows[8], SA01)):
             r['ThirdForm'] = dict(Classification='actual-third-form-utf8', Detail='Bounded finite subset only; not compared to OUTPUT3.',
                                   Utf8Base64=base64.b64encode(literal).decode(), Sha256=v.digest(literal), Bytes=len(literal))
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
@@ -50,6 +53,15 @@ class OracleTests(unittest.TestCase):
 
     def test_positive_report(self):
         self.verify(self.report)
+
+    def test_sa01_form_confusion(self):
+        original_output = SA01.replace(b'<root>', b'<root>&#10;    ').replace(b'</root>', b'&#10;</root>')
+        self.assertEqual(v.digest(original_output), '2dcda68d49c95653c74161aa6f51a71e1a24f63b99dfd8aef18665e369607bb4')
+        for wire in (original_output, SA01.replace(b'&#10;    ', b''), SA01.replace(b'</root>', b'&#10;</root>'), SA01.replace(b'&#10;', b'\n')):
+            report = copy.deepcopy(self.report)
+            report['Results'][8]['ThirdForm'].update(Utf8Base64=base64.b64encode(wire).decode(), Sha256=v.digest(wire), Bytes=len(wire))
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
 
     def test_ibm_falsifications(self):
         mutations = [

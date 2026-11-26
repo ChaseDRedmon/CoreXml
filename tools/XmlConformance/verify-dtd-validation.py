@@ -42,6 +42,10 @@ PINS += (
     ('ibm-valid-P56-ibm56v04.xml', 'xmlconf/ibm/valid/P56/ibm56v04.xml', 467,
      '19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0'),
 )
+PINS += (
+    ('sa01', 'xmlconf/sun/valid/sa01.xml', 258,
+     '777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b'),
+)
 REPAIRS = {
     'ibm-invalid-P56-ibm56i01.xml': (b'UniqueName = "@c999"', b'UniqueName = "Ac999"',
         'd5169ef34ded5ec528cbb9b9576d9b9c4d9ca175f4db439bc60ca9592cdf02fd'),
@@ -91,6 +95,9 @@ def authenticate(path):
             ('xmlconf/oasis/oasis.xml', 51553, '9c64aa65bf4a63a19691e9eb0f0536910e8c72c366d72d77113b942574ec7638'),
             ('xmlconf/ibm/ibm_oasis_invalid.xml', 18805, '1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b'),
             ('xmlconf/ibm/ibm_oasis_valid.xml', 42070, '821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f'),
+            ('xmlconf/sun/sun-valid.xml', 6144, 'b6cc3e8f8d074b866118fa8ec539f125730ae5a6c577c28ae653421e1f2ca819'),
+            # Historical OUTPUT is authenticated separately, never a dependency or OUTPUT3 oracle.
+            ('xmlconf/sun/valid/out/sa01.xml', 156, '2dcda68d49c95653c74161aa6f51a71e1a24f63b99dfd8aef18665e369607bb4'),
             ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
         ):
             require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
@@ -116,7 +123,11 @@ def authenticate(path):
             entry = (f'<TEST URI="invalid/{identity}.xml" ID="{identity}" '
                      'SECTIONS="3.3.1" TYPE="invalid">').encode()
             require(catalog.count(entry) == 1, 'Unique original catalog entry')
-        for identity, member, _, _ in PINS[-3:]:
+        catalog = source.read('xmlconf/sun/sun-valid.xml')
+        entry = (b'<TEST URI="valid/sa01.xml" ID="sa01" TYPE="valid" SECTIONS="2.9 [32]"\n'
+                 b'\tOUTPUT="valid/out/sa01.xml">')
+        require(catalog.count(entry) == 1, 'Unique original Sun sa01 catalog entry')
+        for identity, member, _, _ in PINS[6:9]:
             kind = 'invalid' if identity.startswith('ibm-invalid-') else 'valid'
             catalog = source.read(f'xmlconf/ibm/ibm_oasis_{kind}.xml')
             uri = member.removeprefix('xmlconf/ibm/')
@@ -134,11 +145,13 @@ def validate_report(report, authentication, repaired_hashes):
     rows = report['Results']
     require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
-            'ibm-valid-P56-ibm56v04.xml'], 'Exact ordered eight-case set')
-    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid')):
+            'ibm-valid-P56-ibm56v04.xml', 'sa01'], 'Exact ordered nine-case set')
+    for row, expected in zip(rows, ('valid', 'invalid', 'valid', 'invalid', 'invalid', 'invalid', 'invalid', 'valid', 'valid')):
         result(row, row['Id'], expected, int(expected == 'invalid'))
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
+    require(rows[8]['Controls'] is None and rows[8]['Requests'] == [],
+            'sa01: original valid row has no controls or resolver requests')
     excluded = [rows[7]]
     require(rows[0]['Requests'] == [], 'Unexpected resolver requests')
     for row in (rows[1], rows[3], rows[4], rows[5], rows[6]):
@@ -163,6 +176,11 @@ def validate_report(report, authentication, repaired_hashes):
 
     # Independent literals, not historical OUTPUT3 or renderer-generated expectations.
     for row, expected, sha in (
+        # Transcribed from the internal DTD/source: root element-only whitespace
+        # is omitted; all child #PCDATA LF and spaces remain (LF as &#10;).
+        (rows[8], b'<root><child>&#10;    The whitespace around this element would be'
+         b'&#10;    invalid as standalone were the DTD external.&#10;    </child></root>',
+         'd33762b05aad88ddbaaf484d06deb25975e74f9af19be91fe48b92d7f9049b02'),
         (rows[0], b'<doc a="v"></doc>',
          '7c3555c6e03c044543f3edef4db41e5e322b18ff1b13dcf6037e751cd38ca7f5'),
         (rows[2], b'<doc>Data&#10;</doc>',
