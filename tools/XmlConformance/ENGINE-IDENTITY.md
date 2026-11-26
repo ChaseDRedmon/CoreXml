@@ -43,11 +43,48 @@ Other engines retain their serialized row fields and policy/ledger values.
 For this engine only, existing profile status, availability, reason, execution
 policy and processing combination describe the experimental bounded subset;
 no row simultaneously advertises unsupported processing and available execution.
-Internal ELEMENT declarations are the only enabled DTD slice; unsupported DTD
+Without refinements, internal ELEMENT declarations are the only enabled DTD slice; unsupported DTD
 features, external entities, namespace-disabled profiles, optional errors and
 unexecuted rows are not passes. Invalid cases remain syntax-only, not validity
 verification. Snapshot archive verification, budgets and source identity apply
 unchanged. This is neither complete XML/Namespaces 1.1 support nor certification.
+
+### Explicit text-entity refinement
+
+Add `--xml11-text-entities` only to archive-required decoded-xml11 behavior
+selection. Inventory and other engines reject it; baseline/historical comparisons
+remain forbidden. It is independent of `--xml11-simple-attributes` and
+`--xml11-content-models`: all eight combinations retain their existing profile
+identity and nonvalidating status. With the flag, `ProcessingAxes.Dtd` appends
+`+bounded-internal-general-text-entities` to the existing declaration label.
+`DecodedPolicy.Xml11TextEntities` and
+`DecodedPolicy.TextEntityReplacementCharacterLimit` (1024 decoded UTF-16 units)
+are emitted only when enabled. With no flag, previous serialized axes and policy
+keys are unchanged; outcomes still require coordinator regression confirmation.
+
+AllowDtd remains false and external resolution remains denied. Only bounded
+internal general text entity declarations and direct content/instance-attribute
+uses are admitted. Named references in replacements, recursive/nested expansion,
+markup, restricted controls, predefined redeclarations, parameter/external
+entities and named references in defaults are outside this finite profile.
+The existing matrix document, aggregate entity-character (1 MiB), entity-depth
+(64) and input budgets also apply; a per-replacement cap is not a general DTD
+permission. The internal ParserInput instrumentation can preload unchecked entity
+frames; text-entity mode rejects ReadModel entry inside such a frame. With the
+flag off, that instrumentation route is unchanged. Published entity dictionaries
+are read-only and the candidate has no public definition-injection API.
+UnsupportedDtdProfile and resource failures are policy exclusions,
+not negative-case syntax credit. A percent character produced by `&#37;` is text;
+raw `%name;` is a PE reference, whereas a bare literal `%` violates EntityValue
+grammar. Denied PE features must not acquire syntax credit merely by selection
+of this profile.
+
+Coordinator gate (not run): compare all eight flag combinations on identical
+pinned inputs, keeping the old no-flag and single-axis oracles. Check caps at
+1024/1025 units, valid text/numeric replacements, content and instance attributes,
+losing declarations, denied defaults/PE/external/nested/markup cases, and the
+preloaded ParserInput/unchecked-definition boundary. No SDK or corpus execution
+is claimed by this source update.
 
 ### Explicit content-model refinement
 
