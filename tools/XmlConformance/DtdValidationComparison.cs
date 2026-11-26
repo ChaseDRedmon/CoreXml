@@ -155,7 +155,7 @@ internal static class DtdValidationComparison
                 DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
                 XmlResolver = resolver, MaxCharactersInDocument = DocumentLimit,
                 MaxCharactersFromEntities = EntityLimit,
-                ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings
+                ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings | XmlSchemaValidationFlags.ProcessIdentityConstraints
             };
             settings.ValidationEventHandler += (_, e) =>
             {
