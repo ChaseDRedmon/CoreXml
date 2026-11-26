@@ -49,7 +49,8 @@ CATEGORIES[BOM] = 'encoding-bom-conflict'
 SPANS[BOM] = (33, 10)
 BOM_EXPLICIT_ATTRIBUTES = dict(ID=BOM, SECTIONS='4.3.3', URI='007.xml', TYPE='not-wf')
 BOM_ATTRIBUTES = dict(BOM_EXPLICIT_ATTRIBUTES, ENTITIES='none', NAMESPACE='yes', RECOMMENDATION='XML1.0')
-BOM_GUARD = 'The XML encoding declaration conflicts with the UTF-8 byte order mark.'
+BOM_GUARDS = {'production-secure': 'The XML encoding declaration conflicts with the UTF-8 byte order mark.',
+              'decoded-experimental': 'XML encoding declaration contradicts the byte-order mark or signature.'}
 PUBLICATION = dict(Count=1, LastName='foo', RootNamespaceA='urn:xyzzy', RootNamespaceB='urn:xyzzy')
 GUARDS = {'production-secure': 'Duplicate expanded XML attribute name.',
           'decoded-experimental': 'Duplicate expanded attribute name.'}
@@ -150,9 +151,9 @@ def check_observation(identity, observation):
     if identity == BOM:
         if observation['Engine'] == 'decoded-experimental':
             require(observation['Code'] == 'InvalidEncoding', BOM + ': owned candidate encoding rejection')
-        else:
-            require(observation['Message'] == BOM_GUARD or
-                    observation['Message'].startswith(BOM_GUARD + ' '), BOM + ': owned UTF8 BOM guard')
+        phrase = BOM_GUARDS[observation['Engine']]
+        require(observation['Message'] == phrase or observation['Message'].startswith(phrase + ' '),
+                BOM + ': owned byte-reader contradiction')
     if identity in DTD_KINDS:
         require('DTD entity and notation declaration names must not contain a colon.' in
                 observation['Message'], identity + ': owned declaration guard')
@@ -337,7 +338,7 @@ def self_test():
         DecodedControls=[dict(Engine=e, DeclaredEncoding='iso-8859-1', RootName='x',
                              Eof=True, Outcome='accepted-decoded-control') for e in sorted(ENGINES)],
         Observations=[dict(Engine=e, Outcome='normative-rejection-corroborated', Category=CATEGORIES[BOM],
-            ExceptionType='synthetic', Code='InvalidEncoding', HResult=None, Message=BOM_GUARD,
+            ExceptionType='synthetic', Code='InvalidEncoding', HResult=None, Message=BOM_GUARDS[e],
             Line=1, Column=1, SourceUri=None, EntityId=None) for e in sorted(ENGINES)])
     base = dict(Results=[row])
     candidate = copy.deepcopy(base)
@@ -347,6 +348,12 @@ def self_test():
     check_parity(base, candidate)
     check_parity(dict(Results=baseline['Results'] + base['Results']),
                  dict(Results=report['Results'] + candidate['Results']))
+    b, c = copy.deepcopy(base), copy.deepcopy(candidate)
+    for observation in (b['Results'][0]['Observations'] + c['Results'][0]['Observations'] +
+                        [r['Observation'] for r in c['Results'][0]['TransportParity']]):
+        if observation['Engine'] == 'decoded-experimental':
+            observation['Message'] = 'Invalid or truncated XML byte sequence.'
+    rejected(b, c)
     for field, value in (('DeclaredEncoding', 'utf-8'), ('RootName', 'wrong'), ('Eof', False),
                          ('Eof', 1), ('Outcome', 'accepted'), ('Engine', 'fake')):
         b, c = copy.deepcopy(base), copy.deepcopy(candidate)
