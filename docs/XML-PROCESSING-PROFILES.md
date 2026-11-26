@@ -54,6 +54,38 @@ Unsupported token transports are excluded, not malformed-XML verdicts. Decoded
 unresolved references remain unverified. Engine identities remain separately
 reported; one engine's observations never certify another.
 
+## Finite DTD validation exception (tool only)
+
+`--validate-dtd` is a separate System.Xml experiment, not an edition-matrix
+engine or a production resolver-policy change. It consumes only the three
+[exact oracle cases](DTD-VALIDATION-CONTROLS.md), authenticating the original
+archive and every input/dependency before creating any XML reader. A per-case
+in-memory resolver denies all but the pinned dependency bytes; no network or
+filesystem fallback is permitted. Successful cases require the exact served
+request set, one request per dependency, with expected byte counts and SHA-256.
+A latched resolver rejection or resource-policy failure overrides EOF and
+validation events. Syntax, policy/resource and harness failures never establish
+invalidity. Warnings are not validity proof and prevent a finite case pass.
+
+The `o-p08fail1` invalid control requires exactly one validation error, original
+nonvalidating syntax EOF, and validating success after the sole repair
+`att=""` to `att="token"`. The report isolates both control runs and the derived
+repair digest; repaired bytes are not authenticated corpus members. This
+attributes the error without depending on English diagnostic text. Diagnostics
+still retain severity and line/position. Validity does not assert canonical
+output or external-entity line-ending normalization.
+
+After a coordinator-authorized SDK gate (not executed during source authorship):
+
+```sh
+rtk proxy dotnet run --project tools/XmlConformance --configuration Release -- --validate-dtd /var/tmp/stx-p3-corpuszip01/original.zip /absolute/new-report.json
+```
+
+The report destination must not exist. Exit 0 means only these finite controls
+matched; it is not certification, general external-resolution support, approval
+of another engine, or a complete processing profile. Compilation and runtime
+verification remain separate gates; the existing matrix and oracles are unchanged.
+
 ## Acceptance and completeness summary
 
 Top-level `ReportAcceptance` summarizes only the selected engine (or inventory);

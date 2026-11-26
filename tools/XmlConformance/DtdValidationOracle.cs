@@ -1,0 +1,38 @@
+using System.Collections.Generic;
+
+namespace XmlConformance;
+
+internal sealed record DtdFilePin(string Path, string Sha256, int Length);
+internal sealed record DtdCasePin(string Id, string Expected, string Rule, DtdFilePin Input,
+    DtdFilePin[] Dependencies);
+
+// Independent catalog/specification oracle, not observed parser results.
+// Original ZIP and catalog provenance: docs/DTD-VALIDATION-CONTROLS.md.
+internal static class DtdValidationOracle
+{
+    internal static readonly IReadOnlyList<DtdCasePin> Cases = System.Array.AsReadOnly(new[]
+    {
+        new DtdCasePin(
+            "valid-sa-078", "valid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Required Attribute (https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr)",
+            new DtdFilePin("xmlconf/xmltest/valid/sa/078.xml",
+                "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3", 100),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "o-p08fail1", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, VC: Name Token; section 2.3 [8] Nmtokens (https://www.w3.org/TR/2008/REC-xml-20081126/#vc-nmtoken)",
+            new DtdFilePin("xmlconf/oasis/p08fail1.xml",
+                "1109ee86b5a0766b850842566d6714b72fc72bd785526fe45440c4cbfb8c3244", 187),
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+            "valid-ext-sa-001", "valid",
+            "XML 1.0 Fifth Edition section 2.11 End-of-Line Handling; sections 3.2.2 and 4.3.2 (https://www.w3.org/TR/2008/REC-xml-20081126/#sec-line-ends)",
+            new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.xml",
+                "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f", 93),
+            new[]
+            {
+                new DtdFilePin("xmlconf/xmltest/valid/ext-sa/001.ent",
+                    "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142", 6)
+            })
+    });
+}
