@@ -335,6 +335,55 @@ command/authentication/catalog/report failure. No schema-export, full W3C suite,
 invalid-instance execution evidence or readiness claim follows from this source.
 Fresh independent source review and coordinator-authorized execution remain required.
 
+## Opt-in original selected diagnostics (#4/#148)
+
+Source-only CLI; SDK execution and independent acceptance remain pending:
+
+```sh
+dotnet run --project tools/XmlConformance -- --diagnostics \
+  corpus/w3c-20130923/xmlconf/xmlconf.xml artifacts/selected-diagnostics.json \
+  --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
+```
+
+An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
+catalog root. At most 32 unique IDs must each resolve once in both the catalog
+and the separately owned `DiagnosticOracle`. The manifest digest, resolved relative
+input path, original byte length/hash and oracle byte-span bounds must agree before
+execution. Catalog attributes are retained verbatim and checked against the supported
+negative profile (`not-wf`, namespace-aware XML 1.0 Fifth target, no required external
+entities). The runner also checks the digest of the selected test's effective
+attributes, including catalog DTD defaults. Included catalog entities are
+bounded local snapshots, not independently authenticated corpus provenance.
+
+Both engines consume the same immutable original-byte snapshot independently:
+production secure Stream reader and decoded experimental `CandidateXmlReader`, not
+the UTF8 token API. No input rewriting or synthetic diagnostic probes occur.
+Results distinguish acceptance, corroborated normative rejection, wrong-category
+rejection, unclassified rejection, unresolved references, policy, quota and harness
+errors. Actual exception type, structured code when available, HResult, message and
+reported line/column/source/entity coordinates are retained. Production exposes no
+structured syntax code here; its generic XML rejection remains unclassified.
+Oracle offsets/spans describe original bytes, not an invented parser location.
+
+Category matching is deliberately narrow: the first three originals target invalid
+version numbers, the fourth a reserved `xmlns` element prefix. Only an identified
+library guard message (and the matching structured code on the decoded reader)
+can corroborate a category. A generic parser rejection, including unknown or
+localized platform wording, does not establish which rule was enforced. Policy and quota outcomes
+never count as normative rejection. This conservative report can therefore remain
+unadjudicated even when both parsers reject. No W3C location or wording is assumed.
+
+Catalog snapshots use the shared 4 MiB/file and 64 MiB aggregate limits, checked
+local bases and linked-ancestor rejection. Expanded catalog cases/attribute text
+are preflight-capped at 10000/1 Mi UTF-16 units; XML expansion is capped at 64 Mi
+characters. Reports are capped at 64 MiB before exclusive creation. Trusted stable
+files remain required; this is not a race-proof filesystem or process-memory sandbox.
+Exit 0 requires every engine observation to corroborate the selected normative
+category; exit 1 preserves all other observations, including unadjudicated rejection;
+exit 2 means command/catalog/authentication/report failure. Existing reports are
+never overwritten. Historical oracles/counts are unchanged. No certification,
+readiness, backend adoption or executed-test claim follows from this source.
+
 ## Latest results (.NET 10.0.8, Linux x64)
 
 Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.

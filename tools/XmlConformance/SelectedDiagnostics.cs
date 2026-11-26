@@ -1,0 +1,219 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Xml;
+using System.Text.Xml.Experimental.Reader;
+using System.Xml;
+using System.Xml.Linq;
+
+namespace XmlConformance;
+
+// Original bytes only. No rewritten probes or inferred W3C diagnostic coordinates.
+internal static class SelectedDiagnostics
+{
+    private sealed record Observation(string Engine, string Outcome, string? Category,
+        string? ExceptionType, string? Code, int? HResult, string? Message,
+        int? Line, int? Column, string? SourceUri, long? EntityId);
+
+    internal static int Run(string[] args)
+    {
+        try
+        {
+            if (args.Length < 5) throw new ArgumentException(Usage);
+            string manifest = Path.GetFullPath(args[1]);
+            string root = Path.GetDirectoryName(manifest)!;
+            string? overlayPath = null;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 3; i < args.Length; i += 2)
+            {
+                if (i + 1 == args.Length) throw new ArgumentException(Usage);
+                if (args[i] == "--overlay" && overlayPath is null) overlayPath = Path.GetFullPath(args[i + 1]);
+                else if (args[i] != "--case" || args[i + 1].Length is < 1 or > 128
+                    || ids.Count == 32 || !ids.Add(args[i + 1])) throw new ArgumentException(Usage);
+            }
+            if (ids.Count == 0 || ids.Any(id => ExpectedCategory(id) is null)) throw new ArgumentException(Usage);
+            var snapshot = new MatrixSnapshot(root);
+            byte[] manifestBytes = snapshot.Read(new Uri(manifest));
+            if (!Hash(manifestBytes).Equals(DiagnosticOracle.ManifestSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Diagnostic oracle manifest identity mismatch.");
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = snapshot,
+                MaxCharactersInDocument = MatrixSnapshot.TotalLimit, MaxCharactersFromEntities = MatrixSnapshot.TotalLimit };
+            // Streaming preflight bounds expanded metadata before retaining the tree.
+            using (var input = new MemoryStream(manifestBytes, false))
+            using (var reader = XmlReader.Create(input, settings, manifest))
+            {
+                int count = 0;
+                long attributes = 0;
+                while (reader.Read())
+                {
+                    if (reader.NodeType != XmlNodeType.Element) continue;
+                    if (reader.Name == "TEST" && ++count > 10000) throw new InvalidDataException("Catalog case limit.");
+                    if (!reader.MoveToFirstAttribute()) continue;
+                    do { attributes += reader.Name.Length + reader.Value.Length;
+                        if (attributes > MatrixSnapshot.AttributeLimit) throw new InvalidDataException("Catalog attribute limit.");
+                    } while (reader.MoveToNextAttribute());
+                    reader.MoveToElement();
+                }
+            }
+            XDocument document;
+            using (var input = new MemoryStream(manifestBytes, false))
+            using (var reader = XmlReader.Create(input, settings, manifest)) document = XDocument.Load(reader);
+            var cases = Catalog.Validate(document);
+            // Snapshot overlay too: do not reopen an unbounded or mutable JSON input.
+            CatalogOverlay? overlay = null;
+            string? overlayHash = null;
+            if (overlayPath is not null)
+            {
+                byte[] bytes = snapshot.Read(new Uri(overlayPath));
+                overlayHash = Hash(bytes);
+                overlay = JsonSerializer.Deserialize<CatalogOverlay>(bytes, new JsonSerializerOptions {
+                    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false })
+                    ?? throw new InvalidDataException("Missing overlay.");
+                if (!string.Equals(overlay.ManifestSha256, Hash(manifestBytes), StringComparison.OrdinalIgnoreCase)
+                    || string.IsNullOrWhiteSpace(overlay.Reason)) throw new InvalidDataException("Overlay identity/reason mismatch.");
+                CheckDirectory(overlay.FromBaseUri); CheckDirectory(overlay.ToBaseUri);
+                var targets = document.Descendants("TESTCASES").Where(e =>
+                    (string?)e.Attribute(XNamespace.Xml + "base") == overlay.FromBaseUri).ToArray();
+                if (targets.Length != 1 || overlay.FromBaseUri == overlay.ToBaseUri)
+                    throw new InvalidDataException("Overlay must change one catalog base.");
+                Uri basis = Resolve(snapshot, manifest, targets[0].Ancestors().Reverse());
+                string destination = snapshot.Check(new Uri(basis, overlay.ToBaseUri));
+                if (!Directory.Exists(destination)) throw new InvalidDataException("Overlay directory missing.");
+                targets[0].SetAttributeValue(XNamespace.Xml + "base", overlay.ToBaseUri);
+            }
+            // Authenticate every selected input before either parser executes.
+            var selected = new List<(DiagnosticCase Oracle, byte[] Bytes, string Path, Dictionary<string, string> Attributes)>();
+            foreach (string id in ids.OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var pins = DiagnosticOracle.Cases.Where(c => c.Id == id).ToArray();
+                var tests = cases.Where(c => (string?)c.Attribute("ID") == id).ToArray();
+                if (pins.Length != 1 || tests.Length != 1) throw new InvalidDataException("Selection is not unique in oracle/catalog: " + id);
+                var pin = pins[0]; var test = tests[0];
+                // XDocument contains expanded/defaulted metadata. Hash expanded names, not prefixes.
+                string attributes = string.Concat(test.Attributes()
+                    .OrderBy(a => a.Name.ToString(), StringComparer.Ordinal)
+                    .Select(a => a.Name.ToString() + "=" + a.Value + "\n"));
+                if (pin.Category != ExpectedCategory(id)
+                    || !Hash(Encoding.UTF8.GetBytes(attributes)).Equals(pin.AttributesSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Oracle category/attribute hash mismatch: " + id);
+                string Get(string name) => (string?)test.Attribute(name) ?? "";
+                if (Get("TYPE") != "not-wf" || Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"),
+                    Get("VERSION"), Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES")) is not null)
+                    throw new InvalidDataException("Selected attributes outside original negative profile: " + id);
+                Uri basis = Resolve(snapshot, manifest, test.AncestorsAndSelf().Reverse());
+                var uri = new Uri(basis, Get("URI"));
+                string path = snapshot.Check(uri);
+                if (Path.GetRelativePath(root, path).Replace('\\', '/') != pin.RelativePath)
+                    throw new InvalidDataException("Oracle input path mismatch: " + id);
+                byte[] bytes = snapshot.Read(uri);
+                if (bytes.Length != pin.Length || !Hash(bytes).Equals(pin.Sha256, StringComparison.OrdinalIgnoreCase)
+                    || pin.Offset < 0 || pin.SpanLength < 0 || pin.Offset > bytes.Length - pin.SpanLength)
+                    throw new InvalidDataException("Oracle input hash/length/span mismatch: " + id);
+                selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
+            }
+            var results = selected.Select(s => new { Oracle = s.Oracle, InputPath = s.Path,
+                InputSha256 = Hash(s.Bytes), Attributes = s.Attributes,
+                Observations = new[] { Observe(s.Bytes, s.Oracle, false), Observe(s.Bytes, s.Oracle, true) } }).ToArray();
+            using var buffer = new MatrixSnapshot.BoundedReport();
+            JsonSerializer.Serialize(buffer, new { Mode = "selected-original-diagnostics", Manifest = manifest,
+                ManifestSha256 = Hash(manifestBytes), Overlay = overlay, OverlaySha256 = overlayHash,
+                Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                ExtractedCorpusVerified = false, Results = results,
+                Limitations = "Finite original-byte observations; normative spans are oracle byte offsets, not parser coordinates. No certification, rewrite probes, validity checking or backend adoption." },
+                new JsonSerializerOptions { WriteIndented = true });
+            buffer.Position = 0;
+            using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write);
+            buffer.CopyTo(output);
+            return results.SelectMany(r => r.Observations).All(o => o.Outcome == "normative-rejection-corroborated") ? 0 : 1;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException)
+        { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
+    }
+
+    private static Observation Observe(byte[] bytes, DiagnosticCase oracle, bool experimental)
+    {
+        string engine = experimental ? "decoded-experimental" : "production-secure";
+        try
+        {
+            using var input = new MemoryStream(bytes, false);
+            using XmlReader reader = experimental
+                ? new CandidateXmlReader(input, allowDtd: true)
+                : new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
+                    MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
+            while (reader.Read())
+            {
+                // Candidate unresolved references are observations, never successful EOF acceptance.
+                if (reader.NodeType == XmlNodeType.EntityReference)
+                    return new(engine, "unadjudicated-unresolved-reference", null, null, null, null, null, null, null, null, null);
+            }
+            return new(engine, "accepted", null, null, null, null, null, null, null, null, null);
+        }
+        catch (XmlException e)
+        {
+            var failure = e as ParserFailure;
+            string? category = null;
+            string outcome = "rejection-unclassified";
+            if (failure is not null)
+            {
+                // CandidateXmlReader.Error uses MalformedDocument for many unrelated causes.
+                // Require its owned guard phrase too; the code alone proves no category.
+                if (failure.Code == ParserErrorCode.MalformedDocument)
+                {
+                    if (HasGuardMessage(e, "Invalid XML version.")) category = "invalid-version-number";
+                    else if (HasGuardMessage(e, "The xmlns prefix cannot name an element.")) category = "reserved-xmlns-element-prefix";
+                }
+                outcome = failure.Code switch {
+                    ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit
+                        or ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit
+                        or ParserErrorCode.LocationLimit or ParserErrorCode.ValueChunkCapacity => "quota-error",
+                    ParserErrorCode.ExternalResource or ParserErrorCode.DtdProhibited or ParserErrorCode.UnsupportedEncoding
+                        or ParserErrorCode.UnsupportedDtdProfile => "policy-error",
+                    ParserErrorCode.ReentrantOperation => "harness-error",
+                    _ => outcome };
+            }
+            // DepthLimitedXmlReader owns these fixed, nonlocalized guard messages.
+            // Native/localized XmlException messages are not category evidence.
+            else if (HasGuardMessage(e, "An XML version must match '1.' followed by ASCII digits."))
+                category = "invalid-version-number";
+            else if (HasGuardMessage(e, "Element names must not have the reserved 'xmlns' prefix."))
+                category = "reserved-xmlns-element-prefix";
+            else if (Selection.PolicyReason(e) is { } policy)
+                outcome = policy == "resource-limit-policy" ? "quota-error" : "policy-error";
+            if (category is not null) outcome = category == oracle.Category
+                ? "normative-rejection-corroborated" : "rejection-wrong-category";
+            return new(engine, outcome, category, e.GetType().FullName, failure?.Code.ToString(), e.HResult,
+                e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
+        { return new(engine, e is NotSupportedException ? "policy-error" : "harness-error", null,
+            e.GetType().FullName, null, e.HResult, e.Message, null, null, null, null); }
+    }
+
+    // XmlException appends runtime/localized location text; only the owned phrase is matched.
+    private static bool HasGuardMessage(XmlException error, string phrase) =>
+        error.Message.Equals(phrase, StringComparison.Ordinal)
+        || error.Message.StartsWith(phrase + " ", StringComparison.Ordinal);
+
+    private static string? ExpectedCategory(string id) => id switch {
+        "not-wf-sa-102" or "o-p26fail1" or "o-p26fail2" => "invalid-version-number",
+        "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
+        _ => null };
+
+    private static Uri Resolve(MatrixSnapshot snapshot, string manifest, IEnumerable<XElement> ancestors)
+    {
+        Uri basis = new(manifest); snapshot.Check(basis);
+        foreach (var ancestor in ancestors)
+            if (ancestor.Attribute(XNamespace.Xml + "base") is { } value)
+            { basis = new Uri(basis, value.Value); snapshot.Check(basis); }
+        return basis;
+    }
+    private static void CheckDirectory(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || !value.EndsWith('/') || value.StartsWith('/')
+            || value.IndexOfAny(['\\', '%', ':', '?', '#']) >= 0 || value.Split('/').Any(s => s is "." or ".."))
+            throw new InvalidDataException("Overlay requires plain relative directories.");
+    }
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json>] --case <exact-original-id> (maximum 32)";
+}
