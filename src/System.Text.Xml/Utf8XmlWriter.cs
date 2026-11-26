@@ -253,7 +253,12 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void CData(string value)
+    public void CData(string value) => WriteCData(value, split: false);
+
+    /// <summary>Writes element content as adjacent CDATA sections, splitting literal terminators; requires lexical mode.</summary>
+    public void CDataSections(string value) => WriteCData(value, split: true);
+
+    private void WriteCData(string value, bool split)
     {
         EnsureActive();
         try
@@ -261,11 +266,21 @@ public sealed class Utf8XmlWriter
             ValidateLiteral(value);
             if (_elements.Count == 0)
                 throw new InvalidOperationException("CDATA requires an element.");
-            if (value.Contains("]]>", StringComparison.Ordinal))
+            if (!split && value.Contains("]]>", StringComparison.Ordinal))
                 throw new ArgumentException("CDATA cannot contain ]]>.", nameof(value));
             CloseStart();
             Write("<![CDATA[");
-            Write(value);
+            ReadOnlySpan<char> remaining = value.AsSpan();
+            int terminator;
+            while (split && (terminator = remaining.IndexOf("]]>".AsSpan())) >= 0)
+            {
+                // Keep the brackets in this section and the greater-than sign in the next.
+                Write(remaining[..(terminator + 2)]);
+                Write("]]>");
+                Write("<![CDATA[");
+                remaining = remaining[(terminator + 2)..];
+            }
+            Write(remaining);
             Write("]]>");
         }
         catch { _faulted = true; throw; }
