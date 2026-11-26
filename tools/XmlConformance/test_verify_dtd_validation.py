@@ -111,7 +111,7 @@ class OracleTests(unittest.TestCase):
             observation = row('id04', 'invalid' if name in ('DefaultOnly', 'RootOnly') else 'valid', name == 'Syntax')
             observation['Rule'] = v.ID04_RULE
             if name in ('DefaultOnly', 'RootOnly'):
-                observation['Diagnostics'] = [copy.deepcopy(root_error if name == 'DefaultOnly' else id_error)]
+                observation['Diagnostics'] = [dict(root_error) if name == 'DefaultOnly' else dict(id_error, Line=4)]
             r['CompoundControls'][name] = dict(Sha256=sha, Bytes=length, Observation=observation)
         rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
@@ -136,7 +136,7 @@ class OracleTests(unittest.TestCase):
                 report['Results'][18]['CompoundControls'][name]['Observation'][key] = value
                 with self.subTest(name=name, key=key), self.assertRaises((RuntimeError, KeyError, TypeError)):
                     self.verify(report)
-        for mutation in ('missing', 'old', 'controls', 'swap', 'causes', 'absent', 'warning'):
+        for mutation in ('missing', 'old', 'controls', 'swap', 'causes', 'position', 'absent', 'warning'):
             report = copy.deepcopy(self.report)
             r = report['Results'][18]
             c = r['CompoundControls']
@@ -150,6 +150,8 @@ class OracleTests(unittest.TestCase):
                 c['DefaultOnly']['Sha256'], c['RootOnly']['Sha256'] = c['RootOnly']['Sha256'], c['DefaultOnly']['Sha256']
             elif mutation == 'causes':
                 c['DefaultOnly']['Observation']['Diagnostics'], c['RootOnly']['Observation']['Diagnostics'] = c['RootOnly']['Observation']['Diagnostics'], c['DefaultOnly']['Observation']['Diagnostics']
+            elif mutation == 'position':
+                c['RootOnly']['Observation']['Diagnostics'][0]['Position'] += 1
             elif mutation == 'absent':
                 r['Diagnostics'] = []
             else:
