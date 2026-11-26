@@ -28,7 +28,12 @@ internal static class DtdValidationComparison
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         CompoundControlResults? CompoundControls = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        CompoundControl? OmittedControl = null);
+        CompoundControl? OmittedControl = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        SyntaxObservation? NonvalidatingOriginal = null);
+    private sealed record SyntaxObservation(string Mode, string Id, string Expected, DtdFilePin Input,
+        string Status, string Stage, string Classification, bool Eof, int ValidityErrors,
+        IReadOnlyList<Diagnostic> Diagnostics, IReadOnlyList<Request> Requests, bool DependenciesComplete, string Detail);
     private sealed record CompoundControl(string Sha256, int Bytes, Result Observation);
     private sealed record CompoundControlResults(CompoundControl Syntax, CompoundControl DefaultOnly,
         CompoundControl RootOnly, CompoundControl Both);
@@ -71,9 +76,14 @@ internal static class DtdValidationComparison
 
     internal static int Run(string[] args)
     {
-        if (args.Length != 3)
+        bool paired = args.Length == 4 && args[1] == "--paired-originals";
+        int archiveIndex = paired ? 2 : 1, reportIndex = paired ? 3 : 2;
+        if ((!paired && args.Length != 3) || args[0] != "--validate-dtd"
+            || string.IsNullOrWhiteSpace(args[archiveIndex]) || string.IsNullOrWhiteSpace(args[reportIndex])
+            || args[archiveIndex].StartsWith("--", StringComparison.Ordinal)
+            || args[reportIndex].StartsWith("--", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --validate-dtd <pinned-archive> <new-report.json>");
+            Console.Error.WriteLine("Usage: XmlConformance --validate-dtd [--paired-originals] <pinned-archive> <new-report.json>");
             return 2;
         }
         string stage = "archive-authentication";
@@ -84,7 +94,7 @@ internal static class DtdValidationComparison
         {
             // Snapshot once: both hashing and ZIP parsing consume these exact bounded bytes.
             byte[] bytes;
-            using (var input = File.OpenRead(args[1]))
+            using (var input = File.OpenRead(args[archiveIndex]))
             {
                 if (input.Length > MatrixArchiveVerification.ArchiveLimit) throw new PolicyError("Archive byte limit.");
                 bytes = new byte[checked((int)input.Length)];
@@ -140,7 +150,12 @@ internal static class DtdValidationComparison
             }
             // No XML reader is created until ALL case inputs and dependencies have authenticated.
             stage = "validation";
-            for (int i = 0; i < fixtures.Count; i++) results.Add(Validate(fixtures[i], i));
+            for (int i = 0; i < fixtures.Count; i++)
+            {
+                var result = Validate(fixtures[i], i);
+                if (paired) result = result with { NonvalidatingOriginal = ObserveOriginalSyntax(fixtures[i], i) };
+                results.Add(result);
+            }
             stage = "complete";
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or XmlException or ArgumentException or InvalidOperationException or NotSupportedException)
@@ -152,7 +167,7 @@ internal static class DtdValidationComparison
         {
             var report = new
             {
-                Mode = "finite-pinned-dtd-validation", Stage = stage, Failure = failure, FailureClassification = failureClassification,
+                Mode = paired ? "finite-pinned-dtd-validation-paired-originals" : "finite-pinned-dtd-validation", Stage = stage, Failure = failure, FailureClassification = failureClassification,
                 Scope = "System.Xml DTD schema-validity for immutable finite fixtures only; syntax/policy/harness failures are not validity evidence. No OUTPUT3 comparison, general certification, production behavior or general resolver claim.",
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 ArchiveSha256 = ArchiveHash, Authenticated = stage is "validation" or "complete",
@@ -167,12 +182,69 @@ internal static class DtdValidationComparison
             };
             byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
             if (output.Length > OutputLimit) throw new PolicyError("Report byte limit.");
-            using var destination = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var destination = new FileStream(args[reportIndex], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             destination.Write(output);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { Console.Error.WriteLine("Report failure: " + Clip(e.Message)); return 2; }
-        return failure is not null || results.Any(r => r.Status != "pass") ? 1 : 0;
+        return failure is not null || results.Any(r => r.Status != "pass"
+            || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
+    }
+
+    private static XmlReaderSettings ReaderSettings(FixtureResolver resolver, bool validating) => new()
+    {
+        DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
+        XmlResolver = resolver, MaxCharactersInDocument = DocumentLimit, MaxCharactersFromEntities = EntityLimit,
+        ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings | XmlSchemaValidationFlags.ProcessIdentityConstraints
+    };
+
+    // Separate from Validate: catalog TYPE is identity, not a syntax expectation or repair gate.
+    // Fresh reader/resolver state deliberately avoids reusing derived-control observations.
+    private static SyntaxObservation ObserveOriginalSyntax(Fixture fixture, int ordinal)
+    {
+        var diagnostics = new List<Diagnostic>();
+        var resolver = new FixtureResolver(fixture, ordinal);
+        bool eof = false, policyFailure = false;
+        int errors = 0;
+        string stage = "reader-create", classification = "nonvalidating-syntax", detail = "";
+        try
+        {
+            var settings = ReaderSettings(resolver, false);
+            settings.ValidationEventHandler += (_, e) =>
+            {
+                if (diagnostics.Count == DiagnosticLimit) throw new PolicyError("Diagnostic count limit.");
+                policyFailure |= HasPolicyCause(e.Exception);
+                if (e.Severity == XmlSeverityType.Error) errors++;
+                diagnostics.Add(new(e.Severity.ToString(), Clip(e.Message), e.Exception.LineNumber, e.Exception.LinePosition));
+            };
+            using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
+            using var reader = XmlReader.Create(input, settings, resolver.Origin(fixture.Pin.Input.Path).AbsoluteUri);
+            stage = "read-to-eof";
+            while (reader.Read())
+                if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
+            eof = reader.EOF;
+            if (!eof) throw new IOException("Reader did not reach EOF.");
+            stage = "complete";
+        }
+        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            detail = Clip(e.Message);
+            classification = resolver.Rejected || HasPolicyCause(e)
+                ? "policy-resource" : e is XmlException ? "syntax" : "harness";
+        }
+        if (resolver.Rejected || policyFailure) classification = "policy-resource";
+        if (classification == "nonvalidating-syntax" && diagnostics.Count != 0)
+            classification = "nonvalidating-diagnostics";
+        bool dependenciesComplete = resolver.Complete(fixture.Pin.Dependencies);
+        if (classification == "nonvalidating-syntax" && !dependenciesComplete)
+        {
+            classification = "harness";
+            detail = "Expected dependency request set/count/digests not observed.";
+        }
+        bool matched = eof && diagnostics.Count == 0 && dependenciesComplete && classification == "nonvalidating-syntax";
+        return new("native-ValidationType.None-original", fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Input,
+            matched ? "pass" : "fail", stage, classification, eof, errors, diagnostics, resolver.Requests,
+            dependenciesComplete, detail);
     }
 
     private static Result Validate(Fixture fixture, int ordinal, bool validating = true, bool runControls = true, int compoundForm = 0, int fixedForm = 0)
@@ -241,13 +313,7 @@ internal static class DtdValidationComparison
                     || (runControls && compoundForm != 0))
                     throw new InvalidDataException("Compound ID control qualification failed.");
             }
-            var settings = new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
-                XmlResolver = resolver, MaxCharactersInDocument = DocumentLimit,
-                MaxCharactersFromEntities = EntityLimit,
-                ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings | XmlSchemaValidationFlags.ProcessIdentityConstraints
-            };
+            var settings = ReaderSettings(resolver, validating);
             settings.ValidationEventHandler += (_, e) =>
             {
                 if (diagnostics.Count == DiagnosticLimit) throw new PolicyError("Diagnostic count limit.");
