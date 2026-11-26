@@ -41,9 +41,11 @@ internal static class EditionMatrix
             string? overlayPath = null, archivePath = null, engine = null, baselinePath = null;
             var selected = new HashSet<string>(StringComparer.Ordinal);
             bool allApplicable = false, historicalEditions = false, simpleAttributes = false, contentModels = false, textEntities = false;
-            bool tokenXml10VersionNumbers = false;
+            bool tokenXml10VersionNumbers = false, probeOptionalEncodings = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--probe-optional-encodings" && !probeOptionalEncodings)
+                { probeOptionalEncodings = true; continue; }
                 if (args[i] == "--token-xml10-version-numbers")
                 {
                     if (tokenXml10VersionNumbers) throw new ArgumentException("Duplicate --token-xml10-version-numbers.");
@@ -85,6 +87,10 @@ internal static class EditionMatrix
                 throw new ArgumentException("--xml11-content-models requires --engine decoded-xml11 and behavioral selection.");
             if (simpleAttributes && engine != "decoded-xml11")
                 throw new ArgumentException("--xml11-simple-attributes requires --engine decoded-xml11 and behavioral selection.");
+            if (probeOptionalEncodings && (engine != "decoded" || archivePath is null || allApplicable
+                || baselinePath is not null || historicalEditions
+                || selected.Count == 0 || selected.Any(id => !OptionalEncodingProbe.Supports(id))))
+                throw new ArgumentException("--probe-optional-encodings requires --engine decoded, pinned --archive and explicit Japanese optional encoding --case IDs only; all-applicable, baseline and historical options are forbidden.");
             if (historicalEditions && archivePath is null)
                 throw new ArgumentException("--authenticated-historical-editions requires pinned --archive provenance.");
             if (engine == "decoded-xml11" && (archivePath is null || baselinePath is not null || historicalEditions))
@@ -173,7 +179,17 @@ internal static class EditionMatrix
             var rows = new List<object>();
             var observations = new List<Result>();
             var currentTargets = new Dictionary<string, List<Result>>(StringComparer.Ordinal);
-            bool failed = false;
+            if (probeOptionalEncodings)
+            {
+                // At most six unique selected originals; reserve before executing any probe.
+                if (selected.Count > ExecutionLimit || (long)selected.Count * CaseCharacters > WorkLimit)
+                    throw new InvalidDataException("Optional encoding probe budget exhausted.");
+                executions = selected.Count;
+                reservedWork = (long)selected.Count * CaseCharacters;
+            }
+            var optionalObservations = probeOptionalEncodings
+                ? OptionalEncodingProbe.Run(manifest, root, cases, selected, snapshot, archiveVerification!) : null;
+            bool failed = optionalObservations?.Any(o => !o.ExpectedObservation) == true;
             foreach (var profile in EditionProfiles.All)
             {
                 var results = new List<Result>();
@@ -204,7 +220,7 @@ internal static class EditionMatrix
                         string inputPath = snapshot.Check(inputUri);
                         if ((File.GetAttributes(inputPath) & FileAttributes.Directory) != 0)
                             throw new IOException("Test input must be a file.");
-                        if ((allApplicable || selected.Contains(Get("ID"))) && status == "applicable")
+                        if (!probeOptionalEncodings && (allApplicable || selected.Contains(Get("ID"))) && status == "applicable")
                         {
                             // The legacy selector identifies the one implemented behavior target without
                             // assuming another worker's profile IDs. Other recommendations remain inventory.
@@ -272,7 +288,7 @@ internal static class EditionMatrix
                     PairingAuthority = "harness-choice-not-w3c-required",
                     NamespaceProcessing = "aware", NamespaceDisabled = "not-implemented",
                     Validation = "nonvalidating", Validating = "not-implemented",
-                    Dtd = engine is null ? "not-run" : engine == "experimental" ? "prohibited-token-dtd-free" : engine == "decoded-xml11" ? (contentModels ? (simpleAttributes ? "element-content-models-and-simple-attribute-declarations" : "element-content-model-declarations") : (simpleAttributes ? "element-and-simple-attribute-declarations" : "element-declarations-only")) + (textEntities ? "+bounded-internal-general-text-entities" : "") : "internal-allowed",
+                    Dtd = probeOptionalEncodings ? "prohibited-encoding-probe" : engine is null ? "not-run" : engine == "experimental" ? "prohibited-token-dtd-free" : engine == "decoded-xml11" ? (contentModels ? (simpleAttributes ? "element-content-models-and-simple-attribute-declarations" : "element-content-model-declarations") : (simpleAttributes ? "element-and-simple-attribute-declarations" : "element-declarations-only")) + (textEntities ? "+bounded-internal-general-text-entities" : "") : "internal-allowed",
                     ExternalResolution = "denied", Source = "retained-local-snapshot-bytes",
                     Transport = engine is null ? "none" : engine == "experimental" ? (tokenXml10VersionNumbers ? "utf8-only-4096-byte-chunks+xml10-version-numbers" : "utf8-only-4096-byte-chunks") : "original-byte-stream-bom-and-declaration",
                     SourceByteLimit = MatrixSnapshot.FileLimit,
@@ -285,7 +301,7 @@ internal static class EditionMatrix
                     CompleteProfile = false
                 },
                 ReportAcceptance = Summarize(observations, engine is not null),
-                DecodedPolicy = DecodedPolicy(engine, simpleAttributes, contentModels, textEntities),
+                DecodedPolicy = DecodedPolicy(engine, simpleAttributes, contentModels, textEntities, probeOptionalEncodings),
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 Manifest = manifest, ManifestSha256 = Hash(manifestBytes), AppliedOverlay = overlay,
                 Provenance = new { Archive = archivePath, ArchiveSha256 = archiveHash,
@@ -311,6 +327,14 @@ internal static class EditionMatrix
                 Limitations = engine == "decoded-xml11"
                     ? "Experimental bounded XML11-ed2/NS11-ed2 subset only, nonvalidating; not edition1, XML10, validity, complete namespace support or certification evidence. Profile availability describes this opt-in engine only; shared originals are not exclusively attributed to edition2. No complete validated 1.1 declaration means no syntax verdict."
                     : "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fifth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Experimental engine is not production adoption. Stable trusted files required, not a race-proof sandbox.",
+                OptionalEncodingProbe = optionalObservations is null ? null : new {
+                    Scope = "Supplementary first-Read original-byte transport observations only; not syntax passes, row coverage, or historical acceptance. No external resolver or encoding provider IO; AllowDtd=false.",
+                    AllowDtd = false, MaximumExecutions = 6, ReadsPerInput = 1,
+                    DocumentCharacters = CaseCharacters, EntityCharacters = 1024 * 1024,
+                    ElementDepth = 64, EntityDepth = 64, ContentModelDepth = 64, BufferSize = 4096,
+                    FailedObservations = optionalObservations.Count(o => !o.ExpectedObservation),
+                    Observations = optionalObservations
+                },
                 Rows = rows
             }, new JsonSerializerOptions { WriteIndented = true });
             boundedReport.Position = 0;
@@ -392,16 +416,16 @@ internal static class EditionMatrix
         };
     }
 
-    private static object? DecodedPolicy(string? engine, bool simpleAttributes, bool contentModels, bool textEntities)
+    private static object? DecodedPolicy(string? engine, bool simpleAttributes, bool contentModels, bool textEntities, bool probeOptionalEncodings)
     {
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object> {
             ["Reader"] = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
             ["Input"] = "Unmodified snapshot bytes including BOM and encoding declaration",
-            ["AllowDtd"] = engine != "decoded-xml11", ["Resolver"] = "none", ["DocumentCharacters"] = CaseCharacters,
+            ["AllowDtd"] = !probeOptionalEncodings && engine != "decoded-xml11", ["Resolver"] = "none", ["DocumentCharacters"] = CaseCharacters,
             ["EntityCharacters"] = 1024 * 1024, ["ElementDepth"] = 64, ["EntityDepth"] = 64,
             ["ContentModelDepth"] = 64, ["BufferSize"] = 4096,
-            ["UnresolvedReferences"] = engine == "decoded-xml11" ? "unverified; never a normative syntax verdict"
+            ["UnresolvedReferences"] = probeOptionalEncodings ? "not evaluated; first Read only" : engine == "decoded-xml11" ? "unverified; never a normative syntax verdict"
                 : "unverified except exact original E13 bytes with one retained document-content ent2 occurrence and complete EOF/DTD facts; syntax only"
         };
         // Do not add serialized fields to legacy reports when the opt-in is absent.
@@ -569,5 +593,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--baseline-report <file>] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--baseline-report <file>] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
 }
