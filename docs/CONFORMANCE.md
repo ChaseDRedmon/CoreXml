@@ -475,8 +475,7 @@ Fresh independent source review and coordinator-authorized execution remain requ
 
 ## Opt-in original selected diagnostics (#4/#148)
 
-Run the pinned seven-case diagnostic comparison against a fresh report path
-(the seventh addition is source-only; execution gates remain pending):
+Run the pinned seven-case diagnostic comparison against a fresh report path:
 
 ```sh
 dotnet run --project tools/XmlConformance -- --diagnostics \
@@ -567,8 +566,7 @@ actual Name, and root values come from real GetAttribute("xmlns:a"/"xmlns:b"),
 not LookupNamespace. Corroboration requires the correct category AND count=1,
 LastName=foo, and both values exactly urn:xyzzy. Otherwise a matching-category
 rejection is `rejection-publication-mismatch`, never a pass, even when all routes
-agree. Transport equality includes the complete record; no 012 execution result
-is claimed and previous six results/schemas are preserved.
+agree. Both readers returned `foo` with both declaration values equal to `urn:xyzzy`, then rejected without returning `bar`. All 28 short-read observations across the seven originals matched their same-reader baseline. The previous six cases retain their report shape.
 
 Only an identified
 library guard message (and the matching structured code on the decoded reader)
