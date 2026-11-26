@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -160,6 +161,28 @@ public sealed class Utf8XmlWriter
             ValidateCharacters(value);
             CloseStart();
             WriteEscaped(value, attribute: false);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>Writes a hexadecimal XML character reference in element content; requires lexical mode.</summary>
+    public void CharacterReference(int scalar)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Character references require an element.");
+            if (!IsXmlCharacter(scalar))
+                throw new ArgumentOutOfRangeException(nameof(scalar), "An XML 1.0 character is required.");
+            Span<char> reference = stackalloc char[10];
+            "&#x".AsSpan().CopyTo(reference);
+            if (!scalar.TryFormat(reference[3..^1], out int digits, "X", CultureInfo.InvariantCulture))
+                throw new InvalidOperationException("Character reference formatting failed.");
+            reference[3 + digits] = ';';
+            CloseStart();
+            Write(reference[..(4 + digits)]);
         }
         catch { _faulted = true; throw; }
     }
@@ -378,11 +401,14 @@ public sealed class Utf8XmlWriter
         for (int i = 0; i < value.Length;)
         {
             int scalar = ReadScalar(value, ref i);
-            if (!(scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF
-                or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF))
+            if (!IsXmlCharacter(scalar))
                 throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
         }
     }
+
+    private static bool IsXmlCharacter(int scalar) =>
+        scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF
+            or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
 
     private static int ReadScalar(string value, ref int index)
     {
