@@ -182,6 +182,12 @@ the same BOM/known-incompatible-encoding contradiction applies to every admitted
 non-BOM non-UTF-8 declarations still reject as unsupported encoding policy.
 Malformed declarations remain syntax errors. Later literal or referenced U+FEFF
 does not establish BOM evidence. This adds no encoding sniffing or retry.
+The reader validates a declaration's single owned body string before emitting that
+same string as the token value. Declaration field values are spans over that body,
+not separate substring copies. Canonical incompatible encoding names are compared
+ordinally, case-insensitively, without an uppercased copy, only when an initial BOM
+and an admitted version make the distinction relevant. Body strings and event
+batches still allocate; this is not an allocation-free or measured speed claim.
 Output is strict BOMless UTF-8.
 DTD and external entities remain prohibited in every switch combination: no resolver,
 network/file fetching or parser retry. There is no unchecked raw-output bypass.
