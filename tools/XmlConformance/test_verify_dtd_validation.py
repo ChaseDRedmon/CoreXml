@@ -128,12 +128,83 @@ class OracleTests(unittest.TestCase):
             witness.update(Rule=v.P60_RULE,
                            DefaultAttribute=dict(Name='chapter', Value=value, IsDefault=default))
         rows.append(r)
+        for identity in v.P58_IDS:
+            r = row(identity, 'invalid')
+            target, replacement, sha = v.REPAIRS[identity]
+            r['Controls'] = dict(
+                Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
+                RepairedSha256=sha, Syntax=row(identity, syntax=True), Repaired=row(identity))
+            if identity == v.P58_IDS[1]:
+                r['Diagnostics'] = [dict(Severity='Error', Message=f"Notation '{name}' is not declared.",
+                                         Line=9, Position=43) for name in ('raw', 'ascii')]
+                r['ValidityErrors'] = 2
+            for witness in (r, r['Controls']['Syntax'], r['Controls']['Repaired']):
+                witness['Rule'] = v.P58_RULE
+            rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
                            Authentication=[], Results=rows)
 
     def verify(self, report):
         v.validate_report(report, [], self.hashes)
+
+    def test_p58_mutations(self):
+        self.verify(self.report)
+        for index in (20, 21):
+            for route in (None, 'Syntax', 'Repaired'):
+                for key, value in (('Rule', v.P60_RULE), ('Requests', [{}]),
+                        ('Eof', False), ('ValidityErrors', 9),
+                        ('Diagnostics', [dict(Severity='Warning')] if route else []),
+                        ('ThirdForm', {}), ('CompoundControls', {}), ('OmittedControl', {}),
+                        ('DefaultAttribute', {}), ('Status', 'fail')):
+                    report = copy.deepcopy(self.report)
+                    w = report['Results'][index]
+                    if route:
+                        w = w['Controls'][route]
+                    w[key] = value
+                    with self.subTest(index=index, route=route, key=key), self.assertRaises(RuntimeError):
+                        self.verify(report)
+                if route:
+                    report = copy.deepcopy(self.report)
+                    report['Results'][index]['Controls'][route]['Controls'] = {}
+                    with self.assertRaises(RuntimeError):
+                        self.verify(report)
+            for key, value in (('Repair', 'false repair'), ('RepairedSha256', '0' * 64),
+                               ('RepairedMember', 'other')):
+                report = copy.deepcopy(self.report)
+                report['Results'][index]['Controls'][key] = value
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
+        for messages in (("Notation 'raw' is not declared.",) * 2,
+                ("Notation 'raw' is not declared.", "Notation 'other' is not declared."),
+                ("Notation 'raw' and 'ascii' are not declared.", 'Notation is not declared.')):
+            report = copy.deepcopy(self.report)
+            for d, message in zip(report['Results'][21]['Diagnostics'], messages):
+                d['Message'] = message
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
+
+    def test_p58_archive_repairs(self):
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.is_file():
+            self.skipTest('original pinned archive unavailable')
+        authentication, hashes = v.authenticate(archive)
+        self.assertEqual(len(authentication), 30)
+        with zipfile.ZipFile(archive) as source:
+            for number, before, after, length, sha in (
+                    ('01', b'<blob content-encoding = "raw">', b'<blob content-encoding = "base64">',
+                     563, '33b6dc6ed16a3be4f3dbf6d4123de32b61788e70db6718c3be4ab6e2aadd3c80'),
+                    ('02', b' <!ATTLIST blob', b' <!NOTATION raw SYSTEM "raw">\r\n <!NOTATION ascii SYSTEM "ascii">\r\n <!ATTLIST blob',
+                     613, 'a10def18e01cc6ad62820f5d3727dd15b26d66e1f91890c1d850d55ec7f12be6')):
+                original = source.read(f'xmlconf/ibm/invalid/P58/ibm58i{number}.xml')
+                self.assertEqual(original.count(before), 1)
+                repaired = original.replace(before, after)
+                self.assertEqual((len(repaired), v.digest(repaired)), (length, sha))
+                self.assertEqual(hashes[f'ibm-invalid-P58-ibm58i{number}.xml'], sha)
+                if number == '02':
+                    self.assertIn(b'<blob content-encoding = "raw">', repaired)
+                    self.assertIn(b'(base64|uuencode|raw|ascii)', repaired)
 
     def test_p60_mutations(self):
         self.verify(self.report)
@@ -364,7 +435,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 28)
+        self.assertEqual(len(authentication), 30)
         with zipfile.ZipFile(archive) as source:
             original = source.read('xmlconf/ibm/invalid/P49/ibm49i01.dtd')
             instance = source.read('xmlconf/ibm/invalid/P49/ibm49i01.xml')
@@ -433,7 +504,7 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 28)
+        self.assertEqual(len(authentication), 30)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, sha in (
                     ('01', b'<animal/>', b'<animal color="yellow"/>',
