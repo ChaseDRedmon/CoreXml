@@ -16,6 +16,13 @@ internal static class SelectedDiagnostics
         string? ExceptionType, string? Code, int? HResult, string? Message,
         int? Line, int? Column, string? SourceUri, long? EntityId);
 
+    private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
+        long ReadCalls, Observation Observation, bool MatchesBaseline);
+
+    private sealed record CaseResult(DiagnosticCase Oracle, string InputPath, string InputSha256,
+        Dictionary<string, string> Attributes, Observation[] Observations,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TransportObservation[]? TransportParity);
+
     internal static int Run(string[] args)
     {
         try
@@ -25,8 +32,11 @@ internal static class SelectedDiagnostics
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null;
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            bool transportParity = false;
             for (int i = 3; i < args.Length; i += 2)
             {
+                if (args[i] == "--transport-parity" && !transportParity)
+                { transportParity = true; i--; continue; }
                 if (i + 1 == args.Length) throw new ArgumentException(Usage);
                 if (args[i] == "--overlay" && overlayPath is null) overlayPath = Path.GetFullPath(args[i + 1]);
                 else if (args[i] != "--case" || args[i + 1].Length is < 1 or > 128
@@ -112,9 +122,17 @@ internal static class SelectedDiagnostics
                     throw new InvalidDataException("Oracle input hash/length/span mismatch: " + id);
                 selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
             }
-            var results = selected.Select(s => new { Oracle = s.Oracle, InputPath = s.Path,
-                InputSha256 = Hash(s.Bytes), Attributes = s.Attributes,
-                Observations = new[] { Observe(s.Bytes, s.Oracle, false), Observe(s.Bytes, s.Oracle, true) } }).ToArray();
+            var results = selected.Select(s => {
+                var baseline = new[] { Observe(s.Bytes, s.Oracle, false), Observe(s.Bytes, s.Oracle, true) };
+                var transports = transportParity ? new[] { false, true }.SelectMany(experimental =>
+                    new[] { 1, 7 }.Select(cap => {
+                        using var input = new ShortReadStream(s.Bytes, cap);
+                        var observation = Observe(input, s.Oracle, experimental);
+                        return new TransportObservation(observation.Engine, cap, input.BytesDelivered,
+                            input.ReadCalls, observation, Matches(baseline[experimental ? 1 : 0], observation));
+                    })).ToArray() : null;
+                return new CaseResult(s.Oracle, s.Path, Hash(s.Bytes), s.Attributes, baseline, transports);
+            }).ToArray();
             using var buffer = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(buffer, new { Mode = "selected-original-diagnostics", Manifest = manifest,
                 ManifestSha256 = Hash(manifestBytes), Overlay = overlay, OverlaySha256 = overlayHash,
@@ -125,7 +143,9 @@ internal static class SelectedDiagnostics
             buffer.Position = 0;
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write);
             buffer.CopyTo(output);
-            return results.SelectMany(r => r.Observations).All(o => o.Outcome == "normative-rejection-corroborated") ? 0 : 1;
+            return results.All(r => r.Observations.All(o => o.Outcome == "normative-rejection-corroborated")
+                && (r.TransportParity is null || r.TransportParity.All(t => t.MatchesBaseline
+                    && t.Observation.Outcome == "normative-rejection-corroborated"))) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
@@ -133,10 +153,15 @@ internal static class SelectedDiagnostics
 
     private static Observation Observe(byte[] bytes, DiagnosticCase oracle, bool experimental)
     {
+        using var input = new MemoryStream(bytes, false);
+        return Observe(input, oracle, experimental);
+    }
+
+    private static Observation Observe(Stream input, DiagnosticCase oracle, bool experimental)
+    {
         string engine = experimental ? "decoded-experimental" : "production-secure";
         try
         {
-            using var input = new MemoryStream(bytes, false);
             using XmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
                 : new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
@@ -190,6 +215,44 @@ internal static class SelectedDiagnostics
             e.GetType().FullName, null, e.HResult, e.Message, null, null, null, null); }
     }
 
+    private static bool Matches(Observation baseline, Observation actual) =>
+        baseline.Outcome == actual.Outcome && baseline.Category == actual.Category
+        && baseline.Code == actual.Code && baseline.ExceptionType == actual.ExceptionType
+        && baseline.Line == actual.Line && baseline.Column == actual.Column;
+
+    // No underlying stream/buffer is exposed. All inherited read helpers route through capped Read.
+    // Zero-length requests return zero; positive requests return zero only at real EOF.
+    private sealed class ShortReadStream(byte[] bytes, int maxReadSize) : Stream
+    {
+        private int _position;
+        internal long BytesDelivered { get; private set; }
+        internal long ReadCalls { get; private set; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            ReadCalls++;
+            int count = Math.Min(Math.Min(buffer.Length, maxReadSize), bytes.Length - _position);
+            bytes.AsSpan(_position, count).CopyTo(buffer);
+            _position += count;
+            BytesDelivered += count;
+            return count;
+        }
+        public override int ReadByte()
+        {
+            Span<byte> one = stackalloc byte[1];
+            return Read(one) == 0 ? -1 : one[0];
+        }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     // XmlException appends runtime/localized location text; only the owned phrase is matched.
     private static bool HasGuardMessage(XmlException error, string phrase) =>
         error.Message.Equals(phrase, StringComparison.Ordinal)
@@ -215,5 +278,5 @@ internal static class SelectedDiagnostics
             throw new InvalidDataException("Overlay requires plain relative directories.");
     }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json>] --case <exact-original-id> (maximum 32)";
+    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json>] [--transport-parity] --case <exact-original-id> (maximum 32)";
 }
