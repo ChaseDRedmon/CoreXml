@@ -40,12 +40,18 @@ internal sealed class Utf8XmlNamespaceScope
         List<Change>? undo = null;
         try
         {
-            var lexical = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var attribute in attributes)
+            var lexical = attributes.Count > 1 ? new HashSet<string>(StringComparer.Ordinal) : null;
+            int prefixedAttributes = 0;
+            for (int i = 0; i < attributes.Count; i++)
             {
+                var attribute = attributes[i];
                 Split(attribute.Key, out string p, out string name);
-                if (!lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
-                if (!IsDeclaration(attribute.Key)) continue;
+                if (lexical != null && !lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
+                if (!IsDeclaration(attribute.Key))
+                {
+                    if (p.Length != 0) prefixedAttributes++;
+                    continue;
+                }
                 string declared = p.Length == 0 ? "" : name;
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri))
@@ -59,13 +65,19 @@ internal sealed class Utf8XmlNamespaceScope
                 activePrefixes[declared] = binding;
             }
             string elementUri = Resolve(prefix).Uri;
-            var expanded = new HashSet<(Binding, string)>();
-            foreach (var attribute in attributes)
+            if (prefixedAttributes != 0)
             {
-                if (IsDeclaration(attribute.Key)) continue;
-                Split(attribute.Key, out string p, out string name);
-                Binding binding = p.Length == 0 ? Empty : Resolve(p);
-                if (!expanded.Add((binding, name))) throw new FormatException("Duplicate expanded attribute.");
+                var expanded = prefixedAttributes > 1 ? new HashSet<(Binding, string)>() : null;
+                for (int i = 0; i < attributes.Count; i++)
+                {
+                    var attribute = attributes[i];
+                    if (IsDeclaration(attribute.Key) || attribute.Key.IndexOf(':') < 0) continue;
+                    Split(attribute.Key, out string p, out string name);
+                    Binding binding = Resolve(p);
+                    // Unprefixed duplicates are lexical; ordinary prefixes cannot bind Empty.
+                    if (expanded != null && !expanded.Add((binding, name)))
+                        throw new FormatException("Duplicate expanded attribute.");
+                }
             }
             // Publish only after validation; any earlier failure releases every acquisition.
             frames.Push(new Frame(undo, elementUri));
