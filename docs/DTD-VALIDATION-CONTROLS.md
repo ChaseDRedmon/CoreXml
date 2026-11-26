@@ -365,11 +365,7 @@ Only this original requires exactly **three** validity Errors, clean validating
 EOF, no warnings and no syntax, policy/resource or harness failures. All prior
 one-error controls remain exactly-one. The unmodified nonvalidating syntax
 control and validating repaired control must each reach clean EOF; all three
-runs must retrieve the same authenticated original DTD exactly once. These are
-expected gates, not observed event counts: no SDK/runtime execution was performed
-for this source change. A differing runtime count must fail and be reported,
-not relaxed or credited as rejection. Isolated derived attribution controls, if
-needed, remain a coordinator follow-up after execution. Third Form and
+runs must retrieve the same authenticated original DTD exactly once. The compiled verifier observed three Errors on the original and none on either control. `StandaloneWhitespaceControlTests` isolates the three groups in separately derived inputs: keeping any one group should produce one Error. A differing count fails the check rather than receiving validity credit. Third Form and
 DefaultAttribute remain excluded for this original and its derived controls;
 OUTPUT is neither a dependency nor a comparison oracle. No production change.
 
