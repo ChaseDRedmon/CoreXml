@@ -242,8 +242,7 @@ URI rewriting, traversal or self alias is admitted. Declaration output uses
 Unicode name order within each class, not source order, with notations first.
 ANY has a distinct content model: its whitespace is data even if the validating
 reader reports ordinary Whitespace. Mixed/element-only consistency gates and
-all previous case models remain unchanged. No SDK or runtime check was run for
-this source addition; fresh review and coordinator verification remain required.
+all previous case models remain unchanged. The compiled eleven-case verifier checks the complete emitted bytes as well as their digest.
 
 ## Resolver boundary and verification limits
 
