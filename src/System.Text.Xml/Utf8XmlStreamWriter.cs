@@ -1,0 +1,153 @@
+using System.Buffers;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace System.Text.Xml;
+
+/// <summary>
+/// Bounded operation-at-a-time UTF-8 output to a borrowed stream. This is not an
+/// arbitrary-size token writer: each operation's emitted bytes must fit the staging budget.
+/// Namespace mode also caps the retained pending start tag (escaped UTF-8 and markup)
+/// at that budget. A pending tag plus the next operation can exceed the stage even when
+/// each fits separately. Failed staging sends no bytes from that operation, but earlier
+/// output is not rolled back. Split large ordinary text only at Unicode scalar boundaries.
+/// No unchecked raw writes, implicit flush, close or disposal. Complete validates only;
+/// FlushAsync is explicit and remains available after successful completion.
+/// Overlaps and stream callback reentry reject without poisoning the active operation.
+/// Other failures, including observed cancellation, are terminal. Transport is always
+/// awaited to settlement, even if it ignores cancellation; a transport fault wins over
+/// cancellation observed after that await. No stream capability probes are performed.
+/// </summary>
+public sealed class Utf8XmlStreamWriter
+{
+    private readonly Stream _destination;
+    private readonly Stage _stage;
+    private readonly Utf8XmlWriter _writer;
+    private int _busy;
+    private bool _faulted;
+    private bool _completed;
+
+    /// <param name="stagingBudget">Per-operation byte budget, from 1 through 1 MiB.</param>
+    public Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, int stagingBudget,
+        bool namespaceMode = false, bool lexicalMode = false)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (stagingBudget is < 1 or > 1024 * 1024)
+            throw new ArgumentOutOfRangeException(nameof(stagingBudget));
+        _destination = destination;
+        _stage = new Stage(stagingBudget);
+        _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
+            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget);
+    }
+
+    // Counts bytes staged by the model, not acknowledged transport bytes. After a fault
+    // the stream may have accepted an unknown prefix; this is not a delivery receipt.
+    public long BytesWritten => _writer.BytesWritten;
+
+    public ValueTask StartElementAsync(string name, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Start, name, null, false, null, cancellationToken);
+    public ValueTask AttributeAsync(string name, string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Attribute, name, value, false, null, cancellationToken);
+    public ValueTask TextAsync(string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Text, value, null, false, null, cancellationToken);
+    public ValueTask CommentAsync(string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Comment, value, null, false, null, cancellationToken);
+    public ValueTask ProcessingInstructionAsync(string target, string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.PI, target, value, false, null, cancellationToken);
+    public ValueTask CDataAsync(string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.CData, value, null, false, null, cancellationToken);
+    public ValueTask XmlDeclarationAsync(bool includeEncoding, bool? standalone, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Declaration, null, null, includeEncoding, standalone, cancellationToken);
+    public ValueTask EndElementAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.End, null, null, false, null, cancellationToken);
+    public ValueTask CompleteAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Complete, null, null, false, null, cancellationToken);
+    public ValueTask FlushAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Flush, null, null, false, null, cancellationToken);
+
+    private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
+        bool includeEncoding, bool? standalone, CancellationToken cancellationToken)
+    {
+        // Exclusion takes precedence over fault/completion/cancellation; a rejected caller
+        // cannot mutate the owner, reset its stage, or release its lease.
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            throw new InvalidOperationException("An operation is already in progress.");
+        try
+        {
+            if (_faulted)
+                throw new InvalidOperationException("The writer is faulted.");
+            if (_completed && operation != Operation.Flush)
+                throw new InvalidOperationException("The writer is completed.");
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _stage.Reset();
+                switch (operation)
+                {
+                    case Operation.Start: _writer.StartElement(first!); break;
+                    case Operation.Attribute: _writer.Attribute(first!, second!); break;
+                    case Operation.Text: _writer.Text(first!); break;
+                    case Operation.Comment: _writer.Comment(first!); break;
+                    case Operation.PI: _writer.ProcessingInstruction(first!, second!); break;
+                    case Operation.CData: _writer.CData(first!); break;
+                    case Operation.Declaration: _writer.XmlDeclaration(includeEncoding, standalone); break;
+                    case Operation.End: _writer.EndElement(); break;
+                    case Operation.Complete: _writer.Complete(); break;
+                    case Operation.Flush:
+                        await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_stage.Count != 0)
+                {
+                    await _destination.WriteAsync(_stage.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                if (operation == Operation.Complete) _completed = true;
+            }
+            catch
+            {
+                _faulted = true;
+                throw;
+            }
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush }
+
+    // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
+    // Only this private sink is supplied to the model; callers cannot bypass validation.
+    private sealed class Stage : IBufferWriter<byte>
+    {
+        private readonly byte[] _bytes;
+        public Stage(int capacity) => _bytes = new byte[capacity];
+        public int Count { get; private set; }
+        public ReadOnlyMemory<byte> WrittenMemory => _bytes.AsMemory(0, Count);
+        public void Reset() => Count = 0;
+        public void Advance(int count)
+        {
+            if (count < 0 || count > _bytes.Length - Count)
+                throw new InvalidOperationException("Operation staging budget exceeded.");
+            Count += count;
+        }
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return _bytes.AsMemory(Count);
+        }
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return _bytes.AsSpan(Count);
+        }
+        private void EnsureCapacity(int sizeHint)
+        {
+            if (sizeHint < 0) throw new ArgumentOutOfRangeException(nameof(sizeHint));
+            if (Math.Max(1, sizeHint) > _bytes.Length - Count)
+                throw new InvalidOperationException("Operation staging budget exceeded.");
+        }
+    }
+}

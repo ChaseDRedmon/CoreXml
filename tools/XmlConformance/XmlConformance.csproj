@@ -4,7 +4,17 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- Capture after the SDK has initialized source-control properties. -->
+  <Target Name="CaptureMatrixBuildIdentity" BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="InitializeSourceControlInformation">
+    <ItemGroup>
+      <AssemblyMetadata Include="SourceRevisionId" Value="$(SourceRevisionId)" />
+      <AssemblyMetadata Include="NETCoreSdkVersion" Value="$(NETCoreSdkVersion)" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
+    <EmbeddedResource Include="schema-suite-provenance.json" LogicalName="XmlConformance.schema-suite-provenance.json" />
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
   </ItemGroup>
 </Project>
