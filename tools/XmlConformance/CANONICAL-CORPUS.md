@@ -59,6 +59,52 @@ and SHA-256 of that independently located ZIP member. Returned physical paths,
 effective attributes, ordered IDs and OUTPUT selection must also match. Expected
 bytes are never parsed, transformed, regenerated or supplied by the candidate.
 
+## Finite notation system identifiers
+
+The Second Form rule in the original ZIP's `sun/cxml.html` requires the shortest
+URI relative to the input document where possible. The renderer additionally
+admits already-normalized paths made only of nonempty unreserved ASCII segments,
+excluding `.` and `..`, when declaration origin is the document entity (ID 0,
+empty parser base, not a parameter entity). The caller supplies the input file
+name, not an expected-output value. A possible self-reference is excluded because
+an empty URI could be shorter. No base resolution or resource dereference occurs.
+Schemes, authorities, escapes, query/fragment, empty segments and other characters
+are not admitted by this relative-path extension. Existing remote authority-root
+support and external-entity profiles are unchanged.
+
+The four pending IBM originals use such direct paths. `sa02` remains unsupported:
+its absolute file URIs can be made relative to a file-based input, but the shortest
+spelling depends on the physical installation base. Leaving them absolute cannot
+be justified independently of that base. No IDs or expected bytes select behavior.
+
+The retained pre-fix P29 (`ibm29v01`) result omitted the `sound` processing
+instruction: removing the first 25 bytes from its original 326-byte OUTPUT gave
+the hash of the entire 301-byte actual result. The decoded canonical path now
+captures real internal-subset PIs through the subset reader's existing callback,
+without exposing them as XmlReader nodes. External prolog, subset and post-DTD
+prolog PIs retain observation order. The published `CanonXML2 ::= DTD2? CanonXML`
+grammar places the synthesized notation DOCTYPE before all of them. Thus P29 is
+still expected to mismatch the unchanged original OUTPUT (PI before DOCTYPE),
+but the identical PI must now occur after DOCTYPE. This is a source change, not
+a newly executed corpus result.
+
+Capture is opt-in for canonical mode and does not scan lexical subset text:
+comments and quoted defaults cannot create extra PI events. Every retained
+prolog PI reserves its exact UTF-8 canonical byte cost when observed, including
+during subset parsing. DOCTYPE writes count against the remaining budget;
+reservations transfer to output as PIs are emitted. No provisional bytes are
+returned if parsing, parameter-entity policy or the output quota fails. Normal
+reader surfaces, serializer routes and native DTD security are unchanged.
+
+Coordinator gate checks should cover direct paths and relocated inputs, rejected
+self-references, dot/parent/empty segments, escapes, schemes/authorities,
+query/fragment, non-ASCII and parameter-entity origins; retain the P29 mismatch
+and `sa02` unsupported outcome separately from passes. Also check multiple and
+empty-data subset PIs, external/subset/post-DTD ordering with and without
+notations, PI-looking text in comments and quoted defaults, exact UTF-8 quota
+boundaries and many tiny subset PIs, malformed input after capture, unchanged
+normal-reader node surfaces, and unchanged parameter-entity rejection.
+
 ## Bounds and outcomes
 
 Canonical batches contain 1–32 explicit `--case ID OUTPUT` triples; default 32.
