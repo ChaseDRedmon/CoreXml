@@ -48,8 +48,11 @@ class OracleTests(unittest.TestCase):
                 row('ibm-invalid-P56-ibm56i02.xml', 'invalid'),
                 row('ibm-valid-P56-ibm56v04.xml'), row('sa01'), row('valid-sa-091'), row('ibm-valid-P54-ibm54v01.xml'), row('valid-not-sa-007'), row('valid-not-sa-005'),
                 row('ibm-invalid-P32-ibm32i01.xml', 'invalid'),
-                row('ibm-invalid-P32-ibm32i03.xml', 'invalid')]
-        for r in (rows[1], rows[3], rows[4], rows[5], rows[6], rows[13], rows[14]):
+                row('ibm-invalid-P32-ibm32i03.xml', 'invalid'),
+                row('ibm-invalid-P32-ibm32i04.xml', 'invalid')]
+        rows[15]['ValidityErrors'] = 3
+        rows[15]['Diagnostics'] *= 3
+        for r in (rows[1], rows[3], rows[4], rows[5], rows[6], rows[13], rows[14], rows[15]):
             identity = r['Id']
             target, replacement, _ = v.REPAIRS[identity]
             r['Controls'] = dict(Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
@@ -71,7 +74,8 @@ class OracleTests(unittest.TestCase):
                                   Utf8Base64=base64.b64encode(literal).decode(), Sha256=v.digest(literal), Bytes=len(literal))
         for ordinal, number, length, sha in (
                 (13, '01', 45, '64e55647c7ac58ac8a735caa4ccc2eac9f797de71aacfddd33577dbb864d1ce1'),
-                (14, '03', 40, '81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9')):
+                (14, '03', 40, '81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9'),
+                (15, '04', 83, 'cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654')):
             r = rows[ordinal]
             for witness in (r, r['Controls']['Syntax'], r['Controls']['Repaired']):
                 witness['Requests'] = [dict(
@@ -88,7 +92,7 @@ class OracleTests(unittest.TestCase):
         self.verify(self.report)
 
     def test_p32_falsifications(self):
-        for index in (13, 14):
+        for index in (13, 14, 15):
             for route in (None, 'Syntax', 'Repaired'):
                 def witness(report):
                     r = report['Results'][index]
@@ -133,27 +137,65 @@ class OracleTests(unittest.TestCase):
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 21)
+        self.assertEqual(len(authentication), 23)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, sha in (
                     ('01', b'<animal/>', b'<animal color="yellow"/>',
                      '2efaa789fec3c848a70b3bc596644815dc35f73a6287db387d0c85db7e8b8e40'),
                     ('03', b'class="   NMTOKEN_with_leading_and_trailing_space\t "',
                      b'class="NMTOKEN_with_leading_and_trailing_space"',
-                     'bf91c1f16c19996489649da304a4844c45c7fc1e4753ce5d4727129fc784fca7')):
+                     'bf91c1f16c19996489649da304a4844c45c7fc1e4753ce5d4727129fc784fca7'),
+                    ('04', b'</a> <b/>\r\n<c/>\r\n\r\n</animal>', b'</a><b/><c/></animal>',
+                     'e2b034fda7aa64e810445050cad6bbbb4a8cf1fa0333506aba005925eec4f020')):
                 identity = f'ibm-invalid-P32-ibm32i{number}.xml'
                 original = source.read(f'xmlconf/ibm/invalid/P32/ibm32i{number}.xml')
                 repaired = original.replace(before, after)
                 self.assertEqual(original.count(before), 1)
-                self.assertIn(b'standalone="yes"', repaired)
+                self.assertIn(b"standalone='yes'" if number == '04' else b'standalone="yes"', repaired)
                 self.assertEqual(v.digest(repaired), sha)
                 self.assertEqual(hashes[identity], sha)
-                changed_standalone = v.digest(repaired.replace(b'standalone="yes"', b'standalone="no"'))
+                changed_standalone = v.digest(repaired.replace(b"standalone='yes'", b"standalone='no'")
+                                              .replace(b'standalone="yes"', b'standalone="no"'))
                 self.assertNotEqual(changed_standalone, sha)
                 report = copy.deepcopy(self.report)
-                report['Results'][13 if number == '01' else 14]['Controls']['RepairedSha256'] = changed_standalone
+                report['Results'][{'01': 13, '03': 14, '04': 15}[number]]['Controls']['RepairedSha256'] = changed_standalone
                 with self.assertRaises(RuntimeError):
                     self.verify(report)
+
+    def test_exact_error_counts(self):
+        for index, original in enumerate(self.report['Results']):
+            for count in (0, 1, 2, 3, 4):
+                if count == original['ValidityErrors']:
+                    continue
+                report = copy.deepcopy(self.report)
+                report['Results'][index].update(
+                    ValidityErrors=count, Diagnostics=[dict(
+                        Severity='Error', Message='falsified', Line=1, Position=1)
+                        for _ in range(count)])
+                with self.subTest(index=index, count=count), self.assertRaises(RuntimeError):
+                    self.verify(report)
+
+    def test_p32_whitespace_repair_preserves_child_and_flags(self):
+        import zipfile
+        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        if not archive.is_file():
+            self.skipTest('original pinned archive unavailable')
+        with zipfile.ZipFile(archive) as source:
+            original = source.read('xmlconf/ibm/invalid/P32/ibm32i04.xml')
+        before = b'</a> <b/>\r\n<c/>\r\n\r\n</animal>'
+        repaired = original.replace(before, b'</a><b/><c/></animal>')
+        self.assertEqual(original.count(before), 1)
+        self.assertIn(b'<a>This is a \r\n\r\nyellow tiger</a>', repaired)
+        self.assertIn(b"standalone='yes'", repaired)
+        self.assertIn(b"xml:space (default|preserve) 'preserve'", repaired)
+        for altered in (
+                repaired.replace(b' \r\n\r\nyellow', b' yellow'),
+                repaired.replace(b"standalone='yes'", b"standalone='no'"),
+                repaired.replace(b"'preserve'", b"'default'")):
+            report = copy.deepcopy(self.report)
+            report['Results'][15]['Controls']['RepairedSha256'] = v.digest(altered)
+            with self.assertRaises(RuntimeError):
+                self.verify(report)
 
     def test_sa01_form_confusion(self):
         original_output = SA01.replace(b'<root>', b'<root>&#10;    ').replace(b'</root>', b'&#10;</root>')
