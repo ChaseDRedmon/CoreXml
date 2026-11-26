@@ -475,7 +475,7 @@ Fresh independent source review and coordinator-authorized execution remain requ
 
 ## Opt-in original selected diagnostics (#4/#148)
 
-Run the pinned seven-case diagnostic comparison against a fresh report path:
+Run the original seven-case diagnostic comparison against a fresh report path (the eighth, 007, requires the explicit overlay below):
 
 ```sh
 dotnet run --project tools/XmlConformance -- --diagnostics \
@@ -506,6 +506,42 @@ This is finite synchronous transport/diagnostic evidence, not genuine async I/O,
 cancellation, every possible split, performance, UTF8 token API, backend adoption
 or certification evidence. In the six-case run, all 24 short-read observations matched their same-engine baselines. For 043 and 044 the production guard reported line 3, column 11 (the DocumentType event); the experimental parser reported line 5, columns 11 and 13 respectively (the offending colon). These are observations, not required diagnostic positions. The compiled CLI regression also exercises overlay selection, input drift and preservation of existing reports.
 Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
+
+### Eighth original: hst-lhs-007 (source only)
+
+The original `/var/tmp/stx-p3-corpuszip01/original.zip` was authenticated as SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Its `xmlconf/eduni/misc/ht-bh.xml` catalog has SHA-256
+`ef18c32b7867c63ab08caf6e8fd6ce7cad08939378b3fc161443b6e34ae986c3`.
+Effective TEST attributes are ID=hst-lhs-007, URI=007.xml, SECTIONS=4.3.3,
+TYPE=not-wf, RECOMMENDATION=XML1.0, ENTITIES=none, NAMESPACE=yes; no VERSION/EDITION.
+Their oracle-format digest is `cca210e0893de76af4258a8e5d940985cd95e007a4ca9f15dfd2d6d73253d153`.
+The original 51-byte `eduni/misc/007.xml` has SHA-256
+`0fcc1fc486096eda1651958a907dfaa8c10c9602ba2c0e506dd4db19853d68ce`.
+Raw span 33/10 pins the declaration value `iso-8859-1`, paired with the
+physical initial bytes `EF BB BF`. XML 1.0 §4.3.3 supplies the contradiction rule,
+not EncodingDecl syntax or an inferred diagnostic location.
+
+The raw manifest wrongly uses `eduni/namespaces/misc/`. Selecting 007 requires
+an explicitly supplied `--overlay <local-json>` through existing bounded custody,
+with `FromBaseUri` = `eduni/namespaces/misc/`, `ToBaseUri` = `eduni/misc/`,
+the pinned `ManifestSha256`, and a nonempty `Reason`. No implicit correction occurs.
+Add `--case hst-lhs-007`; optionally add `--transport-parity` for the same two
+byte-reader baselines and four capped routes. Category `encoding-bom-conflict`
+requires candidate `InvalidEncoding` plus the owned phrase
+`XML encoding declaration contradicts the byte-order mark or signature.`;
+production requires `The XML encoding declaration conflicts with the UTF-8 byte order mark.`.
+Unsupported encodings, quotas and arbitrary decoder failures cannot corroborate it.
+
+Only the 007 row adds `DecodedControls`: two actual TextReader runs, independently
+using strict UTF-8 decoding after verifying and skipping exactly the three BOM bytes.
+Each records `Engine`, `DeclaredEncoding`, `RootName`, `Eof`, `Outcome`.
+Exit 0 additionally requires observed `iso-8859-1`, `x`, true and
+`accepted-decoded-control` from both runs. Mismatches/errors fail closed.
+These controls retain the declaration without rewriting XML; they are reported
+separately and establish neither byte parity nor corpus acceptance. The previous
+seven row schemas, validation and oracles remain unchanged. This addition has
+not run an SDK, tests or a build; source authorship is not execution approval.
 
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
