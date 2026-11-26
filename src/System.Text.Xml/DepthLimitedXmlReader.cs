@@ -8,6 +8,10 @@ namespace System.Text.Xml;
 internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
     private ExceptionDispatchInfo? _failure;
+    private bool _checkDtdNamespaces;
+    private Dictionary<string, string>? _namespaceOverrides;
+    private List<(int Depth, string Prefix, string? Previous)>? _namespaceChanges;
+    private int _scopeExitDepth = -1;
 
     internal void ThrowIfFailed() => _failure?.Throw();
 
@@ -16,9 +20,12 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         if (_failure is not null) return false;
         try
         {
+            if (_checkDtdNamespaces) RestoreNamespaceOverrides();
             bool result = inner.Read();
             if (!result) return false;
             RejectEntityReference();
+            // Observe the document, not Settings: injected readers need not expose settings.
+            if (inner.NodeType == XmlNodeType.DocumentType) _checkDtdNamespaces = true;
             if (inner.NodeType == XmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
@@ -35,9 +42,15 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                     } while (inner.MoveToNextAttribute());
                     inner.MoveToElement();
                 }
+                if (_checkDtdNamespaces)
+                {
+                    CheckExpandedAttributeNames();
+                    if (inner.IsEmptyElement) _scopeExitDepth = inner.Depth;
+                }
             }
             else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport?.HasUtf8Bom == true) is string error)
                 throw new XmlException(error, null, LineNumber, LinePosition);
+            if (_checkDtdNamespaces && inner.NodeType == XmlNodeType.EndElement) _scopeExitDepth = inner.Depth;
             return true;
         }
         catch (Exception error)
@@ -46,6 +59,90 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             throw;
         }
     }
+    private void RestoreNamespaceOverrides()
+    {
+        if (_scopeExitDepth < 0) return;
+        while (_namespaceChanges is { Count: > 0 } changes && changes[^1].Depth >= _scopeExitDepth)
+        {
+            var change = changes[^1];
+            if (change.Previous is null) _namespaceOverrides!.Remove(change.Prefix);
+            else _namespaceOverrides![change.Prefix] = change.Previous;
+            changes.RemoveAt(changes.Count - 1);
+        }
+        _scopeExitDepth = -1;
+    }
+
+    private void CheckExpandedAttributeNames()
+    {
+        if (inner.MoveToFirstAttribute())
+        {
+            do
+            {
+                if (inner.Prefix != "xmlns") continue;
+                string prefix = inner.LocalName;
+                string? previous = null;
+                _namespaceOverrides?.TryGetValue(prefix, out previous);
+                // Value is already normalized by the native DTD-aware reader. Do not
+                // trim or expand it again, or use it to project the reader's DOM/URI APIs.
+                string? corrected = string.Equals(inner.Value, inner.LookupNamespace(prefix), StringComparison.Ordinal)
+                    ? null : inner.Value;
+                if (string.Equals(previous, corrected, StringComparison.Ordinal)) continue;
+                _namespaceOverrides ??= new(StringComparer.Ordinal);
+                _namespaceChanges ??= new();
+                _namespaceChanges.Add((inner.Depth - 1, prefix, previous));
+                if (corrected is null) _namespaceOverrides.Remove(prefix);
+                else _namespaceOverrides[prefix] = corrected;
+            } while (inner.MoveToNextAttribute());
+            inner.MoveToElement();
+        }
+        // Native duplicate checking remains sufficient unless a binding differs.
+        if (_namespaceOverrides is not { Count: > 0 }) return;
+        Dictionary<string, string>? firstNamespaces = null;
+        HashSet<(string LocalName, int NamespaceId)>? names = null;
+        Dictionary<string, int>? namespaceIds = null;
+        Dictionary<string, int>? namespaceReferences = null;
+
+        int NamespaceId(string uri)
+        {
+            namespaceReferences ??= new(ReferenceEqualityComparer.Instance);
+            if (namespaceReferences.TryGetValue(uri, out int id)) return id;
+            namespaceIds ??= new(StringComparer.Ordinal);
+            if (!namespaceIds.TryGetValue(uri, out id))
+            {
+                id = namespaceIds.Count;
+                namespaceIds.Add(uri, id);
+            }
+            namespaceReferences.Add(uri, id);
+            return id;
+        }
+
+        // Only repeated local names need URI comparison. Ordinal interning runs on
+        // each URI instance's first encounter only; subsequent uses take the identity
+        // cache, then tag-local integer IDs (including corrected strings).
+        // Expected work is linear in attribute/name units plus distinct URI-instance
+        // units, not attributes times a shared URI's length. Hash collisions and
+        // non-atomized readers preclude a strict worst-case linear guarantee. These
+        // caches expire per tag: siblings may rehash inherited URIs; no NameTable
+        // mutation or document-history retention is needed.
+        if (inner.MoveToFirstAttribute())
+        {
+            do
+            {
+                if (inner.Prefix == "xmlns" || (inner.Prefix.Length == 0 && inner.LocalName == "xmlns")) continue;
+                string ns = inner.Prefix.Length == 0 ? string.Empty
+                    : _namespaceOverrides.TryGetValue(inner.Prefix, out var corrected) ? corrected : inner.NamespaceURI;
+                firstNamespaces ??= new(StringComparer.Ordinal);
+                string localName = inner.LocalName;
+                if (firstNamespaces.TryAdd(localName, ns)) continue;
+                names ??= new();
+                names.Add((localName, NamespaceId(firstNamespaces[localName])));
+                if (!names.Add((localName, NamespaceId(ns))))
+                    throw new XmlException("Duplicate expanded XML attribute name.", null, LineNumber, LinePosition);
+            } while (inner.MoveToNextAttribute());
+            inner.MoveToElement();
+        }
+    }
+
     internal static string? DeclarationError(XmlReader reader, bool hasUtf8Bom = false)
     {
         ReadOnlySpan<char> version = reader.GetAttribute("version").AsSpan();
