@@ -5,7 +5,7 @@ using System.Runtime.ExceptionServices;
 namespace System.Text.Xml;
 
 /// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
-internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
+internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
     private ExceptionDispatchInfo? _failure;
 
@@ -36,7 +36,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
                     inner.MoveToElement();
                 }
             }
-            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner) is string error)
+            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport?.HasUtf8Bom == true) is string error)
                 throw new XmlException(error, null, LineNumber, LinePosition);
             return true;
         }
@@ -46,7 +46,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
             throw;
         }
     }
-    internal static string? DeclarationError(XmlReader reader)
+    internal static string? DeclarationError(XmlReader reader, bool hasUtf8Bom = false)
     {
         ReadOnlySpan<char> version = reader.GetAttribute("version").AsSpan();
         if (version.Length < 3 || !version.StartsWith("1.") || version[2..].ContainsAnyExceptInRange('0', '9'))
@@ -57,6 +57,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
             if (name.Length == 0 || !char.IsAsciiLetter(name[0])) return "Invalid XML encoding name.";
             foreach (char ch in name.AsSpan(1))
                 if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')) return "Invalid XML encoding name.";
+            if (hasUtf8Bom && BomObservingStream.ConflictsWithUtf8(name))
+                return "The XML encoding declaration conflicts with the UTF-8 byte order mark.";
         }
         return null;
     }
