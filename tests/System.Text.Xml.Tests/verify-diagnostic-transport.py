@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+import xml.parsers.expat
 
 PINS = {
     'not-wf-sa-102': ('xmltest/not-wf/sa/102.xml', 38, 'fb4b62a170914a0971cc71cb7a75a25d26880705fe07002472c77610b4222d72'),
@@ -36,6 +37,14 @@ CATEGORIES = {identity: ('colon-in-dtd-declaration-name' if identity.startswith(
 SPANS = {'not-wf-sa-102': (18, 1), 'o-p26fail1': (18, 1), 'o-p26fail2': (18, 1),
          'rmt-ns-e1.0-13c': (119, 5), 'rmt-ns10-043': (97, 1), 'rmt-ns10-044': (99, 1)}
 DTD_KINDS = {'rmt-ns10-043': 'ENTITY', 'rmt-ns10-044': 'NOTATION'}
+EXPANDED = 'rmt-ns10-012'
+PINS[EXPANDED] = ('eduni/namespaces/1.0/012.xml', 472,
+                  '4dede8c9498eadf6d39dbec5f1afa489d5ef6df95b9a1bdc4d453bb99344671b')
+CATEGORIES[EXPANDED] = 'duplicate-expanded-attribute'
+SPANS[EXPANDED] = (450, 6)
+PUBLICATION = dict(Count=1, LastName='foo', RootNamespaceA='urn:xyzzy', RootNamespaceB='urn:xyzzy')
+GUARDS = {'production-secure': 'Duplicate expanded XML attribute name.',
+          'decoded-experimental': 'Duplicate expanded attribute name.'}
 FIELDS = {'Engine', 'Outcome', 'Category', 'ExceptionType', 'Code', 'HResult',
           'Message', 'Line', 'Column', 'SourceUri', 'EntityId'}
 MATCH = ('Outcome', 'Category', 'Code', 'ExceptionType', 'Line', 'Column')
@@ -51,8 +60,54 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_expanded_source(original):
+    # Corroborate declarations, lexical inequality, normalized data and instance span
+    # independently of the CLI's category/MatchesBaseline claims.
+    subset_end = original.index(b']>') + 2
+    require(re.search(rb'xmlns:a\s+CDATA\s+#IMPLIED', original[:subset_end]) is not None and
+            re.search(rb'xmlns:b\s+NMTOKEN\s+#IMPLIED', original[:subset_end]) is not None,
+            EXPANDED + ': CDATA versus NMTOKEN declarations')
+    root = re.search(rb'<foo\s+xmlns:a="([^"]*)"\s+xmlns:b="([^"]*)">', original[subset_end:])
+    require(root is not None and root.groups() == (b'urn:xyzzy', b' urn:xyzzy '),
+            EXPANDED + ': lexically different namespace values')
+    child = re.search(rb'<bar\s+(a:attr)="1"\s+(b:attr)="2"/>', original[subset_end:])
+    require(child is not None and subset_end + child.start(2) == SPANS[EXPANDED][0]
+            and original[450:456] == b'b:attr', EXPANDED + ': instance attribute span')
+    names = [name.split(b':') for name in child.groups()]
+    require(names[0][0] != names[1][0] and names[0][1] == names[1][1] == b'attr',
+            EXPANDED + ': different prefixes, same local name')
+    parser = xml.parsers.expat.ParserCreate(namespace_separator='|')
+    declarations, namespaces, elements = {}, {}, []
+    parser.AttlistDeclHandler = lambda element, name, kind, default, required: declarations.update(
+        {(element, name): kind})
+    parser.StartNamespaceDeclHandler = lambda prefix, uri: namespaces.update({prefix: uri})
+    parser.StartElementHandler = lambda name, attributes: elements.append(name)
+    try:
+        parser.Parse(original, True)
+    except xml.parsers.expat.ExpatError as error:
+        require(error.code == xml.parsers.expat.errors.codes[
+            xml.parsers.expat.errors.XML_ERROR_DUPLICATE_ATTRIBUTE], EXPANDED + ': independent rejection cause')
+    else:
+        raise RuntimeError(EXPANDED + ': independent parser accepted duplicate')
+    require(declarations[('foo', 'xmlns:a')] == 'CDATA' and
+            declarations[('foo', 'xmlns:b')] == 'NMTOKEN' and
+            namespaces == {'a': 'urn:xyzzy', 'b': 'urn:xyzzy'} and elements == ['foo'],
+            EXPANDED + ': independently normalized namespace equality before child publication')
+
+
 def check_observation(identity, observation):
-    require(set(observation) == FIELDS, identity + ': observation fields')
+    fields = FIELDS | {'PublishedElements'} if identity == EXPANDED else FIELDS
+    require(set(observation) == fields, identity + ': observation fields')
+    if identity == EXPANDED:
+        publication = observation['PublishedElements']
+        require(publication == PUBLICATION and type(publication['Count']) is int,
+                identity + ': only normalized root published before child rejection')
+        phrase = GUARDS[observation['Engine']]
+        require(isinstance(observation['Message'], str) and
+                (observation['Message'] == phrase or observation['Message'].startswith(phrase + ' ')),
+                identity + ': precise owned duplicate guard')
+        if observation['Engine'] == 'decoded-experimental':
+            require(observation['Code'] == 'MalformedDocument', identity + ': candidate code')
     require(observation['Outcome'] == 'normative-rejection-corroborated' and
             observation['Category'] == CATEGORIES[identity], identity + ': exact normative category')
     require(isinstance(observation['Message'], str) and observation['Message'] and
@@ -78,6 +133,10 @@ def check_oracle(row):
     attributes = row['Attributes']
     require(digest(''.join(k + '=' + attributes[k] + '\n' for k in sorted(attributes)).encode()) ==
             oracle['AttributesSha256'], identity + ': metadata digest')
+    if identity == EXPANDED:
+        require(attributes == {'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
+                'RECOMMENDATION': 'NS1.0', 'SECTIONS': '1', 'TYPE': 'not-wf',
+                'URI': '012.xml'}, identity + ': exact catalog metadata')
     if identity in DTD_KINDS:
         require(attributes == {'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
                 'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08', 'TYPE': 'not-wf',
@@ -117,9 +176,10 @@ def check_parity(baseline, report):
             actual = p['Observation']
             check_observation(identity, actual)
             expected = observations[p['Engine']]
-            require(set(actual) == FIELDS and actual['Engine'] == p['Engine'],
+            require(actual['Engine'] == p['Engine'],
                     identity + ': same observation schema/engine')
-            matches = all(actual[k] == expected[k] for k in MATCH)
+            keys = (*MATCH, 'PublishedElements') if identity == EXPANDED else MATCH
+            matches = all(actual[k] == expected[k] for k in keys)
             require(type(p['MatchesBaseline']) is bool and p['MatchesBaseline'] == matches
                     and matches, identity + ': outcome/category/code/type/line/column parity')
 
@@ -130,6 +190,9 @@ def self_test():
         attributes = ({'ENTITIES': 'none', 'ID': identity, 'NAMESPACE': 'yes',
                        'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08', 'TYPE': 'not-wf',
                        'URI': identity[-3:] + '.xml'} if identity in DTD_KINDS else {})
+        if identity == EXPANDED:
+            attributes = dict(ENTITIES='none', ID=identity, NAMESPACE='yes',
+                              RECOMMENDATION='NS1.0', SECTIONS='1', TYPE='not-wf', URI='012.xml')
         oracle = dict(Id=identity, RelativePath=path, Length=length, Sha256=sha,
                       Offset=SPANS[identity][0], SpanLength=SPANS[identity][1],
                       Category=CATEGORIES[identity], AttributesSha256=digest(''.join(
@@ -140,6 +203,9 @@ def self_test():
                 Category=CATEGORIES[identity], ExceptionType='synthetic', Code='MalformedSubset',
                 Message='DTD entity and notation declaration names must not contain a colon.',
                 Line=3, Column=2)
+            if identity == EXPANDED:
+                observation.update(PublishedElements=copy.deepcopy(PUBLICATION),
+                                   Message=GUARDS[engine], Code='MalformedDocument')
         rows.append(dict(Oracle=oracle, InputSha256=sha, Attributes=attributes,
                          Observations=observations))
     baseline = dict(Results=rows)
@@ -163,10 +229,10 @@ def self_test():
                          ('Code', 'MalformedDocument')):
         base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
         # Mutate every route together: agreement alone must never pass.
-        for target in (base['Results'][-1], candidate['Results'][-1]):
+        for target in (base['Results'][-2], candidate['Results'][-2]):
             for observation in target['Observations']:
                 observation[field] = value
-        for route in candidate['Results'][-1]['TransportParity']:
+        for route in candidate['Results'][-2]['TransportParity']:
             route['Observation'][field] = value
         rejected(base, candidate)
     candidate = copy.deepcopy(report)
@@ -176,6 +242,48 @@ def self_test():
         base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
         base['Results'][-1]['Oracle'][field] = value
         candidate['Results'][-1]['Oracle'][field] = value
+        rejected(base, candidate)
+    # All six routes can agree and MatchesBaseline can lie: require independent facts.
+    for field, value in (('Category', 'colon-in-dtd-declaration-name'),
+                         ('Code', 'MalformedSubset'), ('Message', 'Unrelated malformed document.'),
+                         ('PublishedElements', dict(PUBLICATION, Count=2, LastName='bar')),
+                         ('PublishedElements', dict(PUBLICATION, RootNamespaceB=' urn:xyzzy ')),
+                         ('PublishedElements', None)):
+        base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+        for target in (base['Results'][-1], candidate['Results'][-1]):
+            for observation in target['Observations']:
+                observation[field] = value
+        for route in candidate['Results'][-1]['TransportParity']:
+            route['Observation'][field] = value
+        rejected(base, candidate)
+    for index in range(4):
+        candidate = copy.deepcopy(report)
+        candidate['Results'][-1]['TransportParity'][index]['Observation']['PublishedElements']['Count'] = 2
+        rejected(baseline, candidate)
+    base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+    for target in (base['Results'][-1], candidate['Results'][-1]):
+        for observation in target['Observations']:
+            del observation['PublishedElements']
+    for route in candidate['Results'][-1]['TransportParity']:
+        del route['Observation']['PublishedElements']
+    rejected(base, candidate)
+    base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+    for target in (base['Results'][-1], candidate['Results'][-1]):
+        target['Attributes']['SECTIONS'] = 'NE08'
+        target['Oracle']['AttributesSha256'] = digest(''.join(
+            k + '=' + target['Attributes'][k] + '\n' for k in sorted(target['Attributes'])).encode())
+    rejected(base, candidate)
+    base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+    for target in (base['Results'][-1], candidate['Results'][-1]):
+        target['Oracle']['Offset'] = 318  # DTD occurrence, not instance attribute.
+    rejected(base, candidate)
+    for index in range(6):
+        base, candidate = copy.deepcopy(baseline), copy.deepcopy(report)
+        for target in (base['Results'][index], candidate['Results'][index]):
+            for observation in target['Observations']:
+                observation['PublishedElements'] = copy.deepcopy(PUBLICATION)
+        for route in candidate['Results'][index]['TransportParity']:
+            route['Observation']['PublishedElements'] = copy.deepcopy(PUBLICATION)
         rejected(base, candidate)
     print('PASS: synthetic diagnostic verifier controls (not parser execution)')
 
@@ -206,6 +314,8 @@ def main():
             original = (args.corpus / relative).read_bytes()
             require(original == archive.read(member) and len(original) == length
                     and digest(original) == sha, identity + ': original bytes')
+            if identity == EXPANDED:
+                check_expanded_source(original)
             if identity in DTD_KINDS:
                 declaration = re.search(rb'<!' + DTD_KINDS[identity].encode() + rb'\s+(a:b)\s', original)
                 require(declaration is not None and declaration.start(1) + 1 == SPANS[identity][0]
