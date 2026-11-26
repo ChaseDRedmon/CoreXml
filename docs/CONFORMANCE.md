@@ -7,6 +7,56 @@ XML1.1/Namespaces1.1 are separate unsupported profiles, not implicitly covered.
 The library's default is a secure, nonvalidating, namespace-aware document reader.
 The conformance runner opts into internal DTD processing to exercise more grammar; external access is still denied.
 
+## Synchronous native value chunks (source only)
+
+Both `XmlSerializerOptions.CreateReader(Stream)` and `CreateReader(TextReader)`
+expose `CanReadValueChunk=true` and synchronous `ReadValueChunk` only when
+`AllowDtd=false`. An explicit internal factory-provenance flag admits these
+readers; injected wrappers retain the base unsupported behavior regardless of
+inner capabilities. `AllowDtd=true` remains unsupported for chunking pending
+qualification of lazy native entity expansion against the wrapper's guards.
+This does not change DTD admission, resolvers or existing DTD checks.
+
+Chunks use the same inner native cursor directly, without constructing or copying
+`Value`. A successful wrapper `Read` must first publish the node after the existing
+depth, attribute/entity and declaration checks. Initial, pending, EOF, closed and
+failed positions cannot expose a chunk. On supported factory readers, nested
+`Read`, `ReadValueChunk`, `Value`, attribute lookup/navigation,
+`ReadAttributeValue`, `ResolveEntity` and `Close` reject before forwarding while
+read, chunk or lazy `Value` materialization is pending. Rejection records the
+first exception with `ExceptionDispatchInfo`; swallowing that exception inside a
+borrowed input callback cannot make the outer call succeed. Later `Read` retains
+its terminal false result; chunk and `Value` calls rethrow the recorded failure.
+Nonpending attribute navigation and cleanup still forward, even after failure. This is
+not thread safety. A failing native call can have partially written the caller's
+buffer; buffer rollback is not promised.
+
+Node and buffer argument checks reject before entering the native operation and
+are recoverable. Failures during an admitted chunk read are terminal, including
+exceptions from the borrowed input. No synthetic cursor, new
+resolver or input ownership change is introduced. Outside the pending guard,
+attribute navigation, cleanup and chunk continuation remain native behavior. No async or binary
+capabilities, performance/allocation improvement, full DTD chunk support or broader
+conformance are claimed. Tests, SDK execution and independent acceptance are
+pending coordinator authorization; this section describes source only.
+
+Pinned source observations at runtime revision
+`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc` (not runtime verification):
+- `XmlTextReaderImpl.Value` (lines 902–920) and `FinishOtherValueIterator`
+  (5791–5834) can finish partial text, so `Value` holds the same pending guard.
+- `GetAttribute`/attribute navigation (1032–1190),
+  `InAttributeValueIterator`/`FinishAttributeValueIterator` (2778–2808), and
+  `ReadAttributeValue` (1420–1488) use cached attribute values in this DTD-disabled
+  profile. `ParseAttributeValueChunk` (8562–8722) can call `ReadData` for resolved
+  entity frames, and `ResolveEntity` (1491–1548) can expand entities; these DTD
+  paths are not newly admitted or given chunk capabilities.
+- BCL `XmlWriter.WriteNode(XmlReader, bool)` (`XmlWriter.cs`, lines 358–435)
+  automatically chooses `ReadValueChunk`/`WriteChars` for **Text** when
+  `CanReadValueChunk` is true. Whitespace, CDATA, comments and PI still use
+  `Value`; advertising chunks therefore also changes ordinary BCL copy behavior.
+These are bounded observations of the selected methods, not complete callback
+closure, behavioral qualification or an allocation/performance claim.
+
 ## Wide-BOM declaration guard: compatibility boundary
 
 The production Stream reader rejects a recognized encoding declaration that conflicts
