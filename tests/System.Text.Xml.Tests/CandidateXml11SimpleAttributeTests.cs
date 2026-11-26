@@ -218,6 +218,7 @@ public sealed class CandidateXml11SimpleAttributeTests
         => RejectedSubset(subset, ParserErrorCode.MalformedSubset);
 
     [Theory]
+    [InlineData("<!ATTLIST unused a CDATA #IMPLIED><!ATTLIST unused a CDATA '&missing;'>")]
     [InlineData("<!ATTLIST unused a CDATA '&missing;'>")]
     [InlineData("<!ATTLIST unused a CDATA #FIXED '&missing;'>")]
     public void General_references_in_unused_defaults_are_policy_exclusions(string subset)

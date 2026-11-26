@@ -429,7 +429,7 @@ internal static class EditionMatrix
         return (accepted == (kind is "valid" or "invalid") ? "pass" : "fail", detail);
     }
 
-    private static (string, string) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false)
+    internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false)
     {
         using var stream = new MemoryStream(input, false);
         using var parser = new CandidateXmlReader(stream, allowDtd: !xml11,

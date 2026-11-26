@@ -1,4 +1,4 @@
-using System.Reflection;
+using XmlConformance;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
 using Xunit;
@@ -7,8 +7,6 @@ namespace System.Text.Xml.Tests;
 
 public sealed class DecodedMissingBindingAttributionTests
 {
-    private static readonly Type Matrix = Assembly.Load("XmlConformance").GetType("XmlConformance.EditionMatrix", true)!;
-
     public static IEnumerable<object[]> MissingBindings()
     {
         foreach (string declaration in new[] { "", "<?xml version='1.0' standalone='no'?>", "<?xml version='1.0' standalone='yes'?>" })
@@ -114,11 +112,9 @@ public sealed class DecodedMissingBindingAttributionTests
 
     private static bool Classify(UnresolvedEntityReference? reference, bool prior = false,
         bool? external = false, ParserErrorCode code = ParserErrorCode.MalformedSubset, bool? replacement = false)
-        => (bool)Matrix.GetMethod("IsMissingBindingWfc", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object?[] { new ParserFailure(code, "not an attribution oracle", default,
-                unresolvedReference: reference, isInGeneralEntityReplacement: replacement), prior, external })!;
+        => EditionMatrix.IsMissingBindingWfc(new ParserFailure(code, "not an attribution oracle", default,
+            unresolvedReference: reference, isInGeneralEntityReplacement: replacement), prior, external);
 
     private static string Evaluate(string xml, string kind)
-        => (((string Status, string Reason))Matrix.GetMethod("EvaluateDecoded", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object[] { Encoding.UTF8.GetBytes(xml), kind, false })!).Status;
+        => EditionMatrix.EvaluateDecoded(Encoding.UTF8.GetBytes(xml), kind, xml11: false).Status;
 }
