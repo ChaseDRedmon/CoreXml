@@ -12,7 +12,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-    private readonly bool _explicitNamespaceDeclarations;
+    private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent;
     private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
     private readonly HashSet<string> _generatedDeclarations = new(StringComparer.Ordinal);
     private string? _declarationPrefix;
@@ -33,8 +33,12 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
-        bool scalarRawText = false, bool explicitNamespaceDeclarations = false)
+        bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
+        bool qualifiedNameContent = false)
     {
+        if (qualifiedNameContent && !namespaceAware)
+            throw new ArgumentException("Qualified-name content requires namespace-aware mode.", nameof(qualifiedNameContent));
+        _qualifiedNameContent = qualifiedNameContent;
         if (explicitNamespaceDeclarations && !namespaceAware)
             throw new ArgumentException("Explicit namespace declarations require namespace-aware mode.", nameof(explicitNamespaceDeclarations));
         _explicitNamespaceDeclarations = explicitNamespaceDeclarations;
@@ -457,21 +461,29 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override string? LookupPrefix(string ns)
     {
         string? result = null;
-        Run(() =>
-        {
-            if (!_namespaceAware) throw new NotSupportedException("Namespace lookup is not supported.");
-            ArgumentNullException.ThrowIfNull(ns);
-            CheckUri(ns);
-            if (ns == XmlNamespace) { result = "xml"; return; }
-            var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
-            for (int i = _scopes.Count - 1; i >= 0; i--)
-                foreach (var binding in _scopes[i])
-                    if (seen.Add(binding.Key) && SameUri(binding.Value, ns))
-                    { result = binding.Key; return; }
-            if (!seen.Contains(string.Empty) && ns.Length == 0) result = string.Empty;
-        });
+        Run(() => result = LookupPrefixCore(ns, chargeVisits: false));
         return result;
     }
+    private string? LookupPrefixCore(string ns, bool chargeVisits)
+    {
+        if (!_namespaceAware) throw new NotSupportedException("Namespace lookup is not supported.");
+        ArgumentNullException.ThrowIfNull(ns);
+        CheckUri(ns);
+        if (ns == XmlNamespace) return "xml";
+        var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
+        // Only QName emission charges visits; preserve the existing LookupPrefix work policy.
+        for (int i = _scopes.Count - 1; i >= 0; i--)
+        {
+            if (chargeVisits) ChargeUriWork(1);
+            foreach (var binding in _scopes[i])
+            {
+                if (chargeVisits) { ChargeUriWork(binding.Key.Length); ChargeUriWork(1); }
+                if (seen.Add(binding.Key) && SameUri(binding.Value, ns)) return binding.Key;
+            }
+        }
+        return !seen.Contains(string.Empty) && ns.Length == 0 ? string.Empty : null;
+    }
+
     private void StartDocument(bool? standalone) => Run(() =>
     {
         if (!_documentOperations)
@@ -524,5 +536,23 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteBinHex(byte[] buffer, int index, int count) => Unsupported();
     public override void WriteName(string name) => Unsupported();
     public override void WriteNmToken(string name) => Unsupported();
-    public override void WriteQualifiedName(string localName, string? ns) => Unsupported();
+    public override void WriteQualifiedName(string localName, string? ns) => Run(() =>
+    {
+        if (!_qualifiedNameContent)
+            throw new NotSupportedException("Qualified-name content is not enabled.");
+        NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException("Qualified-name content requires an active element.");
+        NcName(localName);
+        ns ??= string.Empty;
+        CheckUri(ns);
+        if (ns == XmlnsNamespace)
+            throw new ArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
+        string prefix = LookupPrefixCore(ns, chargeVisits: true)
+            ?? throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
+        long length = localName.Length + (prefix.Length == 0 ? 0L : prefix.Length + 1L);
+        if (length > _maxNameLength || length > _maxDocumentBytes)
+            throw new ArgumentException("Qualified-name content exceeds the name or document quota.");
+        Text(QName(prefix, localName));
+    });
 }
