@@ -29,12 +29,20 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
         using (var reader = XmlReader.Create(manifest, settings)) catalog = XDocument.Load(reader);
         var all = Catalog.Validate(catalog);
         using var evidence = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "docs/evidence/conformance-step2-summary.json")));
-        var ids = evidence.RootElement.GetProperty("RemainingFailureIdsByTriageGroup").GetProperty("fifth-edition-names")
-            .EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
+        var chosenIds = evidence.RootElement.GetProperty("RemainingFailureIdsByTriageGroup").GetProperty("fifth-edition-names")
+            .EnumerateArray().Select(x => x.GetString()!).ToArray();
+        var ids = chosenIds.ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(ExpectedCases, chosenIds.Length);
         Assert.Equal(ExpectedCases, ids.Count);
+        using var pinDocument = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "docs/evidence/candidate-name-corpus-pins.json")));
+        var pins = pinDocument.RootElement.GetProperty("Cases").EnumerateArray().ToArray();
+        Assert.Equal(ExpectedCases, pins.Length);
+        var pinsById = pins.ToDictionary(x => x.GetProperty("Id").GetString()!, StringComparer.Ordinal);
+        Assert.True(ids.SetEquals(pinsById.Keys));
         var selected = all.Where(x => ids.Contains((string)x.Attribute("ID")!)).ToArray();
         Assert.Equal(ExpectedCases, selected.Length);
         Assert.True(ids.SetEquals(selected.Select(x => (string)x.Attribute("ID")!)));
+        Assert.Equal(ExpectedCases, selected.Select(x => (string)x.Attribute("ID")!).Distinct(StringComparer.Ordinal).Count());
 
         var records = new List<CaseResult>();
         foreach (var test in selected)
@@ -48,8 +56,11 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
             Assert.Contains(kind, new[] { "valid", "invalid" });
             Uri baseUri = Catalog.ResolveBaseUri(manifest, test.AncestorsAndSelf().Reverse());
             string path = LocalCatalogResolver.CheckedPath(root, new Uri(baseUri, (string)test.Attribute("URI")!));
+            var pin = pinsById[id];
+            Assert.Equal(pin.GetProperty("Path").GetString(), Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'));
             byte[] bytes = File.ReadAllBytes(path);
             string sourceHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            Assert.Equal(pin.GetProperty("Sha256").GetString(), sourceHash);
             // This selected corpus is BOM-free UTF8; reject any changed encoding rather than replace text.
             Assert.False(bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }));
             string text = new UTF8Encoding(false, true).GetString(bytes);
@@ -86,8 +97,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 new JsonSerializerOptions { WriteIndented = true });
         output.WriteLine("Candidate corpus report: " + reportPath);
         Assert.Equal(ExpectedCases * 3, records.Count);
-        Assert.All(records, record => Assert.True(record.Expected == record.Actual ||
-            record.Actual == "not-run" && record.Status == "unsupported" && record.Reason.StartsWith("UnsupportedDtdProfile:", StringComparison.Ordinal),
+        Assert.All(records, record => Assert.True(record.Expected == "accept" && record.Actual == "accept" && record.Status == "accept",
             record.Id + ": " + record.Actual + "/" + record.Status + " " + record.Reason));
     }
 
