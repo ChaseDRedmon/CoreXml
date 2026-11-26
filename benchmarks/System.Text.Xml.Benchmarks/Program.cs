@@ -17,6 +17,12 @@ if (args.Length > 0 && args[0] == "--write-cost")
     return;
 }
 
+if (args.Length > 0 && args[0] == "--generated-write-cost")
+{
+    WriteCostBenchmarks.RunGenerated(args[1..]);
+    return;
+}
+
 if (args.Length > 0 && args[0] == "--tokens")
 {
     TokenBenchmarks.Run(args[1..]);

@@ -9,25 +9,43 @@ using System.Text.Xml.Serialization;
 using System.Xml;
 using Serializer = System.Text.Xml.XmlSerializer;
 
-// Benchmark-only fixed-model comparison: not a generated handler or an options-capable serializer.
+// Benchmark-only fixed-model comparisons; neither command is an options-capable serializer.
+// The original --write-cost route remains a handwritten control, not a generated-handler result.
 internal static class WriteCostBenchmarks
 {
-    public static void Run(string[] args)
+    public static void Run(string[] args) => RunCore(args, generated: false);
+
+    public static void RunGenerated(string[] args) => RunCore(args, generated: true);
+
+    private static void RunCore(string[] args, bool generated)
     {
         bool verify = args.Length == 1 && args[0] == "--verify-only";
         if (args.Length != 0 && !verify)
-            throw new ArgumentException("Use --write-cost [--verify-only]. No serializer options are accepted.");
+            throw new ArgumentException(generated
+                ? "Use --generated-write-cost [--verify-only]. No serializer options are accepted."
+                : "Use --write-cost [--verify-only]. No serializer options are accepted.");
 #if DEBUG
         if (!verify) throw new InvalidOperationException("Measurements require Release.");
 #endif
         const int warmups = 1000, rounds = 16, maxIterations = 10_000_000, maxCalibrationBatches = 25;
         const double targetMs = 250, batchLimitSeconds = 10, runLimitSeconds = 120;
         var run = Stopwatch.StartNew();
+        // The explicit command selects only this fixture and default profile before model/output effects.
+        // No runtime capability probe, public serializer dispatch, or fallback to the handwritten control.
+        XmlSerializerOptions? selectedOptions = null;
+        if (generated)
+        {
+            selectedOptions = new XmlSerializerOptions { TypeInfoResolver = WriteCostContext.Default };
+            selectedOptions.MakeReadOnly();
+        }
         var value = new WriteCostSample { Id = -42, Name = "Ω😀 <&> \"\r\n", Enabled = true };
         const string wire = "<WriteCostSample><Id>-42</Id><Name>Ω😀 &lt;&amp;&gt; \"&#xD;\n</Name><Enabled>true</Enabled></WriteCostSample>";
-        var options = new XmlSerializerOptions { TypeInfoResolver = WriteCostContext.Default };
-        Func<string>[] operations = [() => Serializer.Serialize(value, options), () => WriteNative(value)];
-        string[] names = ["generated metadata string API", "hand-written fixed-model writer"];
+        var options = selectedOptions ?? new XmlSerializerOptions { TypeInfoResolver = WriteCostContext.Default };
+        Func<string>[] operations = generated
+            ? [() => Serializer.Serialize(value, options), () => GeneratedWriteCostHandler.Serialize(value)]
+            : [() => Serializer.Serialize(value, options), () => WriteNative(value)];
+        string[] names = ["generated metadata string API", generated
+            ? "build-time generated direct writer" : "hand-written fixed-model writer"];
         void Check(string actual)
         {
             if (!string.Equals(actual, wire, StringComparison.Ordinal))
@@ -39,6 +57,7 @@ internal static class WriteCostBenchmarks
             if (run.Elapsed.TotalSeconds >= runLimitSeconds)
                 throw new InvalidOperationException("Write-cost run exceeded 120 seconds; no successful result.");
         }
+        if (generated) ValidateGenerated(options);
         Validate(); // Every implementation validates before ANY warmup/calibration.
         bool rejected = false;
         try { Check(wire + " "); }
@@ -89,7 +108,7 @@ internal static class WriteCostBenchmarks
         Validate();
         Deadline();
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
-            Profile = "flat-scalar-write-cost-v1", VerifyOnly = verify,
+            Profile = generated ? "flat-scalar-generated-write-cost-v1" : "flat-scalar-write-cost-v1", VerifyOnly = verify,
             Framework = RuntimeInformation.FrameworkDescription, OS = RuntimeInformation.OSDescription,
             Architecture = RuntimeInformation.ProcessArchitecture.ToString(), Environment.ProcessorCount,
             ProcessId = Environment.ProcessId, ServerGC = GCSettings.IsServerGC,
@@ -110,8 +129,32 @@ internal static class WriteCostBenchmarks
                 MeasuredBatchesBelowTarget = trials.Count(s => s.Operation == name && s.Ticks * 1000.0 / Stopwatch.Frequency < targetMs)
             }),
             Calibration = calibration, Trials = trials,
-            Limits = "Warm flat non-null scalar model, fixed default options only; no supplied options ignored. Both paths read each getter once in member order, use string identity/XmlConvert formatting, identical native writer settings and StringBuilder/StringWriter output. Proxy omits general contract/option/cycle dispatch and boxing: observed differences apply only to these two measured paths, NOT a bound, generated-handler result or guaranteed speedup. Literal endpoint validation, not every timed output. Deadline overhead included; thread managed allocations only, process-wide GC. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT or acceptance claim. External runner owns fresh-process replication and hard timeout; paired operation order alternates within each process."
+            Limits = generated
+                ? "Warm fixed WriteCostSample only, frozen default options; generated metadata Serializer.Serialize versus actual build-time GeneratedWriteCostHandler.Serialize. Both return strings using matched native writer settings and StringBuilder/StringWriter allocation shape; direct path omits general dispatch and boxing. Literal multi-value preflight and endpoint checks, not every timed output. Same calibrated count, alternating paired order and cooperative deadline overhead. Thread managed allocations only; process-wide GC. External runner owns fresh-process replication and hard timeout. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT, performance target or acceptance claim. No fallback demonstration or configurable/public route."
+                : "Warm flat non-null scalar model, fixed default options only; no supplied options ignored. Both paths read each getter once in member order, use string identity/XmlConvert formatting, identical native writer settings and StringBuilder/StringWriter output. Proxy omits general contract/option/cycle dispatch and boxing: observed differences apply only to these two measured paths, NOT a bound, generated-handler result or guaranteed speedup. Literal endpoint validation, not every timed output. Deadline overhead included; thread managed allocations only, process-wide GC. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT or acceptance claim. External runner owns fresh-process replication and hard timeout; paired operation order alternates within each process."
         }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static void ValidateGenerated(XmlSerializerOptions options)
+    {
+        // Independent literal oracles, including the serializer's xsi:nil spelling (not empty text).
+        (WriteCostSample Value, string Wire)[] cases = [
+            (new() { Id = int.MinValue, Name = "", Enabled = false },
+                "<WriteCostSample><Id>-2147483648</Id><Name></Name><Enabled>false</Enabled></WriteCostSample>"),
+            (new() { Id = int.MaxValue, Name = null!, Enabled = true },
+                "<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Enabled>true</Enabled></WriteCostSample>"),
+            (new() { Id = 0, Name = "<&>\"'\r\n\tΩ😀", Enabled = false },
+                "<WriteCostSample><Id>0</Id><Name>&lt;&amp;&gt;\"'&#xD;\n\tΩ😀</Name><Enabled>false</Enabled></WriteCostSample>")
+        ];
+        foreach (var (value, wire) in cases)
+        {
+            // Execute both real paths separately, rather than treating one path as the other's oracle.
+            string metadata = Serializer.Serialize(value, options);
+            string direct = GeneratedWriteCostHandler.Serialize(value);
+            if (!string.Equals(metadata, wire, StringComparison.Ordinal) ||
+                !string.Equals(direct, wire, StringComparison.Ordinal))
+                throw new InvalidOperationException("Generated write-cost preflight: literal wire mismatch.");
+        }
     }
 
     private static double Median(IEnumerable<double> samples)
