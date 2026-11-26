@@ -57,7 +57,7 @@ public sealed class ThirdFormControlTests
         const string withEntity = "<!DOCTYPE doc [\r\n<!ELEMENT doc (#PCDATA)>\r\n<!ENTITY e SYSTEM \"001.ent\">\r\n]>\r\n<doc>&e;</doc>\r\n";
         string input = external ? withEntity : standalone;
         Assert.Equal(external ? "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f"
-            : "7c3d10a81827dd1b76f1b03b0fcbcfc6a3127bd1786ad0471f76d9db8202d3", Hash(Encoding.UTF8.GetBytes(input)));
+            : "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3", Hash(Encoding.UTF8.GetBytes(input)));
         byte[] bytes = Encoding.UTF8.GetBytes(expected);
         Assert.Equal(hash, Hash(bytes));
         Assert.Equal(bytes, Render(input, new Dictionary<string, bool> { ["doc"] = true }, external).Bytes);
