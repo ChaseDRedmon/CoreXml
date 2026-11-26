@@ -2,11 +2,14 @@
 """Bounded offline citation index; never a conformance verdict."""
 import argparse
 import hashlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import re
 import stat
+import zipfile
 
 LIMIT = 128 * 1024 * 1024
 OUTPUT_LIMIT = 32 * 1024 * 1024
@@ -40,13 +43,18 @@ def unique(pairs):
     return result
 
 
-def load(path):
+def read_regular(path, limit):
     # Only explicit CLI inputs are opened. Returned paths and URIs are inert metadata.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as stream:
         require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), 'input is not regular')
-        raw = stream.read(LIMIT + 1)
-    require(len(raw) <= LIMIT, 'input size limit')
+        raw = stream.read(limit + 1)
+    require(len(raw) <= limit, 'input size limit')
+    return raw
+
+
+def load(path):
+    raw = read_regular(path, LIMIT)
     return json.loads(raw, object_pairs_hook=unique), digest(raw)
 
 
@@ -564,6 +572,73 @@ def curated(case, target, rules):
              'Claim': 'Reviewed fixture relevance only; not general rule conformance or an execution verdict.'}]
 
 
+def bind_archive(matrix, path):
+    """Bind observations to catalog-selected members, never report-supplied paths."""
+    raw = read_regular(path, 64 * 1024 * 1024)
+    require(digest(raw) == ARCHIVE, 'archive pin mismatch')
+    # Fixed repository sibling, not sys.path or any report/CLI-selected module.
+    spec = importlib.util.spec_from_file_location(
+        '_rule_index_catalog', Path(__file__).resolve().with_name('verify-canonical-corpus.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    overlay_ids = ['hst-bh-%03d' % i for i in range(1, 7)] + [
+        'hst-lhs-%03d' % i for i in range(7, 10)]
+    correction = {
+        'ManifestSha256': MANIFEST,
+        'FromBaseUri': 'eduni/namespaces/misc/', 'ToBaseUri': 'eduni/misc/',
+        'Reason': 'The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, '
+                  'but the eduni-misc entity and all nine inputs reside in eduni/misc/. '
+                  'Change only xml:base in memory.'}
+    require(matrix['AppliedOverlay'] == {'Correction': correction, 'CaseIds': overlay_ids},
+            'unapproved matrix overlay')
+    members = {m['Member']: m for m in matrix['Provenance']['SelectedSnapshot']['Members']}
+    bindings = []
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        require(len(archive.infolist()) == 3697 and
+                len(set(archive.namelist())) == 3697, 'archive layout drift')
+        require(all(entry.file_size <= 4 * 1024 * 1024 for entry in archive.infolist()),
+                'archive member size limit')
+        inventory = module.catalog(archive)
+        identities = {}
+
+        def identity(name):
+            if name not in identities:
+                content = archive.read(name)
+                identities[name] = {'Member': name, 'Bytes': len(content), 'Sha256': digest(content)}
+            return identities[name]
+
+        for target in TARGETS:
+            cases = next(r['Results'] for r in matrix['Rows'] if r['Profile']['Id'] == target)
+            require(len(cases) == len(inventory), 'archive catalog count drift')
+            verified = []
+            for ordinal, (original, case) in enumerate(zip(inventory, cases), 1):
+                require(case['Id'] == original['Id'] and case['Attributes'] == original['Attributes'],
+                        'archive ordered catalog identity drift')
+                name = original['InputMember']
+                raw_name = name
+                if original['Id'] in overlay_ids:
+                    index = overlay_ids.index(original['Id']) + 1
+                    require(name == 'xmlconf/eduni/namespaces/misc/%03d.xml' % index and
+                            original['Attributes']['URI'] == '%03d.xml' % index,
+                            'original overlay member drift')
+                    name = 'xmlconf/eduni/misc/%03d.xml' % index
+                sha = case['InputSha256']
+                if sha is None:
+                    require(case['Status'] not in {'pass', 'fail'}, 'null input cannot pass/fail')
+                    continue
+                actual = identity(name)
+                require(sha == actual['Sha256'] and members.get(name) == actual,
+                        'input does not match exact archive/snapshot member: ' + case['Id'])
+                verified.append({'Ordinal': ordinal, 'Id': case['Id'],
+                                 'CatalogInputMember': raw_name, **actual})
+            bindings.append({'Id': target, 'Bindings': verified})
+    return {'ArchiveSha256': ARCHIVE, 'ArchiveBytes': len(raw),
+            'Scope': 'Ordered original catalog identities and non-null input member bytes/hash/length '
+                     'matched to the same selected snapshot record; canonical nine-case overlay only. '
+                     'Null inputs remain not-run. No execution or binary authentication.',
+            'Profiles': bindings}
+
+
 def build(matrix, registry):
     require(matrix['Mode'] == 'edition-matrix' and matrix['Engine'] == 'production' and
             matrix['Transport'] == 'Stream', 'unsupported matrix engine/transport')
@@ -662,10 +737,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('matrix', 'registry', 'output'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--archive', type=Path, help='opt-in pinned original ZIP member binding')
     args = parser.parse_args()
     matrix, matrix_hash = load(args.matrix)
     registry, registry_hash = load(args.registry)
     report = build(matrix, registry)
+    if args.archive is not None:
+        report['ArchiveBinding'] = bind_archive(matrix, args.archive)
     report['Inputs'] = {'MatrixSha256': matrix_hash, 'RegistrySha256': registry_hash}
     raw = encode(report) + b'\n'
     require(len(raw) <= OUTPUT_LIMIT, 'output size limit')
@@ -676,5 +754,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ValueError, KeyError, TypeError, OSError, RecursionError) as error:
+    except (ValueError, KeyError, TypeError, OSError, RecursionError, RuntimeError,
+            zipfile.BadZipFile) as error:
         raise SystemExit('rule-index: ' + str(error)[:300])
