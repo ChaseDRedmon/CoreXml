@@ -66,8 +66,30 @@ internal static class NativeDtdNameGuard
             {
                 if (!separated || !(Take(ref subset, "EMPTY") || Take(ref subset, "ANY"))) return null;
             }
-            // Only empty ATTLIST declarations are admitted. Content models, attribute
-            // definitions deliberately stay native.
+            else if (attlist)
+            {
+                // Native parsing owns Name syntax, default-value constraints and validity.
+                // Enumerations and NOTATION types remain outside this finite scan.
+                while (!subset.IsEmpty && subset[0] != '>')
+                {
+                    if (!separated || !Name(ref subset, out _) || !Space(ref subset)) return null;
+                    int end = 0;
+                    while (end < subset.Length && !IsSpace(subset[end]) && subset[end] != '>') end++;
+                    ReadOnlySpan<char> type = subset[..end];
+                    if (!(type.SequenceEqual("CDATA") || type.SequenceEqual("ID") ||
+                        type.SequenceEqual("IDREF") || type.SequenceEqual("IDREFS") ||
+                        type.SequenceEqual("ENTITY") || type.SequenceEqual("ENTITIES") ||
+                        type.SequenceEqual("NMTOKEN") || type.SequenceEqual("NMTOKENS"))) return null;
+                    subset = subset[end..];
+                    if (!Space(ref subset)) return null;
+                    if (!(Take(ref subset, "#IMPLIED") || Take(ref subset, "#REQUIRED")))
+                    {
+                        if (Take(ref subset, "#FIXED") && !Space(ref subset)) return null;
+                        if (!Literal(ref subset)) return null;
+                    }
+                    separated = Space(ref subset);
+                }
+            }
             Space(ref subset);
             if (!Take(ref subset, ">")) return null;
         }
