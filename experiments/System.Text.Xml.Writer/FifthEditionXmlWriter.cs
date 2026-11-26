@@ -1,8 +1,9 @@
 using System.Buffers;
 using System.Text;
 using System.Xml;
+using System.Text.Xml.Internal;
 
-namespace System.Text.Xml.Experimental.Reader;
+namespace System.Text.Xml.Experimental.Writer;
 
 /// <summary>Namespace-free experimental adapter. The sink is borrowed; failures are terminal.</summary>
 internal sealed class FifthEditionXmlWriter : XmlWriter
@@ -20,7 +21,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
-        _writer = new Utf8XmlWriter(sink, maxDepth, maxNameLength, maxAttributes,
+        ArgumentNullException.ThrowIfNull(sink);
+        _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: false, lexicalMode: true);
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
@@ -44,6 +46,40 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         catch { _failed = true; ClearAttribute(); throw; }
         finally { _busy = false; }
+    }
+
+    private void CheckSink()
+    {
+        if (_failed || _closed)
+            throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
+    }
+
+    // Check on both sides: a callback may catch a nested operation's rejection.
+    // Already completed advances remain visible, but no later sink call is allowed.
+    private sealed class FencedSink(FifthEditionXmlWriter owner, IBufferWriter<byte> sink) : IBufferWriter<byte>
+    {
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            owner.CheckSink();
+            Span<byte> result = sink.GetSpan(sizeHint);
+            owner.CheckSink();
+            return result;
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            owner.CheckSink();
+            Memory<byte> result = sink.GetMemory(sizeHint);
+            owner.CheckSink();
+            return result;
+        }
+
+        public void Advance(int count)
+        {
+            owner.CheckSink();
+            sink.Advance(count);
+            owner.CheckSink();
+        }
     }
 
     private void ClearAttribute() { _attribute = null; _value = null; }

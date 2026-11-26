@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Experimental.Writer;
 using System.Xml;
 using Xunit;
 using TokenReader = System.Text.Xml.Utf8XmlReader;

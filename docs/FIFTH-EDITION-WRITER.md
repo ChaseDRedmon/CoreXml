@@ -1,8 +1,12 @@
 # Finite Fifth Edition writer bridge
 
-`System.Text.Xml.Experimental.Reader.FifthEditionXmlWriter` is an internal,
+`System.Text.Xml.Experimental.Writer.FifthEditionXmlWriter` is an internal,
 synchronous, namespace-free `System.Xml.XmlWriter` bridge over a borrowed
-`IBufferWriter<byte>`:
+`IBufferWriter<byte>`. It lives in the nonpackable
+`experiments/System.Text.Xml.Writer` project, which references Core and exposes
+internals only to the test assembly. The Reader experiment remains independent
+of Core. The linked name helper uses its default `System.Text.Xml.Internal`
+namespace (the writer does not define `XML_EXPERIMENTAL_READER`):
 
 ```csharp
 new FifthEditionXmlWriter(sink,
@@ -44,12 +48,16 @@ budget excess.
 
 ## Evidence and limits
 
-This is a source-only test/document assignment. The production writer was absent
-from this assignment's base tree; these tests require integration with that
-implementation and fresh source review before the coordinator-authorized SDK
-gate. No compilation or execution result is claimed here. In particular, exact
-wire formatting and failure-state expectations remain acceptance assertions,
-not observations of a running writer.
+Sink calls are fenced before and after each delegated GetSpan, GetMemory and
+Advance. Even if a callback catches a nested-operation rejection, no subsequent
+sink callback or advancement is permitted. Prior advances are not rolled back.
+`tests/System.Text.Xml.Tests/FifthEditionXmlWriterFailureTests.cs` covers caught
+callback reentry, short buffers, primary sink failures and failed Close.
+
+This revision is source-only pending fresh independent review and the
+coordinator-authorized SDK gate. No compilation or execution result is claimed;
+wire formatting and failure-state expectations are acceptance assertions, not
+observations of a running writer.
 
 This finite bridge does not establish a replacement serializer backend,
 whole-library Fifth Edition support, complete `XmlWriter` parity, namespace or
