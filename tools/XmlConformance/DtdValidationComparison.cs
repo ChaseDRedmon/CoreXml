@@ -99,7 +99,7 @@ internal static class DtdValidationComparison
             for (int i = 0; i < fixtures.Count; i++) results.Add(Validate(fixtures[i], i));
             stage = "complete";
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or XmlException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or XmlException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             failure = Clip(e.Message);
             failureClassification = HasPolicyCause(e) ? "policy-resource" : "harness";
