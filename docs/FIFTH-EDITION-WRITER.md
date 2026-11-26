@@ -325,11 +325,11 @@ An open attribute rejects. A valid zero-count call commits the start tag, sets
 `WriteState.Content`, starts the binary sequence and forbids later attributes.
 Previously accepted nonbinary content, including prefix text or child markup,
 is allowed: only the consecutive binary slices form one base64 value, not the
-whole element's text. After the first slice, only further slices, that element's
+whole element's text. Among the adapter’s overridden operations, after the first slice only further slices, that element's
 `WriteEndElement`/`WriteFullEndElement`, output-free `Flush`, and read-only
 lookup/state operations are admitted. Text, child markup, comments, CDATA,
 processing instructions, attributes and document operations reject terminally
-without emitting new bytes or finalizing pending padding.
+without emitting new bytes or finalizing pending padding. This fence applies when an operation reaches the adapter. Inherited `XmlWriter` convenience methods can return without dispatching a write (for example, for an empty selection); this is not a guarantee that every framework method invocation is observed or poisons a sink callback.
 
 Consecutive slices encode their concatenated bytes as RFC 4648 standard base64
 (`+`/`/` alphabet, no line breaks). At most two unencoded bytes persist between

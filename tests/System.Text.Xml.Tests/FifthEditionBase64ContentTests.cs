@@ -83,8 +83,59 @@ public sealed class FifthEditionBase64ContentTests
         writer.WriteEndElement();
         AssertWire(sink, "<r>" + Convert.ToBase64String(expected) + "</r>");
         // A full-input encoding would request hundreds of KB from this sink.
-        Assert.InRange(sink.MaxHint, 1, expected.Length - 1);
+        Assert.InRange(sink.MaxHint, 1, 4096);
         AssertBorrowed(writer, sink);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Closing_an_active_sequence_never_emits_the_tail(bool dispose)
+    {
+        var sink = new Sink();
+        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1 }, 0, 1);
+        var before = sink.Buffer.WrittenSpan.ToArray();
+        Assert.Throws<InvalidOperationException>(() => { if (dispose) writer.Dispose(); else writer.Close(); });
+        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+        Assert.Equal(WriteState.Closed, writer.WriteState);
+        writer.Close(); Assert.False(sink.Disposed);
+    }
+
+    [Theory]
+    [InlineData("<s/>", false)]
+    [InlineData("<s x='1'/>", true)]
+    public void Inherited_copy_only_reaches_the_fence_if_it_dispatches_a_write(string xml, bool writes)
+    {
+        using var source = XmlReader.Create(new StringReader(xml));
+        source.MoveToContent();
+        var sink = new Sink();
+        using var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1 }, 0, 1);
+        byte[] before = sink.Buffer.WrittenSpan.ToArray();
+        if (writes)
+        {
+            Assert.Throws<InvalidOperationException>(() => writer.WriteAttributes(source, false));
+            Assert.Equal(WriteState.Error, writer.WriteState);
+            Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+        }
+        else
+        {
+            writer.WriteAttributes(source, false);
+            Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+            writer.WriteEndElement(); AssertWire(sink, "<r>AQ==</r>");
+        }
+    }
+
+    [Fact]
+    public void Binary_suffix_after_text_and_child_markup_has_its_own_padding()
+    {
+        var sink = new Sink();
+        using var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        writer.WriteStartElement("r"); writer.WriteString("before"); writer.WriteStartElement("c"); writer.WriteEndElement();
+        writer.WriteBase64(new byte[] { 1 }, 0, 1);
+        writer.WriteEndElement();
+        AssertWire(sink, "<r>before<c/>AQ==</r>");
     }
 
     [Fact]
