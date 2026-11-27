@@ -1560,12 +1560,84 @@ for filename, sha, expectation, rationale in XMLDECL_FIXTURES:
             **({'OUTPUT': f'valid/P23/out/{filename}'} if category == 'valid' else {})
         },
         'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '23',
-        'Expectation': expectation, 'Rationale': rationale
+        'Expectation': expectation, 'Rationale': rationale,
+        # Internal subsets only; no external identifiers or entity references.
+        'RequiredCompanions': []
     }
 CURATED_PRODUCTIONS['ibm-not-wf-P23-ibm23n04.xml']['AdditionalRules'] = [{
     'Kind': 'production', 'Key': '17', 'Expectation': 'production-violated',
     'Rationale': 'PITarget excludes XML in every case combination; <?XML cannot be reinterpreted as a PI.'
 }]
+
+# Original IBM P24-P27: 23 exact catalog pins; local grammar is not runtime acceptance.
+for production, suffix, sha, judgment, rationale, links in (
+    ("24", "n01", "a437f7eb4a68b1a4ca1a628692d78b571547ecd4e212e353f9d7faf3527deb3f",
+     "violated", "VersionInfo lacks the quoted VersionNum after Eq.", []),
+    ("24", "n02", "b5948cb06ad647201630529ea9cfef29dd0ff4326820b261f5f259e1b5375bbf",
+     "violated", "The required S before version is missing. xmlversion is a legal [17] PITarget (not the reserved xml), but the following = data lacks the separating S required by [16]; this is not a legal PI.", [["17","satisfied"],["16","violated"]]),
+    ("24", "n03", "12c3db46c86503be71be1de58d7b366a239495b87568d4bc69fde76905942a9b",
+     "violated", "Eq is absent between version and the quoted VersionNum.", []),
+    ("24", "n04", "11ba46b58ca9cf5813253f91cfabf9572aeed2077110315668e5e009ce3e857a",
+     "violated", "The quoted number precedes =version, reversing the required version Eq quoted-VersionNum order.", []),
+    ("24", "n05", "ad610d97e86e3a5059ead8316c20f011d1ef357ed47aadb75bce742f856fd818",
+     "violated", "The quoted number precedes Eq rather than following it.", []),
+    ("24", "n06", "6447b1d3ccf2022eeb6b4b7ca60233e3b230defe3a16299454e3f0a154a2cd79",
+     "violated", "Version has the wrong case for exact version.", []),
+    ("24", "n07", "85028e83e1a8886c54f6485db6e2126ddd5023d81fdaf7dd75b58a64a03803cc",
+     "violated", "versioN has the wrong case for exact version.", []),
+    ("24", "n08", "704b6e20a97389636cb75c38437a87ec8787e1a34cdbaa583db2915bbbe7be24",
+     "violated", "The opening single quote and closing double quote do not match.", []),
+    ("24", "n09", "63c7906dd753ded0a0674cffed05f2c6077532e545c67cefa0f9ba952061c52a",
+     "violated", "The opening single quote has no closing single quote.", []),
+    ("25", "n01", "c5fc2797e49ec60964e675b2f885d3e11f18db723070339f1c5a9f656496ba99",
+     "satisfied", "The first = alone matches [25] Eq. The second = cannot begin the required quoted VersionNum and breaks [24]; == is not consumed as one Eq.", [["24","violated"]]),
+    ("25", "n02", "be9ac478d5176737cb9bfecd3dfa6ccf27c962beb00a2a3cd25a134437f08418",
+     "violated", "The letters eq cannot replace the literal = in Eq.", [["24","violated"]]),
+    ("26", "n01", "1ab5bf5b4744bd9cb9cc71414aa914e69308a6f4eecd38f5bd390d9575bdcd2e",
+     "violated", "The entire _#1.0 fails XML10-ed5 [26], which requires exact 1. followed by one or more ASCII digits; both the leading underscore and # are outside that grammar. Removing only # would still leave _1.0, which does not match. This is a lexical failure, not a processor version-support verdict.", [["24","violated"]]),
+    ("27", "n01", "fb25efad84f449addc49248553f957b562470210e275c9b49c265298b166a757",
+     "violated", "The post-root <!ELEMENT cat EMPTY> is locally legal [45] with [46] EMPTY, but is neither Comment, PI nor S. A declaration cannot be post-root Misc under [1]; it does not install a declaration in the earlier internal subset.", [["45","satisfied"],["46","satisfied"],["1","violated"]]),
+    ("24", "v01", "f581fdc268846625b3ed26e91823985732168be9b58205873a01838943e0220e",
+     "satisfied", "S version Eq and single-quoted 1.0 match VersionInfo.", [["25","satisfied"],["26","satisfied"]]),
+    ("24", "v02", "26be0a63c83865dc2c1883afec986cb61a063bf6206a84750dafcbc0acd61e84",
+     "satisfied", "S version Eq and double-quoted 1.0 match VersionInfo.", [["25","satisfied"],["26","satisfied"]]),
+    ("25", "v01", "f581fdc268846625b3ed26e91823985732168be9b58205873a01838943e0220e",
+     "satisfied", "Eq is = with no surrounding S.", []),
+    ("25", "v02", "5da5c94975f8e71c4fcff74d421d07fca9d792ef05a4c34aeef537096c63ee19",
+     "satisfied", "Eq has S before = and none after.", []),
+    ("25", "v03", "e70a75af8a6bde16662465a3f8d19bb23c5d95ff2fc27d377e7d64d5b3bef714",
+     "satisfied", "Eq has S after = and none before.", []),
+    ("25", "v04", "f9b3e753750a3720f13223646ccfd04d62c747bbe6273f9a61fd0d1621987ce8",
+     "satisfied", "Eq has S on both sides of =.", []),
+    ("26", "v01", "fbed4740930066ddfcd3348fb0b60e411c0b8f3259436dba221bd081bc0c5483",
+     "satisfied", "1.0 matches exact 1. followed by digits. Lexical syntax is distinct from processor version-support policy.", []),
+    ("27", "v01", "eb50f879fd242b1852b2dca287e3b4e45de2f51a370b1b62056e1ce159aeb85e",
+     "satisfied", "The CRLF after <doc/> is S; the following comment matches [15] and is also Misc.", [["15","satisfied"]]),
+    ("27", "v02", "0f71d32310cf9ebce248f37b52fc296d2742bab0ca1b1cac7ce94fbb4431a33a",
+     "satisfied", "The post-root <?sound \"This is a PI in Misc ?> has legal target sound and separating S. The double quote is ordinary PI data, not a string delimiter needing a mate; ?> closes [16] PI.", [["16","satisfied"],["17","satisfied"]]),
+    ("27", "v03", "4a973c636aa9257ddf34839dfd3b1b03f2e91c153f224765946d4dbf400f5e6e",
+     "satisfied", "The final post-root CRLF supplies S Misc, normalized to LF under section 2.11; the text inside doc is element content, not Misc.", [["3","satisfied"]]),
+):
+    category = 'valid' if suffix.startswith('v') else 'not-wf'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id, 'ENTITIES': 'none',
+             'SECTIONS': '2.8'}
+    if category == 'valid':
+        attrs['OUTPUT'] = f'valid/P{production}/out/ibm{production}{suffix}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-' + judgment,
+        # Every subset is internal; no external identifiers or entity references.
+        'RequiredCompanions': [],
+        'Rationale': rationale + ' Static original-byte review only; catalog outcome retained. No parser, validation, output-comparison, runtime or diagnostic-priority credit.',
+        'AdditionalRules': [{'Kind': 'production', 'Key': key,
+                             'Expectation': 'production-' + exp, 'Rationale': rationale}
+                            for key, exp in links]
+    }
 
 # P03 originals: raw section 2.3 is not an exact production citation.
 # Neither original TEST has OUTPUT, despite the archived v01 output member.
