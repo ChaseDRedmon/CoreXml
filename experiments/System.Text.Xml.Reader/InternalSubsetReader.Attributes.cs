@@ -68,8 +68,6 @@ internal sealed partial class InternalSubsetReader
             return (DtdAttributeType.Enumeration, ReadEnumeration(true, retain));
         }
         string token = ReadName();
-        if (_xml11SimpleAttributes && token is not ("CDATA" or "ID" or "IDREF" or "IDREFS" or "NMTOKEN" or "NMTOKENS")) RejectSimpleAttributesProfile();
-        if (_input.Peek() < 0) Truncated("Truncated attribute type.");
         DtdAttributeType type = token switch
         {
             "CDATA" => DtdAttributeType.CData,
@@ -82,6 +80,10 @@ internal sealed partial class InternalSubsetReader
             "NMTOKENS" => DtdAttributeType.NmTokens,
             _ => (DtdAttributeType)(-1)
         };
+        if (_xml11SimpleAttributes && type is not (DtdAttributeType.CData or DtdAttributeType.Id or
+            DtdAttributeType.IdRef or DtdAttributeType.IdRefs or DtdAttributeType.NmToken or DtdAttributeType.NmTokens))
+            RejectSimpleAttributesProfile();
+        if (_input.Peek() < 0) Truncated("Truncated attribute type.");
         if ((int)type >= 0) return (type, Array.Empty<string>());
         if (token == "NOTATION")
         {
