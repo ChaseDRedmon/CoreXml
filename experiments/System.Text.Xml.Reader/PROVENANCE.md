@@ -167,7 +167,11 @@ field/value is built. Impossible syntax intentionally fails earlier than the old
 EOF on a viable partial keyword, separator, quoted value or terminator remains TruncatedToken.
 Valid values and declaration capture remain quota-bound, not constant-total-memory storage.
 
-Accepted Name/Value/Quote/Location and captured declaration Value retain their existing form.
+Accepted pseudoattribute names, values, quotes and locations retain their existing form.
+For XML 1.0, declaration-node `Value` converts retained physical CRLF and lone CR to LF
+before publication (§2.11), including whitespace around `=` and between fields. This matches
+the pinned native `ParseXmlDeclaration` / `EatWhitespaces` normalization path. Only the
+published string changes; physical input accounting and `DocumentType` capture do not.
 VersionNum (`1.` plus ASCII digits), EncName and yes/no validation all precede XML 1.1 profile
 and Stream encoding policy. Decoder selection, Standalone metadata and declaration publication
 remain after complete `?>`, with no payload peek after that delimiter. This changes no global
