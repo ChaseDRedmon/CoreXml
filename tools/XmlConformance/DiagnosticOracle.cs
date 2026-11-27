@@ -129,6 +129,13 @@ internal static class DiagnosticOracle
             "duplicate-expanded-attribute", 450, 6,
             "Catalog NS1.0 section 1: xmlns:b is declared NMTOKEN, so attribute-value normalization strips its surrounding spaces, making both root namespace declaration values urn:xyzzy. The distinct lexical names a:attr and b:attr on bar therefore have the same expanded name. The raw span is the second attribute name b:attr in the bar start tag, not its DTD declaration. Only foo may be published before rejection; actual root GetAttribute values must both be urn:xyzzy. This is namespace attribute uniqueness, not validity checking or an ordinary lexical duplicate."),
         new DiagnosticCase(
+            "rmt-ns10-042", "eduni/namespaces/1.0/042.xml",
+            "2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2", 69,
+            "c8d9e6db27fd4ff120b9d65dcbc57eb1015bec4c37d55a069618b8297794ac9d",
+            "Namespaces in XML 1.0 Third Edition [4] NCName and section 7 (https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)",
+            "colon-in-pi-target", 51, 1,
+            "Original primary ZIP member xmlconf/eduni/namespaces/1.0/042.xml, authenticated with rmt-ns10.xml above. Effective attributes: ENTITIES=none, ID=rmt-ns10-042, NAMESPACE=yes, RECOMMENDATION=NS1.0, SECTIONS=NE08, TYPE=not-wf, URI=042.xml; no VERSION/EDITION. The span is the colon in PI target a:b, not its data. XML permits a colon in Name; namespace-aware PI targets must be NCNames. No XML-alone malformed syntax, native cause, validity or required parser cursor is inferred."),
+        new DiagnosticCase(
             "rmt-ns10-043", "eduni/namespaces/1.0/043.xml",
             "8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7", 119,
             "61f893bef9dc440368c7471f04e73bf63f678ea6e1ed4e6e9332b4f6eea0714b",

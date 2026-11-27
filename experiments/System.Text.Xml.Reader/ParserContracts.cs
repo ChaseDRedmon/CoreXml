@@ -18,7 +18,9 @@ internal enum ParserErrorCode
     EntityBoundaryMismatch,
     // Optional report for reserved xml:space values (XML §2.10), not a syntax verdict.
     InvalidXmlSpace,
-    UnparsedEntityInEntityValue
+    UnparsedEntityInEntityValue,
+    // Namespace NCName constraint on PI targets, not XML-alone malformed syntax.
+    ColonInProcessingInstructionTarget
 }
 
 // Throw-site evidence for the two proven content boundary paths only.

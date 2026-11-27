@@ -38,7 +38,7 @@ internal sealed partial class InternalSubsetReader
     internal void ReadProcessingInstruction(SourceLocation origin,
         Action<string, string, SourceLocation>? observer, string? target = null)
     {
-        target ??= ReadName();
+        target ??= ReadProcessingInstructionTarget();
         if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
             _input.Throw(ParserErrorCode.MalformedSubset, "Processing-instruction target cannot be 'xml'.");
 

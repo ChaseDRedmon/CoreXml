@@ -646,6 +646,11 @@ internal static class EditionMatrix
                 return (proven ? (kind is "valid" or "invalid" ? "fail" : "pass") : "unverified",
                     Evidence(e.Code + ": " + e.Message));
             }
+            // This reader always uses the paired namespace-aware profile. This is an
+            // NCName violation, not proof that the PI is malformed under XML alone.
+            if (e.Code == ParserErrorCode.ColonInProcessingInstructionTarget)
+                return (kind is "valid" or "invalid" ? "fail" : "pass",
+                    Evidence("Namespace-aware PI target NCName constraint ([4], §7): " + e.Code + ": " + e.Message));
             // Only positively identified syntax failures can adjudicate negative cases.
             // New/unknown codes fail closed rather than silently becoming syntax evidence.
             bool syntax = e.Code is ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset
