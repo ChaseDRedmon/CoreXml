@@ -41,7 +41,7 @@ internal sealed partial class InternalSubsetReader
             if (keyword != "NDATA") _input.Throw(ParserErrorCode.MalformedSubset, "Expected NDATA or declaration end.");
             RequireWhitespace();
             SkipWhitespace();
-            notationName = ReadName();
+            notationName = ReadNameToken(false, NameTokenContext.NDataNotation);
             SkipWhitespace();
         }
         Expect('>');

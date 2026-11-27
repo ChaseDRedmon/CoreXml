@@ -100,7 +100,7 @@ internal sealed partial class InternalSubsetReader
         var values = retain ? new List<string>() : null;
         while (true)
         {
-            string token = nmtokens ? ReadNmToken() : ReadName();
+            string token = nmtokens ? ReadNmToken() : ReadNameToken(false, NameTokenContext.NotationAttributeMember);
             values?.Add(token);
             SkipWhitespace();
             if (_input.Peek() == ')') { _input.Read(); return values is null ? Array.Empty<string>() : values.AsReadOnly(); }

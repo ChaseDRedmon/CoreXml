@@ -239,6 +239,26 @@ exclusion and trusted native capture assumption still apply. This extension is
 source-only, pending independent review and coordinator-authorized execution; it
 establishes no new corpus result or non-DTD behavior.
 
+### Decoded candidate notation-use NCNames (source only)
+
+The candidate scanner distinguishes the notation Name after NDATA (XML 1.0
+Fifth [76]) from each Name in an ATTLIST NOTATION list ([58]).
+Namespaces 1.0 Third [4] and §7 require NCNames at both sites.
+It reports `ColonInNDataNotationName` or
+`ColonInNotationAttributeMember` before consuming the offending colon.
+These appended codes preserve existing code ordinals and acceptance; ordinary
+[59] Nmtoken enumeration colons remain allowed. A single scanner context also
+preserves the existing PI-target and declaration-name messages and precedence.
+Duplicate/losing declarations still undergo the same lexical parsing.
+
+The paired decoded edition matrix attributes these codes specifically to
+namespace constraints, not XML-alone syntax or notation existence/validity.
+Earlier version, policy, unresolved-reference and resource gates remain in place.
+QName handling, literals/defaults and the native guard are unchanged.
+No corpus oracle, case selection or execution result is added. This is source
+authorship only; independent review and coordinator-authorized verification remain
+pending.
+
 ### Raw EntityRef Names in DTD literals (source only)
 
 [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)
