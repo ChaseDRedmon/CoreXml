@@ -198,14 +198,26 @@ entities must be internal.` after all three colon diagnostics. This includes an
 ignored duplicate declaration and does not resolve any identifier. The verdict uses the same DocumentType location and is
 not evidence that native parsing reaches this guard for every such declaration.
 
-For a quoted internal declaration of one of these five names, the guard can also
-judge a literal with **no references**: `gt`, `apos` and `quot` allow their single
-literal character; `lt` and `amp` require a character reference in the replacement
-text. Any other plain value, including an empty literal, yields `Invalid literal
-replacement for a predefined general entity.` only after complete subset recognition
-and after the external-predefined check. An `&` anywhere in the value defers that
-value to native parsing: the guard neither decodes references nor assumes a referenced
-value is legal. The existing whole-subset `%` exclusion still applies.
+For a quoted internal declaration of one of these five names, the guard decodes
+raw numeric CharRefs in EntityValue exactly once and streams the resulting units.
+The complete replacement must be either the single expected character (`gt`, `apos`
+and `quot` only), or one lexical [66] numeric character reference to the expected
+ASCII character (all five names). Each unit of that final reference may itself
+come from a raw numeric CharRef. Decimal and hexadecimal forms allow arbitrary
+leading zeros; hexadecimal uses lowercase `x` and either case of A–F. Full
+consumption is required. General references bypass EntityValue decoding and cannot
+match either allowed form; they are not looked up or expanded. There is no further
+rescanning or recursive expansion.
+
+Any nonmatching value, including an empty literal, yields the unchanged diagnostic
+`Invalid literal replacement for a predefined general entity.` only after complete
+subset recognition and after all four higher-priority diagnostics. Only these five
+names invoke the replacement check. It uses no heap/string allocation or growing
+stack, bounds numeric accumulation by ASCII 127 for raw CharRefs and by the target
+for the final reference, and stops on invalid units. The existing whole-subset `%`
+exclusion and trusted native capture assumption still apply. This extension is
+source-only, pending independent review and coordinator-authorized execution; it
+establishes no new corpus result or non-DTD behavior.
 
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
