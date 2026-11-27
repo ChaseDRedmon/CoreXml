@@ -71,7 +71,7 @@ public sealed class CanonicalNotationSystemIdTests
     {
         var error = Assert.Throws<TargetInvocationException>(() => Render(Document(systemId)));
         var failure = Assert.IsType<System.Text.Xml.Experimental.Reader.ParserFailure>(error.InnerException);
-        Assert.Equal(System.Text.Xml.Experimental.Reader.ParserErrorCode.MalformedSubset, failure.Code);
+        Assert.Equal(System.Text.Xml.Experimental.Reader.ParserErrorCode.SystemIdentifierFragment, failure.Code);
     }
 
     [Fact]
@@ -110,6 +110,6 @@ public sealed class CanonicalNotationSystemIdTests
         MethodInfo method = typeof(Catalog).Assembly.GetType("XmlConformance.CandidateCanonicalOutput", throwOnError: true)!
             .GetMethod("Render", BindingFlags.Public | BindingFlags.Static)!;
         return (byte[])method.Invoke(null,
-            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), maxOutputBytes, true, fileName])!;
+            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), maxOutputBytes, true, fileName, null])!;
     }
 }
