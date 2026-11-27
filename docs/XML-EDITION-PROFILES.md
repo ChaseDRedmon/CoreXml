@@ -578,7 +578,9 @@ pass prevents that case's probe and makes the command non-successful.
 `InternalDtdValidityProbe` is a separate supplementary report of
 `InternalDtdValidity.Observe(id, expected, input, sha256)` results. It reserves one
 additional execution and 16 Mi characters of work per selected case, separately
-from syntax work, and exposes reserved/actual probe and syntax execution counts.
+from syntax work. Top-level `Executions` counts syntax and validity attempts, not unused
+reservations. `NotRunObservations` counts selected validity probes skipped before validation;
+these also count toward `FailedObservations` and do not release reserved work.
 The method is bounded namespace-aware System.Xml internal-DTD validation on the
 unchanged bytes, with external retrieval denied; it does not establish complete
 validity support, historical behavior or certification. Failed or unrun probe

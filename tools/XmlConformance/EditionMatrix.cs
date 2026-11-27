@@ -205,7 +205,7 @@ internal static class EditionMatrix
             long validityReservedWork = (long)validityReservedExecutions * CaseCharacters;
             if (validityReservedExecutions > ExecutionLimit || validityReservedWork > WorkLimit)
                 throw new InvalidDataException("Internal DTD validity probe budget exhausted.");
-            int executions = validityReservedExecutions;
+            int executions = 0;
             long reservedWork = validityReservedWork;
             var rows = new List<object>();
             var observations = new List<Result>();
@@ -269,7 +269,7 @@ internal static class EditionMatrix
                             {
                                 if (evaluated.TryGetValue(ordinal, out var previous))
                                     (status, reason, inputHash) = previous;
-                                else if (executions == ExecutionLimit || reservedWork > WorkLimit - CaseCharacters)
+                                else if (executions >= ExecutionLimit - validityReservedExecutions || reservedWork > WorkLimit - CaseCharacters)
                                 {
                                     status = "not-evaluated"; reason = "Global execution/work reservation budget exhausted.";
                                     failed = true;
@@ -378,7 +378,7 @@ internal static class EditionMatrix
                 },
                 BehaviorSelection = allApplicable ? "all-applicable" : engine is null ? "inventory" : "selected-ids",
                 SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
-                CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions, ReservedWork = reservedWork,
+                CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions + validityExecutions, ReservedWork = reservedWork,
                 MatrixSnapshot.FileLimit, MatrixSnapshot.TotalLimit, MatrixSnapshot.AttributeLimit, MatrixSnapshot.ReportLimit, SnapshotBytes = snapshot.Total,
                 Limitations = engine == "decoded-xml11"
                     ? "Experimental bounded XML11-ed2/NS11-ed2 subset only, nonvalidating; not edition1, XML10, validity, complete namespace support or certification evidence. Profile availability describes this opt-in engine only; shared originals are not exclusively attributed to edition2. No complete validated 1.1 declaration means no syntax verdict."
@@ -397,7 +397,7 @@ internal static class EditionMatrix
                     DocumentCharacterLimit = CaseCharacters, EntityCharacterLimit = 1024 * 1024,
                     MaximumSelectedCases = 32, ReservedExecutions = validityReservedExecutions,
                     ReservedWork = validityReservedWork, Executions = validityExecutions,
-                    SyntaxExecutions = executions - validityReservedExecutions,
+                    SyntaxExecutions = executions, NotRunObservations = validityReservedExecutions - validityExecutions,
                     FailedObservations = validityFailures, Observations = validityObservations
                 },
                 Rows = rows
