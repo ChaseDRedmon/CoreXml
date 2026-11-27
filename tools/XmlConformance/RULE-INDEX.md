@@ -2467,6 +2467,53 @@ The separate supplied REC was read and its SHA-256 matched
 Existing pins, observations and unrelated link shapes are unchanged. Runtime
 and independent review remain coordinator gates; no SDK, tests or imports ran.
 
+### Errata-4e: external parsed entity BOM originals
+
+`BOM_ENTITY_FIXTURES` pins nine original catalog IDs `invalid-bo-1`–`invalid-bo-9`,
+not filenames. Each main URI is selected from `errata4e.xml`, and its sole
+required companion from its SYSTEM literal, all under `xmlconf/eduni/errata-4e/`.
+Main and companion hashes, companion lengths and exact effective TEST attributes
+are retained in the source pins. In suffix order, main/companion pairs are:
+
+1. `inclbom_be.xml` / `bom_be.xml`
+2. `inclbom_le.xml` / `bom_le.xml`
+3. `incl8bom.xml` / `8bom.xml`
+4. `inclbombom_be.xml` / `bombom_be.xml`
+5. `inclbombom_le.xml` / `bombom_le.xml`
+6. `incl8bombom.xml` / `8bombom.xml`
+7. `inclbomboom_be.xml` / `bomboom_be.xml`
+8. `inclbomboom_le.xml` / `bomboom_le.xml`
+9. `incl8bomboom.xml` / `8bomboom.xml`
+
+Effective common attributes: NAMESPACE=yes, RECOMMENDATION=XML1.0-errata4e,
+ENTITIES=general, SECTIONS=4.3.3, VERSION=1.0. TYPE is invalid for 1–6 and
+error for 7–9. Only 1–3 select OUTPUT=inclbom_out.xml (20 bytes, SHA-256
+`0fa5fa4ac5ee9bce3c9cfb796848b091c09a3967a24d1e0db0111e1b2086b970`);
+only 4–6 select OUTPUT=inclbombom_out.xml (23 bytes, SHA-256
+`f6462b5d0cb4507185cbdc1ab66756415f0a8107bafddd5fc6fc45cc2ec8dedb`).
+Existing opt-in `--fixture-outputs` support therefore selects six OUTPUT
+identities (two actual files) and three explicit nulls. No OUTPUT is inferred.
+
+The supplied dated REC file
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html` was read and
+rehashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`;
+the primary ZIP matches the archive pin above.
+[§4.3.3](https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding)
+consumes the initial signature. Cases 1–3 leave only `<f/>`; 4–6 leave
+U+FEFF (allowed by [2]) then `<f/>`; 7–9 decode to U+FFFE (excluded by [2])
+then `<f/>`. This conditional external-entity judgment applies only if read:
+it is not decoder failure or a main-document [2] violation.
+
+Separately, [39] Element Valid (`elementvalid`) is violated because root is
+undeclared; f is likewise undeclared if included. This is validity, not local
+[39] syntax failure or an assertion that every catalog TYPE means not-wf.
+[§4.4.3](https://www.w3.org/TR/2008/REC-xml-20081126/#include-if-valid)
+requires validating inclusion. Nonvalidating processors MAY include the replacement text;
+if they do not, they MUST inform the application that they recognized, but did not read, the entity.
+These pins grant no resolver permission, expansion observation, parser pass,
+output comparison, validation execution or readiness credit. Existing oracles
+and fixture-output binding logic are unchanged. No SDK, tests or imports ran.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
