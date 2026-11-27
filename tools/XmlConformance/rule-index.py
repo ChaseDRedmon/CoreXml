@@ -535,6 +535,34 @@ CURATED_NAMED = {
 }
 
 
+# Reviewed original XML plus required external-subset sources, not parser retrievals.
+for suffix, sha, size, dtd_sha, rationale in (
+    ('01', 'cb07173bc18c649c7ea949f2ec15b96ddcff3175fa90e6004bbb303a6c1fc3b0', 45,
+     '64e55647c7ac58ac8a735caa4ccc2eac9f797de71aacfddd33577dbb864d1ce1',
+     'standalone=yes but animal omits color, whose external declaration supplies the fixed default yellow.'),
+    ('03', '948502a42d43a8021639d2bb860125ef90a53518e2eeaef5274f0d53e7acf99e', 40,
+     '81b43cb8c44ebec3f9a869bdeea2ba26120008837e1c3536e9ecc5818be7cbd9',
+     'standalone=yes but externally declared NMTOKEN class requires trimming surrounding whitespace beyond CDATA normalization.'),
+    ('04', 'b5abd4e775d8e021478a075a01266184712d6059107b78105c2feeed6fa3fabe', 83,
+     'cbe06e79bc8723d5d24fbbb6544b509c6e5191506babae0d31981a759d051654',
+     'standalone=yes but whitespace occurs directly in animal, externally declared with element-only (a,b,c) content; xml:space=preserve does not waive this VC.'),
+):
+    filename = f'ibm32i{suffix}.xml'
+    case_id = f'ibm-invalid-P32-{filename}'
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/ibm/invalid/P32/{filename}',
+        'Catalog': 'xmlconf/ibm/ibm_oasis_invalid.xml',
+        'CatalogAttributes': {
+            'URI': f'invalid/P32/{filename}', 'TYPE': 'invalid', 'ID': case_id,
+            'ENTITIES': 'parameter', 'SECTIONS': '2.9',
+            'OUTPUT': f'invalid/P32/out/{filename}'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'vc-check-rmd',
+        'Expectation': 'constraint-violated', 'Rationale': rationale,
+        'RequiredCompanions': [{'Member': f'xmlconf/ibm/invalid/P32/ibm32i{suffix}.dtd',
+                                'Bytes': size, 'Sha256': dtd_sha}]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
@@ -550,6 +578,8 @@ def curated(case, target, rules):
         return [{'EvidenceKind': 'curated-fixture-level-not-original-exact-SECTIONS',
                  **{k: pin[k] for k in ('Profile', 'Member', 'Catalog', 'CatalogAttributes')},
                  **{k: link[k] for k in ('Kind', 'Key', 'Expectation', 'Rationale')},
+                 **({'RequiredCompanions': pin['RequiredCompanions']}
+                    if 'RequiredCompanions' in pin else {}),
                  'PinnedInputSha256': pin['Sha256'],
                  'InputHashMatched': case['InputSha256'] == pin['Sha256'],
                  **({'RequiresValidation': link['Kind'] == 'VC'}
@@ -593,6 +623,7 @@ def bind_archive(matrix, path):
             'unapproved matrix overlay')
     members = {m['Member']: m for m in matrix['Provenance']['SelectedSnapshot']['Members']}
     bindings = []
+    fixture_sources = []
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         require(len(archive.infolist()) == 3697 and
                 len(set(archive.namelist())) == 3697, 'archive layout drift')
@@ -622,6 +653,21 @@ def bind_archive(matrix, path):
                             original['Attributes']['URI'] == '%03d.xml' % index,
                             'original overlay member drift')
                     name = 'xmlconf/eduni/misc/%03d.xml' % index
+                pin = CURATED_NAMED.get(case['Id'])
+                if pin and pin['Profile'] == target and 'RequiredCompanions' in pin:
+                    require(pin['Member'] == name,
+                            'reviewed fixture catalog member mismatch: ' + case['Id'])
+                    source = identity(pin['Member'])
+                    require(source['Sha256'] == pin['Sha256'],
+                            'reviewed fixture original hash mismatch: ' + case['Id'])
+                    companions = []
+                    for companion in pin['RequiredCompanions']:
+                        actual_companion = identity(companion['Member'])
+                        require(actual_companion == companion,
+                                'reviewed companion identity mismatch: ' + case['Id'])
+                        companions.append(actual_companion)
+                    fixture_sources.append({'Profile': target, 'Id': case['Id'],
+                                            'Original': source, 'RequiredCompanions': companions})
                 sha = case['InputSha256']
                 if sha is None:
                     require(case['Status'] not in {'pass', 'fail'}, 'null input cannot pass/fail')
@@ -636,7 +682,12 @@ def bind_archive(matrix, path):
             'Scope': 'Ordered original catalog identities and non-null input member bytes/hash/length '
                      'matched to the same selected snapshot record; canonical nine-case overlay only. '
                      'Null inputs remain not-run. No execution or binary authentication.',
-            'Profiles': bindings}
+            'Profiles': bindings,
+            'StaticFixtureSourceVerification': {
+                'Claim': 'Reviewed original XML and required external-subset bytes/hash/length only, '
+                         'including null inputs. This does not establish parser retrieval, snapshot membership '
+                         'or execution. Only archive member names pinned in source are used for these checks.',
+                'Fixtures': fixture_sources}}
 
 
 def build(matrix, registry):
