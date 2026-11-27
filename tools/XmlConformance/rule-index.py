@@ -2819,6 +2819,103 @@ for suffix, sha, rationale in (
     CURATED_PRODUCTIONS[case_id] = pin
 
 
+# IBM P73–P76: exact originals; no P73 n02 exists in the pinned catalog.
+for production, suffix, sha, rationale in (
+    ('73', 'n01', 'bc3b7fb597e379e713fdfe6c7fe647e90242400b48e17380c9bc23ad4b00ff58',
+     "NDATA JPGformat precedes SYSTEM: [73] requires ExternalID before optional NDataDecl; the later SYSTEM cannot repair the order."),
+    ('73', 'n03', '91a3bb8db062c45b86a598fb6b6988c0a04c885c64520ace3bd58aa85ef90190',
+     "NDATA JPGformat has no preceding ExternalID, so neither alternative of [73] matches."),
+    ('74', 'n01', 'f4ea32bafe6a1709b2b1b3041923f716a9e33f649ada30949ac02cfe7686a8f1',
+     "SYSTEM \"image.jpg\" is a complete legal ExternalID and satisfies [74] PEDef. NDATA JPGformat is trailing material forbidden by [72], not a malformed PEDef or a permitted unparsed parameter entity."),
+    ('75', 'n01', '22faf502ac23a16b311d84a88a9e1537be1da7a5ad7dcafd6f3919fe5f3bb075',
+     "Lowercase system is not the SYSTEM keyword of [75]."),
+    ('75', 'n02', '9bacc2aea7c6d68ea25a204a54b0620f6876887af7205e873ab07f855db8159f',
+     "Lowercase public is not the PUBLIC keyword of [75]."),
+    ('75', 'n03', '0925ae1152a253c39c7ef429a738a6f25ff90436faa60f0e37c74f7704ced011',
+     "Mixed-case Public is not the PUBLIC keyword of [75]."),
+    ('75', 'n04', '185cef7f3b71e3de5e129005493bb8e6b75ec05a5aeb16193bac4eb5bf7d289e',
+     "The two quoted literals precede PUBLIC; [75] requires the keyword first."),
+    ('75', 'n05', '44eefc408257f1175b1d98bd953fee62cfd199b09d790a8223e87f7bf66654f5',
+     "SYSTEM\"image.jpg\" lacks required S after SYSTEM."),
+    ('75', 'n06', '0d6dccfac50d1a249edce1076b5697c884079b3266388aab520a445b4c8852c4',
+     "SYSTEM is followed by S then >, with no SystemLiteral."),
+    ('75', 'n07', 'b71fdcc59bc61472e0fbd974f1554f638d775ff2625668041f990745bb42a34b',
+     "PUBLIC \"-//W3C//DTD//EN\"\"empty.dtd\" lacks S between the two literals."),
+    ('75', 'n08', 'ef1810ec7c15cc2cf80b7875c7d739e55b093742f8216e7e029e848200a76dbd',
+     "The quoted public and system identifiers have no preceding PUBLIC keyword."),
+    ('75', 'n09', 'd12dd0d49039e40bf2ea38a4c44ac50d3d7da39b86f0b32b71ee9570c97fb862',
+     "PUBLIC\"-//W3C//DTD//EN\" lacks S after PUBLIC."),
+    ('75', 'n10', 'ddc8070c3e6f79733526da43fbd8da5c3d1047ab1546813e89168acfd1111ff5',
+     "The sole quoted literal \".\\empty.dtd\" contains backslash (0x5C), which is not PubidChar [13], so it is not a PubidLiteral [12]. Independently, PUBLIC has no second, system literal. The comment claiming merely a missing PubidLiteral is incomplete."),
+    ('75', 'n11', '74b42ff6f022e86f22eb3c4c6d3f742ef829cdfc7456a09b2fc414a004024538',
+     "Lowercase public is not PUBLIC; independently the second, system literal is omitted."),
+    ('75', 'n12', '0b5db8e58302922bb9d28dbba802a0a1a08f9df553fb3d4ce9d01f4a8ceb0f86',
+     "The quoted \"image.jpg\" is a legal internal EntityValue and satisfies [73]; trailing SYSTEM violates the [71] declaration envelope. In the intended external form [75] requires SYSTEM before its system literal, not after. This is not an illegal EntityValue."),
+    ('75', 'n13', 'acba79979d320b895d5d1642e1da168548a57a41bb66ed7590cd4e0822a52a18',
+     "The first quoted literal precedes PUBLIC; [75] requires PUBLIC first."),
+    ('76', 'n01', '3bd362015f4f7229aaf78158baf5b0e823c7a679a8cb7dbf12f948c132697806',
+     "Lowercase ndata is not the NDATA keyword of [76]."),
+    ('76', 'n02', '66fbddf396a3ae7b9f54a4107ff922facf7991842080431c4c9561991425564f',
+     "Mixed-case NData is not the NDATA keyword of [76]."),
+    ('76', 'n03', 'e967b24cb6273bdfcc46d11992ebeb5e08978ba5f1800267687d39843ecf8585',
+     "The bytes \"image.jpg\"NDATA lack the initial S required by [76]."),
+    ('76', 'n04', 'd4a2047f74c6871835fb2eafee3c82e819f190977b67893fa77db3a72adaf4da',
+     "JPGformat follows the system literal without the NDATA keyword required by [76]."),
+    ('76', 'n05', 'd7b5a41c32b67782c2f719893f7b87195312620016047055914f3ac07950b544',
+     "NDATA is followed immediately by >: both required S and notation Name are missing."),
+    ('76', 'n06', 'e13ef49b4de72e339ed34429065989a0d585366dbec3cd160401206704cd2a1b',
+     "NDATAJPGformat lacks S between NDATA and notation Name."),
+    ('76', 'n07', '01f5559dd18afd699bc381668042610eed0991c8b239c928c65c09ddf2301484',
+     "JPGformat NDATA reverses the required keyword and Name order."),
+    ('76', 'i01', '86a5180294287c777e61b119011bc115f5d1268b3ec8fab2260af89b904cc23f',
+     "NDATA JPGformat satisfies [76] syntax, but JPGformat has no notation declaration: VC Notation Declared is violated independently of syntax. The internal PE supplies an att2 declaration whose default references ge1 (\"attdefaultvalue\"); the instance explicitly has att2=\"any\", and historical OUTPUT is <root att2=\"any\"></root>, not the default. No entity or notation resource is retrieved."),
+):
+    category = 'invalid' if suffix == 'i01' else 'not-wf'
+    stem = f'ibm{production}{suffix}'
+    uri = f'{category}/P{production}/{stem}.xml'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id, 'ENTITIES': 'none',
+             'SECTIONS': '4.2' if production in ('73', '74') else '4.2.2'}
+    if category == 'invalid':
+        attrs['OUTPUT'] = f'{category}/P{production}/out/{stem}.xml'
+    satisfied = production == '74' or category == 'invalid'
+    pin = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-satisfied' if satisfied else 'production-violated',
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, validation, diagnostic-order, retrieval or output-comparison verdict. The orphan P75 empty.dtd is not a referenced companion; image and notation identifiers authorize no guessed companions or fetches.'
+    }
+    links = []
+    if production == '73':
+        links = [('71', False)]
+    elif production == '74':
+        links = [('75', True), ('72', False)]
+    elif production == '75' and suffix in ('n01', 'n05', 'n06'):
+        links = [('73', False), ('71', False)]
+    elif production == '75' and suffix == 'n12':
+        links = [('73', True), ('71', False)]
+    elif production == '76':
+        # Even without a matching optional NDataDecl, SYSTEM "image.jpg" alone matches EntityDef.
+        links = [('75', True), ('73', True), ('71', category == 'invalid')]
+        rationale += (' The complete ExternalID satisfies the ExternalID-only prefix of [73]; the malformed '
+                      'trailing text prevents the enclosing [71] from closing.' if category == 'not-wf' else
+                      ' The complete ExternalID plus NDataDecl satisfies [73] in the enclosing [71].')
+    pin['AdditionalRules'] = [
+        {'Kind': 'production', 'Key': key,
+         'Expectation': 'production-satisfied' if ok else 'production-violated',
+         'Rationale': rationale + ' Byte-specific subproduction/envelope link only; no execution verdict.'}
+        for key, ok in links
+    ]
+    if category == 'invalid':
+        pin['AdditionalRules'].append({
+            'Kind': 'VC', 'Key': 'not-declared', 'Expectation': 'constraint-violated',
+            'Rationale': 'The unparsed ge2 names undeclared JPGformat. [76] syntax is satisfied, but Notation Declared is violated even though ge2 is unused; no validating execution is claimed.'
+        })
+    CURATED_PRODUCTIONS[case_id] = pin
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
