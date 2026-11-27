@@ -2658,6 +2658,89 @@ remain section-only. No resolver, validation, execution, tests, SDK, imports,
 cohort expansion or old-oracle changes are included. Independent review and
 coordinator verification remain separate gates.
 
+### Sun optionality originals: finite child counts
+
+Exactly 21 originals are pinned in `SUN_MODEL_FIXTURES`: invalid optional01–14
+and optional20–25, plus valid optional. Paths below are relative to
+`xmlconf/sun/`. Source is the shared primary `original.zip`
+(SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Catalogs: `sun-invalid.xml` (15563 bytes, SHA-256
+`4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132`)
+and `sun-valid.xml` (6144 bytes, SHA-256
+`b6cc3e8f8d074b866118fa8ec539f125730ae5a6c577c28ae653421e1f2ca819`).
+Explicit TEST attributes: URI=`{category}/{ID}.xml`, ID as below,
+TYPE=category, ENTITIES=`parameter`, SECTIONS=`3` for invalid,
+`3 3.2.1 [47]` for valid. Effective catalog defaults remain
+RECOMMENDATION=`XML1.0`, NAMESPACE=`yes`. OUTPUT is absent for all
+20 invalid cases; only optional selects `valid/out/optional.xml`.
+
+| ID | Bytes | SHA-256 | Clause 2 source judgment |
+| --- | ---: | --- | --- |
+| optional01 | 79 | `644110e8868b76a5cd44f8a77eec03ced8cd422c269d4d1a0a52837709c83eb4` | Element Valid clause 2: once (e) contains 0 e children, not the required one. |
+| optional02 | 88 | `4d0912e441ac7a98b5525680435b46e5807e821227781380b6f517afc61e903f` | Element Valid clause 2: once (e) contains 2 e children, not the required one. |
+| optional03 | 82 | `d34ab0cb84683988e772f7abfa821c92343654ed186c81033c487a9134cce934` | Element Valid clause 2: twice (e,e) contains 0 e children, not the required two. |
+| optional04 | 94 | `1aefad66d1cf912e73dd819b8c8483470ddb514f948e6d15a530eebcd22ee310` | Element Valid clause 2: twice (e,e) contains 3 e children, not the required two. |
+| optional05 | 102 | `2a4d170168907b86f895143c076e1689f78e831af29d5a1f4eec63919cbd13e1` | Element Valid clause 2: once-or-twice-a requires one or two e children but contains zero e children. |
+| optional06 | 103 | `fac4d2fcaadd51060083c18049073901078b104187eef6c5acd908dc9aa006a2` | Element Valid clause 2: once-or-twice-b requires one or two e children but contains zero e children. |
+| optional07 | 103 | `5b14c09650280d8b28d6929e62db0453ebfce3268d442d0f08ded53784936bee` | Element Valid clause 2: once-or-twice-c requires one or two e children but contains zero e children. |
+| optional08 | 103 | `119eb98f6e4d1038c89ead657bd59aa7966b0cd24f90aa548f9a755de9cb51fd` | Element Valid clause 2: once-or-twice-d requires one or two e children but contains zero e children. |
+| optional09 | 103 | `e491625df87bb0504dc549f988c65af65ab8157a3d94eaf540656479a2565e33` | Element Valid clause 2: once-or-twice-e requires one or two e children but contains zero e children. |
+| optional10 | 115 | `f33873b3e749a18761d655628158c57d1d8e1c6ae53f8e7460d35c92290f31bd` | Element Valid clause 2: once-or-twice-a requires one or two e children but contains three e children. |
+| optional11 | 116 | `0716908b74ade2399c58c5f8c623ccee84d5507e15fb474c731e9964b7f81d3a` | Element Valid clause 2: once-or-twice-b requires one or two e children but contains three e children. |
+| optional12 | 116 | `777220921709d22e9446b0a57086d982acea0ebe60293d8abc27ac67c020bc0c` | Element Valid clause 2: once-or-twice-c requires one or two e children but contains three e children. |
+| optional13 | 116 | `6e7b9aa47cbacf9e511dd95ce82655c6fe240cbbccde64fe3df37302713a0edd` | Element Valid clause 2: once-or-twice-d requires one or two e children but contains three e children. |
+| optional14 | 116 | `5660bd228d737cfcd7936711dbcb5aa6649e38de9c39c98c63db7f73b43f71be` | Element Valid clause 2: once-or-twice-e requires one or two e children but contains three e children. |
+| optional20 | 101 | `be358aef0fc8d0003d08b94975552b1b2f9f879bbe0c4903ced69288c7c84f7c` | Element Valid clause 2: once-or-twice-a requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more. |
+| optional21 | 102 | `3242bf6efd4d81b484aace203b71ec5f3658326ab8a13242468b46d69edcac96` | Element Valid clause 2: once-or-twice-b requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more. |
+| optional22 | 102 | `958468f866a048711f090024f34169655f1b2da97085e58a1ba7f4afa65a1979` | Element Valid clause 2: once-or-twice-c requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more. |
+| optional23 | 102 | `7c19461d7e07fa12fdf089a720f980e9e151ed1aa76b3f168fa42c469d342dab` | Element Valid clause 2: once-or-twice-d requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more. |
+| optional24 | 102 | `8cef6c260e36c21c68a096850e5f3cf94e20c7dcf94b746a78cd77530d2becff` | Element Valid clause 2: once-or-twice-e requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more. |
+| optional25 | 118 | `dbcd706f6c31d13f656feb03132315f92e01c4a3caeaddf264063b017332955c` | Element Valid clause 2: once-or-twice-e requires one or two e children but contains zero e children and non-S text "No text allowed!". The catalog says one or more elements; the actual model allows only one or two e children. |
+| optional | 1636 | `2d2a546e64b11b53c548c0b798d90d027c38a33b1f9938155f66b5ebe2cf55c8` | Element Valid clause 2, scoped to actual instances: once has one e; twice has two e; each once-or-twice-a through -e occurs with one and two e; each once-or-more-a through -e occurs with one, two, three and four e. These finite multiplicities match their models, not a validation result. |
+
+All invalid originals use SYSTEM `"../valid/dtdtest.dtd"`; optional uses
+SYSTEM `"dtdtest.dtd"`. Relative to their own members both resolve to the
+same required archive member `xmlconf/sun/valid/dtdtest.dtd` (1305 bytes,
+SHA-256 `dfd10011cb7ed9945fc5942d077b6822c34ddc3b74f9305cf469660be812e487`).
+This is static archive path resolution, not an external lookup or resolver run.
+
+The external subset declares root ANY, e EMPTY, once (e), twice (e,e).
+Its parameter entities supply these children models inside element declarations:
+
+| Suffix | once-or-twice | once-or-more |
+| --- | --- | --- |
+| a | (e,(e)?) | (e+) |
+| b | ((e),e?) | (e,e*) |
+| c | ((e),(e)?) | ((e)+) |
+| d | (((e)),e?) | ((e),e*) |
+| e | (e,(((e)))?) | (e,(e)*) |
+
+Embedded PE references in these external-subset declarations are permitted;
+the internal-subset WFC forbids PE references within markup declarations
+there (only between declarations), not here. The DTD's “disallowed”
+(e?,e) and once-or-twice-X sketches occur only in comments, not active
+declarations. No determinism violation is inferred from those comments.
+Root ANY does not waive descendant content models or declaration requirements.
+
+The supplied REC snapshot
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`,
+SHA-256 `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`,
+§3.1 VC elementvalid clause 2 requires the child sequence to match the
+children model, allowing S/comments/PIs between children. optional25 has
+zero e children **and non-S text**, not merely an insufficient count.
+optional20–24 actually name once-or-twice-a–e, despite the catalog's
+“one or more” sixth–tenth construction descriptions. Catalog rationale is
+not substituted for source content.
+
+Only optional's selected historical OUTPUT is pinned here:
+`xmlconf/sun/valid/out/optional.xml`, 1884 bytes, SHA-256
+`183831e3a17bae129476990bdb2f1f4e2317eb806054a35fe4bbf68e57071d93`.
+Its bytes contain expanded e end tags and literal newline character-reference
+spellings; this is a historical byte observation, not output equality,
+canonical form, validation or processing evidence. The finite valid-case
+multiplicities above do not prove every allowed count. No validator,
+resolver, SDK, tests, harness, imports, old oracles or execution claims change.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
