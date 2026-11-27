@@ -2126,6 +2126,88 @@ for suffix, sections, sha, key, expectation, rationale in (
         }]
 
 
+# Original IBM P60: local DefaultDecl grammar, declaration tails and VCs are separate.
+DEFAULTDECL_FIXTURES = (
+    ("n01", "not-wf", 258, "2c5a5d01f30a4e80af6f28c3d9a8095a1c48fc6e0919dc89c0e58252bccb940d",
+     "#required has wrong case; [60] requires the exact #REQUIRED keyword.",
+     None),
+    ("n02", "not-wf", 256, "770b5537d022da8c2b75e82f14cbd60c1180eb13eac8b8ab073439c6fa742a2f",
+     "#Implied has wrong case; [60] requires the exact #IMPLIED keyword.",
+     None),
+    ("n03", "not-wf", 258, "9c9fb797b0a93ac68ad339488aabb3d3e52be5cd4324f5e5dd7ac3fa30ddec6e",
+     "!IMPLIED is neither #IMPLIED nor a quoted AttValue.",
+     None),
+    ("n04", "not-wf", 291, "c5045a168d23659096cd8792fb3985479222f93d58b8f381ca2aa56f371b38ac",
+     "#FIXED is missing its mandatory following AttValue.",
+     None),
+    ("n05", "not-wf", 317, "2f6d90e89cca2ba3491c9be4d50fc92a4f900a2551870610f2fe07b8c5e2a6ab",
+     "#FIXED\"Introduction\" omits mandatory S between #FIXED and AttValue.",
+     None),
+    ("n06", "not-wf", 269, "c2beab62f435210cb6011d2402d881361579bca58aec78ad6f3d087e50373f97",
+     "\"Introduction\" is a complete legal [60] default. Trailing #FIXED is outside it: [52] AttlistDecl expects a next AttDef beginning with Name or declaration close, not #FIXED.",
+     ("production", "52", False)),
+    ("n07", "not-wf", 397, "26c66c887f9086dbb4895f1f8e52ada1836b3c50b04a614259f75e05ddf004ab",
+     "#REQUIRED is legal [60]. Entity avalue has replacement text <Introduction; the instance chapter=\"&avalue;\" violates WFC CleanAttrVals. Declaration grammar and instance entity use are separate.",
+     ("WFC", "CleanAttrVals", False)),
+    ("n08", "not-wf", 294, "d75aae29e8bed80e461a4d694d5f1320bd18db21bc765b772e20a3a23abffac9",
+     "#REQUIRED is a complete legal [60] default. Trailing #IMPLIED is outside it: [52] AttlistDecl expects a next AttDef beginning with Name or declaration close, not another default keyword.",
+     ("production", "52", False)),
+    ("i01", "invalid", 472, "49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe",
+     "Both declarations use legal #REQUIRED. one explicitly supplies Introduction; two occurs without chapter, violating Required Attribute.",
+     ("VC", "RequiredAttr", False)),
+    ("i02", "invalid", 443, "b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9",
+     "#FIXED \"Introduction\" is legal [60]; explicit one chapter=\"JavaBeans\" differs. The existing primary FixedAttr violation pin is retained unchanged.",
+     None),
+    ("i03", "invalid", 363, "23c7e6bc1614980330c57860d676dcbf51eb4d389c801f87cdc7f234ea432cb3",
+     "Quoted \"c\" is legal AttValue and [60], but is not among (a|b), violating Attribute Default Value Syntactically Correct even though attr is never instantiated.",
+     ("VC", "defattrvalid", False)),
+    ("i04", "invalid", 346, "45438c75b91b46f1b6c5de8f36cd8859b2fc453bf3390df41664adf5d8e57fc8",
+     "Quoted \"@#$\" is legal AttValue and [60], but is not an Nmtoken, violating Attribute Default Value Syntactically Correct even though nametoken is never instantiated.",
+     ("VC", "defattrvalid", False)),
+    ("v01", "valid", 567, "04fcc32af58df40f0615b50f03dceb9203d540e150c01f2746cfb508959a74de",
+     "Declarations cover #IMPLIED (one), #REQUIRED (two), #FIXED \"JavaBeans\" (three), and plain single-quoted 'defualt' (four, original spelling). Only one and three occur, with explicit Introduction and JavaBeans respectively. two/four are absent elements, not missing attributes on existing elements; no required-value use or default insertion is witnessed.",
+     None),
+    ("v02", "valid", 477, "c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5",
+     "Both #REQUIRED declarations are legal. Actual one chapter=\"Introduction\" and two chapter=\"JavaApplets\" supply the required attributes.",
+     ("VC", "RequiredAttr", True)),
+    ("v03", "valid", 435, "4b96e5cc9ef82eece1fe5728b3eb7c05aaa86901588646ea231572c393804447",
+     "#FIXED \"Introduction\" is legal; one explicitly supplies matching Introduction. This is explicit-value satisfaction, not default insertion.",
+     ("VC", "FixedAttr", True)),
+    ("v04", "valid", 421, "fc2336bc8651a9fabed3fc81a815bcb439f0453dba747bb6108178b63a348bab",
+     "Defaults \"a\" for (a|b) and \"hello\" for NMTOKEN satisfy [60] and the default-value VC. Neither attr nor nametoken occurs: declaration-only, no inserted-default witness.",
+     ("VC", "defattrvalid", True)),
+)
+for suffix, category, size, sha, rationale, additional in DEFAULTDECL_FIXTURES:
+    stem = f'ibm60{suffix}'
+    case_id = f'ibm-{category}-P60-{stem}.xml'
+    attrs = {'URI': f'{category}/P60/{stem}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '3.3.2'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P60/out/{stem}.xml'
+    lexical = {
+        'Kind': 'production', 'Key': '60',
+        'Expectation': 'production-violated' if suffix in ('n01', 'n02', 'n03', 'n04', 'n05') else 'production-satisfied',
+        'Rationale': rationale + ' Static original-byte relevance only, not an execution or whole-document verdict.'
+    }
+    if suffix == 'i02':
+        # Preserve the original primary VC and all historical evidence.
+        CURATED_NAMED[case_id].setdefault('AdditionalRules', []).append(lexical)
+        continue
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Bytes': size, 'Sha256': sha,
+        'Profile': 'XML10-ed5', **lexical,
+        'AdditionalRules': [] if additional is None else [{
+            'Kind': additional[0], 'Key': additional[1],
+            'Expectation': ('production-' if additional[0] == 'production' else 'constraint-') +
+                           ('satisfied' if additional[2] else 'violated'),
+            'Rationale': rationale + (' Validation-only VC, not mandatory nonvalidating rejection.'
+                                     if additional[0] == 'VC' else ' Not a parser diagnostic.')
+        }]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:

@@ -2246,6 +2246,81 @@ it does not explicitly authorize a warning merely for an empty declaration.
 No parser, validation, output-comparison, SDK, harness, readiness or
 conformance credit is claimed.
 
+### IBM P60 originals: DefaultDecl is not a whole-declaration verdict
+
+All 16 cataloged originals (8 not-wf, 4 invalid, 4 valid) were inspected
+directly in the primary ZIP, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The supplied dated REC `xml.html` has SHA-256
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Normative basis: XML10-ed5 §3.3 [52] AttlistDecl and §3.3.2
+[[60] DefaultDecl](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-DefaultDecl),
+VCs RequiredAttr, FixedAttr, defattrvalid, and §3.1 WFC CleanAttrVals.
+
+`DEFAULTDECL_FIXTURES` pins original XML identities and builds the local links.
+Every original catalog TEST has URI equal to its path below, TYPE equal to
+its first component, ID `ibm-{TYPE}-P60-{stem}.xml`, ENTITIES `none`,
+and SECTIONS `3.3.2`. Catalog is `xmlconf/ibm/ibm_oasis_{TYPE}.xml`.
+Only the eight i/v cases explicitly specify OUTPUT:
+`{TYPE}/P60/out/{stem}.xml`; all eight n cases omit it.
+Raw section-only citations remain non-exact. No companions are added.
+
+Paths are relative to `xmlconf/ibm/`.
+
+| Original XML | Bytes | SHA-256 | Scoped source judgment |
+| --- | ---: | --- | --- |
+| not-wf/P60/ibm60n01.xml | 258 | `2c5a5d01f30a4e80af6f28c3d9a8095a1c48fc6e0919dc89c0e58252bccb940d` | #required has wrong case; [60] requires the exact #REQUIRED keyword. |
+| not-wf/P60/ibm60n02.xml | 256 | `770b5537d022da8c2b75e82f14cbd60c1180eb13eac8b8ab073439c6fa742a2f` | #Implied has wrong case; [60] requires the exact #IMPLIED keyword. |
+| not-wf/P60/ibm60n03.xml | 258 | `9c9fb797b0a93ac68ad339488aabb3d3e52be5cd4324f5e5dd7ac3fa30ddec6e` | !IMPLIED is neither #IMPLIED nor a quoted AttValue. |
+| not-wf/P60/ibm60n04.xml | 291 | `c5045a168d23659096cd8792fb3985479222f93d58b8f381ca2aa56f371b38ac` | #FIXED is missing its mandatory following AttValue. |
+| not-wf/P60/ibm60n05.xml | 317 | `2f6d90e89cca2ba3491c9be4d50fc92a4f900a2551870610f2fe07b8c5e2a6ab` | #FIXED"Introduction" omits mandatory S between #FIXED and AttValue. |
+| not-wf/P60/ibm60n06.xml | 269 | `c2beab62f435210cb6011d2402d881361579bca58aec78ad6f3d087e50373f97` | "Introduction" is a complete legal [60] default. Trailing #FIXED is outside it: [52] AttlistDecl expects a next AttDef beginning with Name or declaration close, not #FIXED. |
+| not-wf/P60/ibm60n07.xml | 397 | `26c66c887f9086dbb4895f1f8e52ada1836b3c50b04a614259f75e05ddf004ab` | #REQUIRED is legal [60]. Entity avalue has replacement text <Introduction; the instance chapter="&avalue;" violates WFC CleanAttrVals. Declaration grammar and instance entity use are separate. |
+| not-wf/P60/ibm60n08.xml | 294 | `d75aae29e8bed80e461a4d694d5f1320bd18db21bc765b772e20a3a23abffac9` | #REQUIRED is a complete legal [60] default. Trailing #IMPLIED is outside it: [52] AttlistDecl expects a next AttDef beginning with Name or declaration close, not another default keyword. |
+| invalid/P60/ibm60i01.xml | 472 | `49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe` | Both declarations use legal #REQUIRED. one explicitly supplies Introduction; two occurs without chapter, violating Required Attribute. |
+| invalid/P60/ibm60i02.xml | 443 | `b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9` | #FIXED "Introduction" is legal [60]; explicit one chapter="JavaBeans" differs. The existing primary FixedAttr violation pin is retained unchanged. |
+| invalid/P60/ibm60i03.xml | 363 | `23c7e6bc1614980330c57860d676dcbf51eb4d389c801f87cdc7f234ea432cb3` | Quoted "c" is legal AttValue and [60], but is not among (a\|b), violating Attribute Default Value Syntactically Correct even though attr is never instantiated. |
+| invalid/P60/ibm60i04.xml | 346 | `45438c75b91b46f1b6c5de8f36cd8859b2fc453bf3390df41664adf5d8e57fc8` | Quoted "@#$" is legal AttValue and [60], but is not an Nmtoken, violating Attribute Default Value Syntactically Correct even though nametoken is never instantiated. |
+| valid/P60/ibm60v01.xml | 567 | `04fcc32af58df40f0615b50f03dceb9203d540e150c01f2746cfb508959a74de` | Declarations cover #IMPLIED (one), #REQUIRED (two), #FIXED "JavaBeans" (three), and plain single-quoted 'defualt' (four, original spelling). Only one and three occur, with explicit Introduction and JavaBeans respectively. two/four are absent elements, not missing attributes on existing elements; no required-value use or default insertion is witnessed. |
+| valid/P60/ibm60v02.xml | 477 | `c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5` | Both #REQUIRED declarations are legal. Actual one chapter="Introduction" and two chapter="JavaApplets" supply the required attributes. |
+| valid/P60/ibm60v03.xml | 435 | `4b96e5cc9ef82eece1fe5728b3eb7c05aaa86901588646ea231572c393804447` | #FIXED "Introduction" is legal; one explicitly supplies matching Introduction. This is explicit-value satisfaction, not default insertion. |
+| valid/P60/ibm60v04.xml | 421 | `fc2336bc8651a9fabed3fc81a815bcb439f0453dba747bb6108178b63a348bab` | Defaults "a" for (a\|b) and "hello" for NMTOKEN satisfy [60] and the default-value VC. Neither attr nor nametoken occurs: declaration-only, no inserted-default witness. |
+
+n06/n08 satisfy local [60]; trailing keywords violate enclosing [52],
+not the completed DefaultDecl. n07 satisfies declaration [60] but violates
+CleanAttrVals at instance entity use. i03/i04's quoted strings satisfy
+AttValue/[60], not the declared type's default-value constraint; unused
+declarations still incur that VC. v04 demonstrates only declaration defaults.
+
+i02 retains its exact existing primary FixedAttr pin and gains only the [60]
+lexical link. No duplicate case pin or replacement historical validating/repair
+oracle is introduced. v01–v03 explicitly supply their observed attributes;
+none demonstrates default insertion. In particular v01's original `defualt`
+is not corrected and its two/four elements never occur.
+
+All eight explicit OUTPUT members were inspected directly, independently of
+the source grammar judgments:
+
+| Historical OUTPUT under `xmlconf/ibm/` | Bytes | SHA-256 |
+| --- | ---: | --- |
+| invalid/P60/out/ibm60i01.xml | 249 | `3a6080e937fab9fa05cec710464ae821fd9909a95ea94a60ffecbb8413e78d99` |
+| invalid/P60/out/ibm60i02.xml | 269 | `6c3ac9b82efaeb2ac21c9b058e2d2bb13e34251e594b84e004355c4f0be621c8` |
+| invalid/P60/out/ibm60i03.xml | 142 | `d2ccfc8c95486aa35e3ba6c7080c26581c4f1fc003a6b7f7d737c26363115231` |
+| invalid/P60/out/ibm60i04.xml | 142 | `d2ccfc8c95486aa35e3ba6c7080c26581c4f1fc003a6b7f7d737c26363115231` |
+| valid/P60/out/ibm60v01.xml | 184 | `2e11d134d666eeccef1bc2dd2cbf066a5f87745cb871882c5178123673c45246` |
+| valid/P60/out/ibm60v02.xml | 251 | `4e292e2872f757418a2eb46b6ab956c5ef26e17bed86605273d28169e776aab1` |
+| valid/P60/out/ibm60v03.xml | 258 | `3635d8340173ba8a40e3a5218e548ef9298e6c3fba5a72a2054745f1b492dbe1` |
+| valid/P60/out/ibm60v04.xml | 134 | `469bfd40cb177d53912d154722f9eac4eb47d8812506298bd71e98e96a8e48df` |
+
+i01's OUTPUT still omits two's chapter; i02 retains JavaBeans rather than
+repairing it to Introduction. i03/i04/v04 contain only the test root and text,
+not instances of the default-bearing elements. v01 preserves explicit one/
+three values, v02 preserves Introduction/JavaApplets, and v03 Introduction.
+These are historical byte identities and static content observations, not
+validating outcomes or output comparisons. Prior historical validation and
+repair evidence is unchanged. No tests, SDK, harness or parser were run;
+source authorship is not execution/readiness approval.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
