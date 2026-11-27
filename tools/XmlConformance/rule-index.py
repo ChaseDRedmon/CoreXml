@@ -1364,7 +1364,7 @@ def curated(case, target, rules):
              'Claim': 'Reviewed fixture relevance only; not general rule conformance or an execution verdict.'}]
 
 
-def bind_archive(matrix, path):
+def bind_archive(matrix, path, *, fixture_outputs=False):
     """Bind observations to catalog-selected members, never report-supplied paths."""
     raw = read_regular(path, 64 * 1024 * 1024)
     require(digest(raw) == ARCHIVE, 'archive pin mismatch')
@@ -1428,8 +1428,20 @@ def bind_archive(matrix, path):
                         require(actual_companion == companion,
                                 'reviewed companion identity mismatch: ' + case['Id'])
                         companions.append(actual_companion)
-                    fixture_sources.append({'Profile': target, 'Id': case['Id'],
-                                            'Original': source, 'RequiredCompanions': companions})
+                    fixture = {'Profile': target, 'Id': case['Id'],
+                               'Original': source, 'RequiredCompanions': companions}
+                    if fixture_outputs:
+                        attrs = original['Attributes']
+                        require(pin['CatalogAttributes'] == attrs and
+                                attrs['ID'] == case['Id'],
+                                'reviewed fixture catalog metadata mismatch: ' + case['Id'])
+                        expected = original['ExpectedMember']
+                        require((('OUTPUT' not in attrs) and expected is None) or
+                                (isinstance(attrs.get('OUTPUT'), str) and bool(attrs['OUTPUT']) and
+                                 expected is not None),
+                                'reviewed fixture OUTPUT join mismatch: ' + case['Id'])
+                        fixture['HistoricalOutput'] = identity(expected) if expected is not None else None
+                    fixture_sources.append(fixture)
                 sha = case['InputSha256']
                 if sha is None:
                     require(case['Status'] not in {'pass', 'fail'}, 'null input cannot pass/fail')
@@ -1449,6 +1461,11 @@ def bind_archive(matrix, path):
                 'Claim': 'Reviewed original XML and required companion bytes/hash/length only, '
                          'including null inputs. This does not establish parser retrieval, snapshot membership '
                          'or execution. Only archive member names pinned in source are used for these checks.',
+                **({'HistoricalOutputScope':
+                    'Historical catalog OUTPUT member bytes/hash/length or explicit null when absent, '
+                    'for these fixtures only, independent of observed input/hash including null. '
+                    'No snapshot membership, execution, output comparison, validation or retrieval is established.'}
+                   if fixture_outputs else {}),
                 'Fixtures': fixture_sources}}
 
 
@@ -1551,12 +1568,16 @@ def main():
     for name in ('matrix', 'registry', 'output'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--archive', type=Path, help='opt-in pinned original ZIP member binding')
+    parser.add_argument('--fixture-outputs', action='store_true',
+                        help='bind historical OUTPUT identities for reviewed static fixtures; requires --archive')
     args = parser.parse_args()
+    if args.fixture_outputs and args.archive is None:
+        parser.error('--fixture-outputs requires --archive')
     matrix, matrix_hash = load(args.matrix)
     registry, registry_hash = load(args.registry)
     report = build(matrix, registry)
     if args.archive is not None:
-        report['ArchiveBinding'] = bind_archive(matrix, args.archive)
+        report['ArchiveBinding'] = bind_archive(matrix, args.archive, fixture_outputs=args.fixture_outputs)
     report['Inputs'] = {'MatrixSha256': matrix_hash, 'RegistrySha256': registry_hash}
     raw = encode(report) + b'\n'
     require(len(raw) <= OUTPUT_LIMIT, 'output size limit')

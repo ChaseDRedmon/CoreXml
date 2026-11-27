@@ -280,6 +280,35 @@ unchanged; reviewed companions neither satisfy nor extend it. No report-supplied
 path or URI is read, and no resolver, repairs, validation behavior or
 diagnostic-count credit is added. No execution/readiness approval is implied.
 
+### Opt-in historical fixture OUTPUT identities
+
+Add `--fixture-outputs` with `--archive` to emit `HistoricalOutput` on each
+existing `ArchiveBinding.StaticFixtureSourceVerification.Fixtures` entry.
+The flag requires `--archive`; omission is rejected before loading inputs or
+creating output. The Python `bind_archive` keyword `fixture_outputs` defaults
+to `False`. With the option off, archive and no-archive shapes are unchanged.
+
+The scope is exactly the source-pinned original-plus-required-companions
+fixtures for the matching target/profile and case identity, not all curated
+cases or all catalog OUTPUTs. Pinned `CatalogAttributes` must equal the trusted
+original attributes, including OUTPUT presence and spelling. A present but
+empty OUTPUT or an orphan OUTPUT/member join is rejected. Selection uses only
+the trusted fixed-archive inventory's `ExpectedMember`, never matrix, report
+or output paths, guessed paths or OUTPUT3. The existing cached `identity()`
+records `Member`, `Bytes` and `Sha256` from archive bytes. No I/O outside the
+archive is used to obtain OUTPUT bytes. A missing referenced member fails
+through the main error handler before final output creation.
+
+`HistoricalOutput` is a separate historical identity, or explicit JSON `null`
+when the original catalog has no OUTPUT. Of the current 74 XML10-ed5 fixtures
+with required companions, 43 name nonempty output files and 31 omit OUTPUT.
+These counts describe the pinned sources, not parser outcomes. The field is independent of the observed
+input/hash, including null inputs. `HistoricalOutputScope` describes this
+limited claim without changing the existing source-verification `Claim`.
+This establishes no snapshot membership, execution, output comparison,
+validation or parser retrieval; it does not expand the selected snapshot or
+weaken the existing non-null input binding gate.
+
 ### IBM P23: XML declaration grammar
 
 The six valid P23 originals, ibm23v01–06, cover VersionInfo alone, with
