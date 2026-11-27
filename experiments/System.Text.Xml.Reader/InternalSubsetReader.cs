@@ -156,9 +156,14 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             ReadExternalEntityDeclaration(name, parameter, identifierKind, declarationOrigin);
             return;
         }
+        var key = (name, parameter);
+        bool firstBinding = !_entities.ContainsKey(key);
+        // Losing values still parse fully; only lexical postchecks require their text.
+        bool retainValue = firstBinding || _xml11TextEntities ||
+            (!parameter && PredefinedCharacter(name) is not null);
         _input.Read();
         var origin = _input.Location;
-        var value = new System.Text.StringBuilder();
+        var value = retainValue ? new System.Text.StringBuilder() : null;
         while (true)
         {
             int ch = _input.Peek();
@@ -177,20 +182,22 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             }
             if (ch == '&') ReadValueReference(value);
             else ReadXmlCharacter(value);
-            if (_xml11TextEntities && (value.Length > TextEntityReplacementLimit ||
-                value[^1] is '<' or '&'))
+            if (_xml11TextEntities && (value!.Length > TextEntityReplacementLimit ||
+                value![^1] is '<' or '&'))
                 RejectTextEntitiesProfile();
         }
         SkipWhitespace(); Expect('>');
+        if (value is null) return; // Losing binding without a replacement-text postcheck.
         string replacement = value.ToString();
         if (_xml11TextEntities && replacement.Contains("]]>", StringComparison.Ordinal)) RejectTextEntitiesProfile();
         if (!parameter) VerifyPredefinedDeclaration(name, replacement);
-        _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, replacement,
-            origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
+        if (firstBinding)
+            _entities.Add(key, new EntityDefinition(name, parameter, replacement,
+                origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
     }
 
     // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now; bypass general refs in EntityValue.
-    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
+    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder? value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
     {
         var location = _input.Location;
         Expect('&');
@@ -202,9 +209,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (context == EntityReferenceContext.EntityValue)
             {
                 _entityValueReferences.Add((name, location));
-                value.Append('&').Append(name).Append(';');
+                value?.Append('&').Append(name).Append(';');
             }
-            else if (PredefinedCharacter(name) is char character) value.Append(character);
+            else if (PredefinedCharacter(name) is char character) value!.Append(character);
             else
             {
                 // Reject before lookup/expansion, even for preloaded or losing declarations.
@@ -251,7 +258,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         Expect(';');
         if (!IsXmlCharacter(scalar)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character reference.");
         // This character is not rescanned as syntax or subjected to source EOL normalization.
-        value.Append(char.ConvertFromUtf32(scalar));
+        value?.Append(char.ConvertFromUtf32(scalar));
         return null;
     }
 
