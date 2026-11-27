@@ -173,6 +173,50 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>Writes strict UTF-8 as escaped XML element text, without requiring lexical mode.</summary>
+    /// <remarks>
+    /// Input must remain stable throughout the call, including sink callbacks, and disjoint from
+    /// sink destination memory. No input is retained. Invalid UTF-8 or XML characters reject
+    /// before closing a pending start tag. Empty input seals that tag, like Text("").
+    /// </remarks>
+    public void TextUtf8(ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("TextUtf8 requires an element.");
+            ReadOnlySpan<byte> preflight = value;
+            while (!preflight.IsEmpty) ReadUtf8XmlScalar(ref preflight);
+            CloseStart();
+            Span<char> scratch = stackalloc char[1024];
+            while (!value.IsEmpty)
+            {
+                int length = 0;
+                // Leave room for a complete surrogate pair; never split a scalar on refill.
+                while (!value.IsEmpty && length <= scratch.Length - 2)
+                {
+                    Rune scalar = ReadUtf8XmlScalar(ref value);
+                    length += scalar.EncodeToUtf16(scratch[length..]);
+                }
+                // Re-decode and validate after callbacks, then escape only locally stable chars.
+                // No caller bytes are read by the sink-facing encoding path.
+                WriteEscaped(scratch[..length], attribute: false);
+            }
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    private static Rune ReadUtf8XmlScalar(ref ReadOnlySpan<byte> value)
+    {
+        if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
+            throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+        if (!IsXmlCharacter(scalar.Value))
+            throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+        value = value[consumed..];
+        return scalar;
+    }
+
     /// <summary>Writes bytes as uppercase ASCII hexadecimal element text, without requiring lexical mode.</summary>
     /// <remarks>
     /// The caller must keep the input stable throughout the call, including sink callbacks,

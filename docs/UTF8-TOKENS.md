@@ -92,6 +92,34 @@ The stream overload uses the normal bounded staging, exclusion, cancellation and
 transport path; quotas, terminal failures and borrowed ownership are unchanged.
 Attribute and namespace staging are unchanged.
 
+## Synchronous UTF-8 element text
+
+`Utf8XmlWriter.TextUtf8(ReadOnlySpan<byte> value)` is a distinct synchronous
+operation for escaped element text in every namespace/lexical mode combination.
+An active element is required; empty input seals a pending start tag like `Text("")`.
+The entire input is preflighted before `CloseStart`, using `Rune.DecodeFromUtf8`
+and the existing XML 1.0 Char predicate. Malformed, overlong, surrogate, out-of-range
+or truncated RFC 3629 encodings and forbidden XML characters throw `ArgumentException`
+without replacement decoding or committing a pending tag.
+
+Emission decodes and revalidates into a fixed 1024-character stack buffer, always
+retaining complete scalars (including surrogate pairs), then calls the existing
+text escaping path. There is no whole-string conversion or whole-value buffer.
+Ampersand, less-than, greater-than and CR use the same escaping as `Text`;
+always escaping greater-than prevents literal `]]>` across chunks and calls.
+No unchecked caller bytes reach encoding after sink callbacks: only locally stable,
+validated characters are encoded, and subsequent chunks are decoded again after
+callbacks. Changed invalid input therefore rejects when encountered; earlier output
+may already have advanced and is not rolled back.
+
+The caller must keep the entire input stable and available throughout the call,
+including pending-tag and output callbacks, and disjoint from all sink destination
+memory. Chunk stability is not a snapshot or permission for concurrent mutation;
+valid changes to future input are not detected. No input or sink memory is retained.
+Existing output-byte quotas, `BytesWritten`, namespace commit, sticky faults,
+callback reentry rejection and borrowed sink ownership are unchanged. This adds no
+async API or serializer routing. This is a source contract, not executed verification.
+
 ## Synchronous hexadecimal element text
 
 `Utf8XmlWriter.BinHex(ReadOnlySpan<byte> value)` emits two uppercase ASCII hex
