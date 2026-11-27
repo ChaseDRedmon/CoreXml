@@ -228,7 +228,11 @@ Cancellation is checked before each chunk operation and after its awaited succes
 including cached-value chunks; an already-started native fault is observed before checking the
 token. This adds a bounded cooperative cancellation fence between chunks (at most 1024 returned
 characters), not a latency bound on native work. Cancellation may stop draining the value;
-transport token forwarding and pending-operation settlement remain unchanged. Nonnil scalar
+the serializer still awaits the outstanding stream read. For scalar documents and list items,
+a canceled token prevents dispatch if observed before the read. After dispatch, a transport
+fault or an impossible returned byte count (negative or greater than requested) takes precedence
+over post-read cancellation. A valid count is checked for cancellation before any bytes are
+recorded as BOM evidence or returned to the XML reader. Nonnil scalar
 `GetValueAsync` and accumulation, child/EOF behavior, and DTD policy are unchanged. Comments
 and processing instructions remain ignored, while child elements remain rejected. The synchronous
 nil path also rejects child elements. Strict mode accepts no additional attributes on a nil value.
