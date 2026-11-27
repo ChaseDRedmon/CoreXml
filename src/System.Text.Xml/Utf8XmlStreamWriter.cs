@@ -25,6 +25,7 @@ public sealed class Utf8XmlStreamWriter
     private readonly Stage _stage;
     private readonly Utf8XmlWriter _writer;
     private int _busy;
+    private long _completedWriteBytes;
     private bool _faulted;
     private bool _completed;
 
@@ -45,6 +46,11 @@ public sealed class Utf8XmlStreamWriter
     // Counts bytes staged by the model, not acknowledged transport bytes. After a fault
     // the stream may have accepted an unknown prefix; this is not a delivery receipt.
     public long BytesWritten => _writer.BytesWritten;
+
+    /// <summary>Bytes submitted in destination writes observed to complete successfully.
+    /// Excludes pending writes and unknown prefixes of failed writes. Includes a successful
+    /// write even if the enclosing operation then reports cancellation. Not a durability receipt.</summary>
+    public long CompletedWriteBytes => Volatile.Read(ref _completedWriteBytes);
 
     public ValueTask StartElementAsync(string name, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Start, name, null, false, null, cancellationToken);
@@ -121,6 +127,7 @@ public sealed class Utf8XmlStreamWriter
                 if (_stage.Count != 0)
                 {
                     await _destination.WriteAsync(_stage.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                    Volatile.Write(ref _completedWriteBytes, _writer.BytesWritten);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
                 if (operation == Operation.Complete) _completed = true;

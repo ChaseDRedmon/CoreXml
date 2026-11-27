@@ -508,7 +508,12 @@ explicit flush remains available after successful completion. Overlaps/reentry r
 without poisoning the active owner. Other admitted failures and observed cancellation
 are terminal. Await writes/flushes to settlement before releasing state; transport faults
 win over cancellation observed afterward. A failed write may have delivered an unknown
-prefix. `BytesWritten` counts model/staged bytes, not acknowledged delivery. No borrowed
+prefix. `BytesWritten` counts model/staged bytes, not acknowledged delivery.
+`CompletedWriteBytes` counts only buffers whose destination `WriteAsync` the adapter
+has observed to succeed. Its atomic snapshot stays at the previous total during a
+pending write or after a failed write. A successful write counts before the adapter
+checks cancellation again. Staging alone, completion and flushing do not advance it;
+neither counter measures durability or the underlying stream position. No borrowed
 stream is closed, completed or implicitly flushed; no cancellation-as-settlement shortcut.
 
 ## Predeclared future performance protocol (no results)
