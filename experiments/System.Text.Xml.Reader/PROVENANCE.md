@@ -11,6 +11,19 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## Duplicate ATTLIST definitions (source candidate; verification pending)
+
+The first lexical (element QName, attribute QName) binding retains its definition, order,
+value, value parts, allowed values and origin. Losing definitions still parse every type,
+enumeration token (Name for NOTATION, Nmtoken otherwise), default and reference, but do not
+create an allowed-values list, literal value builder, normalized value/segments or definition.
+ReadAttributeLiteral defaults to retaining values for instance callers; its nullable sink
+still consumes characters and references and expands/pops known entities. Predefined references
+accept that null sink. Existing malformed/external/unparsed entity, quota, unresolved-reference
+and XML 1.1 checks remain on the parsing path; losing values do not record part offsets.
+This is not an allocation-free or changed-quota claim. No SDK commands or tests were run;
+behavior and stable errors require independent verification.
+
 ## Duplicate external entity declarations (source candidate; verification pending)
 
 External entity identifiers on duplicate declarations are parsed into the existing nullable
