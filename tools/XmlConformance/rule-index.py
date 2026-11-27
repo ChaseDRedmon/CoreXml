@@ -2914,6 +2914,77 @@ for filename, case_id, section, sha, key, rationale in SUN_ELEMENT_FIXTURES:
     }
 
 
+# Sun optionality originals: finite child-count judgments, not validation.
+SUN_MODEL_FIXTURES = (
+    ("optional01", "invalid", "644110e8868b76a5cd44f8a77eec03ced8cd422c269d4d1a0a52837709c83eb4",
+     "Element Valid clause 2: once (e) contains 0 e children, not the required one."),
+    ("optional02", "invalid", "4d0912e441ac7a98b5525680435b46e5807e821227781380b6f517afc61e903f",
+     "Element Valid clause 2: once (e) contains 2 e children, not the required one."),
+    ("optional03", "invalid", "d34ab0cb84683988e772f7abfa821c92343654ed186c81033c487a9134cce934",
+     "Element Valid clause 2: twice (e,e) contains 0 e children, not the required two."),
+    ("optional04", "invalid", "1aefad66d1cf912e73dd819b8c8483470ddb514f948e6d15a530eebcd22ee310",
+     "Element Valid clause 2: twice (e,e) contains 3 e children, not the required two."),
+    ("optional05", "invalid", "2a4d170168907b86f895143c076e1689f78e831af29d5a1f4eec63919cbd13e1",
+     "Element Valid clause 2: once-or-twice-a requires one or two e children but contains zero e children."),
+    ("optional06", "invalid", "fac4d2fcaadd51060083c18049073901078b104187eef6c5acd908dc9aa006a2",
+     "Element Valid clause 2: once-or-twice-b requires one or two e children but contains zero e children."),
+    ("optional07", "invalid", "5b14c09650280d8b28d6929e62db0453ebfce3268d442d0f08ded53784936bee",
+     "Element Valid clause 2: once-or-twice-c requires one or two e children but contains zero e children."),
+    ("optional08", "invalid", "119eb98f6e4d1038c89ead657bd59aa7966b0cd24f90aa548f9a755de9cb51fd",
+     "Element Valid clause 2: once-or-twice-d requires one or two e children but contains zero e children."),
+    ("optional09", "invalid", "e491625df87bb0504dc549f988c65af65ab8157a3d94eaf540656479a2565e33",
+     "Element Valid clause 2: once-or-twice-e requires one or two e children but contains zero e children."),
+    ("optional10", "invalid", "f33873b3e749a18761d655628158c57d1d8e1c6ae53f8e7460d35c92290f31bd",
+     "Element Valid clause 2: once-or-twice-a requires one or two e children but contains three e children."),
+    ("optional11", "invalid", "0716908b74ade2399c58c5f8c623ccee84d5507e15fb474c731e9964b7f81d3a",
+     "Element Valid clause 2: once-or-twice-b requires one or two e children but contains three e children."),
+    ("optional12", "invalid", "777220921709d22e9446b0a57086d982acea0ebe60293d8abc27ac67c020bc0c",
+     "Element Valid clause 2: once-or-twice-c requires one or two e children but contains three e children."),
+    ("optional13", "invalid", "6e7b9aa47cbacf9e511dd95ce82655c6fe240cbbccde64fe3df37302713a0edd",
+     "Element Valid clause 2: once-or-twice-d requires one or two e children but contains three e children."),
+    ("optional14", "invalid", "5660bd228d737cfcd7936711dbcb5aa6649e38de9c39c98c63db7f73b43f71be",
+     "Element Valid clause 2: once-or-twice-e requires one or two e children but contains three e children."),
+    ("optional20", "invalid", "be358aef0fc8d0003d08b94975552b1b2f9f879bbe0c4903ced69288c7c84f7c",
+     "Element Valid clause 2: once-or-twice-a requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more."),
+    ("optional21", "invalid", "3242bf6efd4d81b484aace203b71ec5f3658326ab8a13242468b46d69edcac96",
+     "Element Valid clause 2: once-or-twice-b requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more."),
+    ("optional22", "invalid", "958468f866a048711f090024f34169655f1b2da97085e58a1ba7f4afa65a1979",
+     "Element Valid clause 2: once-or-twice-c requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more."),
+    ("optional23", "invalid", "7c19461d7e07fa12fdf089a720f980e9e151ed1aa76b3f168fa42c469d342dab",
+     "Element Valid clause 2: once-or-twice-d requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more."),
+    ("optional24", "invalid", "8cef6c260e36c21c68a096850e5f3cf94e20c7dcf94b746a78cd77530d2becff",
+     "Element Valid clause 2: once-or-twice-e requires one or two e children but contains zero e children. The catalog says one or more (sixth through tenth constructions), but the actual instance names once-or-twice, not once-or-more."),
+    ("optional25", "invalid", "dbcd706f6c31d13f656feb03132315f92e01c4a3caeaddf264063b017332955c",
+     "Element Valid clause 2: once-or-twice-e requires one or two e children but contains zero e children and non-S text \"No text allowed!\". The catalog says one or more elements; the actual model allows only one or two e children."),
+    ("optional", "valid", "2d2a546e64b11b53c548c0b798d90d027c38a33b1f9938155f66b5ebe2cf55c8",
+     "Element Valid clause 2, scoped to actual instances: once has one e; twice has two e; each once-or-twice-a through -e occurs with one and two e; each once-or-more-a through -e occurs with one, two, three and four e. These finite multiplicities match their models, not a validation result."),
+)
+for case_id, category, sha, rationale in SUN_MODEL_FIXTURES:
+    valid = category == 'valid'
+    uri = category + '/' + case_id + '.xml'
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/sun/' + uri,
+        'Catalog': 'xmlconf/sun/sun-' + category + '.xml',
+        'CatalogAttributes': {
+            'URI': uri, 'ID': case_id, 'TYPE': category, 'ENTITIES': 'parameter',
+            'SECTIONS': '3 3.2.1 [47]' if valid else '3',
+            'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes',
+            **({'OUTPUT': 'valid/out/optional.xml'} if valid else {})
+        },
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'elementvalid',
+        'Expectation': 'constraint-satisfied' if valid else 'constraint-violated',
+        'RequiredCompanions': [{
+            'Member': 'xmlconf/sun/valid/dtdtest.dtd', 'Bytes': 1305,
+            'Sha256': 'dfd10011cb7ed9945fc5942d077b6822c34ddc3b74f9305cf469660be812e487'
+        }],
+        'Rationale': rationale + ' Root ANY does not relax descendant models. '
+        'The relative system literal resolves statically to the pinned external subset; '
+        'embedded parameter-entity references in declarations are permitted there, '
+        'unlike the internal-subset restriction. Disallowed examples occur only in comments. '
+        'No parser, resolver, validation, output equality, canonical form or processing claim.'
+    }
+
+
 # E15 originals: explicit catalog categories and independent Fifth Edition VC judgments.
 ELEMENTVALID_FIXTURES = (
     ('a', 'invalid', '809f059232c1a694b91da30c23ee993eedd87fb5bd4d824440db8bcbd3992452', 'constraint-violated',
