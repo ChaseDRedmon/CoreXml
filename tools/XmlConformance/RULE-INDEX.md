@@ -1412,6 +1412,49 @@ No XML1.1 link, DTD execution, validation, canonical comparison, parser result
 or readiness credit is inferred. No tests, SDK or harness were run;
 independent review and verification remain coordinator gates.
 
+### Original IBM XML10 empty-element tags ([44])
+
+Five original P44 members are pinned in `CURATED_PRODUCTIONS`, scoped to
+XML10-ed5. All use catalog `xmlconf/ibm/ibm_oasis_not-wf.xml` except v01,
+which uses `xmlconf/ibm/ibm_oasis_valid.xml`. Exact explicit attributes are
+`URI="not-wf/P44/ibm44n01.xml" TYPE="not-wf"
+ID="ibm-not-wf-P44-ibm44n01.xml" ENTITIES="none" SECTIONS="3.1"`;
+n02–n04 substitute only the suffix in URI and ID. These four have **no
+OUTPUT attribute**. v01 has `URI="valid/P44/ibm44v01.xml" TYPE="valid"
+ID="ibm-valid-P44-ibm44v01.xml" ENTITIES="none" SECTIONS="3.1"
+OUTPUT="valid/P44/out/ibm44v01.xml"`. Member paths prefix URI with
+`xmlconf/ibm/`. Raw `SECTIONS="3.1"` is a section citation, not [44] or a
+named-constraint citation; the following links are curated separately.
+
+| Suffix | Original XML SHA-256 | [44] judgment |
+|---|---|---|
+| n01 | `61fdd24bcb5f6e6d6cc2b723eae95b0167e72fe842013fcb5867d3fb77f13e48` | violated: `< />` has no required Name |
+| n02 | `d3df272e78d479d9dba38e61407f702bca86325eb0ec958550ba04abb71b1a4f` | violated: `<attr1="any" root/>` can start with Name `attr1`, but immediate `=` is illegal there |
+| n03 | `47d66d04488a9f2b292f4cdf313aa5db86cb445eced6ec2ec91dc6ac765078dd` | violated: `<root attr1="any"\>` uses backslash, not `/>` |
+| n04 | `ecaca90bce3f67d3548c80330bb67ebc2ca59e8430081d0ddb7fe1a9f70f3109` | satisfied lexically: `<root attr1="any1" attr1="any2"/>` |
+| v01 | `cf9980cf3a4084d2ab3521b45baa17a520623a5b5bc3b3cd8e2f69184b3143d2` | satisfied: four distinct forms below |
+
+n04 separately violates XML10-ed5 WFC **Unique Att Spec**, key/anchor
+`uniqattspec`: an attribute name MUST NOT appear more than once in the same
+start-tag or empty-element tag. The anchor and wording were checked against
+the pinned REC source (SHA-256
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`)
+and `rules/registry.json`. This is raw duplicate `attr1` with two values,
+not namespace aliases, a DTD uniqueness VC, or a lexical [44] violation.
+
+v01 contains `<b/>`, `<b />`, `<b attr1="value1" />`, and
+`<b attr1="value1" attr2="value2" attr3 = "value3"/>`. The last uses
+optional S on both sides of `=` in Eq. Its internal DTD declares root
+`(#PCDATA|b)*`, b `EMPTY`, and all three actually used attributes attr1,
+attr2, attr3 as `CDATA #IMPLIED`; no defaults supply these values.
+The catalog-declared historical OUTPUT member
+`xmlconf/ibm/valid/P44/out/ibm44v01.xml` is 172 bytes, SHA-256
+`4fb8e19068e00eb41bdebd717cfc5e25fc583218c985108f12433317e7c41335`.
+It expands b tags and preserves attributes, but is not a candidate runtime
+or canonical-comparison result. No optional XMLTEST duplicates were added.
+No SDK, tests or harness execution, validation, runtime credit or readiness
+approval follows from this static curation.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
