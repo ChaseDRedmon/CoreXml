@@ -493,6 +493,15 @@ the borrowed stream has advanced four bytes. Transport read-ahead is not parser
 progress. Bytes read but canceled before feeding also do not count; bytes already
 charged before cancellation remain counted.
 
+The eight-argument `Utf8XmlStreamReader` constructor adds a required final
+`limitReadAheadToDocumentQuota` switch. When true, each read requests at most the
+remaining document-byte quota plus one byte, never more than the configured buffer
+size. At the limit it requests one byte: zero returned means final EOF, and one
+returned reaches the parser’s normal quota failure. With a three-byte quota and a
+4096-byte buffer, the first request is four bytes, not 4096. This bounds requests
+to the borrowed stream, not buffering inside that stream or read-ahead relative to
+a syntax error. Existing overloads retain full-buffer requests.
+
 Concurrent access is unsupported. Observe the push reader between feeds and the
 adapter only between settled operations, not while a read or disposal is in flight.
 The value remains observable after successful EOF, terminal failure and adapter

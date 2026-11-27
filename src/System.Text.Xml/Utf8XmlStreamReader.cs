@@ -8,7 +8,7 @@ namespace System.Text.Xml;
 /// <summary>
 /// Asynchronous pull adapter for <see cref="Utf8XmlReader"/>.
 /// Borrows a readable stream at its current position; never seeks, closes or disposes it.
-/// Each instance owns one fixed input buffer of 1..65536 bytes. Reads eagerly request that
+/// Each instance owns one fixed input buffer of 1..65536 bytes. By default reads eagerly request that
 /// entire buffer, but stop as soon as a nonempty token batch is available. The parser's
 /// limits bound retained grammar and output independently of this input buffer.
 /// This does not replace the serializer backend or establish XML conformance.
@@ -18,6 +18,7 @@ public sealed class Utf8XmlStreamReader : IDisposable
     private readonly Stream stream;
     private readonly byte[] buffer;
     private readonly Utf8XmlReader parser;
+    private readonly bool limitReadAheadToDocumentQuota;
     private int operating;
     private bool disposed, faulted, eof;
 
@@ -45,7 +46,15 @@ public sealed class Utf8XmlStreamReader : IDisposable
     /// All arguments are required. Invalid switches reject before stream callbacks.</summary>
     public Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
         bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers, bool preserveDocumentWhitespace)
+        : this(stream, bufferSize, limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace, false) { }
+
+    /// <summary>Optionally caps each stream request at the remaining document bytes plus
+    /// one byte to distinguish EOF from a quota violation. Does not cap stream-internal buffering.</summary>
+    public Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
+        bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers,
+        bool preserveDocumentWhitespace, bool limitReadAheadToDocumentQuota)
     {
+        this.limitReadAheadToDocumentQuota = limitReadAheadToDocumentQuota;
         ArgumentNullException.ThrowIfNull(stream);
         if (bufferSize < 1 || bufferSize > 65536)
             throw new ArgumentOutOfRangeException(nameof(bufferSize));
@@ -91,8 +100,11 @@ public sealed class Utf8XmlStreamReader : IDisposable
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    int count = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-                    if ((uint)count > (uint)buffer.Length)
+                    int request = buffer.Length;
+                    if (limitReadAheadToDocumentQuota && parser.RemainingDocumentBytes < request)
+                        request = (int)parser.RemainingDocumentBytes + 1;
+                    int count = await stream.ReadAsync(buffer.AsMemory(0, request), cancellationToken).ConfigureAwait(false);
+                    if ((uint)count > (uint)request)
                         throw new IOException("Stream returned an invalid byte count.");
                     cancellationToken.ThrowIfCancellationRequested();
                     bool finalBlock = count == 0;
