@@ -81,8 +81,29 @@ public sealed class Utf8TokenContractTests
     {
         Failure(new byte[] { 60,114,62,0xC0 }, 4);
         Failure(new byte[] { 60,114,62,0xE2,0x82 }, 5, eof: true);
-        Failure(new byte[] { 60,114,62,0xED,0xA0,0x80 }, 6);
+        Failure(new byte[] { 60,114,62,0xED,0xA0,0x80 }, 5);
     }
+
+    [Theory]
+    [InlineData(0xE0, 0x9F)]
+    [InlineData(0xED, 0xA0)]
+    [InlineData(0xF0, 0x8F)]
+    [InlineData(0xF4, 0x90)]
+    public void Invalid_scalar_lead_pairs_fail_before_the_unread_tail(byte lead, byte second)
+    {
+        byte[] bytes = [60, 114, 62, lead, second, 0x80, 0x80];
+        Failure(bytes, 5);
+        Failure(bytes, 5, limits: new(MaxDocumentBytes: 4)); // Quota refuses the same physical byte first.
+    }
+
+    [Theory]
+    [InlineData("\u0800")]
+    [InlineData("\uD7FF")]
+    [InlineData("\U00010000")]
+    [InlineData("\U0010FFFF")]
+    public void Valid_scalar_lead_pair_boundaries_survive_all_transports(string scalar) =>
+        Check("<r>" + scalar + "</r>", [T(R.TokenKind.StartElement, "r"),
+            T(R.TokenKind.Text, value: scalar), T(R.TokenKind.EndElement, "r")]);
 
     private static void Failure(byte[] bytes, int offset, bool ns = false, bool lexical = false, R.Limits? limits = null, bool eof = false, R.FailureKind? kind = null)
     {
@@ -123,7 +144,7 @@ public sealed class Utf8TokenContractTests
         Failure("<r><c/></r>"u8.ToArray(), 6, limits: new(MaxDepth: 1));
         Failure("<r a='1' b='2'/>"u8.ToArray(), 11, limits: new(MaxAttributes: 1));
         Failure("<r/>"u8.ToArray(), 3, limits: new(MaxTokenScalars: 2));
-        Failure("<r a='123'/>"u8.ToArray(), 9, ns: true, limits: new(MaxOutputCharacters: 3));
+        Failure("<r a='123'/>"u8.ToArray(), 8, ns: true, limits: new(MaxOutputCharacters: 3));
     }
 
     [Fact]
