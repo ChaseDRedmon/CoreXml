@@ -10,7 +10,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     private ExceptionDispatchInfo? _failure;
     // Provenance is explicit; injected readers never inherit native capabilities.
     // DTD chunking remains excluded pending qualification of lazy entity expansion.
-    private readonly bool _nativeValueChunks = factoryNativeReader && !trustedDtdSubset;
+    private bool NativeValueChunks => factoryNativeReader && !trustedDtdSubset;
     private bool _nativeReadPending;
     private bool _published;
 
@@ -22,13 +22,13 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         _failure.Throw();
     }
 
-    public override bool CanReadValueChunk => _nativeValueChunks;
+    public override bool CanReadValueChunk => NativeValueChunks;
 
     public override int ReadValueChunk(char[] buffer, int index, int count)
     {
-        if (!_nativeValueChunks) return base.ReadValueChunk(buffer, index, count);
-        ThrowIfFailed();
         CheckNativeOperationPending();
+        if (!NativeValueChunks) return base.ReadValueChunk(buffer, index, count);
+        ThrowIfFailed();
         if (!_published || inner.ReadState != ReadState.Interactive)
             throw new InvalidOperationException("A successfully published node is required to read a value chunk.");
         if (!inner.HasValue) throw new InvalidOperationException("The current node has no value to read in chunks.");
@@ -102,16 +102,13 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     {
         CheckNativeOperationPending();
         if (_failure is not null) return false;
-        if (_nativeValueChunks)
-        {
-            _nativeReadPending = true;
-            _published = false;
-        }
+        if (factoryNativeReader) _nativeReadPending = true;
+        if (NativeValueChunks) _published = false;
         try
         {
             if (_checkDtdNamespaces) RestoreNamespaceOverrides();
             bool result = inner.Read();
-            if (_nativeValueChunks) ThrowIfFailed();
+            if (factoryNativeReader) ThrowIfFailed();
             if (!result) return false;
             RejectEntityReference();
             // Observe the document, not Settings: injected readers need not expose settings.
@@ -146,22 +143,19 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport: transport) is string error)
                 throw new XmlException(error, null, LineNumber, LinePosition);
             if (_checkDtdNamespaces && inner.NodeType == XmlNodeType.EndElement) _scopeExitDepth = inner.Depth;
-            if (_nativeValueChunks)
-            {
-                ThrowIfFailed();
-                _published = true;
-            }
+            if (factoryNativeReader) ThrowIfFailed();
+            if (NativeValueChunks) _published = true;
             return true;
         }
         catch (Exception error)
         {
-            if (_nativeValueChunks) ThrowIfFailed();
+            if (factoryNativeReader) ThrowIfFailed();
             _failure ??= ExceptionDispatchInfo.Capture(error);
             throw;
         }
         finally
         {
-            if (_nativeValueChunks) _nativeReadPending = false;
+            if (factoryNativeReader) _nativeReadPending = false;
         }
     }
     private void RestoreNamespaceOverrides()
@@ -304,7 +298,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         get
         {
             CheckNativeOperationPending();
-            if (!_nativeValueChunks) return inner.Value;
+            if (!factoryNativeReader) return inner.Value;
             // Value can finish partial text and call borrowed input, just like a chunk.
             ThrowIfFailed();
             _nativeReadPending = true;
