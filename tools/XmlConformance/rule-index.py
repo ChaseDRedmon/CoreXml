@@ -2242,6 +2242,71 @@ for suffix, category, size, sha, rationale, additional in DEFAULTDECL_FIXTURES:
     }
 
 
+# Original IBM P66: CharRef spelling and Legal Character are separate claims.
+for suffix, sha, rationale in (
+    ('n01', '4acc532f3474b32c919f52e77dad41366195acd9f72caf78fb38c7a1ac38e8a6',
+     'Unused entity aaa has &#002f; in its EntityValue: f is not a decimal digit and the hexadecimal #x introducer is absent. Non-use does not repair the malformed Reference in [9].'),
+    ('n02', '93612bb3b486dc793bdf396345c86d5ecceda0777673240309d322b43c7a686a',
+     'Instance AttValue contains &#x003a without its required semicolon before the closing quote; the hexadecimal digits themselves are legal.'),
+    ('n03', '85adfa587ef7ba543272e0417c0d65fa0359b20528d8d49f077f47e0491bcdea',
+     'Unused entity aaa has &49; in its EntityValue. It is neither [66] CharRef (no #) nor [68] EntityRef (4 fails NameStartChar). Thus [67] Reference has no matching alternative; this is not an undeclared legal entity Name. Non-use does not repair [9] syntax.'),
+    ('n04', '67e7698767430390ad0505ceff107d2db66020f27dc18eb8a703734bbd6e1ca2',
+     'Instance AttValue has &#5~0;: ~ is not in decimal [0-9]+.'),
+    ('n05', 'db6f33741755b15ee5a8b84eaa8cd6fc4a6afc33be1d8097bbd9de1ca1631f02',
+     'Unused entity aaa has &#x002g; in its EntityValue: g is outside hexadecimal [0-9a-fA-F]+. Non-use does not repair the malformed Reference in [9].'),
+    ('n06', '23ba9d733be0be93a01b462b5c82ac4b8857998664fea2eb8f6b3b9ec778e0cc',
+     'Instance AttValue has &#x006G;: uppercase G is outside hexadecimal [0-9a-fA-F]+.'),
+    ('n07', '27f8c196f42f38e234e61e1c88ca07a34e91cabc72d9a80f28d121449673cfd7',
+     'Unused entity aaa has &#x0=2f; in its EntityValue: = interrupts the hexadecimal digits. Non-use does not repair the malformed Reference in [9].'),
+    ('n08', 'e8706fdffa5ef6979a9391a1f2e65b5924c3e8bdcef4fa156a8ac64f2ab1a48f',
+     'Instance AttValue has &#56.0;: . is not a decimal digit; numeric references do not accept fractional notation.'),
+    ('n09', '8d74d7b43a7817f365835cd4e36e6d1b172227cd777ae550ffb7545e6ae873b1',
+     'Unused entity aaa has &#x00/2f; in its EntityValue: / interrupts the hexadecimal digits. Non-use does not repair the malformed Reference in [9].'),
+    ('n10', '6ad040528f2ad19a83de566be970e3b7c65a48df94538aa00f00a3aa3085dc49',
+     'Instance AttValue has &#51);: ) occurs between the decimal digits and the required semicolon and is not a digit.'),
+    ('n11', '951cb35e8404ea90be0f7ffa44c46de242a61a4dddbd1c023bfcea1bbdbe9844',
+     'Unused entity aaa has &#x00 2f; in its EntityValue: literal space interrupts the hexadecimal digits. Non-use does not repair the malformed Reference in [9].'),
+    ('n12', '4ee01ba7cc34cf94c41c743e7d0341db36e27e4895985db0f69a170352991c63',
+     'Instance AttValue has &#x0000;: legal [66] spelling including leading zeros, but the referred U+0000 is excluded by [2] Char.'),
+    ('n13', 'd8c7235f25c4797824b7635f5fc4e500a54fb5de899439ef5c6d6ff53a9a3428',
+     'Instance AttValue has &#x001f;: legal [66] spelling including leading zeros, but U+001F is excluded by [2] Char, unlike permitted U+0009/U+000A/U+000D.'),
+    ('n14', 'f3dea670d1af29a173acb290f57326cee2c8368bdf5eef7f1a552fa7707a0a4b',
+     'Instance AttValue has &#xfffe;: legal [66] hexadecimal spelling, but U+FFFE is outside the [2] Char BMP range ending at U+FFFD.'),
+    ('n15', '05225720034bfc1f37fbe0d4720be549291011e08e1f93b980e6db161553eb5f',
+     'Instance AttValue has &#xffff;: legal [66] hexadecimal spelling, but U+FFFF is outside the [2] Char BMP range ending at U+FFFD.'),
+    ('v01', '4f19a350e46f0faa31fe52a2fa1f63bf240fa015352e98306a39d1c7f085dd99',
+     'Root content contains exactly &#9;&#09;&#0000000009; then &#xA;&#xa;&#x0A;&#x00000000A; then &#x0d; on its own line. Other spellings include &#xAB; &#xab; &#xCD; &#xcD; &#xEf; &#xef;, &#67; &#x43; &#x5f;, &#x20; &#xD7A3; &#xAC00;, &#xF900; &#xFFFD;, and &#x10000; &#x10FFFF;. All have legal [66] spelling, including leading zeros and both hex letter cases, and refer to [2] Char values. U+10FFFF is legal: the supplementary range includes its upper endpoint despite its noncharacter designation.'),
+):
+    category = 'valid' if suffix == 'v01' else 'not-wf'
+    stem = f'ibm66{suffix}'
+    case_id = f'ibm-{category}-P66-{stem}.xml'
+    attrs = {'URI': f'{category}/P66/{stem}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '4.1'}
+    if category == 'valid':
+        attrs['OUTPUT'] = f'valid/P66/out/{stem}.xml'
+    legal_spelling = suffix in ('n12', 'n13', 'n14', 'n15', 'v01')
+    pin = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '66',
+        'Expectation': 'production-satisfied' if legal_spelling else 'production-violated',
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, diagnostic-order, validation, output-comparison or execution verdict.'
+    }
+    if legal_spelling:
+        pin['AdditionalRules'] = [{
+            'Kind': 'WFC', 'Key': 'wf-Legalchar',
+            'Expectation': 'constraint-satisfied' if category == 'valid' else 'constraint-violated',
+            'Rationale': rationale + ' WFC Legal Character concerns the referred value, independently of lexical [66]; no execution or output oracle is inferred.'
+        }]
+    elif suffix == 'n03':
+        pin['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': key, 'Expectation': 'production-violated',
+            'Rationale': rationale + ' Static syntax only, not an Entity Declared constraint or execution verdict.'
+        } for key in ('67', '68')]
+    CURATED_PRODUCTIONS[case_id] = pin
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
