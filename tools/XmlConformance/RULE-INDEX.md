@@ -1095,6 +1095,50 @@ No SDK, tests, harness or parser execution was performed; source authorship
 is not execution/readiness approval. Independent review and coordinator
 verification remain separate gates.
 
+### Remaining original not-wf/not-sa entries (XML10-ed5)
+
+These five pins use the same curated dictionaries and optional archive binding.
+Catalog: `xmlconf/xmltest/xmltest.xml`; inputs:
+`xmlconf/xmltest/not-wf/not-sa/{suffix}.xml`. Every TEST has exactly
+TYPE, ENTITIES="both", ID=`not-wf-not-sa-{suffix}`,
+URI=`not-wf/not-sa/{suffix}.xml` and the raw SECTIONS below. All five
+lack OUTPUT (absent, not empty). TYPE is `not-wf` except **005 is `error`**,
+regardless of its ID/path. Inputs are 46 bytes except 002 (119 bytes).
+The four companions are in the same directory; 002 has no `.ent`.
+No records are renamed or invented for 010/011.
+
+| Suffix | Raw SECTIONS | Input SHA-256 | .ent bytes | .ent SHA-256 |
+| --- | --- | --- | --- | --- |
+| 002 | 2.6 [17] | `fdb66d0e7c565da0482247fa717299f8e90032fb35c01c7e5d5d3c80e199b7dd` | — | absent |
+| 005 | 4.1 | `d7d9a7f712d012c5e5fe73e00e9471f3c658801618e0445713043c9debe538b5` | 31 | `352b71e6b5af77592424ff2828f232dec44bcd31c680a4bf80484bf79ceb52aa` |
+| 007 | 4.3.2 [79] | `8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511` | 47 | `203ae5ceb7512616d3cc440d6d19f6c541a3d863f329955530d536305659cfe8` |
+| 008 | 4.1 [69] | `0a50276e3dbe8463df8e057685a7380dadf192e06bd2d6b273693c559772908f` | 40 | `985359d0915b44c55350887280f687f0486eccdb207ad062fa7c1f645fd2f9ce` |
+| 009 | 2.8 | `1988a52dbd0fde9911fd29f452cd84fa3946c24428de5936b23e535ba6db1c8a` | 53 | `a02ebed63d6eac9f7ac391fa6e9ab00c17b62930c7eedf2e36a485781b707331` |
+
+- **002:** Internal PE e is lexically declared before use. The declaration's
+  EntityValue is legal; expansion between declarations produces `<?xml ...?>`
+  whose reserved `xml` PITarget violates [17]. This is not an initial TextDecl.
+- **005:** `%e;` satisfies [69] lexically, but e is undeclared. With an external
+  subset and no standalone declaration, [VC Entity Declared](https://www.w3.org/TR/2008/REC-xml-20081126/#vc-entdeclared)
+  is violated. This is validation-only, not a mandatory WF failure. The actual
+  row disposition is unchanged; TYPE=error must not be inferred as not-wf.
+- **007:** The external subset contains a nested DOCTYPE, forbidden by [30]/[31]
+  and [WFC External Subset](https://www.w3.org/TR/2008/REC-xml-20081126/#ExtSubset).
+  It is not an external general parsed entity. Historical raw [79] is retained.
+- **008:** Bare `%` inside the double-quoted EntityValue `"100%"` violates [9]:
+  it is neither an allowed literal character nor a PEReference matching [69].
+  Raw [69] is retained, not treated as the actual matched production.
+- **009:** Internal PE e is used between declarations in the external subset.
+  Its replacement `<!--` (even with inclusion padding) is not a complete
+  extSubsetDecl [31]. The physical `-->` after the reference is outside that
+  replacement. [WFC PE Between Declarations](https://www.w3.org/TR/2008/REC-xml-20081126/#PE-between-Decls)
+  requires the replacement itself to match extSubsetDecl; no VC is substituted.
+
+These are static fixture judgments against the actual XML 1.0 Fifth Edition
+REC, not retrieval, execution or general conformance evidence. Nonvalidating
+processors may omit external subset processing. No row, oracle, lookup or
+binding mechanism changes accompany these additions.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
