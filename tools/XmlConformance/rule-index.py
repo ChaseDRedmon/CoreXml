@@ -3028,6 +3028,79 @@ for stem, sha, companions in (
     }
 
 
+# IBM XML 1.0 P82/P83: original notation declarations, no resource companions.
+for production, suffix, sha, rationale in (
+    ('82', 'n01', '3be444101064d9c76aa36d1d35fa8e2532e73d5377ccdc71e5d596eec0fc1823',
+     'The opener <!NOTATIONJPGformat lacks required S after <!NOTATION. The local SYSTEM "JPGFormat" satisfies [75], but cannot repair [82].'),
+    ('82', 'n02', '99a787907fa71f104fcaf78d5e4feaff19dab65ffa3d42295bd8c215e8729f43',
+     'The intended notation Name is missing. PUBLIC can itself match Name [5], but then the misplaced quoted literal cannot match either identifier alternative of [82]. Locally PUBLIC "-//JPG//DTD//JPGFormat" satisfies [83]; it is not a complete [75] ExternalID, which would also require a SystemLiteral.'),
+    ('82', 'n03', '90a9d98f99ca2278d15563870dca2d1496e0aa6f6489fbd4b46b313efd5b5937',
+     'JPGformat is followed by S then > with neither ExternalID nor PublicID, so [82] fails.'),
+    ('82', 'n04', 'edc27a298e51a2b9d1162cb57c4e7f8958583e27ab3224c19ce98c9c86d6ee04',
+     'SYSTEM "JPGFormat" precedes the intended Name JPGformat. SYSTEM can itself match Name [5], but then the misplaced quote cannot start an identifier alternative of [82]. The local SYSTEM "JPGFormat" satisfies [75]; the enclosing declaration does not.'),
+    ('82', 'n05', '4810f44c24a3d87c15c096de87edfa0d1fcd52bd8db5d5d02bb7c31a5657ff17',
+     'Lowercase <!notation is not the case-sensitive <!NOTATION opener of [82]. The local SYSTEM "JPGFormat" satisfies [75].'),
+    ('82', 'n06', '44833add9513d7597d3dfceda9abfcf6c3fc79218b8d46d1e2db825ce940090a',
+     'PUBLIC "-//JPG//DTD//JPGFormat" satisfies [83], but no closing > follows it before the next <!ENTITY declaration. The later entity closing > cannot repair [82].'),
+    ('82', 'n07', 'e5c3be3b7a4e8fa7524711a05f67c0a79521b59a22b551481bd44a97ffa6510c',
+     'The <NOTATION opener lacks ! and fails [82]. The local PUBLIC "-//JPG//DTD//JPGFormat" satisfies [83].'),
+    ('82', 'n08', '974f51ea61cdacc10b55ce0702de40f102c7900be31df4c66a7250e1acc14ecf',
+     'The local SYSTEM "JPGFormat" satisfies [75], but the extra ! before > is forbidden by the [82] closing envelope.'),
+    ('83', 'n01', 'd8b1ccea9bf538bc62943ad00618cccce4295f5f6d92ca41e62db2dc370b47b0',
+     'Lowercase public is not the PUBLIC keyword of [83]; neither identifier alternative can complete [82].'),
+    ('83', 'n02', '309f8702bac9f5d85e74b4384ffa73903caffb8620abff4fd86b3f528d8b7995',
+     'Mixed-case Public is not PUBLIC in [83], and [82] fails locally. Independently, the original bytes begin with r before <?xml, violating document [1]; this is not merely the catalog-comment keyword defect or a diagnostic-order claim.'),
+    ('83', 'n03', '3ffed9c71d341b70bfb6dcccb54dc939470abcef499a76c748299f678cb6a566',
+     'The quoted public identifier lacks the PUBLIC keyword of [83], so [82] has no matching identifier alternative.'),
+    ('83', 'n04', '38f521caba711b3638e51306551afb25d8ca7b9d71da0e0ecc732de3d4cb1b70',
+     'PUBLIC is immediately followed by the quote, missing required S in [83]; [82] consequently fails.'),
+    ('83', 'n05', 'f71787c49c1762c8f4f56ee0f20b1beca29ee73561762d6378e0a23fe1dbd4fc',
+     'PUBLIC followed by S then > has no PubidLiteral required by [83], so [82] fails.'),
+    ('83', 'n06', '242b8f4c0ae546b5314a9bd2ef1f40728d4157754b5217452b1f7851b9d6eeca',
+     'The quoted literal precedes PUBLIC, reversing [83] order and leaving [82] without a matching identifier alternative.'),
+    ('82', 'v01', '20432acd92508e01ba91fe68ffe0e5dee7460e6cb9a5c2db8695c3c24e401b27',
+     'The JPGformat notation uses PUBLIC "-//image//notreal", satisfying [83] and [82] without a SystemLiteral. The ENTITY #REQUIRED attribute entatt1 has explicit value unparsed1, not an entity reference or default. Its Name identifies the declared unparsed entity, satisfying ENTITY Name; NDATA JPGformat names the declared notation, satisfying Notation Declared. JPGformat is declared only once, satisfying Unique Notation Name. Catalog-selected historical OUTPUT is 122 bytes, retaining the notation and explicit attribute; it is not a retrieval requirement or an executable/output-comparison oracle.'),
+):
+    category = 'valid' if suffix == 'v01' else 'not-wf'
+    stem = f'ibm{production}{suffix}'
+    uri = f'{category}/P{production}/{stem}.xml'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none', 'SECTIONS': '4.7'}
+    ok = category == 'valid'
+    if ok:
+        attrs['OUTPUT'] = 'valid/P82/out/ibm82v01.xml'
+    rationale += (' PublicID [83] requires only PUBLIC S PubidLiteral, unlike the PUBLIC alternative of ExternalID [75]; no SystemLiteral is required for a notation PublicID.'
+                  ' Static original-byte relevance only; no parser, validation, diagnostic-order, retrieval or output-comparison verdict. Notation identifiers and image.jpg authorize no companions or fetches.')
+    links = []
+    if production == '83':
+        links.append(('production', '82', False))
+        if suffix == 'n02':
+            links.append(('production', '1', False))
+    elif ok:
+        links = [('production', '83', True), ('VC', 'entname', True),
+                 ('VC', 'not-declared', True), ('VC', 'UniqueNotationName', True)]
+    elif suffix in ('n01', 'n04', 'n05', 'n08'):
+        links.append(('production', '75', True))
+    elif suffix in ('n02', 'n06', 'n07'):
+        links.append(('production', '83', True))
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-satisfied' if ok else 'production-violated',
+        'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': kind, 'Key': key,
+             'Expectation': ('production-' if kind == 'production' else 'constraint-') +
+                            ('satisfied' if satisfied else 'violated'),
+             'Rationale': rationale}
+            for kind, key, satisfied in links
+        ]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
