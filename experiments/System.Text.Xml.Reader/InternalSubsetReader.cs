@@ -14,7 +14,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
-    private readonly Action<string, string, SourceLocation>? _onProcessingInstruction = onProcessingInstruction;
+    internal Action<string, string, SourceLocation>? ProcessingInstructionObserver { get; set; } = onProcessingInstruction;
     private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
     private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
     private readonly Dictionary<string, DtdElementDefinition> _elements = new();
@@ -113,7 +113,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         var markupOrigin = _input.Location;
         Expect('<');
-        if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
+        if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin, ProcessingInstructionObserver); return; }
         Expect('!');
         if (_xml11ElementDeclarations && _input.Peek() == '[') RejectElementOnlyProfile();
         if (_input.Peek() == '-') { ReadComment(markupOrigin, _onComment); return; }

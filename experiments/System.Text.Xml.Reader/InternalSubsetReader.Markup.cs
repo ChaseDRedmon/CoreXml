@@ -35,13 +35,14 @@ internal sealed partial class InternalSubsetReader
         }
     }
 
-    internal void ReadProcessingInstruction(SourceLocation origin, string? target = null)
+    internal void ReadProcessingInstruction(SourceLocation origin,
+        Action<string, string, SourceLocation>? observer, string? target = null)
     {
         target ??= ReadName();
         if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
             _input.Throw(ParserErrorCode.MalformedSubset, "Processing-instruction target cannot be 'xml'.");
 
-        var value = new StringBuilder();
+        var value = observer is null ? null : new StringBuilder();
         if (_input.Peek() == '?')
         {
             _input.Read();
@@ -63,14 +64,18 @@ internal sealed partial class InternalSubsetReader
                         _input.Read();
                         break;
                     }
-                    value.Append('?');
+                    value?.Append('?');
                     continue;
                 }
                 ReadXmlCharacter(value);
             }
         }
 
-        if (_onProcessingInstruction is not null)
-            _input.InvokeCallback(() => _onProcessingInstruction(target, value.ToString(), origin));
+        if (observer is not null)
+            InvokeProcessingInstruction(observer, target, value!.ToString(), origin);
     }
+
+    private void InvokeProcessingInstruction(Action<string, string, SourceLocation> observer,
+        string target, string value, SourceLocation origin) =>
+        _input.InvokeCallback(() => observer(target, value, origin));
 }
