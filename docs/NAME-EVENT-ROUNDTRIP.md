@@ -67,6 +67,45 @@ This adds no whole-document fidelity claim, backend promotion or executed eviden
 The existing v1 verifier does not validate v3; matching verification and independent
 review remain coordinator-owned. No SDK, tests, build or harness execution is implied.
 
+## Optional original TextReader dependency path (v4, source only)
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --dependency-paths --text-reader
+```
+
+Only this exact positional pair selects `name-event-roundtrip-v4`. It is distinct
+from `--production-output-reread --text-reader` (completed writer output) and
+mutually exclusive with `--linq-paths` and other modes. Reordered, repeated,
+valued or combined flags are refused with exit 2 before I/O. Legacy schemas,
+fields and semantics are unchanged; `ProductionTextReader` is omitted there.
+
+Every row retains all three v2 routes and adds
+`DependencyPaths.ProductionTextReader`: strict `UTF8Encoding(false, true)`
+decoding of the authenticated original bytes, followed by a fresh public
+`XmlSerializerOptions.CreateReader(TextReader)` over a StringReader. Static
+inventory of the pinned archive and all 313 member hashes confirmed 313/313
+strict UTF-8 inputs, no leading BOM and no `<?xml` anywhere (thus no XMLDecl).
+No BOM stripping, encoding guessing or declaration rewriting is performed.
+Decoder failures are hard `harness-error` observations at `decode-original-utf8`,
+not XML rejections or stream encoding credit.
+
+The new direct route shares the stream route's DTD-enabled options, rejecting
+resolver, 1 MiB document/entity character limits and depth 128. It uses the same
+direct root observation, document EOF requirement, policy classification and
+partial root/EOF/error capture. There are no TextReader DOM or LINQ routes.
+
+Missing evidence, harness errors or unequal direct stream/TextReader
+classifications force exit 1. Paired `accepted` requires both EOF values true
+and exact nonnull Root equality (Name, LocalName, Prefix, NamespaceUri).
+Paired `policy-excluded` requires equal nonnull policy reasons. Paired
+`rejected` remains observational: exception causes, locations and partial roots
+need not match and earn no pass credit. All existing dependency-route and
+baseline failures continue to force exit 1 independently.
+
+This is source authorship plus static input inventory, not executed C# evidence.
+The v1 verifier does not validate v4. Matching verification and fresh independent
+review remain coordinator-owned; no SDK, tests or build were run.
+
 ## Optional metadata-member paths (source only)
 
 A separate single trailing flag selects `name-event-roundtrip-metadata-v1`:

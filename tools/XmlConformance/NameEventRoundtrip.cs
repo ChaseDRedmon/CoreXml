@@ -26,7 +26,8 @@ internal static class NameEventRoundtrip
         bool textReader = args.Length == 6 && args[4] == "--production-output-reread" && args[5] == "--text-reader";
         bool productionOutputReread = (args.Length == 5 && args[4] == "--production-output-reread") || textReader;
         bool linqPaths = args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--linq-paths";
-        bool dependencyPaths = (args.Length == 5 && args[4] == "--dependency-paths") || linqPaths;
+        bool dependencyTextReader = args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--text-reader";
+        bool dependencyPaths = (args.Length == 5 && args[4] == "--dependency-paths") || linqPaths || dependencyTextReader;
         bool memberRoundtrip = args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--member-roundtrip";
         bool scalarRoundtrip = args.Length == 7 && args[4] == "--metadata-paths" && args[5] == "--root-metadata" && args[6] == "--scalar-roundtrip";
         bool rootMetadata = (args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--root-metadata") || scalarRoundtrip;
@@ -34,7 +35,7 @@ internal static class NameEventRoundtrip
         if ((args.Length != 4 && !dependencyPaths && !metadataPaths && !productionOutputReread && !utf8WriterRoundtrip) || args[0] != "--name-event-roundtrip"
             || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths] | --metadata-paths [--root-metadata [--scalar-roundtrip] | --member-roundtrip] | --production-output-reread [--text-reader] | --utf8-writer-roundtrip]");
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths | --text-reader] | --metadata-paths [--root-metadata [--scalar-roundtrip] | --member-roundtrip] | --production-output-reread [--text-reader] | --utf8-writer-roundtrip]");
             return 2;
         }
         try
@@ -72,15 +73,16 @@ internal static class NameEventRoundtrip
             var results = inputs.Select(x =>
             {
                 // Observe the authenticated original, even when the writer projection fails.
-                var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes, linqPaths) : null;
+                var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes, linqPaths, dependencyTextReader) : null;
                 return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata, productionOutputReread, utf8WriterRoundtrip, scalarRoundtrip, memberRoundtrip, textReader) with { DependencyPaths = paths };
             }).ToArray();
             var report = new
             {
-                Schema = memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Schema = memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
                     + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : "")
+                    + (dependencyTextReader ? " Missing, harness-error or unequal direct stream/TextReader classifications force exit 1. Paired accepted requires exact Root and both EOF; paired policy-excluded requires equal nonnull policy reasons. Paired rejected is observational only." : "")
                     + (metadataPaths ? " Missing metadata evidence or a metadata harness-error forces exit 1. Metadata acceptance/rejection is observation only, not writer credit." : "")
                     + (rootMetadata ? " Missing root metadata evidence or a root metadata harness-error also forces exit 1." : "")
                     + (memberRoundtrip ? " Missing member evidence or any failure after exact member construction forces exit 1; constructor XmlException/exact ArgumentException rejection is observational only." : "")
@@ -90,6 +92,7 @@ internal static class NameEventRoundtrip
                     + (utf8WriterRoundtrip ? " Shipping writer completion and exact candidate projection are mandatory in addition to the baseline. Missing, not-reached, writer-failure, candidate-failure, mismatch or harness-error forces exit 1. Native XML rejection is observational, not name attribution or pass credit." : ""),
                 Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
+                    + (dependencyTextReader ? " ProductionTextReader strictly UTF-8 decodes the authenticated original with no BOM removal or declaration guessing, then uses a fresh public CreateReader(TextReader) with the direct stream route's DTD, rejecting resolver and limits. This is decoded-character observation, not stream encoding credit or a tree route." : "")
                     + (linqPaths ? " Two additional independent routes load XDocument with PreserveWhitespace from fresh production/candidate root subtrees, never a DocumentType. Each requires subtree EOF, a nonnull XElement root and source EOF. LINQ root names report only expanded LocalName/NamespaceUri; lexical Name/Prefix are null. Rejection is observational, not whole-document fidelity or backend promotion." : "")
                     + (memberRoundtrip ? " MemberRoundtrip exercises real getter/setter members with explicit neutral-root metadata, bounded serialization, strict independent wire inspection and fresh deserialization. No prefix fidelity or readiness is claimed." : "")
                     + (metadataPaths ? " MetadataPaths probes public XmlPropertyInfo element/attribute members only after authenticated candidate source EOF and before copying. The root is an element-member probe, not root metadata. MetadataPaths itself exercises no getters, serialization or generator adoption." : "")
@@ -104,6 +107,7 @@ internal static class NameEventRoundtrip
             JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
             return results.Any(r => r.Status == "fail"
                 || (dependencyPaths && (r.DependencyPaths is not { } paths || HasHarnessFailure(paths, linqPaths)))
+                || (dependencyTextReader && (r.DependencyPaths is not { } paired || HasTextReaderFailure(paired)))
                 || (metadataPaths && (r.MetadataPaths is not { Length: > 0 } metadata
                     || metadata.Any(m => m.Classification == "harness-error")))
                 || (memberRoundtrip && (r.MemberRoundtrip is not { Length: > 0 } members || members.Any(m => m.Roundtrip.Classification is not ("matched" or "xml-exception-rejection" or "argument-exception-rejection"))))
@@ -153,6 +157,21 @@ internal static class NameEventRoundtrip
         || (linqPaths && (paths.LinqViaProductionReader is null || paths.LinqViaCandidateReader is null
             || paths.LinqViaProductionReader.Classification == "harness-error"
             || paths.LinqViaCandidateReader.Classification == "harness-error"));
+
+    private static bool HasTextReaderFailure(NameDependencyPaths.Report paths)
+    {
+        var stream = paths.ProductionReader;
+        var text = paths.ProductionTextReader;
+        if (text is null || text.Classification != stream.Classification) return true;
+        return text.Classification switch
+        {
+            "accepted" => stream.ReaderEOF != true || text.ReaderEOF != true
+                || stream.Root is null || text.Root is null || stream.Root != text.Root,
+            "policy-excluded" => stream.PolicyReason is null || text.PolicyReason != stream.PolicyReason,
+            "rejected" => false,
+            _ => true
+        };
+    }
 
     private sealed record MetadataObservation(string Kind, string LocalName, string NamespaceUri,
         string Classification, string? ExceptionType, string? Detail);
