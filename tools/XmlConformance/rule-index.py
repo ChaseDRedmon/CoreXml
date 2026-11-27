@@ -2538,6 +2538,46 @@ CURATED_NAMED = {
 }
 
 
+# XMLTEST originals: forbidden references are established without fetching SYSTEM nul.
+for suffix, entities, section, sha, key, rationale in (
+    ('081', 'general', '3.1',
+     '21c36d3b7ad30dfe6ecd1fb32af0a4b3994e6c28b3545a0633fa10ef144f4f34',
+     'NoExternalRefs',
+     'Explicit a="&e;" directly references external parsed entity e (SYSTEM "nul") in an attribute value, violating No External Entity References. External bytes are unnecessary; static relevance does not change legacy policy exclusion.'),
+    ('082', 'general', '3.1',
+     'c38676feb8bbe85fc3e24cb06de77492865a89c4c44180f345336ae88e0b6a0b',
+     'NoExternalRefs',
+     'The CDATA default for a directly references external parsed entity e (SYSTEM "nul"); doc omits a. No External Entity References applies to the default literal without fetching external bytes.'),
+    ('083', 'none', '4.2.2 [76]',
+     'abd478cdf9f020caa49f4231bb6a11cd654cd66a2b87bda4022416cc71712051',
+     'textent',
+     'Content &e; names an unparsed entity declared SYSTEM "nul" NDATA n, violating Parsed Entity. Undeclared notation n is a separate Notation Declared VC, not necessary to establish this WFC. No attribute reference or external retrieval is involved.'),
+    ('084', 'none', '4.1',
+     '8af4abf2c8ef8dd803eb47a6861596955d72d91a710216f1ec371174259718df',
+     'textent',
+     'The CDATA default for a contains &e; naming unparsed SYSTEM "nul" NDATA n; doc omits a. Parsed Entity forbids this reference. Undeclared notation n is a separate VC, not needed for the WFC; no external bytes are needed.'),
+):
+    case_id = 'not-wf-sa-' + suffix
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/xmltest/not-wf/sa/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {
+            'TYPE': 'not-wf', 'ENTITIES': entities, 'ID': case_id,
+            'URI': f'not-wf/sa/{suffix}.xml', 'SECTIONS': section,
+            'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes',
+        },
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'WFC', 'Key': key,
+        'Expectation': 'constraint-violated', 'Rationale': rationale,
+        'RequiredCompanions': [],
+    }
+    if suffix == '084':
+        CURATED_NAMED[case_id]['AdditionalRules'] = [{
+            'Kind': 'WFC', 'Key': 'NoExternalRefs',
+            'Expectation': 'constraint-violated',
+            'Rationale': 'The same default &e; also directly references an external entity, simultaneously violating No External Entity References. NDATA makes e unparsed, not internal; the independent Parsed Entity WFC still applies. No retrieval or diagnostic ordering is claimed.',
+        }]
+
+
 # Third-edition errata originals: curated ed5 relevance, not raw erratum citations.
 for suffix, category, sha, key, expectation, rationale in (
     ('05a', 'valid', 'ff5df21e7697285ba98c633ff7f9e7703dfa3a040b947a90cf37b4e4f0eeba8d',
