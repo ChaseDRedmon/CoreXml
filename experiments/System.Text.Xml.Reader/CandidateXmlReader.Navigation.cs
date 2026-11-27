@@ -23,6 +23,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         {
             string value = CurrentValue;
             if (_valueOffset == 0) return value;
+            if (_namespaceLookupPending) GuardNavigation();
             value = value[_valueOffset..];
             if (_attributeValueNode is not null) _attributeValueNode = _attributeValueNode with { Value = value };
             else if (_attributeIndex >= 0) _node.Attributes[_attributeIndex] = CurrentAttribute with { Value = value };
@@ -34,6 +35,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
 
     public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
     {
+        if (_namespaceLookupPending) GuardNavigation();
         if (returnType != typeof(XmlQualifiedName) && returnType != typeof(XmlQualifiedName[]))
             return base.ReadContentAs(returnType, namespaceResolver);
 
@@ -69,7 +71,27 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         if (!XmlNameCharacters.IsNCName(localName) || (colon >= 0 && !XmlNameCharacters.IsNCName(prefix)))
             throw new FormatException("The content is not a valid XML qualified name.");
 
-        string? ns = (namespaceResolver ?? this).LookupNamespace(prefix);
+        string? ns;
+        if (namespaceResolver is null || ReferenceEquals(namespaceResolver, this))
+            ns = LookupNamespace(prefix);
+        else
+        {
+            // Fence only caller code, not inherited content collection (which navigates).
+            _namespaceLookupFailure = null;
+            _namespaceLookupPending = true;
+            try
+            {
+                ns = namespaceResolver.LookupNamespace(prefix);
+            }
+            catch (Exception) when (_namespaceLookupFailure is not null)
+            {
+                // Prefer the original navigation failure to a resolver's replacement.
+                throw _namespaceLookupFailure;
+            }
+            finally { _namespaceLookupPending = false; }
+            // A resolver that swallowed the failure cannot publish a successful result.
+            if (_namespaceLookupFailure is { } failure) throw failure;
+        }
         if (ns is null || (prefix.Length != 0 && ns.Length == 0))
             throw new InvalidCastException("The QName has no namespace binding in the supplied context.");
         return new XmlQualifiedName(localName, ns);

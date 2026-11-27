@@ -11,6 +11,22 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## QName resolver callback fence (source candidate; verification pending)
+
+Scalar and list QName conversion share ParseQName. Only a caller-supplied resolver's
+LookupNamespace callback is fenced; null/self resolution and inherited content collection
+remain outside the fence. During that callback, Read, Close, attribute Move* navigation,
+ReadAttributeValue, ReadValueChunk, ResolveEntity and nested ReadContentAs reject before
+mutation. Value also rejects before materializing a nonzero chunk offset; passive properties
+and namespace lookups remain available. Rejection records ReentrantOperation and immediately
+uses FaultReader to clear reader context and fault parser/stream input. The outer callback
+boundary rethrows the recorded failure even if the resolver swallows it or throws something
+else, so conversion cannot succeed or invoke later list callbacks. Ordinary resolver exceptions
+without reentry retain existing conversion mapping and reader state. This is a synchronous
+callback fence, not thread safety, an external-resource resolver policy change, or a guard
+around every inherited XmlReader helper. Existing _reading semantics are unchanged.
+No SDK commands or tests were run; independent review and behavioral verification remain due.
+
 ## Duplicate ATTLIST definitions (source candidate; verification pending)
 
 The first lexical (element QName, attribute QName) binding retains its definition, order,
