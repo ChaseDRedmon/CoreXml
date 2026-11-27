@@ -34,30 +34,43 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
 
     public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
     {
-        if (returnType != typeof(XmlQualifiedName))
+        if (returnType != typeof(XmlQualifiedName) && returnType != typeof(XmlQualifiedName[]))
             return base.ReadContentAs(returnType, namespaceResolver);
 
         // Use the inherited node checks and content collection exactly once. Inherited
         // ReadElementContentAs dispatches here before leaving the element's scope.
-        string value = ((string)base.ReadContentAs(typeof(string), namespaceResolver)).Trim(' ', '\t', '\r', '\n');
+        object content = base.ReadContentAs(returnType == typeof(XmlQualifiedName) ? typeof(string) : typeof(string[]), namespaceResolver);
         try
         {
-            int colon = value.IndexOf(':');
-            string prefix = colon < 0 ? string.Empty : value[..colon];
-            string localName = colon < 0 ? value : value[(colon + 1)..];
-            // IsNCName also rejects extra colons and malformed surrogate pairs.
-            if (!XmlNameCharacters.IsNCName(localName) || (colon >= 0 && !XmlNameCharacters.IsNCName(prefix)))
-                throw new FormatException("The content is not a valid XML qualified name.");
+            if (content is string value)
+                return ParseQName(value.Trim(' ', '\t', '\r', '\n'), namespaceResolver);
 
-            string? ns = (namespaceResolver ?? this).LookupNamespace(prefix);
-            if (ns is null)
-                throw new InvalidCastException($"The String '{value}' cannot be represented as an XmlQualifiedName.  A namespace for prefix '{prefix}' cannot be found.");
-            return new XmlQualifiedName(localName, ns);
+            // Framework list conversion splits XML S; do not trim individual tokens.
+            var values = (string[])content;
+            var names = new XmlQualifiedName[values.Length];
+            for (int i = 0; i < values.Length; i++)
+                names[i] = ParseQName(values[i], namespaceResolver);
+            return names;
         }
         catch (Exception error) when (error is FormatException or InvalidCastException)
         {
             throw new XmlException($"Content cannot be converted to the type {returnType}.", error, LineNumber, LinePosition);
         }
+    }
+
+    private XmlQualifiedName ParseQName(string value, IXmlNamespaceResolver? namespaceResolver)
+    {
+        int colon = value.IndexOf(':');
+        string prefix = colon < 0 ? string.Empty : value[..colon];
+        string localName = colon < 0 ? value : value[(colon + 1)..];
+        // IsNCName also rejects extra colons and malformed surrogate pairs.
+        if (!XmlNameCharacters.IsNCName(localName) || (colon >= 0 && !XmlNameCharacters.IsNCName(prefix)))
+            throw new FormatException("The content is not a valid XML qualified name.");
+
+        string? ns = (namespaceResolver ?? this).LookupNamespace(prefix);
+        if (ns is null)
+            throw new InvalidCastException($"The String '{value}' cannot be represented as an XmlQualifiedName.  A namespace for prefix '{prefix}' cannot be found.");
+        return new XmlQualifiedName(localName, ns);
     }
 
     public override bool CanReadValueChunk => true;

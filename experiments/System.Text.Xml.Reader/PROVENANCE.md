@@ -679,13 +679,31 @@ no source reads, charging or entity/cursor transitions. Fault/Close reset the li
 candidate policy; detached snapshots survive. This is not native post-fault/Close-state parity.
 The existing bounded native differential checks cover active scopes, aliases,
 undeclarations, common QName conversion and framework subtree reconstruction.
-The candidate now handles `ReadContentAs(typeof(XmlQualifiedName), resolver)`
-using its XML 1.0 Fifth Edition NCName predicate for both prefix and local name.
-It trims only XML S at the edges (not the pinned native converter’s Unicode
-`Trim()`), collects content once through the framework, then resolves the prefix
-with the supplied resolver or, if null, the reader. Nonempty element-content
-conversion dispatches here before leaving scope; empty-content handling and
-other types remain inherited. This is source-only scope, not new runtime evidence
+The candidate now handles exact `ReadContentAs(typeof(XmlQualifiedName), resolver)`
+and `ReadContentAs(typeof(XmlQualifiedName[]), resolver)` using a shared ParseQName
+helper with its XML 1.0 Fifth Edition NCName predicate for both prefix and local name.
+The scalar path trims only XML S at the edges (not the pinned native converter’s Unicode
+`Trim()`). The array path calls `base.ReadContentAs(typeof(string[]), namespaceResolver)`
+for one content collection and framework XML-list splitting; individual tokens are not
+trimmed. Each item resolves its prefix with the supplied resolver or, if null, the reader.
+The result array stays local until every item converts. Base content reads stay outside
+the conversion catch, preserving source/node failures and cursor timing; only QName
+FormatException/InvalidCastException conversion failures receive the existing XmlException wrapper.
+Nonempty element-content conversion dispatches here before leaving scope; empty-element
+non-dispatch conversion, unrelated types and native defaults remain inherited.
+
+Pinned framework source references (dotnet/runtime v10.0.8,
+`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`):
+- `/tmp/stx-qname-XmlReader.cs`, lines318–343 and530–539: base content collection,
+  conversion wrapping and element-content dispatch/non-dispatch.
+  SHA-256 `7cb6339ea7710ffe3ba785967d91e74f42fcd94a7f030f65ea219b6d1672cf72`.
+- `/tmp/stx-qname-XmlValueConverter.cs`, XmlUntypedConverter.ChangeListType
+  (lines2484–2502) permits string-to-list conversion; XmlListConverter.ChangeListType
+  (lines2943–3002) and StringAsList (lines3091–3094) supply the existing string-array
+  conversion and `XmlConvert.SplitString` XML-list tokenization.
+  SHA-256 `7213918cd634114a565bbc99a686f3ad8a835610b650143022b4920978ad4139`.
+
+This is source-only scope, not new runtime evidence
 or a change to native DOM, generated contracts or the production reader. A framework XmlSubtreeReader does not copy all unused inherited
 bindings: it preserves explicit root declarations and synthesizes inherited bindings as visited names
 need them. Drain and early-close traces match; no ReadSubtree override or parser workaround was added.
