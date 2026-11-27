@@ -170,6 +170,17 @@ staging failure sends no operation bytes. At most one destination write occurs.
 to succeed, including a successful write followed by observed cancellation.
 Other failures/cancellation are terminal; a failed write may deliver an unknown prefix.
 
+`Utf8XmlStreamWriter.TextUtf8Async(ReadOnlyMemory<byte>, CancellationToken = default)`
+passes the memory's span to the synchronous `Utf8XmlWriter.TextUtf8` stage only
+inside the guarded operation, after lease/state/cancellation checks. For custom
+memory managers, `GetSpan` is therefore invoked under that guard. Keep the memory
+stable and disjoint from destination buffers until the returned operation settles.
+Validation or stage-capacity failure sends no bytes for that operation. The private
+stage bytes counted by `BytesWritten` are distinct from successfully acknowledged
+writes counted by `CompletedWriteBytes`; a failed transport may have accepted an
+unknown prefix. This async entry point reuses the synchronous UTF-8 text implementation;
+it is not a second encoder implementation and makes no performance claim.
+
 ## Matching token expanded names
 
 `Token.HasExpandedName(ReadOnlySpan<char> localName, ReadOnlySpan<char> namespaceUri)`
