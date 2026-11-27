@@ -21,7 +21,10 @@ internal enum ParserErrorCode
     UnparsedEntityInEntityValue,
     // Namespace NCName constraint on PI targets, not XML-alone malformed syntax.
     ColonInProcessingInstructionTarget,
-    ColonInDtdDeclarationName
+    ColonInDtdDeclarationName,
+    // Namespace NCName constraints at notation-use sites, not notation validity checks.
+    ColonInNDataNotationName,
+    ColonInNotationAttributeMember
 }
 
 // Throw-site evidence for the two proven content boundary paths only.

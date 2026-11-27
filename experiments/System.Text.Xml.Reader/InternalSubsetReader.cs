@@ -140,7 +140,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (_xml11TextEntities) RejectTextEntitiesProfile();
             _input.Read(); RequireWhitespace(); SkipWhitespace(); parameter = true;
         }
-        var name = ReadNameToken(false, declarationName: true);
+        var name = ReadNameToken(false, NameTokenContext.Declaration);
         if (_xml11TextEntities && PredefinedCharacter(name) is not null) RejectTextEntitiesProfile();
         RequireWhitespace(); SkipWhitespace();
         int quote = _input.Peek();
@@ -326,9 +326,11 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
     internal string ReadName() => ReadNameToken(false);
 
-    internal string ReadProcessingInstructionTarget() => ReadNameToken(false, processingInstructionTarget: true);
+    internal string ReadProcessingInstructionTarget() => ReadNameToken(false, NameTokenContext.ProcessingInstructionTarget);
 
-    private string ReadNameToken(bool nmtoken, bool declarationName = false, bool processingInstructionTarget = false)
+    private enum NameTokenContext { Ordinary, ProcessingInstructionTarget, Declaration, NDataNotation, NotationAttributeMember }
+
+    private string ReadNameToken(bool nmtoken, NameTokenContext context = NameTokenContext.Ordinary)
     {
         var name = new System.Text.StringBuilder();
         while (true)
@@ -340,12 +342,28 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (name.Length == 0) Truncated("Truncated XML name.");
                 return name.ToString();
             }
-            if (processingInstructionTarget && scalar == ':')
-                _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
-                    "Processing-instruction targets must not contain a colon.");
-            if (declarationName && scalar == ':')
-                _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,
-                    "DTD entity and notation declaration names must not contain a colon.");
+            if (scalar == ':')
+            {
+                switch (context)
+                {
+                    case NameTokenContext.ProcessingInstructionTarget:
+                        _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
+                            "Processing-instruction targets must not contain a colon.");
+                        break;
+                    case NameTokenContext.Declaration:
+                        _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,
+                            "DTD entity and notation declaration names must not contain a colon.");
+                        break;
+                    case NameTokenContext.NDataNotation:
+                        _input.Throw(ParserErrorCode.ColonInNDataNotationName,
+                            "DTD unparsed entity notation references must not contain a colon.");
+                        break;
+                    case NameTokenContext.NotationAttributeMember:
+                        _input.Throw(ParserErrorCode.ColonInNotationAttributeMember,
+                            "DTD NOTATION attribute type names must not contain a colon.");
+                        break;
+                }
+            }
             int high = -1;
             if (scalar is >= 0xD800 and <= 0xDBFF)
             {

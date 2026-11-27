@@ -654,6 +654,14 @@ internal static class EditionMatrix
             if (e.Code == ParserErrorCode.ColonInDtdDeclarationName)
                 return (kind is "valid" or "invalid" ? "fail" : "pass",
                     Evidence("Namespace-aware entity or notation declaration NCName constraint: " + e.Code + ": " + e.Message));
+            if (e.Code == ParserErrorCode.ColonInNDataNotationName)
+                return (kind is "valid" or "invalid" ? "fail" : "pass",
+                    Evidence("Namespace-aware NDATA notation Name NCName constraint ([76], Namespaces §7): "
+                        + e.Code + ": " + e.Message));
+            if (e.Code == ParserErrorCode.ColonInNotationAttributeMember)
+                return (kind is "valid" or "invalid" ? "fail" : "pass",
+                    Evidence("Namespace-aware NOTATION attribute list member NCName constraint ([58], Namespaces §7): "
+                        + e.Code + ": " + e.Message));
             // Only positively identified syntax failures can adjudicate negative cases.
             // New/unknown codes fail closed rather than silently becoming syntax evidence.
             bool syntax = e.Code is ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset
