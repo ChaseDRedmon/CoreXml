@@ -213,6 +213,16 @@ internal static class DtdValidationOracle
             "rmt-e2e-15h", "invalid",
             "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
             new DtdFilePin("xmlconf/eduni/errata-2e/E15h.xml",
-                "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", 100), [])
+                "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", 100), []),
+        new DtdCasePin(
+            "rmt-e2e-9a", "valid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Attribute Default Value Syntactically Correct (https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid); Second Edition erratum E9",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E9a.xml",
+                "9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3", 193), []),
+        new DtdCasePin(
+            "rmt-e2e-9b", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Attribute Default Value Syntactically Correct (https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid); Second Edition erratum E9",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E9b.xml",
+                "ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211", 184), [])
     });
 }
