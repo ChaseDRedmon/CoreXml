@@ -137,8 +137,8 @@ public static partial class XmlSerializer
             var effective = linked?.Token ?? token;
             effective.ThrowIfCancellationRequested();
             int countRead = await Input.ReadAsync(buffer, offset, count, effective).ConfigureAwait(false);
-            effective.ThrowIfCancellationRequested();
             ValidateReadCount(countRead, count);
+            effective.ThrowIfCancellationRequested();
             Observe(buffer.AsSpan(offset, countRead));
             return countRead;
         }
@@ -148,8 +148,8 @@ public static partial class XmlSerializer
             var effective = linked?.Token ?? token;
             effective.ThrowIfCancellationRequested();
             int countRead = await Input.ReadAsync(buffer, effective).ConfigureAwait(false);
-            effective.ThrowIfCancellationRequested();
             ValidateReadCount(countRead, buffer.Length);
+            effective.ThrowIfCancellationRequested();
             Observe(buffer.Span[..countRead]);
             return countRead;
         }
