@@ -24,7 +24,6 @@ internal sealed partial class InternalSubsetReader
             RequireWhitespace();
             SkipWhitespace();
             systemId = ReadExternalIdLiteral(false);
-            RejectSystemFragment(systemId);
         }
         else if (keyword == "PUBLIC")
         {
@@ -37,7 +36,6 @@ internal sealed partial class InternalSubsetReader
             {
                 if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required before notation system identifier.");
                 systemId = ReadExternalIdLiteral(false);
-                RejectSystemFragment(systemId);
             }
             else systemId = null;
         }
@@ -48,7 +46,7 @@ internal sealed partial class InternalSubsetReader
         _notations.TryAdd(name, new DtdNotationDefinition(name, publicId, systemId, origin));
     }
 
-    private string ReadExternalIdLiteral(bool publicId)
+    private string ReadExternalIdLiteral(bool publicId, bool retain = true)
     {
         int quote = _input.Peek();
         if (quote is not ('\'' or '"'))
@@ -58,14 +56,23 @@ internal sealed partial class InternalSubsetReader
         }
         _input.Read();
         var value = new StringBuilder();
+        bool fragment = false;
         while (true)
         {
             int ch = _input.Peek();
             if (ch < 0) Truncated("Unterminated external identifier.");
-            if (ch == quote) { _input.Read(); return value.ToString(); }
+            if (ch == quote)
+            {
+                _input.Read();
+                if (fragment) _input.Throw(ParserErrorCode.MalformedSubset, "System identifier must not contain a fragment.");
+                return retain ? value.ToString() : "";
+            }
             if (publicId && !IsPublicIdCharacter(ch))
                 _input.Throw(ParserErrorCode.MalformedSubset, "Invalid character in public identifier.");
+            if (!publicId && ch == '#') fragment = true;
             ReadXmlCharacter(value);
+            // Ignored DOCTYPE identifiers reuse character validation with at most one scalar retained.
+            if (!retain) value.Clear();
         }
     }
 
@@ -73,8 +80,4 @@ internal sealed partial class InternalSubsetReader
         ch is ' ' or '\r' or '\n' or '-' or '\'' or '(' or ')' or '+' or ',' or '.' or '/' or ':' or '=' or '?' or ';' or '!' or '*' or '#' or '@' or '$' or '_' or '%'
         or >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9';
 
-    private void RejectSystemFragment(string systemId)
-    {
-        if (systemId.Contains('#')) _input.Throw(ParserErrorCode.MalformedSubset, "System identifier must not contain a fragment.");
-    }
 }

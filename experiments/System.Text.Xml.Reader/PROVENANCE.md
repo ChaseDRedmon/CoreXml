@@ -11,6 +11,37 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## XML 1.0 DOCTYPE external identifier prefix (source only; verification pending)
+
+Only `allowDtd:true` (necessarily XML 1.0) now reads the required external identifier
+using the ENTITY [75] reader before applying external-resource denial. SYSTEM requires
+one system literal; PUBLIC requires a PubidChar literal, XML S and a system literal.
+The shared literal scanner retains quote, XML character/EOL and fragment checks.
+NOTATION's PUBLIC-only alternative remains separate and unchanged. After optional XML S,
+the next character must be `[` or `>` before `HasExternalSubset` becomes true and
+`RejectExternal` runs. Neither delimiter nor internal subset is consumed on this path;
+no URI is constructed, resolution/fetch attempted, or DTD/DocumentType published.
+Malformed or incomplete prefixes leave the header fact unknown. Viable EOF prefixes
+use `TruncatedToken`; invalid characters/separators and trailing header junk remain
+syntax errors, not evidence of a denied well-formed external request. No-ID behavior
+is unchanged apart from typed viable header EOF. DTD-disabled and all XML 1.1 profiles
+retain historical denial timing and do not scan these literals.
+
+Ignored DOCTYPE literals use the same scanner with retention disabled: its StringBuilder
+is cleared after each validated XML scalar (at most two UTF-16 units of content), with
+only a fragment flag retained until the closing quote. No caller-sized literal string
+is copied or kept on this path. ENTITY/NOTATION metadata still uses quota-bound strings.
+This is not a constant-total-memory claim: existing source buffers, Name scans and
+physical document quotas/read-ahead remain unchanged. All reads still use ParserInput;
+borrowed-source ownership, quota, reentry and terminal failure handling are untouched.
+
+Source inspection used `/var/tmp/stx-p3-corpuszip01/original.zip` originals:
+IBM not-wf P11 ibm11n01–04 (premature closing quotes/trailing junk and unterminated
+system literals), valid P11 ibm11v01–04 (empty ENTITY IDs and external DOCTYPEs),
+and OASIS p11fail1/2 and p11pass1 (NOTATION literals). These motivate source expectations,
+not new corpus matches or pass claims. No tests, SDK, build or runtime execution was run;
+fresh independent review and coordinator-authorized verification remain required.
+
 ## Content entity boundary diagnostic (source candidate; verification pending)
 
 The internal `ParserErrorCode.EntityBoundaryMismatch` is appended after existing codes,
