@@ -239,8 +239,13 @@ Value-type rejection and attribute validation still precede nil content reads.
 On the same trusted DTD-free path, an object with no text member reuses one lazy
 1024-character buffer across its immediate text-like nodes. Unlike nil binding,
 it drains **only the current node** before reporting unexpected text: it never
-advances to a later member to decide this error. Mapped text still accumulates its
-actual value. DTD-enabled and injected readers keep their existing Value checks.
+advances to a later member to decide this error. For mapped `[XmlText]`, the same
+trusted reader can expose a partial `Text` node: append its chunks directly to
+the member’s builder rather than requesting the entire native `Value` first.
+Mapped CDATA and whitespace nodes still append their `Value`, in document order.
+The final combined string is still materialized for conversion; this is not a
+bound on member size or a measured allocation improvement. DTD-enabled and
+injected readers retain the `Value` path.
 In the asynchronous path, each current value is drained even after non-S text is found, so
 native late decoding, quota or transport faults encountered within that value precede the nil
 binding error. Its chunk helper never advances to another node: absent cancellation or native

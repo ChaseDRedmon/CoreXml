@@ -973,7 +973,7 @@ public static partial class XmlSerializer
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         var text = info.TextIndex >= 0 ? new StringBuilder() : null;
-        char[]? whitespaceBuffer = null;
+        char[]? valueBuffer = null;
         if (!empty)
         {
             while (reader.NodeType != XmlNodeType.EndElement)
@@ -1011,9 +1011,18 @@ public static partial class XmlSerializer
                 {
                     if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
                     {
-                        if (text is not null) text.Append(reader.Value);
+                        if (text is not null && reader.NodeType == XmlNodeType.Text &&
+                            reader is DepthLimitedXmlReader { CanReadValueChunk: true } native)
+                        {
+                            // Value can force the native reader to assemble a partial text node first.
+                            valueBuffer ??= new char[1024];
+                            int count;
+                            while ((count = native.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                                text.Append(valueBuffer, 0, count);
+                        }
+                        else if (text is not null) text.Append(reader.Value);
                         else if (!(reader is DepthLimitedXmlReader { CanReadValueChunk: true } guarded
-                            ? DrainWhitespaceChunks(guarded, ref whitespaceBuffer)
+                            ? DrainWhitespaceChunks(guarded, ref valueBuffer)
                             : IsXmlWhitespaceOrEmpty(reader.Value)))
                             throw Error(reader, "Unexpected text in an object element.");
                     }
