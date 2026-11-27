@@ -66,11 +66,27 @@ No new resolver, cohort, test, SDK or harness is introduced; all old oracles rem
 
 ## Observation consistency
 
-With or without `--archive`, a `pass` or `fail` observation requires an input hash.
-A hashed observation must have an execution outcome and applicable coverage in its
-catalog recommendation family (XML or Namespaces). A harness error before input
-hashing can still be unattempted; one after hashing can be attempted. These checks
-reject contradictions, not shared failures, and do not authenticate execution.
+With or without `--archive`, the index and production transport comparator share
+observation-status consistency checks. A `pass` or `fail` requires an input hash.
+A hashed observation permits only `pass`, `fail`, `policy-excluded`, `unverified`
+or `harness-error`, with applicable coverage in its catalog recommendation family
+(XML or Namespaces). `ExecutionStatus` is derived from hash and raw status: every
+null hash means `not-run`; hashed pass/fail means pass/mismatch, hashed
+policy-excluded stays policy-excluded, and other permitted hashed statuses mean
+indeterminate.
+
+Producer inventory statuses `applicable` and `not-evaluated` require a null hash,
+`ExecutionStatus=not-run`, `CoverageStatus=applicable` and the matching catalog
+recommendation family. They are not execution results. The legacy raw `not-run`
+null-hash shape remains accepted; other previously accepted null-hash shapes are
+not broadly revalidated as inventory statuses. A harness error before input
+hashing can still be unattempted; one after hashing can be attempted.
+
+The comparator separately retains selection/profile execution bounds, its allowed
+coverage set, outcome-field size/type and input-hash checks. Null-hash not-run
+observations do not require hashes. Neither tool infers selection rules from
+`Reason` or `CoverageReason` messages. These checks reject contradictions, not
+shared failures, do not change the output schema and do not authenticate execution.
 
 ## Opt-in evidence summary
 

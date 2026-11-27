@@ -20,8 +20,6 @@ DATES = ('1998/REC-xml-19980210', '2000/REC-xml-20001006', '2004/REC-xml-2004020
          '2006/REC-xml11-20060816/', '1999/REC-xml-names-19990114/',
          '2006/REC-xml-names-20060816/', '2009/REC-xml-names-20091208/',
          '2004/REC-xml-names11-20040204/', '2006/REC-xml-names11-20060816/')
-STATUS = {'applicable', 'not-evaluated', 'pass', 'fail', 'policy-excluded', 'not-applicable', 'optional', 'unverified',
-          'unresolved', 'harness-error', 'not-run'}
 COVERAGE = {'applicable', 'policy-excluded', 'not-applicable', 'optional', 'unresolved', 'harness-error'}
 
 
@@ -131,15 +129,12 @@ def validate(report, short):
         for ordinal, case in enumerate(cases, 1):
             exact(case['Ordinal'], ordinal, 'ordinal')
             status, h = case['Status'], case['InputSha256']
-            require(status in STATUS and case['CoverageStatus'] in COVERAGE, 'unknown status')
+            require(case['CoverageStatus'] in COVERAGE, 'unknown coverage status')
             require(all(isinstance(case[k], str) and len(case[k]) <= 65536 for k in FIELDS), 'outcome fields')
             require(h is None or (sha(h) and h in hashes), 'input hash')
-            execution = 'not-run' if h is None else {'pass': 'pass', 'fail': 'mismatch', 'policy-excluded': 'policy-excluded'}.get(status, 'indeterminate')
-            exact(case['ExecutionStatus'], execution, 'execution/status consistency')
-            require(status not in ('pass', 'fail') or h is not None, 'vacuous outcome')
+            index.validate_case_status(case, pid)
             require(case['OriginalCoverageStatus'] is None and case['OriginalCoverageReason'] is None, 'unsupported adjudication')
             if h is not None:
-                require(status in ('pass', 'fail', 'policy-excluded', 'unverified', 'harness-error') and case['CoverageStatus'] == 'applicable', 'invalid executed outcome')
                 require(supported and (not selected or case['Id'] in selected), 'execution outside selection/profile')
                 executed.add(ordinal)
             actual[status] += 1
