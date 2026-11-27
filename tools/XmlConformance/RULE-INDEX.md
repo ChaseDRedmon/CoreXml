@@ -830,6 +830,92 @@ oracles, observations, schema and snapshot routing remain unchanged. No SDK,
 tests, harness or parser execution was performed; independent review and
 coordinator verification remain separate gates.
 
+### Remaining external parsed general entities: valid-ext-sa-003/005/007/008/012/013/014
+
+Direct inspection of the same shared pinned archive, original catalog, XML,
+companions and catalog OUTPUT completes this cohort (001–009 and 011–014).
+No 010 is inferred. All six catalog attributes follow the preceding table's
+schema; raw SECTIONS below is preserved exactly, including 008's trailing
+period in `4.3.3.`.
+
+| Suffix | Raw SECTIONS |
+| --- | --- |
+| 003 | `3.1 4.1 [43] [68]` |
+| 005 | `3.2.1 4.2.2 [48] [75]` |
+| 007 | `4.2.2 4.4.3 [75]` |
+| 008 | `4.2.2 4.3.3. 4.4.3 [75] [80]` |
+| 012 | `4.2.1 4.2.2` |
+| 013 | `3.3.3` |
+| 014 | `4.1 4.4.3 [68]` |
+
+Each adds curated XML10-ed5 [78] extParsedEnt, production-satisfied, concerning
+the companion rather than the document entity. Only 008 has a TextDecl; its
+additional scoped [77] link recognizes `<?xml encoding="UTF-16"?>`, with
+optional VersionInfo absent and required EncodingDecl present. It is not an
+XMLDecl. Raw section-only citations stay section-only, and raw bracketed
+citations remain historical exact citations, not new authenticated [78]/[77]
+citations or execution credit.
+
+Document member identities (`xmlconf/xmltest/valid/ext-sa/{suffix}.xml`):
+
+| Suffix | Bytes | SHA-256 |
+| --- | --- | --- |
+| 003 | 93 | `fe1032121dac1e7fc44f44ea9d2517526b9f87d9191a5039d773ee1cb30901ff` |
+| 005 | 108 | `05cb6f6ae116abc41fc591d10a0ac864a7dc80461bd7a9290b1d8b66a8b45a31` |
+| 007 | 95 | `1793603be7fe8e19d6e91e6507d4e3ed7369d9205c922011b999e5dc4daa28b1` |
+| 008 | 95 | `90b0c697fa6ff2d3bbc8e11118c370a5392d30e5ccd0e3021a95c6e428f6622d` |
+| 012 | 179 | `a029dbd3f2a6cb0789d4d235352cb2619d628cb47567b55d6e7a154960c75981` |
+| 013 | 180 | `1723060ac407c832ac214328d2b239da5780ad58625c5035537759ccefa74377` |
+| 014 | 93 | `f207ef640e0f7f54063461010925fb9f3a2975fd85b2bbaed2c948258208488c` |
+
+Required companion identities (`xmlconf/xmltest/valid/ext-sa/{suffix}.ent`):
+
+| Suffix | Bytes | SHA-256 | Complete bytes |
+| --- | --- | --- | --- |
+| 003 | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` | `b''` |
+| 005 | 12 | `c292234fe40dcb0fc1f607a2800dfe490f36ef5f177c56fe2e8015c4caaa3e83` | `b'<e/><e/><e/>'` |
+| 007 | 4 | `61b1aa38c5a8f5435365a305d8599596174b488061f4be92529a7744ac7d0d19` | `b'\xff\xfeY\x00'` |
+| 008 | 54 | `ea540f674582133e7e1acef49cf827ff84f05aaeddb7730cc3674a5d9c9f9c6e` | `b'\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00U\x00T\x00F\x00-\x001\x006\x00"\x00?\x00>\x00Y\x00'` |
+| 012 | 4 | `32f13a974afa450e890ed58f71607354f33a315c7d10bacb7ae8b7001165c763` | `b'&e4;'` |
+| 013 | 4 | `7346fe36a6a63ecad9e4bd4759c96bb68bde1e20415729063803ca1fde0fb9ae` | `b'<e/>'` |
+| 014 | 12 | `1d7f05ec53de9d2f12ee64a073b30bf01914b072eee2e53f36df2278c72f19c2` | `b'\xff\xfe\xff\xfed\x00a\x00t\x00a\x00'` |
+
+- **003:** 003.ent is present and authenticated, exactly zero bytes: empty content satisfies [78]; this is not an absent member. Archived OUTPUT is <doc></doc>.
+- **005:** 005.ent is <e/><e/><e/>: three complete empty elements in ONE parsed entity, not three entities or a document with three roots. The document declares doc (e*) and e EMPTY; archived OUTPUT expands each empty-element tag.
+- **007:** 007.ent starts FF FE, a UTF-16LE encoding signature, followed by Y. The signature is not content; archived OUTPUT is <doc>XYZ</doc>.
+- **008:** 008.ent has a UTF-16LE signature and TextDecl <?xml encoding="UTF-16"?> followed by Y. Neither signature nor TextDecl is replacement content; archived OUTPUT is <doc>XYZ</doc>. Raw 4.3.3. punctuation and [75]/[80] are retained.
+- **012:** The full chain is document &e1; -> internal e1=&e2; -> internal e2=&e3; -> external e3 SYSTEM "012.ent" -> companion &e4; -> internal e4=&e5; -> internal e5="(e5)". Archived OUTPUT is <doc>(e5)</doc>; these are general references, not parameter entities.
+- **013:** 013.ent is only <e/>, with NO explicit attributes. The document internal DTD supplies a1 CDATA "a1 default" and a2 NMTOKENS "a2 default"; archived OUTPUT includes both defaults. [78] alone does not establish defaulting or attribute normalization.
+- **014:** 014.ent starts FF FE FF FE: the first pair is the UTF-16LE encoding signature, the second decodes to literal U+FEFF content followed by data. Archived UTF-8 OUTPUT retains U+FEFF before data; stripping both pairs would lose content.
+
+Historical catalog OUTPUT (`xmlconf/xmltest/valid/ext-sa/out/{suffix}.xml`),
+not OUTPUT3 or newly generated oracles; none has a trailing newline:
+
+| Suffix | Bytes | SHA-256 | Complete bytes |
+| --- | --- | --- | --- |
+| 003 | 11 | `cb80096267f115dc1bf811dc7a6297fa988cd00e80124eee3afbdf366f8be191` | `b'<doc></doc>'` |
+| 005 | 32 | `c0544bcf71eb41963b3fb85aea869c1892a4f3d604b16671e624651fca0e519a` | `b'<doc><e></e><e></e><e></e></doc>'` |
+| 007 | 14 | `d6a0670cf07c07716462e6521b6a9824b6a83a4cf74e097befc111e5c2651f90` | `b'<doc>XYZ</doc>'` |
+| 008 | 14 | `d6a0670cf07c07716462e6521b6a9824b6a83a4cf74e097befc111e5c2651f90` | `b'<doc>XYZ</doc>'` |
+| 012 | 15 | `0fa1d036f5b1a0aaea2fb2660341b8df798b37df513da26c944366482d2ddef6` | `b'<doc>(e5)</doc>'` |
+| 013 | 50 | `ce26569973a2af352730bbbc3d987b4372a7a13ebf07d90c5d34b93cb4fcedbb` | `b'<doc><e a1="a1 default" a2="a2 default"></e></doc>'` |
+| 014 | 18 | `24f034c34107994a916121b5ddbb6ef400564cf4861673f440ef35e992e4f24e` | `b'<doc>\xef\xbb\xbfdata</doc>'` |
+
+
+The existing archive binding reads a pinned member by name, then compares the
+entire Member/Bytes/Sha256 identity. Zero is a valid exact byte count, not a
+truthiness check: 003.ent must exist and hash to the empty SHA-256. Missing
+members still fail archive reads; altered companions still fail exact identity
+comparison. The archive digest, layout, member size bound, ordered catalog,
+original XML hash and snapshot checks are unchanged; no check is relaxed.
+
+The preceding §4.4.3 validating/nonvalidating inclusion distinction applies
+to these external parsed GENERAL entities too. Static authenticated presence
+(including an empty entity) is not actual retrieval. Grammar satisfaction is
+separate from encoding, inclusion, defaulting and normalization semantics.
+Archived OUTPUT is not parser execution evidence. No resource-policy grants,
+SDK, tests, harness runs, new oracles or snapshot/schema changes are implied.
+
 ### Physical EOL and character references: originals valid-sa-068/108/116
 
 Read directly from the primary shared archive
