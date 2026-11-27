@@ -632,6 +632,9 @@ internal static class EditionMatrix
                     Evidence("Entity Declared WFC (§4.1): " + e.Code + ": " + e.Message));
             if (unresolved || e.UnresolvedReference is not null)
                 return ("unverified", Evidence("Unresolved entity reference; no normative syntax verdict. " + e.Code + ": " + e.Message));
+            if (e.Code == ParserErrorCode.InvalidXmlSpace)
+                return ("unverified", Evidence("XML §2.10 permits reporting invalid xml:space values; "
+                    + "this optional report gives no normative syntax verdict. " + e.Code + ": " + e.Message));
             // Require coherent saved general-entity provenance, not merely this error code.
             // Unknown/synthetic or document-frame boundary failures remain unverified.
             if (e.Code == ParserErrorCode.EntityBoundaryMismatch)

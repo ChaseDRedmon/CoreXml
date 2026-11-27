@@ -365,7 +365,8 @@ internal sealed partial class CandidateXmlReader
                 space = attribute.Value.AsSpan().Trim(" \t\r\n") switch
                 {
                     "default" => XmlSpace.Default, "preserve" => XmlSpace.Preserve,
-                    _ => throw Failure("xml:space requires 'default' or 'preserve'.")
+                    _ => throw new ParserFailure(ParserErrorCode.InvalidXmlSpace,
+                        "xml:space requires 'default' or 'preserve'.", _input.Location)
                 };
         }
         var (prefix, local) = SplitName(name);
@@ -618,5 +619,4 @@ internal sealed partial class CandidateXmlReader
     private void Expect(string text) { foreach (char ch in text) Expect(ch); }
     private void Truncated() => _input.Throw(ParserErrorCode.TruncatedToken, "Truncated XML document token.");
     private void Error(string message) => _input.Throw(ParserErrorCode.MalformedDocument, message);
-    private ParserFailure Failure(string message) => new(ParserErrorCode.MalformedDocument, message, _input.Location);
 }
