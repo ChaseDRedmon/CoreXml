@@ -148,6 +148,106 @@ CURATED_PRODUCTIONS = {
 }
 
 
+
+# Original IBM P01/P02: document order, literal Char samples and byte decoding.
+for production, suffix, sha in (
+    ('01', 'n01', '89ba035677a15cf30d07757895745d0677a3bbea5e4818ef260802e549f4daea'),
+    ('01', 'n02', '0ef0f0144bd9b375e888024b1aadf47fac301aca24f2603454f85f94be947616'),
+    ('01', 'n03', '0248171bcc91fbdc0c653dd2aa11598b5a279257eaf25c5638f64313a62b882a'),
+    ('01', 'v01', '7536063c2b83f1734324f4f864c1cfbd5881d1320be1c8cb74d0556a09109e7d'),
+    ('02', 'n01', 'f4b16a2a0af3cf1ffce01b9a341adbcd8964b177fdb8a6bfd3c33448dee78f47'),
+    ('02', 'n02', '06eb46c83d1a7f4d998ecb62061b86294af214f467a2a77a8ca9f4108f7423d8'),
+    ('02', 'n03', 'c7b4b06911758fcce75b26b9bbaa9a0bb68c1358f21c6069756679d1cba822c1'),
+    ('02', 'n04', '6b16d8f0bc29da68c5bbb79c7d339f8c22fefab25f344c45442384c7a723fc1e'),
+    ('02', 'n05', '1d4b781380f769eef9f601c001f9466efed80ceb91186becca0c4a3cbcfbbdcc'),
+    ('02', 'n06', 'af0f12706baf550be333c71fd2ae5600bcc1c55bb0393751ea53fe42218ed340'),
+    ('02', 'n07', '551930a075360e9ae2199f0a158f4ed226ed45694f65901458ecd17aab7de2ee'),
+    ('02', 'n08', 'a85c27078e4b58dded8a25fbec54091ba1494753bfbd7d28c266f34acb2691c5'),
+    ('02', 'n09', 'b23c92a80d3084ea76d50936746d47410033a38577f533f2ca690ce43952c11b'),
+    ('02', 'n10', '60265394e3ccf7dfd1d9a3a14213327ab90634c44ed4e182b47ecd2254fe2f7e'),
+    ('02', 'n11', '4c5be008c6c1a7309101c9739f80622dd0147bcf41e7a8fd3f79516116894d0e'),
+    ('02', 'n12', '72f0947ba7ac90b59a9c6793b7c8004bace19f7b7a43858eb957738ae54eb611'),
+    ('02', 'n13', '4a37e6087686d910819c928ff89c56a555ea67cd2aec049d781b39f9011b3a78'),
+    ('02', 'n14', 'ea6348f7fe58d10fa5ceff3fad01524f86437d2cfee02cc2b6fbf81dd4b822f6'),
+    ('02', 'n15', 'b23ffefeecef4781b3c286ccc9bd513afa14f54f7b1d84d55577fa920227201c'),
+    ('02', 'n16', 'b7ed47d43594bfc8dd580717f6163bc9d1590b37eb2ebc515cc6727c91fdd380'),
+    ('02', 'n17', 'c167f6162b85fd2f3c1b31d26ed6159ad2d8e1aa6010db45c318055e504da09c'),
+    ('02', 'n18', '6e1064cea63bb134e76bf4b78f6310759f3e0a41bc62c2f3906db6a9c72b537e'),
+    ('02', 'n19', '319cab8264fe5d0b3437355c02363bef51da38fba7ac926b4e82f16af0dfaa65'),
+    ('02', 'n20', 'fb9418486fd8d6a8ab48496c62191d67ca3453a89aec59206ad836df973c2c2e'),
+    ('02', 'n21', 'fc59674ed25dfb295214ca245ec618e0499e47f685320451c494a96be69dfc6d'),
+    ('02', 'n22', 'c81730bbfd48a151ed4279f602fdb5615a2bc3eeed4cba12b674dcd207df127f'),
+    ('02', 'n23', 'b4f9ce7e2346b1546675a8adb80c04a63c0e32cc24280d709074cf387330b2c2'),
+    ('02', 'n24', '714e4753264446d69559deed3c7c91ee22e87674bff8194863d1858c44d71615'),
+    ('02', 'n25', '1028ec6094e32b1b73604eb5855e3b60fbe34755746e09ee233a36a0324cb9b8'),
+    ('02', 'n26', '18b8610288de914bb363f00e45c31143049a956cfff0e142c947bcc7705efdcf'),
+    ('02', 'n27', '3da7108a4469c8ccfdf3401b226754fd8a6cb435e1a5ed63aaaab03fd83e8670'),
+    ('02', 'n28', '307936c665b188d11f03710ee054f8b9bb5bef12ef0cea34e53cbaa41e7ef8f9'),
+    ('02', 'n29', '81c45c84dbc425ca2b78d0061e13faa9bdce64b6747166f928b5d060c070b166'),
+    ('02', 'n30', 'afe118d3dd5945076d0550814e4b8eaa9cfa447251f2101999a012afa5184ab1'),
+    ('02', 'n31', '067ed3413409308bb8848647fdf8010bf3cd768bcd6cc55951733ec205126ab5'),
+    ('02', 'n32', '4e01b8688ca36690d4270fee06e246ce4c6f346289a60b8c647fb579ecfcaf97'),
+    ('02', 'n33', 'a63cc4c1af4b9a6dc63219a567c2a60d4ae3c9cf639b71655e768982e37ad219'),
+    ('02', 'v01', '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a'),
+):
+    category = 'valid' if suffix == 'v01' else 'not-wf'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none', 'SECTIONS': '2.1' if production == '01' else '2.2'}
+    key = str(int(production))
+    expectation = 'production-satisfied' if category == 'valid' else 'production-violated'
+    if production == '01':
+        rationale = {
+            'n01': 'The XML declaration, doctype and comment form a prolog but no required root element follows.',
+            'n02': 'The doc root precedes the XML declaration and doctype. After the root, [1] permits only [27] Misc, not a late prolog.',
+            'n03': 'After the doc root, the PI is acceptable trailing [27] Misc; the second title root is not. The later PI does not repair the multiple roots.',
+            'v01': 'XML declaration, comment, doctype, comment and PI form the prolog, followed by the single animal root and trailing comment/whitespace Misc. This satisfies [1] order, not a validation or content-model verdict.'
+        }[suffix]
+        if suffix == 'v01':
+            attrs['OUTPUT'] = 'valid/P01/out/ibm01v01.xml'
+    elif suffix == 'v01':
+        rationale = (
+            'The physical tab terminates the PI target NAME_09-; all later scalar samples are PI data, not a NameChar range witness. '
+            'Both _0A- and _0D- labels are followed by physical CRLF, not separate literal LF and CR samples; section 2.11 normalizes CRLF to LF. '
+            'Actual data samples include space, U+D7FF, U+6C0F, U+E000, U+FFFD, U+EFFE, U+10000, U+10FFFF and U+8FFFF, all allowed by [2]. '
+            'This is finite Char evidence, not coverage of every value in the labeled ranges.'
+        )
+    else:
+        number = int(suffix[1:])
+        if number <= 29:
+            scalar = list(range(9)) + [11, 12] + list(range(14, 32))
+            rationale = (
+                f'The comment contains literal U+{scalar[number - 1]:04X}, excluded by [2] Char. '
+                'It is not a character reference; comments do not exempt literal controls from Char.'
+            )
+        elif number <= 31:
+            expectation = 'encoding-fatal-before-grammar'
+            octets = 'ED A0 80' if number == 30 else 'ED BF BF'
+            label = 'D800' if number == 30 else 'DFFF'
+            rationale = (
+                f'The comment sample bytes {octets} attempt the surrogate code point U+{label}; '
+                'strict UTF-8 decoding fails, so there is no decoded surrogate scalar to pass to a Char detector. '
+                'With no encoding declaration or BOM, section 4.3.3 requires UTF-8 and makes these ill-formed code units a fatal error. '
+                '[2] is contextual only: no decoded character exists for grammar assessment.'
+            )
+        else:
+            scalar = 'FFFE' if number == 32 else 'FFFF'
+            octets = 'EF BF BE' if number == 32 else 'EF BF BF'
+            rationale = (
+                f'The comment sample {octets} is legal UTF-8 decoding to U+{scalar}, a Unicode scalar excluded by [2] Char. '
+                'Unlike n30/n31 this is an XML character restriction, not malformed UTF-8.'
+            )
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': key,
+        'Expectation': expectation,
+        'Rationale': rationale + ' Static original-byte review only; original catalog outcomes retained. No runtime, validation, diagnostic-order or output-comparison credit; no companion or unselected OUTPUT inferred.'
+    }
+
+
 # Original IBM P85-89 positives: full UTF-8 PI targets, not comment range counts.
 # Every scalar was checked by position against the pinned Fifth Edition REC.
 for production, sha, length, nonascii, distinct, start_tail, char_only in (
