@@ -1470,6 +1470,52 @@ No XML1.1 link, DTD execution, validation, canonical comparison, parser result
 or readiness credit is inferred. No tests, SDK or harness were run;
 independent review and verification remain coordinator gates.
 
+### Original IBM XML10 start-tags ([40])
+
+Six original P40 members are pinned in `CURATED_PRODUCTIONS` for XML10-ed5.
+The five negatives use `xmlconf/ibm/ibm_oasis_not-wf.xml`, with exact explicit
+attributes `URI="not-wf/P40/ibm40n01.xml" TYPE="not-wf"
+ID="ibm-not-wf-P40-ibm40n01.xml" ENTITIES="none" SECTIONS="3.1"`;
+n02–n05 substitute only the suffix in URI and ID. None has OUTPUT.
+v01 uses `xmlconf/ibm/ibm_oasis_valid.xml` and
+`URI="valid/P40/ibm40v01.xml" TYPE="valid"
+ID="ibm-valid-P40-ibm40v01.xml" ENTITIES="none" SECTIONS="3.1"
+OUTPUT="valid/P40/out/ibm40v01.xml"`. Member paths prefix URI with
+`xmlconf/ibm/`. Raw section-only `3.1` remains distinct from these curated
+[40] and named-WFC links; it is not an exact production citation.
+
+| Suffix | Bytes | Original XML SHA-256 | [40] judgment |
+|---|---|---|---|
+| n01 | 195 | `610fe19f4b5c56352e8b3d3dccbadebb574acd3ee80a22f46ecd39169ad550b8` | violated: `<attr1="any">` has legal Name `attr1`, then illegal `=`; not simply missing Name |
+| n02 | 200 | `a9f4bb97ba98d7716f14b406d810b8654ce87d181c2a2aa61b98253716f9525d` | violated: `<rootattr1="any">` has contiguous legal Name `rootattr1`, then illegal `=`; no inferred root/attr1 separation |
+| n03 | 196 | `cb27fa30d50e1a4e2d7afaaef19403e9503d7bd60408e36a13f6fe2cb79470fc` | violated: `<attr1="any" root>` has Name `attr1`, then illegal `=` before the later root token; not simply missing Name |
+| n04 | 206 | `2bd9b7fe217cb3518a48e5423eb8cd7b59608331473269775ac7a4772eaf7233` | violated: `<!root attr1="any">` is not a legal STag opener; `!` cannot begin Name |
+| n05 | 220 | `c088bfac64b5c94c5298af74e2307be1f2f2ccc467660dd1011aa3bfbbab3ce2` | satisfied lexically: `<root attr1="any1" attr1="any2">` |
+| v01 | 428 | `4cdae23c5fc5a3c5a21d62bfacfcbab0a8a551558ea43fd07811e419563452ca` | satisfied: four actually used b STag forms below |
+
+[40] is `'<' Name (S Attribute)* S? '>'`. n05 separately violates
+XML10-ed5 WFC **Unique Att Spec**, key/anchor `uniqattspec`, because raw
+attribute name attr1 occurs twice in one start-tag. This is not a lexical
+[40] failure, namespace-alias collision, or DTD uniqueness VC. Grammar and
+constraint references use the pinned REC source (SHA-256
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`).
+Catalog descriptions and element text do not override the original bytes.
+
+v01 actually uses `<b>`, `<b >`, `<b attr1="value1">`, and
+`<b attr1="value1" attr2="value2" attr3 = "value3">`. The last has **three**
+attributes despite its element text `one attribute`; Eq has S on both sides
+of `=`. The internal DTD declares root `(#PCDATA|b)*`, b `(#PCDATA)`, and
+attr1, attr2, attr3 on b as `CDATA #IMPLIED`. All three are explicitly used;
+no defaults supply them. The historical OUTPUT member
+`xmlconf/ibm/valid/P40/out/ibm40v01.xml` is 198 bytes, SHA-256
+`6dcfa9cc5dc7da501a6f686e06c6381780915bb15566dc3d95b8bb7d4486ad79`.
+Its bytes retain all three final attributes, remove S before the second b
+closing delimiter and around the final Eq, and represent line feeds as
+`&#10;`. This is historical output, not an executed candidate comparison.
+No companion, execution, DTD validation, runtime credit or readiness approval
+is inferred. No tests, SDK or harness were run; independent review and
+verification remain coordinator gates.
+
 ### Original IBM XML10 empty-element tags ([44])
 
 Five original P44 members are pinned in `CURATED_PRODUCTIONS`, scoped to

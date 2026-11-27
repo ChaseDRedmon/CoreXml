@@ -148,6 +148,39 @@ CURATED_PRODUCTIONS = {
 }
 
 
+# Original P40 start-tags: raw section 3.1 is not an exact rule citation.
+for suffix, category, sha, expectation, rationale in (
+    ('n01', 'not-wf', '610fe19f4b5c56352e8b3d3dccbadebb574acd3ee80a22f46ecd39169ad550b8',
+     'production-violated', 'In <attr1="any">, attr1 is a legal element Name, but the immediately following = cannot match (S Attribute)* S? or >. This is not simply a missing Name, despite the element text.'),
+    ('n02', 'not-wf', 'a9f4bb97ba98d7716f14b406d810b8654ce87d181c2a2aa61b98253716f9525d',
+     'production-violated', 'In <rootattr1="any">, the contiguous rootattr1 is a legal Name followed by an illegal =. The bytes do not separate root and attr1; no inferred token separation supplies S Attribute.'),
+    ('n03', 'not-wf', 'cb27fa30d50e1a4e2d7afaaef19403e9503d7bd60408e36a13f6fe2cb79470fc',
+     'production-violated', 'In <attr1="any" root>, attr1 is a legal element Name followed immediately by an illegal =, before the later root token. This is not simply a missing Name or an attribute preceding an absent Name.'),
+    ('n04', 'not-wf', '2bd9b7fe217cb3518a48e5423eb8cd7b59608331473269775ac7a4772eaf7233',
+     'production-violated', 'The original <!root attr1="any"> is not a legal STag opener: after <, ! cannot begin the required Name.'),
+    ('n05', 'not-wf', 'c088bfac64b5c94c5298af74e2307be1f2f2ccc467660dd1011aa3bfbbab3ce2',
+     'production-satisfied', 'The original <root attr1="any1" attr1="any2"> lexically matches [40], including two Attribute occurrences; raw duplicate names violate the separate WFC Unique Att Spec.'),
+    ('v01', 'valid', '4cdae23c5fc5a3c5a21d62bfacfcbab0a8a551558ea43fd07811e419563452ca',
+     'production-satisfied', 'The four b STag forms actually used are <b>, <b >, <b attr1="value1">, and <b attr1="value1" attr2="value2" attr3 = "value3">. The last has three attributes despite its text saying one attribute, and S on both sides of = in Eq. The internal DTD declares root (#PCDATA|b)*, b (#PCDATA), and attr1, attr2, attr3 as CDATA #IMPLIED; all three are explicitly used, without defaults. Catalog OUTPUT is historical only.'),
+):
+    case_id = f'ibm-{category}-P40-ibm40{suffix}.xml'
+    attrs = {'URI': f'{category}/P40/ibm40{suffix}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '3.1'}
+    if suffix == 'v01':
+        attrs['OUTPUT'] = 'valid/P40/out/ibm40v01.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '40', 'Expectation': expectation,
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, DTD validation, canonical-output or runtime credit.'
+    }
+CURATED_PRODUCTIONS['ibm-not-wf-P40-ibm40n05.xml']['AdditionalRules'] = [{
+    'Kind': 'WFC', 'Key': 'uniqattspec', 'Expectation': 'constraint-violated',
+    'Rationale': 'The same raw attribute name attr1 occurs twice with values any1 and any2 in one start-tag. XML10-ed5 section 3.1 WFC Unique Att Spec forbids this independently of lexical [40]. This is neither a namespace-alias collision nor a DTD uniqueness validity constraint; no runtime verdict is claimed.'
+}]
+
+
 # Original P44 empty-element tags: raw section 3.1 is not an exact rule citation.
 for suffix, category, sha, expectation, rationale in (
     ('n01', 'not-wf', '61fdd24bcb5f6e6d6cc2b723eae95b0167e72fe842013fcb5867d3fb77f13e48',
