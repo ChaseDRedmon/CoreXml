@@ -1707,6 +1707,103 @@ for production, suffix, sha, rationale in (
     # Malformed PUBLIC entity declarations do not authorize use of the orphan
     # not-wf/P13/student.dtd, even though its bytes equal the valid companions.
 
+
+# IBM P14-P18: exact original catalog selections and lexical roles, not execution.
+for production, suffix, sha, rationale in (
+    ('14', 'n01', 'd98a417479fcd755b3ca2854bdaf11509f1ff79311a88beed5755f47d3c6209f',
+     "The content contains raw ]]> outside CDATA, explicitly excluded by [14]; this is not a [21] CDATA closing delimiter in context."),
+    ('14', 'n02', '08c57150e1f8d5d29cb666c0437984f41b7cc70ba4b02baceaa4b4057ec7dd43',
+     "My name is Snow  is a legal [14] CharData prefix. The following < begins attempted markup <Man </student>, not CharData; the start-tag is malformed. [14] does not itself require < to be text."),
+    ('14', 'n03', 'b20f2fc0699ccaa1a1ee95474df20b697b8706d66283690353ca5ea34ec5fea9',
+     "My name is Snow is a legal [14] prefix. The following &Man lacks the semicolon required by [68] EntityRef; ampersand begins attempted reference syntax, not CharData."),
+    ('15', 'n01', 'a7e6b60bb7e58a1254fe128331d60e2149af34e14c1633f433af0ebc10ddcb5a',
+     "<!------> has six hyphens: after the exact opener <!-- and final -->, the body is --, forbidden by [15]. It is not the legal empty comment <!---->."),
+    ('15', 'n02', 'f7c5a3882f16d89157d1ef561988b29b87e5f9c781a1debfb819c4d17b56b874',
+     "<!-- Student's name -> has the correct opener but -> is not -->; no comment terminator follows through EOF, so the element-looking text remains in the unclosed comment."),
+    ('15', 'n03', 'bdcddf8612c5bef356a58a447673f35e97a199d056b89f0795e381c1af3c5772',
+     "<!- student file-1 --> lacks the second opening hyphen required by <!--. A later --> does not supply a legal comment opener."),
+    ('15', 'n04', 'ffb284b47b5bcd1b2cb925112cd1c542c30d334c3615e919b8549ffc0d919289',
+     "<!--student phone number 408-777-8888 has a legal opener and isolated body hyphens, but no --> through EOF; subsequent element-looking text does not close the comment."),
+    ('16', 'n01', '9a63aae504c150efa07d7b2f5d1b81a3a37ebf0b27970aded0617a24b2ee7ec2',
+     "<?MyInstruct This is ?> is locally a legal [16] PI ending at the first ?>. The remaining a test ?> is illegal non-Misc prolog text under [22]/[27], not forbidden data inside that already closed PI."),
+    ('16', 'n02', '41af8ab43901740ec2c6cc6927d30e3b8f952fcd64ec5e4705b3b669220a65cd',
+     "<??> lacks the mandatory [17] PITarget between <? and ?>; [16] is not satisfied."),
+    ('16', 'n03', '9f5624dd9583017adda996e4c7f4db4c8e5f89c0789716bdc61aff1114e6a97c',
+     "<?MyInstruct > has a legal target and S but > alone is not ?>; no PI terminator follows through EOF, including the element-looking text."),
+    ('16', 'n04', '976581aa490dcf1e6baeba0b250fd7fb9946c04e70ad56719374f05eb04dc362',
+     "<?MyInstruct followed by whitespace and element-looking text has no ?> through EOF; [16] requires that terminator."),
+    ('17', 'n01', '96422ddfc29555a08857048fc0e85d2e0cbf347ecd08d29e9ec0ef3a184018d7',
+     "XML is a legal [5] Name but is excluded by [17] PITarget's case-insensitive xml reservation."),
+    ('17', 'n02', '4fdba9558fa84373e72df9e80b24ddf07e78cb4041079d00ac4cca07f494d473',
+     "xML is a legal [5] Name but is excluded by [17] PITarget's case-insensitive xml reservation."),
+    ('17', 'n03', 'd241096425a8a093f0732199ff0492d7ce63e9c7f08eb876f7054be24c1dae2a',
+     "xml is a legal [5] Name but is excluded by [17] PITarget's case-insensitive xml reservation. At this post-doctype position it is not an XML declaration."),
+    ('17', 'n04', '2ee1df2f6396dbf98f63daa8e265fab65705ee971469c83b5d5d3cf1dd221597',
+     "xmL is a legal [5] Name but is excluded by [17] PITarget's case-insensitive xml reservation."),
+    ('18', 'n01', '78a745c9653654799b819aaff7edfb959c0baeb6eb07736df710d9cfc451a29a',
+     "There is no <![CDATA[ opener. <normal> is an actual ordinary child start-tag, not CDATA text; subsequent raw ]]> violates [14], and the child lacks its matching end-tag. [18] is contextual only: no CDSect begins, and ordinary text does not require one."),
+    ('18', 'n02', '9f223d8d565384ed2576f2a5e6ebfbf1a6cf29a50344645d482571952cba03e1',
+     "<![CDATA[ opens a CDSect but no ]]> follows through EOF. The apparent <normal> and </student> are swallowed as CDATA text, not child markup or a closing element tag; [18] lacks its required CDEnd."),
+    ('14', 'v01', '3c20bdb8ce63683cb85a314f426f4061b88805807cb7c6e4e40faf1fea40daf3',
+     "The student element has empty content. [14] permits the empty string, but this asserts no emitted text token."),
+    ('14', 'v02', '1b96b40c774f5f50766df4243a6ed91b79c1656e8b9195de4d46bc79dd6f76db',
+     "The content is exactly ' &#x0A; &#x09; &#x0D;&#x20;'. Three literal spaces are CharData; the four [66] CharRefs denote LF, tab, CR and space respectively; [43] permits Reference interleaved with CharData."),
+    ('14', 'v03', '7180547537272947b09d4f7343393104eb0dc9f2b7384b3de33552faa225fa9b',
+     "This is a test is legal [14] CharData, containing neither < nor & nor raw ]]>."),
+    ('15', 'v01', '4fb187ed8345ff3d09dcf4e9092abd58caaa6ee9205804fa4a62bd63febb5186',
+     "<!----> is exactly <!-- followed by -->, a legal empty [15] comment."),
+    ('15', 'v02', '0f8c658b05863946cb51c7da27ef8fed3bb2c90c3d314d9ff45938e62707e292',
+     "<!-- Student's name --> has exact delimiters and an apostrophe permitted in the comment body."),
+    ('15', 'v03', '4bced414ebcb549abee64ebdf5c759eb9948bb25d5e3c3fd04e5d6e368c5474a',
+     "<!-- student file-1 --> has exact delimiters and an isolated body hyphen followed by a non-hyphen, permitted by [15]."),
+    ('15', 'v04', '81765075e219b841711b408bfc263d9b67eaa90f7d67c40d73bd63106f37a108',
+     "<!--student phone number 408-398 (387)-4758 --> has exact delimiters and only isolated body hyphens, permitted by [15]."),
+    ('16', 'v01', '9dec2947695b68f3b568c61331fee239a4dfa9153d795d2af863332aa4e33e57',
+     "<?MyInstruct?> has a legal target and omits the optional S-and-data group entirely."),
+    ('16', 'v02', '1f95d15dc5e7a3e42256ae7805603d584c53880efe45bd48506e7fe5a0275dde',
+     "<?MyInstruct ?> includes S followed by empty data; the optional group is present, and Char* admits empty data."),
+    ('16', 'v03', '40d5baf0d0ad546f11f7a91e1c2f4c26cb9b3793c233e1abe37763c7b3272271',
+     "<?MyInstruct AVOID ? BEFORE > IN PI ?> has separate ? and > in its data, not the forbidden adjacent ?> sequence; only the final ?> terminates it."),
+    ('17', 'v01', '090b189122aa5011954d793848fbf85952930e26632f3bc1421722e9f43248e7',
+     "MyInstruct matches [5] Name and is not a case variant of xml, satisfying [17]."),
+    ('18', 'v01', 'fc5ddfa1fc80109253c8d142bb8e3b6b9fd3ab8e6084d36b58c49e4e3d39ae41',
+     "<![CDATA[This is <normal> text]]> has CDStart, CData and CDEnd under [18]. <normal> is text inside CDATA, not an element; surrounding ordinary text does not require CDATA."),
+):
+    category = 'valid' if suffix.startswith('v') else 'not-wf'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id, 'ENTITIES': 'none',
+             'SECTIONS': {'14': '2.4', '15': '2.5', '16': '2.6', '17': '2.6', '18': '2.7'}[production]}
+    if category == 'valid':
+        attrs['OUTPUT'] = f'valid/P{production}/out/ibm{production}{suffix}.xml'
+    # A local match is not a whole-document success; absent CDStart is contextual.
+    expectation = ('production-satisfied' if category == 'valid' or
+                   (production, suffix) in (('14', 'n02'), ('14', 'n03'), ('16', 'n01'))
+                   else 'production-violated')
+    if (production, suffix) == ('18', 'n01'):
+        expectation = 'production-context'
+    if production == '17':
+        links = [('5', 'production-satisfied')]
+    else:
+        links = {
+            ('14', 'n02'): [('40', 'production-violated')],
+            ('14', 'n03'): [('68', 'production-violated')],
+            ('14', 'v02'): [('66', 'production-satisfied'), ('43', 'production-satisfied')],
+            ('16', 'n01'): [('22', 'production-violated')],
+            ('18', 'n01'): [('14', 'production-violated')],
+        }.get((production, suffix), [])
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production, 'Expectation': expectation,
+        'RequiredCompanions': [],
+        'Rationale': rationale + ' Static original-byte review only; catalog outcome retained. No parser, validation, output-comparison, token-emission or diagnostic-priority/location credit.',
+        'AdditionalRules': [{'Kind': 'production', 'Key': key, 'Expectation': exp,
+                             'Rationale': rationale}
+                            for key, exp in links]
+    }
+
 # P41 originals: lexical Attribute syntax is distinct from WFC/VC semantics.
 for suffix, category, sha, rationale, judgments in (
     ('n01', 'not-wf', '36adbe45e0d72f4bee1bda0ee04ce9fac7c513d47c9324dabdf650928afcc9ce',
