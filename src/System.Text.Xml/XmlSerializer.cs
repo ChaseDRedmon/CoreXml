@@ -829,6 +829,50 @@ public static partial class XmlSerializer
 
     private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
 
+    private static bool ReadNilContentIsXmlWhitespace(XmlReader reader)
+    {
+        if (reader is not DepthLimitedXmlReader { CanReadValueChunk: true } guarded)
+            return IsXmlWhitespaceOrEmpty(reader.ReadElementContentAsString());
+
+        bool empty = reader.IsEmptyElement;
+        bool hasContent = reader.Read();
+        guarded.ThrowIfFailed();
+        if (empty) return true;
+        bool whitespace = true;
+        char[]? buffer = null;
+        while (hasContent)
+        {
+            switch (reader.NodeType)
+            {
+                case XmlNodeType.EndElement:
+                    // Match ReadElementContentAsString: native failure past the close wins.
+                    reader.Read();
+                    guarded.ThrowIfFailed();
+                    return whitespace;
+                case XmlNodeType.Element:
+                    throw Error(reader, "A nil element must not contain child elements.");
+                case XmlNodeType.Text:
+                case XmlNodeType.CDATA:
+                case XmlNodeType.Whitespace:
+                case XmlNodeType.SignificantWhitespace:
+                    buffer ??= new char[1024];
+                    int count;
+                    while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
+                        if (whitespace && !IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count))) whitespace = false;
+                    break;
+                case XmlNodeType.Comment:
+                case XmlNodeType.ProcessingInstruction:
+                    break;
+                default:
+                    throw Error(reader, "Unexpected node in a nil element.");
+            }
+            // Drain all values and parse later nodes even after finding non-S text.
+            hasContent = reader.Read();
+            guarded.ThrowIfFailed();
+        }
+        throw Error(reader, "Unexpected end of XML.");
+    }
+
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
@@ -836,7 +880,7 @@ public static partial class XmlSerializer
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-            if (!IsXmlWhitespaceOrEmpty(reader.ReadElementContentAsString())) throw Error(reader, "A nil element must not contain text.");
+            if (!ReadNilContentIsXmlWhitespace(reader)) throw Error(reader, "A nil element must not contain text.");
             return null;
         }
         var converter = options.FindConverter(type);
