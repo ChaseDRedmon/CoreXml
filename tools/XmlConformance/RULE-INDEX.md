@@ -2376,6 +2376,49 @@ validating outcomes or output comparisons. Prior historical validation and
 repair evidence is unchanged. No tests, SDK, harness or parser were run;
 source authorship is not execution/readiness approval.
 
+### xml:space originals: lexical syntax, optional reporting and validity
+
+Two original pins use the shared archive SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The separate dated REC file `xml.html` was verified as
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+All member paths below are relative to `xmlconf/`.
+
+| ID | Original member | Bytes | SHA-256 | Historical OUTPUT | Required companions |
+| --- | --- | ---: | --- | --- | --- |
+| rmt-e2e-57 | eduni/errata-2e/E57.xml | 58 | `728295f82bdc949f0ecad8d59074bdb46e47e3cdcbe40fe65fdd14db9c31d8db` | null (absent) | [] |
+| inv-required01 | sun/invalid/required01.xml | 122 | `073b94bdc2475d78efa1fcf208e948c754166247ea05ffad8bc4441bf9a0f8ee` | null (absent) | [] |
+
+Full effective TEST attributes (including `testcases.dtd` defaults):
+
+- `eduni/errata-2e/errata2e.xml`: `RECOMMENDATION="XML1.0-errata2e"`,
+  `SECTIONS="E57"`, `URI="E57.xml"`, `ID="rmt-e2e-57"`, `TYPE="error"`,
+  `ENTITIES="none"`, `NAMESPACE="yes"`.
+- `sun/sun-invalid.xml`: `URI="invalid/required01.xml"`, `ID="inv-required01"`,
+  `SECTIONS="3.1 2.10"`, `TYPE="invalid"`, `ENTITIES="none"`,
+  `RECOMMENDATION="XML1.0"`, `NAMESPACE="yes"`.
+
+Both add satisfied XML10-ed5 lexical [41] Attribute and [10] AttValue links.
+E57's `xml:space="discard-all-but-the-first-three-spaces"` is legal attribute
+syntax but an erroneous value under §2.10 (`sec-white-space`). The processor
+MAY report it or recover by ignoring the attribute specification or reporting
+the erroneous value to the application. Neither mandatory rejection nor a
+named WFC/VC is invented for that prose requirement; TYPE remains `error`.
+
+Sun's `xml:space='preserve'` uses a recognized value. Its internal subset
+declares `root EMPTY` but no attributes, so the additional validation-only
+VC `ValueType` link is constraint-violated: the attribute must be declared.
+This is not a bad whitespace-policy value or a missing #REQUIRED attribute.
+Nonvalidating acceptance does not prove validity. Raw E57 and section-only
+citations remain non-exact; no section-derived named rule is added.
+
+Neither catalog selects OUTPUT; opt-in historical-output binding emits null,
+not an invented member. Empty companion sets permit original source binding
+without implying resource retrieval. Existing pins/oracles are unchanged.
+Static source authorship only: no tests, SDK, harness imports, parser execution,
+validation or output comparison; independent review and coordinator verification
+remain separate gates.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification

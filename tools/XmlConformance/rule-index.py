@@ -4175,6 +4175,37 @@ for case_id, sha, rationale in (
     }
 
 
+# xml:space spelling is distinct from section 2.10 semantics and validity.
+for case_id, member, catalog, attrs, sha, rationale in (
+    ('rmt-e2e-57', 'xmlconf/eduni/errata-2e/E57.xml',
+     'xmlconf/eduni/errata-2e/errata2e.xml',
+     {'RECOMMENDATION': 'XML1.0-errata2e', 'SECTIONS': 'E57', 'URI': 'E57.xml',
+      'ID': 'rmt-e2e-57', 'TYPE': 'error', 'ENTITIES': 'none', 'NAMESPACE': 'yes'},
+     '728295f82bdc949f0ecad8d59074bdb46e47e3cdcbe40fe65fdd14db9c31d8db',
+     'The original <foo xml:space="discard-all-but-the-first-three-spaces"/> has a legal [41] Attribute and quoted [10] AttValue. The unrecognized value is instead an error under section 2.10: processors MAY report it or recover by ignoring the attribute specification or reporting the erroneous value to the application. This is not a lexical violation, mandatory rejection, or an invented named WFC/VC. Catalog TYPE=error is preserved; no broad validity judgment is made.'),
+    ('inv-required01', 'xmlconf/sun/invalid/required01.xml',
+     'xmlconf/sun/sun-invalid.xml',
+     {'URI': 'invalid/required01.xml', 'ID': 'inv-required01', 'SECTIONS': '3.1 2.10',
+      'TYPE': 'invalid', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+     '073b94bdc2475d78efa1fcf208e948c754166247ea05ffad8bc4441bf9a0f8ee',
+     'The internal subset declares root EMPTY but no attributes. The original xml:space=\'preserve\' satisfies [41] Attribute and [10] AttValue and uses a recognized section 2.10 value. Nonetheless xml:space is undeclared, violating VC Attribute Value Type (ValueType); reserved xml spelling does not supply a declaration. This is not an erroneous xml:space value, a missing #REQUIRED attribute, or a lexical failure. Nonvalidating acceptance cannot prove validity.'),
+):
+    rationale += (' Original catalog has no OUTPUT: historical output is null. '
+                  'No required companions. Static original-byte relevance only; no parser execution, '
+                  'diagnostic identity/order, validation, output comparison or retrieval credit.')
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': member, 'Catalog': catalog, 'CatalogAttributes': attrs,
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'RequiredCompanions': [],
+        'Kind': 'production', 'Key': '41', 'Expectation': 'production-satisfied',
+        'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': '10', 'Expectation': 'production-satisfied',
+             'Rationale': rationale},
+            *([{'Kind': 'VC', 'Key': 'ValueType', 'Expectation': 'constraint-violated',
+                'Rationale': rationale}] if case_id == 'inv-required01' else [])]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
