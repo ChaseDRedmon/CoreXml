@@ -2057,16 +2057,71 @@ CURATED_NAMED = {
             "URI": "invalid/id09.xml",
             "ID": "id09",
             "SECTIONS": "3.3.1",
-            "TYPE": "invalid"
+            "TYPE": "invalid",
+            "ENTITIES": "none", "RECOMMENDATION": "XML1.0", "NAMESPACE": "yes"
         },
         "Sha256": "dda7506ded4bb02835af6d8ea62a2536dda271f9af9212d3024f6b7f0a4f1c8f",
         "Profile": "XML10-ed5",
         "Kind": "VC",
         "Key": "idref",
         "Expectation": "constraint-violated",
-        "Rationale": "IDREFS contains d36 and ee38; only d36 has a matching ID, leaving ee38 unresolved."
+        "Rationale": "IDREFS contains d36 and ee38; only d36 has a matching ID, leaving ee38 unresolved.",
+        "RequiredCompanions": [],
+        "AdditionalRules": [
+            {"Kind": "production", "Key": "6", "Expectation": "production-satisfied",
+             "RequiresValidation": True,
+             "Rationale": "Normalized IDREFS d36 ee38 matches [6] Names. The unresolved ee38 violates VC IDREF independently of the satisfied value grammar; no retrieval is needed."}
+        ]
     }
 }
+
+
+# Original catalog identities, including catalog-DTD defaults. Value grammar is
+# judged after §3.3.3 normalization, separately from IDREF/ENTITY semantics.
+for case_id, catalog, uri, section, category, sha, kind, key, expectation, rationale, links in (
+    ('o-p06pass1', 'xmlconf/oasis/oasis.xml', 'p06pass1.xml', '2.3 [6]', 'valid',
+     'aa54307484d873969d60116aa8fdf48d7b9d1638dd09cda9c0acc3be01c2da78',
+     'production', '6', 'production-satisfied',
+     'After attribute-value normalization, the space-, newline- and tab-separated IDREFS lists are A1 A2 A3; the single A1 also matches [6] Names. Each name resolves to a declared ID. No external resources are needed.',
+     [('VC', 'idref', 'constraint-satisfied')]),
+    ('o-p06fail1', 'xmlconf/oasis/oasis.xml', 'p06fail1.xml', '2.3 [6]', 'invalid',
+     '617f36eef7673e39e6876ed3f07074e45423be6e4c5b0b3083c4c85b2735d6aa',
+     'production', '6', 'production-violated',
+     'The explicit refs="" remains empty after normalization and fails [6], which requires at least one Name. This is lexical failure, not a missing #REQUIRED attribute or an unresolved reference token. VC IDREF requires the Names grammar too; a nonvalidating processor need not reject it.',
+     [('VC', 'idref', 'constraint-violated')]),
+    ('id07', 'xmlconf/sun/sun-invalid.xml', 'invalid/id07.xml', '3.3.1', 'invalid',
+     '6516a9b3cbd16e36cbccff412ecaaea8d708ee706e7edd43a70b1bf59ce6e064',
+     'VC', 'idref', 'constraint-violated',
+     'Normalized IDREFS d36 36d fails [6] because 36d is not a Name. No ID attributes occur, so d36 is also unresolved; lexical validity and reference resolution are separate obligations.',
+     [('production', '6', 'production-violated')]),
+    ('attr02', 'xmlconf/sun/sun-invalid.xml', 'invalid/attr02.xml', '3.3.1', 'invalid',
+     '211e1d3f1a067e1fe1338c41caf5efb14f49651e96459e2e388ed80f8267d7b0',
+     'VC', 'entname', 'constraint-violated',
+     'Normalized ENTITIES apple apple food satisfies [6]. Repeating apple is legal and apple names a declared unparsed entity, but food is undeclared, violating Entity Name. The SYSTEM identifier of apple is not retrieved.',
+     [('production', '6', 'production-satisfied')]),
+    ('attr12', 'xmlconf/sun/sun-invalid.xml', 'invalid/attr12.xml', '3.3.2', 'invalid',
+     '4ff3f4d95d92cc048d7e3d0ea7e5447b86bfbe64e456241834185d2fc4758a2d',
+     'VC', 'defattrvalid', 'constraint-violated',
+     'The unused ENTITIES default brittannica 2orldbook fails [6]: 2orldbook is not a Name or a declared entity. The REC VC Attribute Default Value Syntactically Correct (historically called Attribute Default Value Legal) applies even though explicit value brittannica is a legal single Name naming an unparsed entity. The declared worldbook is a parsed entity, not the token 2orldbook and not an acceptable unparsed ENTITY target. No SYSTEM identifier is retrieved. The default fails [6]; the explicit value satisfies [6], not a global grammar failure.',
+     [('production', '6', 'production-violated'), ('VC', 'entname', 'constraint-satisfied')]),
+):
+    CURATED_NAMED[case_id] = {
+        'Member': catalog.rsplit('/', 1)[0] + '/' + uri,
+        'Catalog': catalog,
+        'CatalogAttributes': {'TYPE': category, 'SECTIONS': section, 'ID': case_id, 'URI': uri,
+                              'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': kind, 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale,
+        'RequiredCompanions': [],
+        **({'RequiresValidation': True} if kind == 'production' else {}),
+        'AdditionalRules': [
+            {'Kind': k, 'Key': rule, 'Expectation': result,
+             **({'RequiresValidation': True} if k == 'production' else {}),
+             'Rationale': rationale + (' Entity Name is satisfied for the explicit value only; the unused default is judged separately.'
+                                      if case_id == 'attr12' and k == 'VC' else '')}
+            for k, rule, result in links
+        ]
+    }
 
 
 # Raw section 1 is not an exact citation: compare normalized namespace names
@@ -3433,6 +3488,8 @@ def curated(case, target, rules):
                     if link['Kind'] != 'production' else
                     {'RequiresValidation': True} if link.get('RequiresValidation') is True else {}),
                  'Claim': ('Reviewed fixture relevance only; nonvalidating observations cannot prove namespace validity.'
+                           if target == 'NS10-ed3' and link['Kind'] == 'production' and link.get('RequiresValidation') is True else
+                           'Reviewed fixture relevance only; nonvalidating observations cannot prove validity.'
                            if link['Kind'] == 'production' and link.get('RequiresValidation') is True else
                            'Reviewed fixture relevance only; not general rule conformance or an execution verdict.'
                            if link['Kind'] == 'production' else
