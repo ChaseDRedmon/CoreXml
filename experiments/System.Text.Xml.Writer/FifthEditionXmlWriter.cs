@@ -294,8 +294,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             _writer.Text(Convert.ToBase64String(_base64Carry, 0, _base64CarryCount));
         _base64CarryCount = 0;
         _base64Active = false;
-        if (full) _writer.Text(string.Empty);
-        _writer.EndElement();
+        if (full) _writer.FullEndElement();
+        else _writer.EndElement();
         _depth--;
         if (_namespaceAware)
         {

@@ -61,7 +61,7 @@ state/options/DOM/converter types.
   in the instance; there is no exported resumable state, reset or callback API.
 - **Utf8XmlWriter** moves `CandidateUtf8XmlWriter`: borrowed `IBufferWriter<byte>`,
   explicit depth/name/attribute/document-byte limits and independent namespace/lexical
-  switches. Operations are `StartElement`, `Attribute`, `Text`, `CharacterReference(int scalar)`, `EndElement`,
+  switches. Operations are `StartElement`, `Attribute`, `Text`, `CharacterReference(int scalar)`, `EndElement`, `FullEndElement`,
   `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
   includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
 - **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
@@ -416,6 +416,30 @@ promise: output strings/batches and caller-retained events allocate and remain l
 Reader malformed syntax uses `FormatException`; structured `PolicyException` derives
 from it with `ResourceLimit` or `Unsupported`. Preserve the existing error categories,
 not invented conformance passes for policy exclusions.
+
+## Explicit full end tags (#9)
+
+`Utf8XmlWriter.FullEndElement()` and
+`Utf8XmlStreamWriter.FullEndElementAsync(CancellationToken cancellationToken = default)`
+close the current element with an explicit `</name>` tag, including when empty:
+`<r></r>` rather than `<r/>`. They work in every namespace/lexical switch
+combination; lexical mode is not required. Existing `EndElement` operations are
+unchanged: an open start tag uses `/>`, otherwise an explicit end tag is written.
+This is a finite lexical choice, not additional infoset preservation or a reader,
+serializer-routing or backend-adoption change.
+
+The full-close operation shares the existing close path, checking for an active
+element before committing a pending start tag through `CloseStart`. Namespace
+validation, scope removal, byte quotas, sink callback/reentry rules and sticky
+failure behavior remain unchanged. The experimental writer adapter routes
+`WriteFullEndElement` through this operation, after its existing base64 draining,
+not through synthetic empty text.
+
+The async form stages the entire close as one bounded operation under the existing
+lease and cancellation fences. Staging failure sends no bytes from that operation;
+earlier output is not rolled back. Transport is awaited to settlement, and faults
+precede cancellation observed afterward. Neither form flushes, closes or disposes
+its borrowed sink/stream. These are source contracts, not executed verification.
 
 ## Positions, lifetimes and terminal behavior
 
