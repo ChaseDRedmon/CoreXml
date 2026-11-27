@@ -26,13 +26,14 @@ internal static class NameEventRoundtrip
         bool productionOutputReread = args.Length == 5 && args[4] == "--production-output-reread";
         bool linqPaths = args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--linq-paths";
         bool dependencyPaths = (args.Length == 5 && args[4] == "--dependency-paths") || linqPaths;
+        bool memberRoundtrip = args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--member-roundtrip";
         bool scalarRoundtrip = args.Length == 7 && args[4] == "--metadata-paths" && args[5] == "--root-metadata" && args[6] == "--scalar-roundtrip";
         bool rootMetadata = (args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--root-metadata") || scalarRoundtrip;
-        bool metadataPaths = (args.Length == 5 && args[4] == "--metadata-paths") || rootMetadata;
+        bool metadataPaths = (args.Length == 5 && args[4] == "--metadata-paths") || rootMetadata || memberRoundtrip;
         if ((args.Length != 4 && !dependencyPaths && !metadataPaths && !productionOutputReread && !utf8WriterRoundtrip) || args[0] != "--name-event-roundtrip"
             || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths] | --metadata-paths [--root-metadata [--scalar-roundtrip]] | --production-output-reread | --utf8-writer-roundtrip]");
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths] | --metadata-paths [--root-metadata [--scalar-roundtrip] | --member-roundtrip] | --production-output-reread | --utf8-writer-roundtrip]");
             return 2;
         }
         try
@@ -71,23 +72,25 @@ internal static class NameEventRoundtrip
             {
                 // Observe the authenticated original, even when the writer projection fails.
                 var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes, linqPaths) : null;
-                return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata, productionOutputReread, utf8WriterRoundtrip, scalarRoundtrip) with { DependencyPaths = paths };
+                return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata, productionOutputReread, utf8WriterRoundtrip, scalarRoundtrip, memberRoundtrip) with { DependencyPaths = paths };
             }).ToArray();
             var report = new
             {
-                Schema = scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Schema = memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
                     + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : "")
                     + (metadataPaths ? " Missing metadata evidence or a metadata harness-error forces exit 1. Metadata acceptance/rejection is observation only, not writer credit." : "")
                     + (rootMetadata ? " Missing root metadata evidence or a root metadata harness-error also forces exit 1." : "")
+                    + (memberRoundtrip ? " Missing member evidence or any failure after exact member construction forces exit 1; constructor XmlException/exact ArgumentException rejection is observational only." : "")
                     + (scalarRoundtrip ? " ScalarRoundtrip requires both independent checks to match or an actual scalar metadata constructor XmlException/exact ArgumentException rejection; missing, not-reached and all subsequent failures force exit 1." : "")
                     + (productionOutputReread ? " Missing, not-reached, projection-mismatch or harness-error output observations force exit 1. Native XmlException rejection is observation only, not pass/closure; exit 0 can include rejections." : "")
                     + (utf8WriterRoundtrip ? " Shipping writer completion and exact candidate projection are mandatory in addition to the baseline. Missing, not-reached, writer-failure, candidate-failure, mismatch or harness-error forces exit 1. Native XML rejection is observational, not name attribution or pass credit." : ""),
                 Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
                     + (linqPaths ? " Two additional independent routes load XDocument with PreserveWhitespace from fresh production/candidate root subtrees, never a DocumentType. Each requires subtree EOF, a nonnull XElement root and source EOF. LINQ root names report only expanded LocalName/NamespaceUri; lexical Name/Prefix are null. Rejection is observational, not whole-document fidelity or backend promotion." : "")
-                    + (metadataPaths ? " MetadataPaths probes public XmlPropertyInfo element/attribute members only after authenticated candidate source EOF and before copying. The root is an element-member probe, not root metadata. No getters, serialization or generator adoption are exercised." : "")
+                    + (memberRoundtrip ? " MemberRoundtrip exercises real getter/setter members with explicit neutral-root metadata, bounded serialization, strict independent wire inspection and fresh deserialization. No prefix fidelity or readiness is claimed." : "")
+                    + (metadataPaths ? " MetadataPaths probes public XmlPropertyInfo element/attribute members only after authenticated candidate source EOF and before copying. The root is an element-member probe, not root metadata. MetadataPaths itself exercises no getters, serialization or generator adoption." : "")
                     + (rootMetadata ? " RootMetadata separately probes the public XmlTypeInfo constructor for the single observed depth-zero element, with typeof(object), null activation and no properties. This is constructor identity observation only." : "")
                     + (scalarRoundtrip ? " ScalarRoundtrip separately serializes a fixed escaped string using explicit string metadata and the actual root expanded identity into at most 64 KiB. Production reader inspection through document EOF and fresh explicit-metadata deserialization independently examine the same bytes. Only wire length/hash are retained, not bytes. This is not original-document or namespace-prefix fidelity, generator credit or readiness." : "")
                     + (productionOutputReread ? " ProductionOutputReread uses the public production reader on exact bounded emitted bytes, DTD prohibited and no resolution. Full source-event equality is checked only after native EOF. XML rejection is not name attribution or backend readiness." : "")
@@ -100,6 +103,7 @@ internal static class NameEventRoundtrip
                 || (dependencyPaths && (r.DependencyPaths is not { } paths || HasHarnessFailure(paths, linqPaths)))
                 || (metadataPaths && (r.MetadataPaths is not { Length: > 0 } metadata
                     || metadata.Any(m => m.Classification == "harness-error")))
+                || (memberRoundtrip && (r.MemberRoundtrip is not { Length: > 0 } members || members.Any(m => m.Roundtrip.Classification is not ("matched" or "xml-exception-rejection" or "argument-exception-rejection"))))
                 || (rootMetadata && (r.RootMetadata is null || r.RootMetadata.Classification == "harness-error"))
                 || (scalarRoundtrip && (r.ScalarRoundtrip is null || r.ScalarRoundtrip.Classification
                     is not ("matched" or "xml-exception-rejection" or "argument-exception-rejection")))
@@ -128,6 +132,8 @@ internal static class NameEventRoundtrip
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ScalarObservation? ScalarRoundtrip { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public MemberObservation[]? MemberRoundtrip { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ProductionOutputObservation? ProductionOutputReread { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Utf8WriterObservation? Utf8WriterRoundtrip { get; init; }
@@ -143,15 +149,23 @@ internal static class NameEventRoundtrip
     private sealed record MetadataObservation(string Kind, string LocalName, string NamespaceUri,
         string Classification, string? ExceptionType, string? Detail);
 
-    private static MetadataObservation[] ObserveMetadata(List<Event> source)
+    private static IEnumerable<Event> DistinctMembers(List<Event> source)
     {
-        var observations = new List<MetadataObservation>();
         var seen = new HashSet<(string Kind, string LocalName, string Namespace)>();
         foreach (var item in source)
         {
             if (item.Kind is not ("element" or "attribute")
                 || (item.Kind == "attribute" && item.Namespace == "http://www.w3.org/2000/xmlns/")
                 || !seen.Add((item.Kind, item.LocalName, item.Namespace))) continue;
+            yield return item;
+        }
+    }
+
+    private static MetadataObservation[] ObserveMetadata(List<Event> source)
+    {
+        var observations = new List<MetadataObservation>();
+        foreach (var item in DistinctMembers(source))
+        {
             string classification;
             string? exceptionType = null, detail = null;
             try
@@ -203,6 +217,12 @@ internal static class NameEventRoundtrip
         return new(root.LocalName, root.Namespace, localName, namespaceUri, classification, exceptionType, detail);
     }
 
+    private static System.Text.Xml.XmlSerializerOptions ScalarOptions() => new()
+    {
+        AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
+        MaxCharactersFromEntities = FileLimit
+    };
+
     private const string ScalarSentinel = "scalar <&> \"quoted\" 'apostrophe' — Ω";
     private sealed record ScalarObservation(string Classification, string Stage, long? WireLength,
         string? WireSha256, bool WireReachedEof, bool ValueMatched, string? ExceptionType, string? Detail)
@@ -236,11 +256,7 @@ internal static class NameEventRoundtrip
         byte[] buffer = new byte[64 * 1024];
         using var output = new MemoryStream(buffer, 0, buffer.Length, writable: true);
         output.SetLength(0);
-        var options = new System.Text.Xml.XmlSerializerOptions
-        {
-            AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
-            MaxCharactersFromEntities = FileLimit
-        };
+        var options = ScalarOptions();
         try
         {
             stage = "metadata-identity";
@@ -301,6 +317,139 @@ internal static class NameEventRoundtrip
         }
         stage = failureStage ?? "complete";
         return Result(failure is null ? "matched" : "harness-error", failure);
+    }
+
+
+    private sealed class MemberProbe { public string? Value { get; set; } }
+    private sealed record MemberObservation(string Kind, string LocalName, string NamespaceUri, ScalarObservation Roundtrip);
+
+    private static MemberObservation[] ObserveMembers(List<Event> source)
+    {
+        var results = new List<MemberObservation>();
+        byte[] buffer = new byte[64 * 1024];
+        foreach (var item in DistinctMembers(source))
+            results.Add(new(item.Kind, item.LocalName, item.Namespace, ObserveMember(item, buffer)));
+        return results.ToArray();
+    }
+
+    private static ScalarObservation ObserveMember(Event item, byte[] buffer)
+    {
+        string stage = "construct-member", wire = "not-reached", deserialize = "not-reached";
+        long? length = null;
+        string? hash = null;
+        bool eof = false, matched = false;
+        ScalarObservation Result(string classification, Exception? e = null) =>
+            new(classification, stage, length, hash, eof, matched, e?.GetType().FullName,
+                e is null ? null : e.Message.Length <= 512 ? e.Message : e.Message[..512])
+            { WireClassification = wire, DeserializeClassification = deserialize };
+        XmlPropertyInfo member;
+        var kind = item.Kind == "element" ? XmlMemberKind.Element : XmlMemberKind.Attribute;
+        try
+        {
+            member = new XmlPropertyInfo(item.LocalName, typeof(string),
+                static o => ((MemberProbe)o).Value, static (o, v) => ((MemberProbe)o).Value = (string?)v,
+                kind, item.Namespace);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return Result(MetadataFailure(e).Classification, e); }
+        using var output = new MemoryStream(buffer, 0, buffer.Length, writable: true);
+        output.SetLength(0);
+        var options = ScalarOptions();
+        XmlTypeInfo info;
+        try
+        {
+            stage = "construct-type";
+            info = new XmlTypeInfo(typeof(MemberProbe), "probe", static () => new MemberProbe(), new[] { member }, "");
+            stage = "metadata-identity";
+            Require(member.Name == item.LocalName && member.NamespaceUri == item.Namespace && member.Kind == kind
+                && info.Type == typeof(MemberProbe) && info.RootName.Name == "probe" && info.RootName.Namespace == "",
+                "Member metadata identity mismatch.");
+            stage = "serialize";
+            try { System.Text.Xml.XmlSerializer.Serialize(output, new MemberProbe { Value = ScalarSentinel }, options, info); }
+            finally { length = output.Length; hash = Hash(buffer.AsSpan(0, checked((int)output.Length))); }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return Result("harness-error", e); }
+        Exception? failure = null;
+        string? failedStage = null;
+        try
+        {
+            stage = "inspect-wire";
+            output.Position = 0;
+            using var reader = options.CreateReader(output);
+            InspectMemberWire(reader, item);
+            eof = reader.EOF;
+            Require(eof, "Member wire EOF missing.");
+            wire = "matched";
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        { wire = "harness-error"; failure = e; failedStage = stage; }
+        try
+        {
+            stage = "deserialize";
+            output.Position = 0;
+            object? value = System.Text.Xml.XmlSerializer.Deserialize(output, options, info);
+            matched = value is MemberProbe probe && probe.Value == ScalarSentinel;
+            Require(matched, "Member deserialized value mismatch.");
+            deserialize = "matched";
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        { deserialize = "harness-error"; if (failure is null) { failure = e; failedStage = stage; } }
+        stage = failedStage ?? "complete";
+        return Result(failure is null ? "matched" : "harness-error", failure);
+    }
+
+    private static void InspectMemberWire(XmlReader reader, Event item)
+    {
+        int roots = 0, members = 0;
+        bool inMember = false;
+        var text = new System.Text.StringBuilder();
+        while (reader.Read())
+        {
+            switch (reader.NodeType)
+            {
+                case XmlNodeType.Element:
+                    if (reader.Depth == 0)
+                    {
+                        Require(++roots == 1 && reader.LocalName == "probe" && reader.NamespaceURI == "", "Nonneutral root.");
+                    }
+                    else
+                    {
+                        Require(item.Kind == "element" && reader.Depth == 1 && ++members == 1
+                            && reader.LocalName == item.LocalName && reader.NamespaceURI == item.Namespace
+                            && !reader.IsEmptyElement, "Unexpected member element.");
+                        inMember = true;
+                    }
+                    if (reader.MoveToFirstAttribute())
+                    {
+                        do
+                        {
+                            if (reader.NamespaceURI == "http://www.w3.org/2000/xmlns/") continue;
+                            Require(item.Kind == "attribute" && reader.Depth == 1 && ++members == 1
+                                && reader.LocalName == item.LocalName && reader.NamespaceURI == item.Namespace
+                                && reader.Value == ScalarSentinel, "Unexpected member attribute.");
+                        } while (reader.MoveToNextAttribute());
+                        reader.MoveToElement();
+                    }
+                    break;
+                case XmlNodeType.EndElement:
+                    if (reader.Depth == 1) inMember = false;
+                    break;
+                case XmlNodeType.Text:
+                case XmlNodeType.CDATA:
+                case XmlNodeType.Whitespace:
+                case XmlNodeType.SignificantWhitespace:
+                    if (reader.Depth == 0 && reader.NodeType == XmlNodeType.Whitespace) break;
+                    Require(item.Kind == "element" && inMember && reader.Depth == 2, "Unexpected wire text.");
+                    text.Append(reader.Value);
+                    break;
+                case XmlNodeType.XmlDeclaration:
+                case XmlNodeType.Comment:
+                case XmlNodeType.ProcessingInstruction:
+                    break; // Grammar-extraneous nodes carry no scalar member value.
+                default: throw new InvalidDataException("Unexpected wire node.");
+            }
+        }
+        Require(reader.EOF && roots == 1 && members == 1
+            && (item.Kind == "attribute" || text.ToString() == ScalarSentinel), "Member wire mismatch.");
     }
 
     private sealed record ProductionOutputObservation(string Classification, string? OutputSha256,
@@ -406,12 +555,13 @@ internal static class NameEventRoundtrip
             stage, exceptionType, detail, production);
     }
 
-    private static Result Execute(Pin pin, byte[] bytes, bool metadataPaths, bool rootMetadata, bool productionOutputReread, bool utf8WriterRoundtrip, bool scalarRoundtrip)
+    private static Result Execute(Pin pin, byte[] bytes, bool metadataPaths, bool rootMetadata, bool productionOutputReread, bool utf8WriterRoundtrip, bool scalarRoundtrip, bool memberRoundtrip)
     {
         var source = new List<Event>();
         var observed = new List<Witness>();
         var emitted = new List<Event>();
         MetadataObservation[]? metadata = null;
+        MemberObservation[]? members = null;
         RootMetadataObservation? rootObservation = null;
         ScalarObservation? scalar = scalarRoundtrip
             ? new("not-reached", "awaiting-source-eof", null, null, false, false, null, null) : null;
@@ -443,6 +593,7 @@ internal static class NameEventRoundtrip
                 if (scalarRoundtrip) scalar = ObserveScalar(roots[0]);
             }
             if (metadataPaths) metadata = ObserveMetadata(source);
+            if (memberRoundtrip) members = ObserveMembers(source);
             var sink = new ArrayBufferWriter<byte>();
             using (var writer = new FifthEditionXmlWriter(sink, maxDepth: 128, maxNameLength: 4096,
                 maxAttributes: 256, maxDocumentBytes: 4 * FileLimit, namespaceAware: true,
@@ -483,13 +634,13 @@ internal static class NameEventRoundtrip
                 observed.Count == 0 ? "No non-native PI/element/attribute name in the projected events; not a writer success."
                     : "Projected events and actual non-native names preserved.", observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes))
-                { MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, Utf8WriterRoundtrip = shipping };
+                { MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, Utf8WriterRoundtrip = shipping };
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), null, null)
-                { MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, Utf8WriterRoundtrip = shipping };
+                { MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, Utf8WriterRoundtrip = shipping };
         }
     }
 
