@@ -313,6 +313,13 @@ sticky failure/EOF lifetimes remain unchanged. The original `x-rmt-008b` input i
 expected to reach unsupported DTD policy, not fully pass. No serializer/backend,
 caller routing or edition-matrix selection changes.
 
+In lexical mode, `<!DOCTYPE` followed by XML whitespace is a DTD policy refusal
+only in the prolog. Once the root has started, XML 1.0 [1], [22] and [43]
+exclude a doctypedecl both in element content and in the epilog. The same opener
+there throws an ordinary `FormatException` at the whitespace byte, without
+reading the declaration body. This distinction does not enable DTD parsing or
+imply that an unsupported prolog declaration is well-formed.
+
 Document whitespace preservation is independently opt-in through new terminal overloads
 with **all arguments required** (the old signatures and optional defaults are unchanged):
 
