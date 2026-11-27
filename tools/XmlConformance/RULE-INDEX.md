@@ -1139,6 +1139,48 @@ REC, not retrieval, execution or general conformance evidence. Nonvalidating
 processors may omit external subset processing. No row, oracle, lookup or
 binding mechanism changes accompany these additions.
 
+### INCLUDE originals: IBM P62 and XMLTEST invalid-not-sa-022
+
+All IBM P62 n01–08/v01–05 now link to XML10-ed5 [62] includeSect.
+The primary ZIP and supplied `xml.html` were rehashed against the existing
+archive and REC pins. Each document and required external DTD was read directly;
+individual document SHA-256 and companion SHA-256/size are pinned in the existing
+curated mechanism. No registry, binding algorithm or oracle is changed.
+
+| Case | Distinct byte-based [62] judgment |
+| --- | --- |
+| n01 | violated: lowercase `include`, not `INCLUDE` |
+| n02 | violated: extra `[` in `<![[INCLUDE[` |
+| n03 | violated: `<?[` instead of `<![` |
+| n04 | violated: `<![[` lacks `INCLUDE` |
+| n05 | violated: no inner `[` after `INCLUDE` |
+| n06 | violated: declarations precede `[INCLUDE`, reversing required order |
+| n07 | violated: correctly opened section reaches EOF without `]]>` |
+| n08 | violated: `]>` instead of `]]>`; declarations exist outside the section, contrary to document prose |
+| v01 | satisfied: `<![INCLUDE[`, neither optional space |
+| v02 | satisfied: `<![ INCLUDE[`, space before keyword only |
+| v03 | satisfied: `<![INCLUDE [`, space after keyword only |
+| v04 | satisfied: `<![ INCLUDE [`, spaces on both sides |
+| v05 | satisfied: whitespace-only extSubsetDecl; animal/tiger declarations are in the internal subset |
+
+Exact explicit IBM TEST attributes remain `URI`, `TYPE`, `ID`,
+`ENTITIES="parameter"`, `SECTIONS="3.4"`, plus `OUTPUT` only for v01–05.
+No recommendation/version or other absent attribute is invented.
+
+XMLTEST **invalid-not-sa-022** primarily links to the named
+[VC condsec-nesting](https://www.w3.org/TR/2008/REC-xml-20081126/#condsec-nesting),
+constraint-violated and requiring validation. The 94-byte `022.ent` declares
+internal PE e with replacement `INCLUDE[`: its inner `[` comes through `%e;`,
+whereas `<![` and `]]>` are physical external-subset bytes. The VC requires
+all three delimiters in the same replacement text if any is there.
+The additional [62] link is production-satisfied **after PE inclusion**, with
+§4.4.8 padding; its included ATTLIST is legal extSubsetDecl. Grammar satisfaction
+does not discharge the VC. Historical OUTPUT `<doc a1="v1"></doc>` records
+included defaulting, not validation. Exact TYPE/ENTITIES/ID/URI/SECTIONS/OUTPUT
+are preserved, including `TYPE="invalid"` and `SECTIONS="3.4 [62]"`.
+Nonvalidating processors may omit external subset processing. These are static
+source judgments only; no tests, SDK, harness or parser execution was performed.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification

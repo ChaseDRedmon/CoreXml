@@ -248,6 +248,64 @@ CURATED_PRODUCTIONS['valid-not-sa-030']['AdditionalRules'] = [{
     'Rationale': 'The separate literal <![INCLUDE[]]> has empty extSubsetDecl and satisfies [62]; the same companion also has a distinct empty [63] IGNORE section. Neither declares defaults. Static grammar relevance only, not retrieval or execution.'
 }]
 
+# IBM P62 originals: byte-reviewed external subsets, not catalog-description guesses.
+for category, stem, sha, size, companion_sha, rationale in (
+    ("not-wf", "ibm62n01", "e0c5ebde36c5a230fc635439425b23eea7fc91a1430696a03b79e090d151429e", 214,
+     "e0b975930202782376b3eb5fc4ba4d896ef37ffd03f152522dbf412dcefce5bf",
+     "Lowercase include in <![ include [ is not the case-sensitive INCLUDE keyword."),
+    ("not-wf", "ibm62n02", "68ce1fdf5625b2cb337f7275c3e0d9cebe05652df4d6dfaba1e19a1b14d32e8f", 211,
+     "ce50068c5398a19e71199414e7ef7ba11d080ce2d76627a33b2cf6f02e89453c",
+     "<![[INCLUDE[ inserts an extra [ between the opening <![ and INCLUDE."),
+    ("not-wf", "ibm62n03", "b3d3fab03e99dfafb991e2005d0f29b26a88f945c94c6b6d827d916116ef9c57", 236,
+     "2557c78f617431d4e3fcf243f20a21dbfe237e286de4c449662b07e79a21347e",
+     "<?[INCLUDE[ starts with <? instead of the required <![."),
+    ("not-wf", "ibm62n04", "07eb6d2c57c1693edbf9e37ea0b6499bb68a6718d56484db7f5e6cd34952f697", 216,
+     "81a55317e0a1963686be8226a1e45ab178d9245218f01384281a1596f0593052",
+     "<![[ has no INCLUDE keyword between the opening <![ and inner [."),
+    ("not-wf", "ibm62n05", "88e12bc1be1560f72952b0b0981be017a2272e37790cd63d8a62ccfd11d20f82", 232,
+     "6765090c6355041d9e641b775d419190d4a5eb66888d4cf6ed14d97aec4b8fee",
+     "<![INCLUDE is followed by CRLF and declarations, with no required inner [."),
+    ("not-wf", "ibm62n06", "28b493b8ae0f1770863c4cc00870edf34141c118107adb7d527b81f2ce1fea28", 263,
+     "eddfa0ba3c27cc2eeddbcc4524b0e376c66c2a5985d1cb480e89620dccf985f1",
+     "After <![ the declarations precede [INCLUDE; INCLUDE and its following [ must precede extSubsetDecl."),
+    ("not-wf", "ibm62n07", "5bea42c24e22c3a2a9f5fdae95b19f1053d20254204f28ecefe329201be54dca", 211,
+     "d3f709d3f4c303613b107a3dcfa39975779b5c7cf4dc77e77634946cafa104b9",
+     "<![ INCLUDE [ opens correctly but reaches EOF without the required closing ]]>."),
+    ("not-wf", "ibm62n08", "b51f1ba8f144e07d943e9817750016f2166df0b492a63a2c85638724617c199d", 221,
+     "49272523f91c2ae1dd9a2013f3ce454d24740d7fabd43e38de45f8ea24fa08b7",
+     "<![INCLUDE[ is followed by ]>, not ]]>; animal and tiger are already declared outside the section, contrary to the document comment."),
+    ("valid", "ibm62v01", "934fee2069697757582a6e8eb04483715ac641fd71fca54e0d6ddd430f7043d2", 181,
+     "2fe1e74d9845189b66a46c08de2d44f5f7aa6c6f0bd119d15be10c62c350e5e2",
+     "<![INCLUDE[ has neither optional space; its body declares tiger EMPTY and animal ANY."),
+    ("valid", "ibm62v02", "5612013d216e2856133fedf1c3605c0ef6d7f395c7f65aed49788f2273e20a08", 216,
+     "7057b8136a67f51b72ecbc21b1ea3f044c9edde851026505d0391762de4eafb4",
+     "<![ INCLUDE[ has space before INCLUDE only; both body declarations are included."),
+    ("valid", "ibm62v03", "e8d0b3586c760534b891a2e294ea28944981667c1a002dee05215275aeb7d859", 213,
+     "8632d0452759dd6b777250df5532c302137505b7ea138452b1bf49322b73bbba",
+     "<![INCLUDE [ has space after INCLUDE only; both body declarations are included."),
+    ("valid", "ibm62v04", "0278311816b88060e39c2066b199aac5828b2324bc72f6edb893a73d41e1840d", 225,
+     "ca273a3987e8a3122f36112ff947cf1add4845ad9db6dce69c093081fa596806",
+     "<![ INCLUDE [ has spaces on both sides of INCLUDE; both body declarations are included."),
+    ("valid", "ibm62v05", "24717fa047d6f8e2813939bc4119c5e590eb5340df0b6d9d0ab29ba3857ea242", 191,
+     "23f669c7de77563b03d0b5d6c17ac38390dffb13edff029c723bfe6ae7bd15bb",
+     "The section body contains only CRLF: after EOL normalization the LF matches S in DeclSep, with no markup declaration; animal and tiger are declared in the document internal subset."),
+):
+    case_id = f'ibm-{category}-P62-{stem}.xml'
+    uri = f'{category}/P62/{stem}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': category, 'ID': case_id,
+                              'ENTITIES': 'parameter', 'SECTIONS': '3.4',
+                              **({'OUTPUT': f'valid/P62/out/{stem}.xml'} if category == 'valid' else {})},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '62',
+        'Expectation': 'production-satisfied' if category == 'valid' else 'production-violated',
+        'RequiredCompanions': [{'Member': f'xmlconf/ibm/{category}/P62/{stem}.dtd',
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'Rationale': rationale + ' Static [62] relevance only, not retrieval, validation or execution; nonvalidating processors may omit the external subset.'
+    }
+
+
 # External general parsed entities: [78] applies to companions, not document entities.
 for suffix, sections, sha, size, companion_sha, rationale in (
     ('001', '2.11', '4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f', 6,
@@ -1127,6 +1185,27 @@ for suffix, sections, category, sha, kind, key, expectation, rationale in (
         'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': kind, 'Key': key,
         'Expectation': expectation, 'Rationale': rationale
     }
+
+
+# Grammar satisfaction after PE inclusion is distinct from the nesting VC.
+CURATED_NAMED['invalid-not-sa-022'] = {
+    'Member': 'xmlconf/xmltest/invalid/not-sa/022.xml',
+    'Catalog': 'xmlconf/xmltest/xmltest.xml',
+    'CatalogAttributes': {'TYPE': 'invalid', 'ENTITIES': 'both', 'ID': 'invalid-not-sa-022',
+                          'URI': 'invalid/not-sa/022.xml', 'SECTIONS': '3.4 [62]',
+                          'OUTPUT': 'invalid/not-sa/out/022.xml'},
+    'Sha256': '5b45d40b6e7a1755304337a527d68d9abfee729beec72bc2a31de92c9566f508',
+    'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'condsec-nesting',
+    'Expectation': 'constraint-violated',
+    'RequiredCompanions': [{'Member': 'xmlconf/xmltest/invalid/not-sa/022.ent',
+                            'Bytes': 94,
+                            'Sha256': '6fc84806256227c30192c09bad189cd9059d9835177565eee909f69eb0b86275'}],
+    'Rationale': 'Internal PE e has replacement text INCLUDE[: the inner [ comes from %e;, but <![ and ]]> are physical bytes in the external subset, not in that replacement text. This violates Proper Conditional Section/PE Nesting, a validity constraint requiring validation; no validating execution is claimed.',
+    'AdditionalRules': [{
+        'Kind': 'production', 'Key': '62', 'Expectation': 'production-satisfied',
+        'Rationale': 'After section 4.4.8 PE inclusion with padding, <![ %e; expands to an INCLUDE section with the required inner [ and physical closing ]]>. Its ATTLIST body matches extSubsetDecl, satisfying [62] grammar despite the separate nesting VC violation. Historical OUTPUT <doc a1="v1"></doc> records included defaulting, not validation or a validity verdict; nonvalidating processors may omit external subset processing.'
+    }]
+}
 
 
 def curated(case, target, rules):
