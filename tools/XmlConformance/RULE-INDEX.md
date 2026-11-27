@@ -1,5 +1,63 @@
 # Offline rule citation index (#4 / #148)
 
+### IBM XML10 P41 originals: Attribute
+
+All 17 original members `xmlconf/ibm/{category}/P41/ibm41{suffix}.xml`
+are pinned in `CURATED_PRODUCTIONS` by original-byte SHA-256 and XML10-ed5
+profile, with individual rationales. The primary shared archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+was read directly; SHA-256 is
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Catalogs `xmlconf/ibm/ibm_oasis_{category}.xml` authenticate as:
+
+| category | Catalog SHA-256 |
+| --- | --- |
+| not-wf | `86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e` |
+| invalid | `1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b` |
+| valid | `821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f` |
+
+Exact explicit TEST attributes are URI=`{category}/P41/ibm41{suffix}.xml`,
+TYPE=`{category}`, ID=`ibm-{category}-P41-ibm41{suffix}.xml`,
+ENTITIES=`none`, SECTIONS=`3.1`; invalid i01/i02 and valid v01 additionally
+have OUTPUT=`{category}/P41/out/ibm41{suffix}.xml`. OUTPUT is absent for
+not-wf n01–n14, including the external-reference cases; their ENTITIES remains
+literally `none`. No catalog attributes are repaired or inferred.
+
+The supplied REC `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+was rehashed as `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Targets are XML10-ed5 §3.1 [41] Attribute (`Name Eq AttValue`), ValueType,
+NoExternalRefs and CleanAttrVals; §4.1 textent; §3.3.2 RequiredAttr and
+FixedAttr. Original SECTIONS=3.1 remains section-only, with no original
+production or exact-rule citation. These are curated relevance links, not
+original raw exact citations.
+
+| Originals | Curated judgments |
+| --- | --- |
+| n01–n06 | [41] violated: missing Name, Eq, AttValue, Name+Eq, Eq+AttValue, Name+AttValue respectively. |
+| n07–n09 | [41] violated: wrong order, respectively Name AttValue Eq, AttValue Eq Name, Eq Name AttValue. |
+| n10/n11 | [41] satisfied lexically; NoExternalRefs violated directly/indirectly. Internal declarations establish this without external reads. |
+| n12 | [41] satisfied lexically; textent (Parsed Entity) and NoExternalRefs violated by direct reference to external unparsed aImage. No image/notation fetch. |
+| n13/n14 | [41] satisfied lexically; CleanAttrVals violated by direct/indirect replacement containing literal `<` in `have <lessthan> inside`, not an escaped lt reference. |
+| i01 | [41] satisfied; ValueType violated because b@attr1 is undeclared. attr2=def and attr3=fixed are otherwise legal. |
+| i02 | [41] and ValueType satisfied; FixedAttr violated by explicit attr3=shoudbefixed versus fixed, not by omission. CDATA admits that spelling. |
+| v01 | [41], ValueType, RequiredAttr and FixedAttr satisfied: explicit value1/def/fixed meet their declarations. |
+
+In i02, root `(PCDATA|b)*` is a children model naming an element PCDATA,
+not mixed content `(#PCDATA|b)*`. The actual b child and inter-element
+whitespace fit the children model; text inside b fits its own `(#PCDATA)`.
+Potential undeclared PCDATA instances or root character data are not actual
+content in this original. The catalog comment does not turn the fixed-value
+mismatch into a CDATA-type violation.
+
+No RequiredCompanions are added. Original n10/n11 `.ent` bytes contain
+`<?xml verison="1.0"?>`; no claim that they parse is made or needed.
+Per-link existing output semantics remain: VC links require validation,
+WFC links do not, lexical [41] links add no validation flag. Satisfied lexical
+syntax is not a document validity or acceptance verdict. No policy rejection,
+processing credit, SDK, tests or harness execution is claimed; old oracles,
+observations and schema are unchanged.
+
+
 ```
 python3 tools/XmlConformance/rule-index.py --matrix /explicit/production.json \
   --registry /explicit/rules/registry.json --output /new/rule-index.json

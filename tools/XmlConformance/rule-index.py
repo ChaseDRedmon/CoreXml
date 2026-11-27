@@ -748,6 +748,86 @@ for filename in ('ibm11n01.xml', 'ibm11n02.xml'):
         'Rationale': 'After the complete ExternalID, .dtd is not permitted by doctypedecl before the internal subset.'
     }]
 
+# P41 originals: lexical Attribute syntax is distinct from WFC/VC semantics.
+for suffix, category, sha, rationale, judgments in (
+    ('n01', 'not-wf', '36adbe45e0d72f4bee1bda0ee04ce9fac7c513d47c9324dabdf650928afcc9ce',
+     '= "any" has no Name before Eq.', ()),
+    ('n02', 'not-wf', 'cb2ca75c3d6f775d3ca9d4189927f59ac52cb239651d20dff1bac9b088bf5e12',
+     'attr1"any" lacks Eq between Name and AttValue.', ()),
+    ('n03', 'not-wf', '2182c1b207c0d50ee74d598087467f50e580020e29870a48ca45f8ea89a39414',
+     'attr1= has no AttValue before the tag closes.', ()),
+    ('n04', 'not-wf', 'ce941f1ae7f0deeee2cc9c86179fe68d51a599e4ed14d83b0661eda5dc941008',
+     '"any" lacks both Name and Eq.', ()),
+    ('n05', 'not-wf', 'cf069d351c1b8a098d80c874275ac45000e99936a2561f3effbb460271ba144a',
+     'attr1 lacks both Eq and AttValue.', ()),
+    ('n06', 'not-wf', 'afb8db652b7f35db3f8cf96d7eb74a28d91787932a5c97d81e1b4c658981b8c9',
+     '= lacks both Name and AttValue.', ()),
+    ('n07', 'not-wf', '7ae89ecf66eddc3df87c89ec1a6f0341a36787c5b2706d9c2ca75f8779ed5fb3',
+     'attr1"any"= places AttValue before Eq, not Name Eq AttValue.', ()),
+    ('n08', 'not-wf', 'e26e285d7667240e09d3bd931bac89e2558fe0df4330566181d203589ae047a9',
+     '"any"=attr1 places AttValue first and Name last.', ()),
+    ('n09', 'not-wf', 'c012a72ba286cccf329ccc9de0bc1411859dd696b7eed8e0763556c0940e4bf9',
+     '=attr1"any" places Eq before Name.', ()),
+    ('n10', 'not-wf', '2f929cbd2fa3aa9870469305b414a6b773009049d115a23d0affbc97f43e2a05',
+     'attr1="&aExternal;" matches Name Eq AttValue lexically.', (
+         ('WFC', 'NoExternalRefs', 'constraint-violated',
+          'The internal subset declares aExternal SYSTEM "ibm41n10.ent"; the attribute directly references this external entity. Its declaration suffices; reading the external bytes is unnecessary.'),)),
+    ('n11', 'not-wf', '9c0599cc2fd1a50ea56af230f451ee8b58d765f655af149f5451c44dbbedaf31',
+     'attr1="&aIndirect;" matches Name Eq AttValue lexically.', (
+         ('WFC', 'NoExternalRefs', 'constraint-violated',
+          'The internal aIndirect replacement references aExternal, declared SYSTEM "ibm41n11.ent". This indirect external reference is prohibited without needing external bytes.'),)),
+    ('n12', 'not-wf', '5d5ad60493a2d29113f32b34422267e398e664df0d784e863ca9f56ecf1e51cb',
+     'attr1="&aImage;" matches Name Eq AttValue lexically.', (
+         ('WFC', 'textent', 'constraint-violated',
+          'aImage is declared SYSTEM "image.jpg" NDATA JPGformat: an unparsed entity cannot be referenced by EntityRef. No image or notation retrieval is needed.'),
+         ('WFC', 'NoExternalRefs', 'constraint-violated',
+          'The same attribute directly references the external unparsed aImage; external entity references are forbidden in attribute values, independently of Parsed Entity.'))),
+    ('n13', 'not-wf', '54f210ae00452bc735d3fe1f299e989576dc853fb28bd8660b2f43106a8d4730',
+     'attr1="&withlt;" matches Name Eq AttValue lexically.', (
+         ('WFC', 'CleanAttrVals', 'constraint-violated',
+          'withlt has replacement text have <lessthan> inside, containing literal <. The attribute references it directly; the &lt; in document content is only explanatory text, not this replacement.'),)),
+    ('n14', 'not-wf', 'c1d03b365605b702e3a8b22fca19668d3af46110a22736c4c6c2043cd7c41295',
+     'attr1="&aIndirect;" matches Name Eq AttValue lexically.', (
+         ('WFC', 'CleanAttrVals', 'constraint-violated',
+          'aIndirect references withlt, whose replacement contains literal < in have <lessthan> inside. This is an indirect prohibited replacement, not an escaped lt reference in the attribute.'),)),
+    ('i01', 'invalid', '89274c4517f80faa8d682edccaf97fcec8c44e91aa528d651cc57fc54d4fd90b',
+     'All three explicit b attributes match Name Eq AttValue.', (
+         ('VC', 'ValueType', 'constraint-violated',
+          'b@attr1="value1" has no attribute declaration. attr2="def" is in its enumeration and attr3="fixed" equals its fixed CDATA default; the undeclared attribute is the Attribute Value Type violation.'),)),
+    ('i02', 'invalid', '5ea5b876cd6d114bb7f4a20980debbd4f74a6f830710ac9732707a3d316f43d4',
+     'All three explicit b attributes match Name Eq AttValue.', (
+         ('VC', 'ValueType', 'constraint-satisfied',
+          'All b attributes are declared; value1 and shoudbefixed are legal CDATA, and abc is in the attr2 enumeration. The fixed-value mismatch is a separate VC.'),
+         ('VC', 'FixedAttr', 'constraint-violated',
+          'Explicit b@attr3="shoudbefixed" differs from #FIXED "fixed"; this is not omission of a fixed attribute. root (PCDATA|b)* is a children model with element name PCDATA, not mixed #PCDATA. Its actual b child and inter-element whitespace fit that model; hypothetical character data or undeclared PCDATA instances are not present.'))),
+    ('v01', 'valid', '79ca225d6f0bd1fdd396b24527a35802dae5dd3f56abb454f144753560a412f7',
+     'All explicit b attributes match Name Eq AttValue.', (
+         ('VC', 'ValueType', 'constraint-satisfied',
+          'attr1="value1" and attr3="fixed" are declared CDATA; attr2="def" is in its declared enumeration.'),
+         ('VC', 'RequiredAttr', 'constraint-satisfied',
+          'The required attr1 is explicitly present.'),
+         ('VC', 'FixedAttr', 'constraint-satisfied',
+          'Explicit attr3="fixed" equals the fixed default.'))),
+):
+    filename = f'ibm41{suffix}.xml'
+    uri = f'{category}/P41/{filename}'
+    case_id = f'ibm-{category}-P41-{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': category, 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': '3.1',
+                              **({'OUTPUT': f'{category}/P41/out/{filename}'}
+                                 if category != 'not-wf' else {})},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '41',
+        'Expectation': 'production-violated' if suffix in (
+            'n01', 'n02', 'n03', 'n04', 'n05', 'n06', 'n07', 'n08', 'n09') else 'production-satisfied',
+        'Rationale': rationale,
+        'AdditionalRules': [{'Kind': kind, 'Key': key, 'Expectation': expectation,
+                             'Rationale': reason}
+                            for kind, key, expectation, reason in judgments]
+    }
+
 CURATED_NAMED = {
     "rmt-e3e-13": {
         "Member": "xmlconf/eduni/errata-3e/E13.xml",
