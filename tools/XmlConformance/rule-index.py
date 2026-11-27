@@ -1633,11 +1633,79 @@ for filename, category, entities, sha, expectation, rationale in SYSTEMLITERAL_F
         'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '11',
         'Expectation': expectation, 'Rationale': rationale
     }
+    CURATED_PRODUCTIONS[case_id]['RequiredCompanions'] = ([{
+        'Member': 'xmlconf/ibm/valid/P11/student.dtd', 'Bytes': 79,
+        'Sha256': '81189bc878dad0f5b3bb46926a95cf5d02efc3960d557672679ff2ddb328982c'
+    }] if filename in ('ibm11v03.xml', 'ibm11v04.xml') else [])
 for filename in ('ibm11n01.xml', 'ibm11n02.xml'):
     CURATED_PRODUCTIONS[f'ibm-not-wf-P11-{filename}']['AdditionalRules'] = [{
         'Kind': 'production', 'Key': '28', 'Expectation': 'production-violated',
         'Rationale': 'After the complete ExternalID, .dtd is not permitted by doctypedecl before the internal subset.'
     }]
+
+# P12/P13 originals: PubidChar membership is not general XML Char legality.
+# Public identifiers are literal text, not entity/character-reference syntax.
+for production, suffix, sha, rationale in (
+    ('12', 'v01', '60703f6e12a5e91f3e9726b97917fb435a2a01030489ebc3c3c0499ab7c6cee6',
+     'PUBLIC "" "student.dtd" has an empty double-quoted PubidLiteral.'),
+    ('12', 'v02', 'a895f1dd83810d0aa4e6397c48311862ab72bfc64542666db65c11935502c943',
+     "PUBLIC '' 'student.dtd' has an empty single-quoted PubidLiteral."),
+    ('12', 'v03', '345e784fec21d252abbb8a50a3a2e3918d118775c5be15ccada643611f0a2ccc',
+     'PUBLIC "The big \' in it" "student.dtd" has an apostrophe inside a double-quoted PubidLiteral; [12] permits it.'),
+    ('12', 'v04', '8523cc4d126705de9b3c70d21edb7c3135c43fa13809757d47ac38acf3bda55a',
+     "PUBLIC 'The latest version' 'student.dtd' has no apostrophe inside its single-quoted PubidLiteral."),
+    ('12', 'n01', '9979ee994839332d1c96dad8560afd1d2c2d8862ee2e93854c0c5f276f1373d1',
+     'After PUBLIC the attempted double-quoted literal starts with two dots, backslash, info.dtd and >. The backslash is not [13] PubidChar; independently, no closing double quote occurs through EOF. This is not merely a quote-termination defect.'),
+    ('12', 'n02', '92364c6eefbb11a9f418f43fa54d3208081a019022145d2bb6f32f8d7db4dc32',
+     "After PUBLIC the attempted single-quoted literal contains two dots, backslash and info before the next apostrophe, followed by .dtd and another apostrophe. Backslash is not [13] PubidChar, so even the quote-delimited prefix is not a legal [12] PubidLiteral. The trailing .dtd also cannot supply the required S SystemLiteral in [75]."),
+    ('12', 'n03', '50d82459c769f2068d23e082dda795121e730fb1b69f276d0656d4852b297717',
+     'After PUBLIC the attempted single-quoted literal starts with two dots, backslash, info.dtd and >. Backslash is not [13] PubidChar; independently, no closing apostrophe occurs through EOF.'),
+    ('13', 'v01', '8ae08a0345c03e6492c881dca5bf2b8983ff246d5ed1f98bb05a06db68ded533',
+     'The complete double-quoted public identifier is "#x20 #xD #xA abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ -\'()+,./:=?;!*#@$_% ". The #x20 #xD #xA labels are literal ASCII, not character references or physical CR/LF. Every character is [13] PubidChar, including the apostrophe, exact punctuation sequence and final ASCII space before the closing quote. This is not coverage of actual CR/LF or digits 0 through 9 as a range. Public-identifier whitespace normalization (strip leading/trailing space and collapse runs) is distinct from this raw-byte match; no normalized identifier is asserted. The following system literal is "student.dtd".'),
+    ('13', 'n01', '3b97da46bd9e94cf526338bc3de9701a84391a016bf365df1d22d3db84ccf589',
+     'The complete attempted public identifier is "This is a {test} ". Both { and } are excluded from [13], not just the opening brace named by the comment. The following "student.dtd" is a separate legal [11] SystemLiteral.'),
+    ('13', 'n02', '5a38efe3c7168840fdebb35280bf4368958e07ba8a05938ccbd04134c06a7655',
+     'The complete attempted public identifier is "This is a test~. ". Tilde is excluded from [13]; the period and trailing space are permitted. The following "student.dtd" is a separate legal [11] SystemLiteral.'),
+    ('13', 'n03', 'b306b99f5527653dc8c42abf78a3a4a39d60d7f8209218f6148e5b05aa83cc34',
+     'The complete attempted public identifier is "This is a test á ". UTF-8 bytes C3 A1 encode U+00E1, legal [2] Char but not [13] PubidChar. This is not malformed UTF-8 or an illegal XML scalar. The following "student.dtd" is a separate legal [11] SystemLiteral.'),
+):
+    category = 'valid' if suffix.startswith('v') else 'not-wf'
+    satisfied = category == 'valid'
+    filename = f'ibm{production}{suffix}.xml'
+    uri = f'{category}/P{production}/{filename}'
+    case_id = f'ibm-{category}-P{production}-{filename}'
+    expectation = 'production-satisfied' if satisfied else 'production-violated'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'parameter' if satisfied else 'none', 'SECTIONS': '2.3'}
+    if satisfied:
+        attrs['OUTPUT'] = f'valid/P{production}/out/{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production, 'Expectation': expectation,
+        'Rationale': rationale + ' Static original-byte relevance only; no resource retrieval, parser, validation, output-comparison or runtime credit.',
+        'RequiredCompanions': [{
+            'Member': f'xmlconf/ibm/valid/P{production}/student.dtd', 'Bytes': 79,
+            'Sha256': '81189bc878dad0f5b3bb46926a95cf5d02efc3960d557672679ff2ddb328982c'
+        }] if satisfied else [],
+        'AdditionalRules': [{
+            'Kind': 'production', 'Key': key, 'Expectation': exp,
+            'Rationale': reason + ' Static lexical role only, not resolution or execution.'
+        } for key, exp, reason in (
+            ('13' if production == '12' else '12', expectation, rationale),
+            ('75', expectation,
+             'The PUBLIC alternative requires S PubidLiteral S SystemLiteral. The document type declaration supplies both literals.' if satisfied else
+             'The PUBLIC alternative fails because its PubidLiteral is malformed, independently of any following system literal.'),
+        ) if not (key == '13' and suffix in ('v01', 'v02'))]  # Empty literals have no PubidChar witness.
+    }
+    if satisfied or production == '13':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'].append({
+            'Kind': 'production', 'Key': '11', 'Expectation': 'production-satisfied',
+            'Rationale': 'The separate student.dtd literal matches [11], double-quoted except in P12v02/v04 where it is single-quoted. This does not repair an invalid public identifier or authorize retrieval.'
+        })
+    # Malformed PUBLIC entity declarations do not authorize use of the orphan
+    # not-wf/P13/student.dtd, even though its bytes equal the valid companions.
 
 # P41 originals: lexical Attribute syntax is distinct from WFC/VC semantics.
 for suffix, category, sha, rationale, judgments in (
