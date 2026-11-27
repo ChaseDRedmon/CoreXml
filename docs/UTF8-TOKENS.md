@@ -61,7 +61,7 @@ state/options/DOM/converter types.
   in the instance; there is no exported resumable state, reset or callback API.
 - **Utf8XmlWriter** moves `CandidateUtf8XmlWriter`: borrowed `IBufferWriter<byte>`,
   explicit depth/name/attribute/document-byte limits and independent namespace/lexical
-  switches. Operations are `StartElement`, `Attribute`, `Text`, `BinHex(ReadOnlySpan<byte> value)`, `CharacterReference(int scalar)`, `EndElement`, `FullEndElement`,
+  switches. Operations are `StartElement`, `Attribute`, `Text`, `BinHex(ReadOnlySpan<byte> value)`, `Base64Value(ReadOnlySpan<byte> value)`, `CharacterReference(int scalar)`, `EndElement`, `FullEndElement`,
   `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
   includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
 - **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
@@ -114,6 +114,32 @@ including all sink callbacks, and disjoint from all destination memory supplied
 by the sink. Scratch encoding protects the current chunk from callback-time input
 changes, but does not snapshot future chunks or input before pending-tag callbacks.
 Neither input nor destination memory is retained after the call.
+
+## Complete Base64 element values
+
+`Utf8XmlWriter.Base64Value(ReadOnlySpan<byte>)` writes one complete standard-alphabet
+Base64 value per call, with required `=` padding and no line breaks. Calls do not
+carry partial triples: encoding two separate values is not stream continuation
+and need not equal encoding their concatenated input. No lexical mode is required;
+an active element is required and empty input seals a pending start tag.
+
+The shared binary path retains BinHex's guards and callbacks. Base64 uses BCL
+`System.Buffers.Text.Base64.EncodeToUtf8` with at most 768 input bytes per chunk
+(full chunks aligned to triples), the same 1024-byte scratch, and bounded output
+size `4 * ((chunkLength + 2) / 3)`. It verifies `Done`, consumed and written counts
+before sink callbacks. There is no whole-operation size calculation or buffer.
+Input must remain stable and disjoint from sink destinations throughout callbacks,
+including pending-tag callbacks. Quotas and `BytesWritten` count encoded output
+and markup; failures are terminal and can leave earlier chunks committed.
+
+`Utf8XmlStreamWriter.Base64ValueAsync(ReadOnlyMemory<byte>, CancellationToken = default)`
+uses the same lease, cancellation and staging path as `BinHexAsync`: memory is
+accessed only after lease/state/cancellation checks and must remain stable and
+available until settlement. Encoded output plus pending markup must fit one stage;
+staging failure sends no operation bytes. At most one destination write occurs.
+`BytesWritten` counts staged bytes; `CompletedWriteBytes` counts writes observed
+to succeed, including a successful write followed by observed cancellation.
+Other failures/cancellation are terminal; a failed write may deliver an unknown prefix.
 
 ## Matching token expanded names
 

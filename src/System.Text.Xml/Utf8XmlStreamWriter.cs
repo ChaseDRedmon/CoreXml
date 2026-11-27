@@ -99,6 +99,9 @@ public sealed class Utf8XmlStreamWriter
     /// <summary>Writes hexadecimal element text as one bounded staged operation.</summary>
     public ValueTask BinHexAsync(ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.BinHex, null, null, false, null, cancellationToken, binary: value);
+    /// <summary>Writes one complete padded Base64 value as one bounded staged operation.</summary>
+    public ValueTask Base64ValueAsync(ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Base64Value, null, null, false, null, cancellationToken, binary: value);
 
     private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
         bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0,
@@ -138,6 +141,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.FullEnd: _writer.FullEndElement(); break;
                     case Operation.Complete: _writer.Complete(); break;
                     case Operation.BinHex: _writer.BinHex(binary.Span); break;
+                    case Operation.Base64Value: _writer.Base64Value(binary.Span); break;
                     case Operation.Flush:
                         await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
                         break;
@@ -160,7 +164,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
