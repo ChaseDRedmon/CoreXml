@@ -2419,6 +2419,54 @@ Static source authorship only: no tests, SDK, harness imports, parser execution,
 validation or output comparison; independent review and coordinator verification
 remain separate gates.
 
+### Errata E34/E55: prose errors, not syntax verdicts
+
+Two original members under `xmlconf/eduni/errata-2e/` are pinned in
+`CURATED_NAMED` against the shared original.zip (SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`):
+
+| ID | Member | SHA-256 |
+| --- | --- | --- |
+| rmt-e2e-34 | E34.xml | `17f5638ff6b2da0c01729b41e708f7fc98fc29034ecd31afa1336751a9a77312` |
+| rmt-e2e-55 | E55.xml | `39d1a22f07a8cb4557b9687edcc71347f6aa1ad482bc2e11be2cd0c1d9ceed29` |
+
+The effective attributes from `errata2e.xml` are exactly
+`RECOMMENDATION="XML1.0-errata2e" SECTIONS="E34" URI="E34.xml"
+ID="rmt-e2e-34" TYPE="error" ENTITIES="none" NAMESPACE="yes"`, with 55 substituted for 34 in the second
+row. The last two attributes come from catalog DTD defaults. Neither row selects OUTPUT. Both explicitly require no companions;
+archive-bound historical OUTPUT is null, not an invented file. Raw E34/E55
+remain non-exact erratum citations. Original TYPE=error is not reclassified.
+
+E34 declares unused bar `(foo|foo)` while the instance is only `<foo/>`.
+The duplicate alternatives are legal [49] grammar, but ambiguous under the
+normative [§3.2.1 compatibility requirement](https://www.w3.org/TR/2008/REC-xml-20081126/#sec-element-content).
+This is neither the adjacent Group/PE Nesting MUST nor the interoperability
+guidance on PE replacement text inside groups: there are no PEs. The explanatory
+[Appendix E](https://www.w3.org/TR/2008/REC-xml-20081126/#determinism)
+is non-normative. Under [error](https://www.w3.org/TR/2008/REC-xml-20081126/#dt-error),
+detection/reporting and recovery are MAY, not mandatory fatal rejection.
+
+E55 declares unused e with raw `an &unparsed; entity`. The reference MUST
+be [bypassed (§4.4.7)](https://www.w3.org/TR/2008/REC-xml-20081126/#bypass),
+retaining its spelling. Its actual forward target is the later
+`unparsed SYSTEM "xyzzy" NDATA gif`, not e or gif. This is the
+[§4.4.9 EntityValue error](https://www.w3.org/TR/2008/REC-xml-20081126/#error),
+not an observed content-reference
+[Parsed Entity WFC](https://www.w3.org/TR/2008/REC-xml-20081126/#textent):
+`<foo/>` never expands e. The gif notation's
+`SYSTEM "file:///usr/X11R6/bin/xv"` identifies a notation; neither this
+literal nor `xyzzy` establishes retrieval or requires a fixture companion.
+
+Both entries use `Expectation=related-prose-error` on the related production
+([49] for E34, [9] for E55), not production-satisfied/violated. Their optional
+`RecommendationLinks` carry dated XML10-ed5 anchors without inventing registry
+rule kinds or exact catalog citations. These are relevance links only, with
+**no syntax credit**, validation, parser, output-comparison or execution verdict.
+The separate supplied REC was read and its SHA-256 matched
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Existing pins, observations and unrelated link shapes are unchanged. Runtime
+and independent review remain coordinator gates; no SDK, tests or imports ran.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
