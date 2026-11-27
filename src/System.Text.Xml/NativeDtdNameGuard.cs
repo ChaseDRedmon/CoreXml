@@ -13,6 +13,7 @@ internal static class NativeDtdNameGuard
         bool attributeNotationColon = false;
         bool externalPredefined = false;
         bool invalidPredefinedReplacement = false;
+        bool entityReferenceColon = false;
         while (true)
         {
             Space(ref subset);
@@ -22,7 +23,8 @@ internal static class NativeDtdNameGuard
                 if (referenceColon) return "DTD unparsed entity notation references must not contain a colon.";
                 if (attributeNotationColon) return "DTD NOTATION attribute type names must not contain a colon.";
                 if (externalPredefined) return "Predefined general entities must be internal.";
-                return invalidPredefinedReplacement ? "Invalid literal replacement for a predefined general entity." : null;
+                if (invalidPredefinedReplacement) return "Invalid literal replacement for a predefined general entity.";
+                return entityReferenceColon ? "DTD entity reference names must not contain a colon." : null;
             }
             if (Take(ref subset, "<!--"))
             {
@@ -53,9 +55,8 @@ internal static class NativeDtdNameGuard
                 if (!separated) return null;
                 if (!subset.IsEmpty && subset[0] is '\'' or '"')
                 {
-                    var quoted = subset;
-                    if (!Literal(ref subset)) return null;
-                    var value = quoted.Slice(1, quoted.Length - subset.Length - 2);
+                    if (!Literal(ref subset, out var value) ||
+                        !EntityReferences(value, ref entityReferenceColon)) return null;
                     char expected = name switch
                     {
                         "lt" => '<',
@@ -120,7 +121,8 @@ internal static class NativeDtdNameGuard
                     if (!(Take(ref subset, "#IMPLIED") || Take(ref subset, "#REQUIRED")))
                     {
                         if (Take(ref subset, "#FIXED") && !Space(ref subset)) return null;
-                        if (!Literal(ref subset)) return null;
+                        if (!Literal(ref subset, out var value) ||
+                            !EntityReferences(value, ref entityReferenceColon)) return null;
                     }
                     separated = Space(ref subset);
                 }
@@ -337,13 +339,33 @@ internal static class NativeDtdNameGuard
         return true;
     }
 
-    private static bool Literal(ref ReadOnlySpan<char> text)
+    private static bool EntityReferences(ReadOnlySpan<char> value, ref bool colon)
     {
+        // XML [9]/[10] contain [67] Reference: [68] EntityRef or [66] CharRef.
+        // Native parsing owns syntax. Traverse raw source units only, never decoded text.
+        while (true)
+        {
+            int amp = value.IndexOf('&');
+            if (amp < 0) return true;
+            value = value[(amp + 1)..];
+            int end = value.IndexOfAny('&', ';');
+            if (end <= 0 || value[end] != ';') return false;
+            if (value[0] != '#') colon |= value[..end].Contains(':');
+            value = value[(end + 1)..];
+        }
+    }
+
+    private static bool Literal(ref ReadOnlySpan<char> text) => Literal(ref text, out _);
+
+    private static bool Literal(ref ReadOnlySpan<char> text, out ReadOnlySpan<char> value)
+    {
+        value = default;
         if (text.IsEmpty || text[0] is not ('\'' or '"')) return false;
         char quote = text[0];
         text = text[1..];
         int end = text.IndexOf(quote);
         if (end < 0) return false;
+        value = text[..end];
         text = text[(end + 1)..];
         return true;
     }
