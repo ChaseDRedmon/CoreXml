@@ -150,7 +150,10 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void Text(string value)
+    public void Text(string value) => Text(value, 0, value?.Length ?? 0);
+
+    /// <summary>Writes a selected UTF-16 range as escaped element text.</summary>
+    public void Text(string value, int index, int count)
     {
         EnsureActive();
         try
@@ -158,9 +161,14 @@ public sealed class Utf8XmlWriter
             if (_elements.Count == 0)
                 throw new InvalidOperationException("Text requires an element.");
             ArgumentNullException.ThrowIfNull(value);
-            ValidateCharacters(value);
+            if (index < 0 || index > value.Length)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            if (count < 0 || count > value.Length - index)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            ReadOnlySpan<char> text = value.AsSpan(index, count);
+            ValidateCharacters(text);
             CloseStart();
-            WriteEscaped(value, attribute: false);
+            WriteEscaped(text, attribute: false);
         }
         catch { _faulted = true; throw; }
     }
@@ -501,7 +509,7 @@ public sealed class Utf8XmlWriter
         }
     }
 
-    private static void ValidateCharacters(string value)
+    private static void ValidateCharacters(ReadOnlySpan<char> value)
     {
         for (int i = 0; i < value.Length;)
         {
@@ -515,7 +523,7 @@ public sealed class Utf8XmlWriter
         scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF
             or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
 
-    private static int ReadScalar(string value, ref int index)
+    private static int ReadScalar(ReadOnlySpan<char> value, ref int index)
     {
         char first = value[index++];
         if (!char.IsSurrogate(first)) return first;
@@ -524,7 +532,7 @@ public sealed class Utf8XmlWriter
         return char.ConvertToUtf32(first, value[index++]);
     }
 
-    private void WriteEscaped(string value, bool attribute)
+    private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
         int start = 0;
         for (int i = 0; i < value.Length; i++)
@@ -541,11 +549,11 @@ public sealed class Utf8XmlWriter
                 _ => null
             };
             if (escape is null) continue;
-            Write(value.AsSpan(start, i - start));
+            Write(value.Slice(start, i - start));
             Write(escape);
             start = i + 1;
         }
-        Write(value.AsSpan(start));
+        Write(value[start..]);
     }
 
     // Encode bounded string runs directly into the borrowed sink; retain no sink memory.
