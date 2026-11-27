@@ -148,6 +148,90 @@ CURATED_PRODUCTIONS = {
 }
 
 
+# Original IBM P85-89 positives: full UTF-8 PI targets, not comment range counts.
+# Every scalar was checked by position against the pinned Fifth Edition REC.
+for production, sha, length, nonascii, distinct, start_tail, char_only in (
+    ('85', '5eb2d6e9ee18fdc1d5afb89d93dfa6bdccd2ee914826211b68842fb1e94f46a4', 3381, 496, 460, 1645, 1735),
+    ('86', 'a6161fd791ec42e4e40e7256addaea134167f4fe3dc7e95817a9123dacd08de0', 53, 7, 7, 21, 31),
+    ('87', '8bfae28f6ebeeefcb6587067e321b0a8c38d68a225a8f463c7d9209e1cf5a17e', 1551, 227, 210, 763, 787),
+    ('88', 'fb21e0926240e29823186846852834b31dcab9b274d9bb48378c7b65a7e5dcb3', 307, 42, 42, 156, 150),
+    ('89', 'b074dc6a46d2445ce31f6bfdc50b810758cdf2780a105d0fe76afb9f98045ee7', 118, 17, 16, 51, 66),
+):
+    case_id = f'ibm-valid-P{production}-ibm{production}v01.xml'
+    uri = f'valid/P{production}/ibm{production}v01.xml'
+    rationale = (
+        f'The complete decoded UTF-8 PI target has {length} scalars, including '
+        f'{nonascii} non-ASCII occurrences ({distinct} distinct). Its first scalar '
+        f'is U+004E N, satisfying [4] NameStartChar; all {length - 1} subsequent '
+        f'scalars satisfy [4a] NameChar ({start_tail} also satisfy [4], '
+        f'{char_only} satisfy only [4a]). Thus the full target satisfies [5] Name '
+        'and is not any case variant of xml, satisfying [17] PITarget. '
+        f'Appendix B retains {HISTORICAL[production]} for historical reference; '
+        'the Fifth Edition name grammar does not use it. These non-ASCII samples occur after the initial N. '
+        'For example, P87 U+0300/U+0345/U+0322/U+0360/U+0361 and P89 U+00B7 '
+        'are continuation-only; non-ASCII digits in P88 fall within Fifth Edition '
+        'NameStartChar ranges but occur after the initial N here. '
+        'Catalog ENTITIES=none and no OUTPUT attribute are retained exactly; '
+        'no companion or output is inferred. Static original-byte rule review only, '
+        'not a native/candidate execution, validation or output-comparison verdict.'
+    )
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': 'xmlconf/ibm/ibm_oasis_valid.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': 'valid', 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': 'B.'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '17',
+        'Expectation': 'production-satisfied', 'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+             'Rationale': rationale}
+            for key in ('5', '4', '4a')
+        ]
+    }
+
+
+# Six no-EDITION IBM negatives remain applicable to Fifth Edition names.
+for production, suffix, sha, scalar in (
+    ('85', 'n01', '0a4183c3a556d2543f3a3b8d09ee46341922a9bdc42895d6fb38240768a3baae', 'U+00D7 multiplication sign'),
+    ('85', 'n02', 'd88a40c6eb54c12588a7dfaa4447c0c1e355a3fe33a64371dbad5602ea731d99', 'U+00F7 division sign'),
+    ('88', 'n01', '089778077889979352920c662a27993645e5b2709554c690920722f9e9aba264', 'U+0029 right parenthesis'),
+    ('88', 'n02', 'bbf5bd3c6a733b573913847c2293384462d32b3ef9b1604f607a76bf037b0256', 'U+003B semicolon'),
+    ('89', 'n01', '6474a55f86ef0c2b42da515ff0d9faf42848e42a56041f77736cd293b16f348b', 'U+00B6 pilcrow sign'),
+    ('89', 'n02', '3bae8cb0e4b8923b30dfec741076e7bcc34e959cb4590f9df5bd02c0cb3c01e2', 'U+00B8 cedilla'),
+):
+    case_id = f'ibm-not-wf-P{production}-ibm{production}{suffix}.xml'
+    uri = f'not-wf/P{production}/ibm{production}{suffix}.xml'
+    initial = production == '85'
+    rationale = (
+        f'Immediately after <?, {scalar} is excluded by [4] NameStartChar, '
+        'so no [5] Name or [17] PITarget can start there and [16] PI cannot complete.'
+        if initial else
+        f'After <?_, {scalar} is excluded by [4a] NameChar, so the complete '
+        'underscore-plus-sample spelling cannot satisfy [5] Name. The local _ '
+        'prefix does satisfy [4] NameStartChar, [5] Name and [17] PITarget '
+        '(it is not xml). But the next scalar is neither [3] S nor the start '
+        'of ?>, so [16] PI cannot complete; [17] is not universally violated.'
+    ) + (
+        f' Appendix B retains {HISTORICAL[production]} for historical reference; '
+        'the Fifth Edition name grammar does not use it. Exact catalog ENTITIES=none and absence of EDITION and OUTPUT '
+        'are retained; no companion or output is inferred. Static original-byte '
+        'rule review only, not a parser execution or output-comparison verdict.'
+    )
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': 'not-wf', 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': 'B.'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '16',
+        'Expectation': 'production-violated', 'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': key, 'Expectation': 'production-violated',
+             'Rationale': rationale}
+            for key in (('4', '5', '17') if initial else ('4a', '5'))
+        ]
+    }
+
+
 # Original P39 elements: completeness, document placement and validity are separate.
 for suffix, category, sha, expectation, rationale in (
     ('n01', 'not-wf', 'a433b646a25b77e666bcca176125976e67b70e4434a03931e82124966342581f',
