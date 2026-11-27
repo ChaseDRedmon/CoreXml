@@ -49,9 +49,13 @@ internal class BomObservingStream(Stream input) : Stream
         if (name.Length > "iso_8859-1:1987".Length) return false;
         // Only finite, unambiguous aliases; unknown/provider-defined names stay native.
         // unicode/unicodeFFFE remain native until their decoder-switch semantics are qualified.
-        if (name.Equals("utf-16", StringComparison.OrdinalIgnoreCase))
+        if (name.Equals("utf-16", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ucs-2", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("iso-10646-ucs-2", StringComparison.OrdinalIgnoreCase))
             return mark is not (ByteOrderMark.Utf16LE or ByteOrderMark.Utf16BE);
-        if (name.Equals("utf-32", StringComparison.OrdinalIgnoreCase))
+        if (name.Equals("utf-32", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ucs-4", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("iso-10646-ucs-4", StringComparison.OrdinalIgnoreCase))
             return mark is not (ByteOrderMark.Utf32LE or ByteOrderMark.Utf32BE);
         string normalized = name.ToLowerInvariant();
         var declared = normalized switch
