@@ -672,6 +672,9 @@ internal static class EditionMatrix
                 return (kind is "valid" or "invalid" ? "fail" : "pass",
                     Evidence("Namespace-aware EntityRef Name NCName constraint ([68], Namespaces §7): "
                         + e.Code + ": " + e.Message));
+            if (e.Code == ParserErrorCode.UnparsedEntityReference)
+                return (kind is "valid" or "invalid" ? "fail" : "pass",
+                    Evidence("Parsed Entity WFC (§4.1, #textent): " + e.Code + ": " + e.Message));
             if (e.Code == ParserErrorCode.ExternalParsedEntityInAttributeValue)
                 return (kind is "valid" or "invalid" ? "fail" : "pass",
                     Evidence("No External Entity References WFC (§3.1, NoExternalRefs): " + e.Code + ": " + e.Message));
