@@ -5,12 +5,6 @@ namespace System.Text.Xml.Experimental.Reader;
 
 internal sealed partial class InternalSubsetReader
 {
-    private sealed class ContentGroup
-    {
-        internal char Separator;
-        internal bool NeedsParticle = true;
-    }
-
     private void ReadElementDeclaration(DeclarationOrigin origin)
     {
         RequireWhitespace(); SkipWhitespace();
@@ -69,42 +63,42 @@ internal sealed partial class InternalSubsetReader
     private void ReadChildrenContent(StringBuilder? model)
     {
         // Explicit bounded frames avoid CLR-stack recursion, even with hostile nested groups.
-        var groups = new Stack<ContentGroup>();
-        groups.Push(new());
+        var groups = new List<char> { '\0' };
+        // A child is entered only while needing a particle; closing it completes that particle.
+        bool needsParticle = true;
         while (groups.Count > 0)
         {
-            var group = groups.Peek();
             SkipWhitespace();
             if (_input.Peek() < 0) Truncated("Truncated element content group.");
-            if (group.NeedsParticle)
+            if (needsParticle)
             {
                 if (_input.Peek() == '(')
                 {
                     if (groups.Count >= _contentModelDepthLimit)
                         _input.Throw(ParserErrorCode.ContentModelNestingLimit, "XML content-model nesting limit exceeded.");
-                    _input.Read(); model?.Append('('); groups.Push(new());
+                    _input.Read(); model?.Append('('); groups.Add('\0');
                     continue;
                 }
                 string name = ReadQName();
                 model?.Append(name);
                 ReadOccurrence(model);
-                group.NeedsParticle = false;
+                needsParticle = false;
                 continue;
             }
             int ch = _input.Peek();
             if (ch == ')')
             {
-                _input.Read(); model?.Append(')'); groups.Pop();
+                _input.Read(); model?.Append(')'); groups.RemoveAt(groups.Count - 1);
                 ReadOccurrence(model);
-                if (groups.Count > 0) groups.Peek().NeedsParticle = false;
+                needsParticle = false;
             }
             else if (ch is ',' or '|')
             {
-                if (group.Separator != '\0' && group.Separator != ch)
+                if (groups[^1] != '\0' && groups[^1] != ch)
                     _input.Throw(ParserErrorCode.MalformedSubset, "Choice and sequence separators cannot mix within a group.");
-                group.Separator = (char)ch;
+                groups[^1] = (char)ch;
                 _input.Read(); model?.Append((char)ch);
-                group.NeedsParticle = true;
+                needsParticle = true;
             }
             else _input.Throw(ParserErrorCode.MalformedSubset, "Expected a content-model separator or closing parenthesis.");
         }
