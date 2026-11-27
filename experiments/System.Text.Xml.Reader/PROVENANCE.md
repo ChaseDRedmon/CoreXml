@@ -24,8 +24,13 @@ no URI is constructed, resolution/fetch attempted, or DTD/DocumentType published
 Malformed or incomplete prefixes leave the header fact unknown. Viable EOF prefixes
 use `TruncatedToken`; invalid characters/separators and trailing header junk remain
 syntax errors, not evidence of a denied well-formed external request. No-ID behavior
-is unchanged apart from typed viable header EOF. DTD-disabled and all XML 1.1 profiles
-retain historical denial timing and do not scan these literals.
+is unchanged apart from typed viable header EOF. DTD-disabled readers do not scan
+these literals. In XML 1.0, after consuming the `DOCTYPE` keyword in element content
+or the epilog, the reader reports `MalformedDocument` even when DTDs are prohibited:
+placement already violates the document grammar. In the prolog it still reports
+`DtdProhibited` immediately after the keyword without checking for following XML S;
+that refusal is not a syntax verdict. No additional input lookahead is required.
+All XML 1.1 profiles retain their historical diagnostic ordering.
 
 Ignored DOCTYPE literals use the same scanner with retention disabled: its StringBuilder
 is cleared after each validated XML scalar (at most two UTF-16 units of content), with

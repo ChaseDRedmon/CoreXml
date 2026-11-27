@@ -382,8 +382,12 @@ internal sealed partial class CandidateXmlReader
     {
         HasExternalSubset = null;
         Expect("DOCTYPE");
-        if (!_allowDtd && !_xml11ElementDeclarations) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
-        if (_doctypeSeen || _rootSeen || _elements.Count != 0) Error("DOCTYPE must occur once before the root.");
+        bool prohibited = !_allowDtd && !_xml11ElementDeclarations;
+        // In XML 1.0 the keyword alone proves a placement error after the root starts.
+        // Keep XML 1.1's policy-first behavior and do not peek into a prohibited header.
+        if (!(_input.Xml11 && prohibited) && (_doctypeSeen || _rootSeen || _elements.Count != 0))
+            Error("DOCTYPE must occur once before the root.");
+        if (prohibited) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
         if (_allowDtd && _input.Peek() < 0) Truncated();
         RequireSpace();
         string name = _lexer.ReadQName();
