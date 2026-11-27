@@ -1754,6 +1754,103 @@ for suffix, category, sha, expectation, rationale in (
     }
 
 
+
+# IBM P56 originals: lexical keywords and scoped validity are independent.
+for suffix, sha, rationale, constraints in (
+    ('n01', 'de7d83c846fd10dbdba76f583afa81c8aa0b7b7f9da7293f39413ba88b184f0c',
+     "The unused a declaration spells id, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('n02', '8a5526ed574a47f5e48f24c6f580d959118441fd923024f31478f9d8333ca0fc',
+     "The unused a declaration spells Idref, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('n03', '79ca795c09d5382b3678a33ddd973b595a4a5a7cb43da895d6c4f74b471b6969',
+     "The unused a declaration spells IdRefs, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('n04', '2c11105a51b174dd1055f70f4cfbc2adccabb21bd3b0a04fed8f8227cdfa6226',
+     "The unused a declaration spells EntitY, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('n05', '82cbd9c5b49c5d1d8e37c88932e9532318cb5b7b318ce4f0d1f64f96dc26204c',
+     "The unused a declaration spells nmTOKEN, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('n06', 'd0f05b98cf6815c51d62acce0174d249eb38fac3b7aa6a2f8e195c577d3c450a',
+     "The unused a declaration spells NMtokens, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('n07', '3e57ce9626f9671996cba6714b74485e00353bf6d1bb12be405e7ab5f3a792e0',
+     "The unused a declaration spells #ID, not an exact [56] keyword; unused declarations still require legal syntax.", []),
+    ('i01', '26aa4b7221163e858604ae1f81168a5090d09e1f8b2b0b79c675d56660690d51',
+     "@c999 is not a Name.", ["id"]),
+    ('i02', '93ba9ec9570ccbe50f1354ca81dffeeafe713555446209fe273cdbfc03d9ba9c',
+     "Ac999 occurs as two explicit ID values.", ["id"]),
+    ('i03', 'af548a90fb254a0141936f7340eed241b25c1863e1dde02ae24b6bc01a663b05',
+     "ID has forbidden #FIXED \"AC1999\"; UniqueName is omitted in the instance, not explicitly supplied.", ["id-default"]),
+    ('i05', '073686635d3e4e0e0abc25bbf46660662486f496b69c405f180587bea1016485',
+     "ID has forbidden literal default \"BOGUS\", even though explicit UniqueName=\"AC1999\" overrides it.", ["id-default"]),
+    ('i06', '55f1717be79d219de71280e142118a9880469b865cbe0f175557acf4c5386d2e',
+     "Element type a declares two ID attributes first and second; their explicit distinct values do not cure the declaration violation.", ["one-id-per-el"]),
+    ('i07', 'e874cd07fe254b096dc0a7d350ceafb329a499607bb5d267c90b7512b427e96a',
+     "@456 is not a Name and cannot resolve to the sole ID AC456.", ["idref"]),
+    ('i08', '2b245006b69393516dc0d50dd3d60d56ccff6a2c8daaba83297da371b702673a',
+     "BC456 is a Name but has no matching ID; the explicit ID is AC456.", ["idref"]),
+    ('i09', '393861cbc7c1653b01fb30eb17846e61dc72cc7eb5207ba99316a4ec9f4b148e',
+     "AC456 #567 fails Names because #567 is not a Name; explicit IDs are AC456 and BC567.", ["idref"]),
+    ('i10', 'a5919fb6f75ca8c80d3b38eceb6c3c2cb88176ee77ef4784ef5d4ba2315c38e8',
+     "EF456 DE355 matches Names but neither token matches the explicit IDs BC456 and AC567.", ["idref"]),
+    ('i11', '2088d29f148246fe3b0f8fa0d5ff0c99af8ceba7fb03c50a421daaa6c87dc265',
+     "ENTITY value \"ima ge\" is not one Name and does not name declared unparsed image. Independently, NDATA gif lacks a notation declaration; this scoped Entity Name verdict is not blanket validity.", ["entname"]),
+    ('i13', 'da43c257ae5fe9e5d9c8515760d474923bbbd89ed67d84c594667ae70de28327',
+     "parsedentity is a Name but denotes a parsed external entity, not an unparsed entity.", ["entname"]),
+    ('i14', '6ec528246ae25fa8fdeb9d58a157575b77d44e9b9b6bf9f46614c1b79656b556',
+     "ENTITIES value #image1 @image fails Names and does not identify the declared unparsed image1/image2. Independently, NDATA gif lacks a notation declaration; this scoped Entity Name verdict is not blanket validity.", ["entname"]),
+    ('i15', '2bea7adda9eba3e5086f33773d9ec66d2a6cd26138fed3527ed92b5e537c8a9b',
+     "image3 image4 matches Names but neither names declared unparsed image1/image2. Independently, NDATA gif lacks a notation declaration; this scoped Entity Name verdict is not blanket validity.", ["entname"]),
+    ('i16', '51e3fd150917a79f64f5640f89772cf7121e0e4af6a22352b0421452f74e88b4',
+     "parsedentity1 parsedentity2 matches Names but both declarations are parsed, not unparsed entities.", ["entname"]),
+    ('i17', '4849f180d87fb180e33883692f551fa59404d354991e183c7711703c6d79d51d',
+     "NMTOKEN value \"x : image\" contains spaces, so is not one Nmtoken; colon itself is legal.", ["nmtok"]),
+    ('i18', '9a895a40beacdb47919f902f443596aef34671f6bd924b4b9afc0d8ec7a8bf96',
+     "NMTOKENS value \"@lang y: #country\" fails Nmtokens because @ and # are excluded; y: is legal.", ["nmtok"]),
+    ('v01', '693e2925c66cfbdcde2ef43fb4c4a07139a9111c8b42f1cc5af0f804723f23be',
+     "All seven exact keywords are declared on a through g with #IMPLIED; root is empty, so no tokenized attribute values are exercised.", []),
+    ('v02', '169222f217e21b251c777118a84d4858e1ea5350039cd3af99e88616c1ba63ab',
+     "Explicit AC1999 is a unique Name; declared ID default is #REQUIRED.", ["id","id-default","one-id-per-el"]),
+    ('v03', 'e23f097135e6275b15a5f4fcb62387bedae59656e0550b17b8a16204304ec4a2',
+     "Explicit AC1999 is a unique Name; #IMPLIED does not mean this attribute is omitted.", ["id","id-default","one-id-per-el"]),
+    ('v04', '19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0',
+     "Explicit Ac999 and BC999 are distinct Names on tokenizer and b.", ["id","id-default","one-id-per-el"]),
+    ('v05', '27f4d4d8e1b17052fdd9fa4ed351236f4a804687f0323a9bc4901168cfdd5031',
+     "a and b each declare one ID, first and second respectively; explicit AC1999 and CD345 are distinct Names.", ["one-id-per-el","id","id-default"]),
+    ('v06', '8b599ebb373e0a0441a9da03d4d283a1bf6e2bfd04655600657da7122751a0ee',
+     "Explicit IDREF AC456 is a Name matching explicit ID AC456.", ["idref"]),
+    ('v07', '754afd187ff58e17d8c665752a6ead5399352b0f8c283b737cac453b939e17db',
+     "Explicit IDREFS AC456 Q123 matches Names and both explicit IDs AC456 and Q123; implied UName is present, not omitted.", ["idref"]),
+    ('v08', '45541baacc8196643df2b0df6c6942f05f4fd762956efc0e849a8fad466cc90a',
+     "Explicit ENTITY image is a Name denoting declared unparsed image; gif is explicitly declared as a notation.", ["entname"]),
+    ('v09', '760543ad58f8c4542b695b93c0b13c274b466b304b3fc557ddb17a4066ff4442',
+     "Explicit x:image is a single legal Nmtoken, including its colon.", ["nmtok"]),
+    ('v10', '7209f83e6d6a6027604a3c27c9163df6832b08baa4ee9dbbec8e193d9d95317e',
+     "Explicit x:lang y:country is a legal Nmtokens list; colons are legal XML NameChar characters.", ["nmtok"]),
+):
+    category = {'n': 'not-wf', 'i': 'invalid', 'v': 'valid'}[suffix[0]]
+    filename = f'ibm56{suffix}.xml'
+    case_id = f'ibm-{category}-P56-{filename}'
+    attrs = {'URI': f'{category}/P56/{filename}', 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none', 'SECTIONS': '3.3.1'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P56/out/{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f"xmlconf/ibm/ibm_oasis_{attrs['TYPE']}.xml",
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '56',
+        'Expectation': 'production-violated' if attrs['TYPE'] == 'not-wf' else 'production-satisfied',
+        'Rationale': rationale + ' Static original-byte review only; no parser, retrieval, output-comparison or validation execution credit.',
+        'AdditionalRules': [
+            {'Kind': 'VC', 'Key': key,
+             'Expectation': 'constraint-violated' if attrs['TYPE'] == 'invalid' else 'constraint-satisfied',
+             'Rationale': rationale + ' Scoped XML10-ed5 constraint only, not a whole-document validity or NS10 verdict.'}
+            for key in constraints]
+    }
+
+# Preserve the existing named primary pin and its additional-cause note.
+CURATED_NAMED['ibm-invalid-P56-ibm56i12.xml'].setdefault('AdditionalRules', []).append({
+    'Kind': 'production', 'Key': '56', 'Expectation': 'production-satisfied',
+    'Rationale': 'The declaration uses the exact ENTITY keyword; notimage lookup and the missing gif notation are separate validity issues.'
+})
+
 # Remaining original not-sa catalog entries; TYPE is not inferred from the ID.
 for suffix, category, sections, sha, size, companion_sha, kind, key, expectation, rationale, additional in (
     ('002', 'not-wf', '2.6 [17]',

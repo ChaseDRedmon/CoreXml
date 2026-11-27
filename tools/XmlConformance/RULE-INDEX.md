@@ -1,5 +1,100 @@
 # Offline rule citation index (#4 / #148)
 
+## IBM P56 originals — XML10-ed5 TokenizedType
+
+All 34 catalog rows: 7 not-wf, 17 invalid (no cataloged i04), 10 valid.
+Original ZIP members, not inferred filenames, supply the full TEST attributes in
+`rule-index.py`; OUTPUT is explicitly absent for the seven not-wf rows.
+The table paths are relative to `xmlconf/ibm/`. OUTPUT columns pin historical
+bytes only, not a comparison oracle or execution result.
+
+| Original XML | Bytes | SHA-256 | Catalog OUTPUT (absent explicitly marked) | OUTPUT bytes / SHA-256 |
+|---|---:|---|---|---|
+| not-wf/P56/ibm56n01.xml | 204 | `de7d83c846fd10dbdba76f583afa81c8aa0b7b7f9da7293f39413ba88b184f0c` | absent | absent |
+| not-wf/P56/ibm56n02.xml | 215 | `8a5526ed574a47f5e48f24c6f580d959118441fd923024f31478f9d8333ca0fc` | absent | absent |
+| not-wf/P56/ibm56n03.xml | 217 | `79ca795c09d5382b3678a33ddd973b595a4a5a7cb43da895d6c4f74b471b6969` | absent | absent |
+| not-wf/P56/ibm56n04.xml | 217 | `2c11105a51b174dd1055f70f4cfbc2adccabb21bd3b0a04fed8f8227cdfa6226` | absent | absent |
+| not-wf/P56/ibm56n05.xml | 219 | `82cbd9c5b49c5d1d8e37c88932e9532318cb5b7b318ce4f0d1f64f96dc26204c` | absent | absent |
+| not-wf/P56/ibm56n06.xml | 221 | `d0f05b98cf6815c51d62acce0174d249eb38fac3b7aa6a2f8e195c577d3c450a` | absent | absent |
+| not-wf/P56/ibm56n07.xml | 212 | `3e57ce9626f9671996cba6714b74485e00353bf6d1bb12be405e7ab5f3a792e0` | absent | absent |
+| invalid/P56/ibm56i01.xml | 370 | `26aa4b7221163e858604ae1f81168a5090d09e1f8b2b0b79c675d56660690d51` | invalid/P56/out/ibm56i01.xml | 181 / `d9aa3934beab6cddd584320c7f96b9a9c9a0b8dd078f0f1654aa0e3099cff687` |
+| invalid/P56/ibm56i02.xml | 459 | `93ba9ec9570ccbe50f1354ca81dffeeafe713555446209fe273cdbfc03d9ba9c` | invalid/P56/out/ibm56i02.xml | 214 / `c09373d4014c752e14a7529967a797a31456d7b5ecf7141e98244721b7a66d16` |
+| invalid/P56/ibm56i03.xml | 329 | `af548a90fb254a0141936f7340eed241b25c1863e1dde02ae24b6bc01a663b05` | invalid/P56/out/ibm56i03.xml | 154 / `a85829ea465d681b205b5d8aa184345fba9fc8a0c4f130e38fb29269ab4f3096` |
+| invalid/P56/ibm56i05.xml | 350 | `073686635d3e4e0e0abc25bbf46660662486f496b69c405f180587bea1016485` | invalid/P56/out/ibm56i05.xml | 161 / `f848c1aba79057ac055bff35cf8530bbe220dd06ac7f153ed871020a1fd4e576` |
+| invalid/P56/ibm56i06.xml | 411 | `55f1717be79d219de71280e142118a9880469b865cbe0f175557acf4c5386d2e` | invalid/P56/out/ibm56i06.xml | 183 / `9f4c30953e4cdccb2dadd7ed501223f53b3b1dba39e760f3a16ca9656ffd2a00` |
+| invalid/P56/ibm56i07.xml | 481 | `e874cd07fe254b096dc0a7d350ceafb329a499607bb5d267c90b7512b427e96a` | invalid/P56/out/ibm56i07.xml | 222 / `6220f63661cdce3652b5563a2d59f45ad1802beb4c11ff354610eb9f6616e604` |
+| invalid/P56/ibm56i08.xml | 576 | `2b245006b69393516dc0d50dd3d60d56ccff6a2c8daaba83297da371b702673a` | invalid/P56/out/ibm56i08.xml | 323 / `9bf19865314747f9f78124fcf8761dba50f64ccc50829e5c0fb5332562f934b7` |
+| invalid/P56/ibm56i09.xml | 585 | `393861cbc7c1653b01fb30eb17846e61dc72cc7eb5207ba99316a4ec9f4b148e` | invalid/P56/out/ibm56i09.xml | 264 / `5d72b3d613e1d35c0bbe0e4e28e9d0731abea53eff99b6a9a18936b52f6122af` |
+| invalid/P56/ibm56i10.xml | 688 | `a5919fb6f75ca8c80d3b38eceb6c3c2cb88176ee77ef4784ef5d4ba2315c38e8` | invalid/P56/out/ibm56i10.xml | 373 / `9c5f1a72caa284f729386513e78420742d5ba43808f5fb328624277a72353e01` |
+| invalid/P56/ibm56i11.xml | 411 | `2088d29f148246fe3b0f8fa0d5ff0c99af8ceba7fb03c50a421daaa6c87dc265` | invalid/P56/out/ibm56i11.xml | 141 / `045874ef16bd50c30dff77cac1105118840f8fd83ef803475548266e8bf42fa1` |
+| invalid/P56/ibm56i12.xml | 469 | `eb4d5036a4a3f13a1a1e3a685b9ae932427375cc3f12404fbe1a692632974702` | invalid/P56/out/ibm56i12.xml | 202 / `7fcd0377f0daf216d17195d0b088d4d5839c7fb08fca3d3eb6988b863f83d257` |
+| invalid/P56/ibm56i13.xml | 478 | `da43c257ae5fe9e5d9c8515760d474923bbbd89ed67d84c594667ae70de28327` | invalid/P56/out/ibm56i13.xml | 229 / `f923af70a6cd01ecba88632857fc8a25f42d4628770f6850b4c58ac38850284e` |
+| invalid/P56/ibm56i14.xml | 502 | `6ec528246ae25fa8fdeb9d58a157575b77d44e9b9b6bf9f46614c1b79656b556` | invalid/P56/out/ibm56i14.xml | 158 / `610eaab3bd2cf3fb910a27243f4f71b6a84ea61dbc4282559955796fb2d5a257` |
+| invalid/P56/ibm56i15.xml | 583 | `2bea7adda9eba3e5086f33773d9ec66d2a6cd26138fed3527ed92b5e537c8a9b` | invalid/P56/out/ibm56i15.xml | 243 / `5399cadf4dacceaa371d28e8f66f87564dcac2af66d77ded886562a6db5295da` |
+| invalid/P56/ibm56i16.xml | 558 | `51e3fd150917a79f64f5640f89772cf7121e0e4af6a22352b0421452f74e88b4` | invalid/P56/out/ibm56i16.xml | 258 / `b82e0c4e8bc959fb121ce052a97a0a378c744a084420d59b80743c9f4d53a0b0` |
+| invalid/P56/ibm56i17.xml | 372 | `4849f180d87fb180e33883692f551fa59404d354991e183c7711703c6d79d51d` | invalid/P56/out/ibm56i17.xml | 162 / `198f23641c38db1e9fa09b9b3d0c491e995e4458b004cbc442d2ccd35c63dcca` |
+| invalid/P56/ibm56i18.xml | 387 | `9a895a40beacdb47919f902f443596aef34671f6bd924b4b9afc0d8ec7a8bf96` | invalid/P56/out/ibm56i18.xml | 174 / `97b86d96708ee28d515132bb0980ceca0d82cd37ffed72925e0577e5ac164bda` |
+| valid/P56/ibm56v01.xml | 530 | `693e2925c66cfbdcde2ef43fb4c4a07139a9111c8b42f1cc5af0f804723f23be` | valid/P56/out/ibm56v01.xml | 13 / `b71e4d17274636b97179ba2d97c742735b6510eb54f22893d3a2daff2ceb28db` |
+| valid/P56/ibm56v02.xml | 374 | `169222f217e21b251c777118a84d4858e1ea5350039cd3af99e88616c1ba63ab` | valid/P56/out/ibm56v02.xml | 183 / `14e206dc4107a349563b8941438b3cdf51dd69bbf39f51d3ef2c23121e639dd2` |
+| valid/P56/ibm56v03.xml | 333 | `e23f097135e6275b15a5f4fcb62387bedae59656e0550b17b8a16204304ec4a2` | valid/P56/out/ibm56v03.xml | 145 / `d62b75c5f422bdb437c52bedf9273b06fe44ff6fd806bf2f530b4956b75aec2e` |
+| valid/P56/ibm56v04.xml | 467 | `19e29d15159b30acc0b2f2f1359e4de53b6ebdfe43972884d8efef888a9eb6f0` | valid/P56/out/ibm56v04.xml | 222 / `152219b95466120fe5e640f2507f65810026080a46f3f667a018d26016216a15` |
+| valid/P56/ibm56v05.xml | 449 | `27f4d4d8e1b17052fdd9fa4ed351236f4a804687f0323a9bc4901168cfdd5031` | valid/P56/out/ibm56v05.xml | 200 / `584d228166aba74b440b48dd00a14a5993732477094d80656b3298f75864e07f` |
+| valid/P56/ibm56v06.xml | 572 | `8b599ebb373e0a0441a9da03d4d283a1bf6e2bfd04655600657da7122751a0ee` | valid/P56/out/ibm56v06.xml | 319 / `e4e1f27e97e73fadf11f4e30255e27fb89e4bbb456def110472084cdcf3b2c67` |
+| valid/P56/ibm56v07.xml | 673 | `754afd187ff58e17d8c665752a6ead5399352b0f8c283b737cac453b939e17db` | valid/P56/out/ibm56v07.xml | 360 / `a69c7a7c41b126d69bdca8b57c3ff876feabc5bc1bfc131e5e19839b1bad13dc` |
+| valid/P56/ibm56v08.xml | 503 | `45541baacc8196643df2b0df6c6942f05f4fd762956efc0e849a8fad466cc90a` | valid/P56/out/ibm56v08.xml | 244 / `dfc9cb2fa59999661cc0847b488f2fcc9e4d80c0cb28eaf255b4dc36763be7c9` |
+| valid/P56/ibm56v09.xml | 361 | `760543ad58f8c4542b695b93c0b13c274b466b304b3fc557ddb17a4066ff4442` | valid/P56/out/ibm56v09.xml | 151 / `b913c1960f6e3910840b151cd3729cacd0b97675d95562dc4514d68f7f3a789c` |
+| valid/P56/ibm56v10.xml | 377 | `7209f83e6d6a6027604a3c27c9163df6832b08baa4ee9dbbec8e193d9d95317e` | valid/P56/out/ibm56v10.xml | 164 / `ab5fee9d8e88155cdb02413ea8b78fb898c972e316db1a36361a77a0890f200a` |
+
+[56] requires exact case-sensitive keywords, independently of attribute-value
+validity. The seven malformed declarations are unused but still syntax errors.
+The following are scoped static source conclusions under REC §3.3.1, not parser
+results or whole-document validity claims:
+
+- **i01** (VC `id`): @c999 is not a Name.
+- **i02** (VC `id`): Ac999 occurs as two explicit ID values.
+- **i03** (VC `id-default`): ID has forbidden #FIXED "AC1999"; UniqueName is omitted in the instance, not explicitly supplied.
+- **i05** (VC `id-default`): ID has forbidden literal default "BOGUS", even though explicit UniqueName="AC1999" overrides it.
+- **i06** (VC `one-id-per-el`): Element type a declares two ID attributes first and second; their explicit distinct values do not cure the declaration violation.
+- **i07** (VC `idref`): @456 is not a Name and cannot resolve to the sole ID AC456.
+- **i08** (VC `idref`): BC456 is a Name but has no matching ID; the explicit ID is AC456.
+- **i09** (VC `idref`): AC456 #567 fails Names because #567 is not a Name; explicit IDs are AC456 and BC567.
+- **i10** (VC `idref`): EF456 DE355 matches Names but neither token matches the explicit IDs BC456 and AC567.
+- **i11** (VC `entname`): ENTITY value "ima ge" is not one Name and does not name declared unparsed image.
+- **i13** (VC `entname`): parsedentity is a Name but denotes a parsed external entity, not an unparsed entity.
+- **i14** (VC `entname`): ENTITIES value #image1 @image fails Names and does not identify the declared unparsed image1/image2.
+- **i15** (VC `entname`): image3 image4 matches Names but neither names declared unparsed image1/image2.
+- **i16** (VC `entname`): parsedentity1 parsedentity2 matches Names but both declarations are parsed, not unparsed entities.
+- **i17** (VC `nmtok`): NMTOKEN value "x : image" contains spaces, so is not one Nmtoken; colon itself is legal.
+- **i18** (VC `nmtok`): NMTOKENS value "@lang y: #country" fails Nmtokens because @ and # are excluded; y: is legal.
+- **v01**: All seven exact keywords are declared on a through g with #IMPLIED; root is empty, so no tokenized attribute values are exercised.
+- **v02** (VC `id`): Explicit AC1999 is a unique Name; declared ID default is #REQUIRED.
+- **v03** (VC `id`): Explicit AC1999 is a unique Name; #IMPLIED does not mean this attribute is omitted.
+- **v04** (VC `id`): Explicit Ac999 and BC999 are distinct Names on tokenizer and b.
+- **v05** (VC `one-id-per-el`): a and b each declare one ID, first and second respectively; explicit AC1999 and CD345 are distinct Names.
+- **v06** (VC `idref`): Explicit IDREF AC456 is a Name matching explicit ID AC456.
+- **v07** (VC `idref`): Explicit IDREFS AC456 Q123 matches Names and both explicit IDs AC456 and Q123; implied UName is present, not omitted.
+- **v08** (VC `entname`): Explicit ENTITY image is a Name denoting declared unparsed image; gif is explicitly declared as a notation.
+- **v09** (VC `nmtok`): Explicit x:image is a single legal Nmtoken, including its colon.
+- **v10** (VC `nmtok`): Explicit x:lang y:country is a legal Nmtokens list; colons are legal XML NameChar characters.
+
+- **i12** retains its existing primary `entname` pin and every field, including
+  the missing-notation additional-cause note; only a satisfied [56] lexical
+  link is appended. No duplicate production record shadows that pin.
+- **i11/i12/i14/i15** also omit the declaration of notation `gif` used by NDATA.
+  Entity Name links do not erase this ancillary validity failure. i13/i16 name
+  parsed external entities; neither their system identifiers nor the image
+  resource paths are retrieval instructions or required companions here.
+- v02–v05 also satisfy the scoped ID/default/one-ID declaration constraints:
+  #REQUIRED or #IMPLIED is legal; one ID per element **type** does not forbid
+  IDs on distinct types. v03 and v07 explicitly supply their implied IDs.
+- Names (ID/IDREF/ENTITY and plural lists) require Name starts; Nmtokens admit
+  NameChar sequences. Spaces distinguish one token from a list. Colons in
+  v09/v10 (and y: in i18) are legal here; no NS10 projection is made.
+- v01 witnesses declarations only: its empty root supplies no values, IDREF
+  targets or entities to validate. No invented i04, resource acquisition,
+  changed finite validator cohort or changed output policy is implied.
+
+
 ### IBM XML10 P41 originals: Attribute
 
 All 17 original members `xmlconf/ibm/{category}/P41/ibm41{suffix}.xml`
