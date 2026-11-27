@@ -504,6 +504,9 @@ internal sealed partial class CandidateXmlReader
         // Do not peek here: payload bytes must not be decoded before encoding selection.
         _input.Xml11DeclarationComplete = true;
         Standalone = attributes[^1].Name == "standalone" ? attributes[^1].Value == "yes" : null;
+        // XML 1.0 §2.11 applies to physical separators retained in the declaration value.
+        if (!_input.Xml11 && text.Contains('\r'))
+            text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
 
         void ReadField(string name)
