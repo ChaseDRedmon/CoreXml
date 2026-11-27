@@ -123,12 +123,13 @@ attribute definition is a native-established attribute Name, XML S, an attribute
 XML S, and #IMPLIED,
 #REQUIRED, a quoted literal, or #FIXED S quoted literal. Multiple definitions
 require XML S between them. Required XML whitespace and declaration terminators
-must be present, including optional S before the final `>`. Quoted literals are opaque,
-including embedded `>`, colons and markup-looking text; identifiers are not URI
-normalized or loaded.
+must be present, including optional S before the final `>`. Quoted literals are structurally opaque,
+including embedded `>` and markup-looking text. Only internal EntityValue and
+ATTLIST default AttValue contents receive the finite semantic checks below;
+SYSTEM/PUBLIC literals remain opaque. Identifiers are not URI normalized or loaded.
 Native parsing already establishes XML Name syntax; the guard adds no name
 admission or character validation. It examines complete top-level ENTITY and
-NOTATION declaration names, NDATA notation references and names in ATTLIST NOTATION lists. The pinned `DtdParser.ParseAttlistType` consumes `Token.Name` in a NOTATION list and `Token.Nmtoken` in an enumeration. Alongside CDATA and the seven tokenized attribute types, the guard recognizes both lists, with optional XML whitespace around members and separators. Under [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance), XML production [58] notation Names must be NCNames; production [59] enumeration Nmtokens need not be. A colon in an enumeration member, default literal or instance value is not grounds for this diagnostic. Native `XmlTextReaderImpl.ParsePI` already checks PI targets before publishing `DocumentType`.
+NOTATION declaration names, NDATA notation references and names in ATTLIST NOTATION lists. The pinned `DtdParser.ParseAttlistType` consumes `Token.Name` in a NOTATION list and `Token.Nmtoken` in an enumeration. Alongside CDATA and the seven tokenized attribute types, the guard recognizes both lists, with optional XML whitespace around members and separators. Under [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance), XML production [58] notation Names must be NCNames; production [59] enumeration Nmtokens need not be. A colon in an enumeration member, ordinary default text or instance value is not grounds for this NOTATION diagnostic; raw EntityRef Names in defaults have the separate check below. Native `XmlTextReaderImpl.ParsePI` already checks PI targets before publishing `DocumentType`.
 Notation existence and DTD validity are not checked.
 
 ### Trusted finite ELEMENT content-model recognition (source contract, unverified)
@@ -218,6 +219,33 @@ for the final reference, and stops on invalid units. The existing whole-subset `
 exclusion and trusted native capture assumption still apply. This extension is
 source-only, pending independent review and coordinator-authorized execution; it
 establishes no new corpus result or non-DTD behavior.
+
+### Raw EntityRef Names in DTD literals (source only)
+
+[Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)
+requires non-element/non-attribute tokens required by XML well-formedness to match
+Name to match NCName. This includes the Name in XML 1.0 Fifth Edition
+[68] EntityRef (`&Name;`), reached through [67] Reference in [9] EntityValue
+and [10] AttValue. The guard checks only internal general entity replacement
+literals and ATTLIST quoted defaults, including #FIXED defaults.
+
+The shared literal reader exposes an in-place content slice. A bounded forward
+scan visits raw ampersand/semicolon-delimited references and records a colon only
+in a nonnumeric reference Name. Numeric CharRefs are skipped as complete source
+units: CharRef-produced ampersands are never decoded or rescanned by this check,
+and general entity references are never replaced or resolved. Native parsing owns
+reference syntax. Failure to delimit any reference declines the entire subset
+scan, even if an earlier diagnostic was accumulated.
+
+Only complete subset recognition can yield
+`DTD entity reference names must not contain a colon.` This is the lowest-priority
+verdict, after all existing declaration/notation and predefined-entity diagnostics,
+and uses the same native DocumentType location and sticky failure behavior.
+Ordinary literal colons are not errors. SYSTEM/PUBLIC literals, comments and PIs
+are not scanned for references. No structural forms, PE handling, size limits,
+resolver policy or trusted-factory admission change. This source-only addition
+asserts no SDK/test execution, corpus result or readiness approval; independent
+review and coordinator-authorized verification remain pending.
 
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
