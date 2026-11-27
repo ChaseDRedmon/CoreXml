@@ -219,11 +219,28 @@ checks every Text, CDATA, Whitespace and SignificantWhitespace event with awaite
 `ReadValueChunkAsync`, without `GetValueAsync` materialization or nil-text accumulation.
 One 1024-character array is allocated lazily per nil scalar and reused across its value nodes;
 this bounds serializer-owned scratch, not native CDATA/value caches or total reader memory.
-The shared synchronous span predicate accepts exactly empty text or XML S; synchronous callers
-still pass strings by implicit span conversion. Each current value is drained even after non-S
-text is found, so native late decoding, quota or transport faults encountered within that value
-precede the nil binding error. The chunk helper never advances to another node: absent
-cancellation or native failure, invalid text rejects before reading the next node.
+The shared synchronous span predicate accepts exactly empty text or XML S.
+The synchronous nil branch uses chunks only for `DepthLimitedXmlReader { CanReadValueChunk: true }`;
+all other readers retain `ReadElementContentAsString`, including DTD-enabled factory readers
+and injected-reader wrappers. String/decoded-character input reaches `CreateReader(TextReader)`
+through an owned StringReader; Stream input reaches `CreateReader(Stream)` through the owned
+BOM-observing wrapper. Both factories create native readers with `CloseInput=false`, wrapped
+in an owned depth-limited reader. Their synchronous facade paths converge at `ReadRoot` and
+`ReadElement`; nested object members and collection/dictionary values reuse `ReadElement`.
+For the admitted nil path, one lazy 1024-character array per element is reused across Text,
+CDATA, Whitespace and SignificantWhitespace nodes, with no nil-text accumulation. This bounds
+serializer scratch only, not native caches or total memory. Every value is drained even after
+non-S is found; later nodes are still parsed, allowing native decoding/quota/transport failures
+to win over the deferred text error. Comments and PIs are allowed. The helper consumes the nil
+element and performs the normal Read past its close before returning its boolean result (also
+for empty elements); children throw XmlException without being consumed, with no promise of
+exact native child-diagnostic wording. Unexpected nodes or premature EOF fail finitely.
+Value-type rejection and attribute validation still precede content reads; nonnil conversion
+and DTD policy are unchanged.
+In the asynchronous path, each current value is drained even after non-S text is found, so
+native late decoding, quota or transport faults encountered within that value precede the nil
+binding error. Its chunk helper never advances to another node: absent cancellation or native
+failure, invalid text rejects before reading the next node.
 Cancellation is checked before each chunk operation and after its awaited successful settlement,
 including cached-value chunks; an already-started native fault is observed before checking the
 token. This adds a bounded cooperative cancellation fence between chunks (at most 1024 returned
