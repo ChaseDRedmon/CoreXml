@@ -1600,6 +1600,57 @@ Raw section-only citations, old oracles and unrelated links are unchanged.
 No validator, diagnostic, nonvalidating execution, SDK, tests or harness
 credit is claimed; independent review and coordinator verification remain pending.
 
+### Content originals: IBM P43
+
+Five originals add XML10-ed5 [43]
+[content](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-content)
+links: n01/n02/n04/n05 violated, v01 satisfied. No n03 row is added.
+The shared archive was read directly at
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`;
+its SHA-256 matches `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Members below are relative to `xmlconf/ibm/`.
+
+| Member | Bytes | Original SHA-256 | Separately scoped lexical satisfaction |
+| --- | --- | --- | --- |
+| not-wf/P43/ibm43n01.xml | 204 | `db1e3853a32e44a685266b48c105a47ede8fa35aec305a3adc04abe9fc9d2687` | [82] NotationDecl: `<!NOTATION nota1 SYSTEM "bogus.not">` |
+| not-wf/P43/ibm43n02.xml | 188 | `4fae79b65b4a830842f9cb88528311fba5d14294cdbb2e2bec686ac80d8b7bf2` | [45] elementdecl: `<!ELEMENT ele1 ANY>` |
+| not-wf/P43/ibm43n04.xml | 213 | `9c5d0308b5d47003890e494b1d9a0b85aa62eabe0cfd62249e8e2e4eb7b48178` | [70] EntityDecl and [71] GEDecl: `<!ENTITY GE1 "This is an entity declaration">` |
+| not-wf/P43/ibm43n05.xml | 202 | `d3dddae38b0adbd00ddf892c8f752c268de8b3c9b5b515aed27e23c3e269dac4` | [52] AttlistDecl: `<!ATTLIST root attr1 ID #IMPLIED>` |
+| valid/P43/ibm43v01.xml | 746 | `3e1d2a88752f770395184806412614a8048bb1ab1e8439de72aefa80c2b95a05` | none added |
+
+The four declaration-shaped snippets occur **inside root**, not in the
+internal subset. Each matches the separately named lexical production, but
+none is an alternative of [43]. These links neither authorize context nor
+install declarations or grant validity. `bogus.not` is merely a system
+literal here; no external resource or companion is required or retrieved.
+
+Original catalogs `xmlconf/ibm/ibm_oasis_not-wf.xml` and
+`xmlconf/ibm/ibm_oasis_valid.xml` hash respectively to
+`86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e` and
+`821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`.
+Every row pins exactly the explicit attributes `URI` as above,
+`TYPE="not-wf"` or `"valid"`, `ID="ibm-{TYPE}-P43-ibm43{suffix}.xml"`,
+`ENTITIES="none"`, and raw `SECTIONS="3.1"`. Only v01 additionally has
+`OUTPUT="valid/P43/out/ibm43v01.xml"`. That historical member was read:
+453 bytes, SHA-256 `32ebce986f152430039dc57ef78d0c5e37bc6f33c9737fea930ca5e1cced30b9`.
+It is not a companion requirement, new oracle or output execution result.
+
+In v01, root has a and b children; b contains CharData, a comment and c
+children. Literal `%paaa;` is CharData, not a parameter entity reference in
+content; no declared PE is needed (none is declared). Within c the PI and
+comment are actual PI/Comment roles. `&inContent;` is an actual internal
+general entity reference: its replacement contains a **b child**, not
+escaped markup. `&#x41;` yields A. The apparent HTML inside CDATA is text,
+not HTML-named child elements. Historical OUTPUT retains the PI and the
+expanded b child, omits comments, and escapes the CDATA markup as text.
+
+The supplied `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+was hash-checked as `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`;
+its [43], [45], [52], [70], [71] and [82] definitions support these scoped
+judgments. Raw section-only citations, observations and old oracles remain
+unchanged. No WFC/VC, validity, parser, SDK, tests, harness or readiness credit
+is claimed; independent review and coordinator verification remain pending.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
