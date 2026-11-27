@@ -117,12 +117,22 @@ including pending-tag and output callbacks, and disjoint from all sink destinati
 memory. Chunk stability is not a snapshot or permission for concurrent mutation;
 valid changes to future input are not detected. No input or sink memory is retained.
 Existing output-byte quotas, `BytesWritten`, namespace commit, sticky faults,
-callback reentry rejection and borrowed sink ownership are unchanged. This adds no
-async API or serializer routing. This is a source contract, not executed verification.
+callback reentry rejection and borrowed sink ownership are unchanged. Serializer routing
+is unchanged. This is a source contract, not executed verification.
 
-## Synchronous UTF-8 attribute values
+## UTF-8 attribute values
 
-`Utf8XmlWriter.AttributeUtf8(string name, ReadOnlySpan<byte> value)` accepts strict UTF-8 in every writer mode. It performs the active/open-tag checks before decoding, rejects invalid UTF-8 or XML characters before attribute registration, and then shares the existing `Attribute` validation, escaping, quota, namespace and callback path. A raw byte-length guard checks remaining document and namespace pending-tag budget before decoding; exact escaped and markup costs remain enforced by that path. Empty input is valid, BOM bytes are not stripped, and the input is never retained. Decoding allocates one immutable string; this API is not allocation-free. No async API or existing `Attribute` behavior changes.
+`Utf8XmlWriter.AttributeUtf8(string name, ReadOnlySpan<byte> value)` accepts strict UTF-8 in every writer mode. It performs the active/open-tag checks before decoding, rejects invalid UTF-8 or XML characters before attribute registration, and then shares the existing `Attribute` validation, escaping, quota, namespace and callback path. A raw byte-length guard checks remaining document and namespace pending-tag budget before decoding; exact escaped and markup costs remain enforced by that path. Empty input is valid, BOM bytes are not stripped, and the input is never retained. Decoding allocates one immutable string; this API is not allocation-free. No existing `Attribute` behavior changes.
+
+`Utf8XmlStreamWriter.AttributeUtf8Async` accepts `ReadOnlyMemory<byte>` and follows
+the stream writer's guarded asynchronous dispatch. Before accessing `.Span` or
+performing decoding, it rejects raw input longer than the fixed staging budget;
+empty input is valid. This pre-admission bound does not guarantee acceptance:
+escaping and markup can exceed the per-operation budget, and namespace mode also
+applies the same budget to the cumulative deferred pending start tag. It adds no
+staging buffer. Keep the input stable until the operation completes. Namespace
+staging retains the decoded string, not the caller’s memory; staging alone does not
+advance `CompletedWriteBytes`. No zero-allocation guarantee is made.
 
 ## Synchronous hexadecimal element text
 
