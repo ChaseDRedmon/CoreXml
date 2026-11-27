@@ -41,7 +41,14 @@ internal static class NamespaceCopy
         string Detail, Event[] SourceEvents, Event[] OutputEvents,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StreamOutputResult? StreamOutput = null);
     private sealed record StreamOutputResult(string OutputBase64, bool Matched, string Detail,
-        Event[] OutputEvents, long BytesWritten, long CompletedWriteBytes, long DestinationLength);
+        Event[] OutputEvents, long BytesWritten, long CompletedWriteBytes, long DestinationLength,
+        TokenRereadResult TokenReread);
+    private sealed record TokenObservation(string Kind, string Name, string Value, string NamespaceUri,
+        bool? HasExpandedName);
+    private sealed record TokenRereadResult(bool Matched, string Detail, bool EOF,
+        TokenObservation[] Tokens, long BytesProcessed, ulong CompletedReadBytes, bool? HasUtf8Preamble);
+    private static TokenRereadResult TokenRereadNotReached() =>
+        new(false, "Token reread not reached: stream writer must complete successfully.", false, [], 0, 0, null);
 
     internal static int Run(string[] args)
     {
@@ -84,7 +91,8 @@ internal static class NamespaceCopy
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             bounded.Position = 0;
             bounded.CopyTo(output);
-            return results.Any(r => r.Routes.Any(route => !route.Matched || (args.Length == 4 && route.StreamOutput?.Matched != true))) ? 1 : 0;
+            return results.Any(r => r.Routes.Any(route => !route.Matched || (args.Length == 4
+                && (route.StreamOutput?.Matched != true || route.StreamOutput?.TokenReread.Matched != true)))) ? 1 : 0;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -99,7 +107,7 @@ internal static class NamespaceCopy
         var emitted = new List<Event>();
         byte[]? output = null;
         StreamOutputResult? streamed = streamOutput
-            ? new("", false, "Stream replay not reached: source Capture must succeed through EOF.", [], 0, 0, 0)
+            ? new("", false, "Stream replay not reached: source Capture must succeed through EOF.", [], 0, 0, 0, TokenRereadNotReached())
             : null;
         try
         {
@@ -136,6 +144,7 @@ internal static class NamespaceCopy
         var writer = new Utf8XmlStreamWriter(destination, 8, 128, 8, 4096, 4096, namespaceMode: true);
         var emitted = new List<Event>();
         bool matched = false;
+        var tokenReread = TokenRereadNotReached();
         string detail;
         try
         {
@@ -152,6 +161,8 @@ internal static class NamespaceCopy
                 }
             }
             await writer.CompleteAsync();
+            tokenReread = await RereadTokensAsync(destination, expected);
+            // Native reread and writer counters remain mandatory even if token reread failed.
             var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
             destination.Position = 0;
             using var reader = options.CreateReader(destination);
@@ -167,7 +178,52 @@ internal static class NamespaceCopy
             detail = e.Message;
         }
         return new(Convert.ToBase64String(destination.ToArray()), matched, detail, emitted.ToArray(),
-            writer.BytesWritten, writer.CompletedWriteBytes, destination.Length);
+            writer.BytesWritten, writer.CompletedWriteBytes, destination.Length, tokenReread);
+    }
+
+    private static async Task<TokenRereadResult> RereadTokensAsync(MemoryStream destination, Event[] expected)
+    {
+        destination.Position = 0;
+        using var reader = new Utf8XmlStreamReader(destination, bufferSize: 3,
+            limits: new Utf8XmlReader.Limits(MaxDepth: 8, MaxAttributes: 8, MaxNameCharacters: 128,
+                MaxTokenScalars: 4096, MaxOutputCharacters: 16384, MaxTokens: 4096, MaxDocumentBytes: 4096),
+            namespaceAware: true, lexicalMode: false);
+        var tokens = new List<Utf8XmlReader.Token>();
+        bool eof = false;
+        string? fault = null;
+        try
+        {
+            while (await reader.ReadAsync() is { } batch) tokens.AddRange(batch);
+            eof = true; // Only the actual terminal null establishes successful EOF.
+        }
+        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        {
+            fault = e.Message;
+        }
+        // Project only the independently transcribed oracle, never source or native reread events.
+        var projection = expected.Select(item => new Utf8XmlReader.Token(item.Kind switch
+        {
+            "element" => Utf8XmlReader.TokenKind.StartElement,
+            "end" => Utf8XmlReader.TokenKind.EndElement,
+            "text" => Utf8XmlReader.TokenKind.Text,
+            "attribute" when item.Namespace == Xmlns => Utf8XmlReader.TokenKind.NamespaceDeclaration,
+            "attribute" => Utf8XmlReader.TokenKind.Attribute,
+            _ => throw new InvalidDataException("Unexpected expected event: " + item.Kind)
+        }, item.Name, item.Value) { NamespaceUri = item.Namespace }).ToArray();
+        var observations = tokens.Select((token, index) => new TokenObservation(
+            token.Kind.ToString(), token.Name, token.Value, token.NamespaceUri,
+            token.Kind is Utf8XmlReader.TokenKind.StartElement or Utf8XmlReader.TokenKind.EndElement
+                or Utf8XmlReader.TokenKind.Attribute or Utf8XmlReader.TokenKind.NamespaceDeclaration
+                ? index < expected.Length && token.HasExpandedName(expected[index].LocalName, expected[index].Namespace)
+                : (bool?)null)).ToArray();
+        bool matched = eof && tokens.SequenceEqual(projection)
+            && observations.All(token => token.HasExpandedName is not false)
+            && reader.BytesProcessed == destination.Length
+            && reader.CompletedReadBytes == (ulong)destination.Length
+            && reader.HasUtf8Preamble == false;
+        return new(matched, fault ?? (matched ? "Independent token oracle, expanded names and byte counters matched through terminal null."
+            : "Independent token oracle, expanded name, byte counter or preamble mismatch."), eof,
+            observations, reader.BytesProcessed, reader.CompletedReadBytes, reader.HasUtf8Preamble);
     }
 
     private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)

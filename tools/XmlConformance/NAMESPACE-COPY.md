@@ -118,11 +118,35 @@ non-expandable memory destination are each 4096 bytes. Start, attribute, text an
 end operations are awaited sequentially, followed by `CompleteAsync`. This is
 buffered replay, not asynchronous input or a backpressure demonstration.
 
-The stream output is reread through the production DTD-prohibited reader to EOF
-and compared to the same independent expected events. Success also requires
+After successful stream writer completion, a separate mandatory `TokenReread`
+observation reads the actual destination from position zero through terminal null
+using a fresh shipping `Utf8XmlStreamReader`: bufferSize 3, namespaceAware true,
+lexicalMode false, depth 8, attributes 8, name characters 128, document bytes 4096,
+token scalars 4096, total tokens 4096 and output characters 16384. Owned tokens
+are collected across batches. The exact sequence is compared to a projection of
+the independently transcribed `Expected`, never source events or native output.
+XMLNS-URI attributes project to `NamespaceDeclaration`, not `Attribute`; all named
+tokens must also pass `HasExpandedName` against the expected LocalName/namespace.
+
+`TokenReread` reports `Tokens` with actual readable `Kind` names, `Name`, `Value`,
+`NamespaceUri` and nullable `HasExpandedName` (null for non-named tokens), plus
+`BytesProcessed`, `CompletedReadBytes`, `HasUtf8Preamble`, `EOF`, `Matched` and
+`Detail`. Success requires terminal null and
+`BytesProcessed == CompletedReadBytes == DestinationLength`, with
+`HasUtf8Preamble == false`. Faults retain earlier batches and settled counters;
+unreached rereads are explicitly marked. Tokens provide no scope, depth or
+prefix-lookup observations, and do not inherit the native reader's claims.
+
+Independently, even when token reread fails, the stream output is reread through
+the production DTD-prohibited reader to EOF and compared to the same independent
+expected events. Native failures retain their detail and partial events without
+replacing token observations. Native success also requires
 `BytesWritten == CompletedWriteBytes == DestinationLength`. No byte identity with
 the baseline output is required. Each route gains a nested `StreamOutput` with
-actual `OutputBase64`, `OutputEvents`, these three counters, `Matched` and `Detail`.
+actual `OutputBase64`, `OutputEvents`, these three counters, `Matched`, `Detail`
+and the separate nested `TokenReread`. `Detail` describes the native/writer check;
+`Matched` retains the native/writer verdict. Overall success requires both it and
+`TokenReread.Matched`.
 It is omitted when the flag is absent. Replay failures retain partial output,
 counters and events; a source failure records that replay was not reached.
 Stream mismatches do not replace baseline fields or destroy successful baseline
