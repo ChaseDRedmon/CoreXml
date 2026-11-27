@@ -2516,6 +2516,52 @@ CURATED_NAMED = {
 }
 
 
+# Sun invalid originals: static VC relevance, not validator diagnostics.
+for case_id, stem, section, sha, key, rationale in (
+    ('id01', 'id01', '3.3.1',
+     'f17a090629afee960b55d91f7225f4ceaa66b328b390c55860709d957c6c453b', 'id',
+     'ID 42a is not a Name because it begins with a digit; this is spelling, not duplicate-ID evidence.'),
+    ('id02', 'id02', '3.3.1',
+     'd344a499cff884668fbc4f69dad276e32b8b50b6da2d29d601d8e6b8ef14c2be', 'id',
+     'Two attributes elements carry the same legal Name a42 as ID; uniqueness, not Name spelling, violates VC ID.'),
+    ('id03', 'id03', '3.3.1',
+     '4de5453feda5bd339b3b564e605e36ed9425ae8f27cf7166c9a98eb4139b5637', 'one-id-per-el',
+     'Internal id2 and external id are both ID declarations for attributes. The type is unused by <root/>, but One ID per Element Type still applies; both defaults are legal #IMPLIED.'),
+    ('id06', 'id06', '3.3.1',
+     '669e35f1920c604cff6a0c2b46d2a4923d9009dc6936bc96ba0830abab2a09b5', 'idref',
+     'IDREF 36d is not a Name and no ID value occurs anywhere in the document. Lexical failure and lack of a matching ID are separate obligations of VC IDREF.'),
+    ('inv-required00', 'required00', '3.3.2',
+     '9dfb59a4d2c10abc975497788ee1a9468af22ea8158d86babea147e68683f9bc', 'RequiredAttr',
+     'root omits req, declared CDATA #REQUIRED; this is missing-attribute validity, not invalid value syntax.'),
+    ('inv-required02', 'required02', '3.1 2.12',
+     'dcade97dc188ba603681bba433335db7464124b5584bf8da70e5e34e5c3e791b', 'ValueType',
+     'xml:lang=en is undeclared in the internal subset. Attribute Value Type requires a declaration even for xml:lang; en is not an invalid language value or a namespace-binding failure.'),
+    ('root', 'root', '2.8',
+     '2bd5ac9c630983a46eaafd60a796ed5719c8e78123e797d95f34c02db76d227c', 'vc-roottype',
+     'DOCTYPE names attributes but the document element is root. The external subset declares root; standalone=yes plus an external subset alone is not a Standalone Document Declaration violation. No attributes element uses the external default.'),
+    ('empty', 'empty', '2.4 2.7 [18] 3',
+     'c3a4e38bfd2d92f73692267f94f9ea6a0248e5ef75cba47676a73e05ad48051b', 'elementvalid',
+     'The CRLF original has four a children, satisfying (a+). Internal empty and space have literal replacements empty and one space, not character-reference replacement text. CDATA sections (empty between the second and third a, one space between the third and fourth) do not match S and violate Element Valid clause 2. They are not inside the EMPTY a elements. Physical CRLF is normalized under section 2.11; no rewritten fixture or isolated diagnostic is claimed.'),
+):
+    external = case_id in ('id01', 'id02', 'id03', 'root')
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/sun/invalid/{stem}.xml',
+        'Catalog': 'xmlconf/sun/sun-invalid.xml',
+        'CatalogAttributes': {
+            'URI': f'invalid/{stem}.xml', 'ID': case_id,
+            'SECTIONS': section, 'TYPE': 'invalid',
+            'ENTITIES': 'parameter' if external else 'none',
+            'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes',
+        },
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': key,
+        'Expectation': 'constraint-violated', 'Rationale': rationale,
+        'RequiredCompanions': ([{
+            'Member': 'xmlconf/sun/valid/sa.dtd', 'Bytes': 1062,
+            'Sha256': 'e7e377a4d1cc47387984267490f2402fef5519f455101efb99594ef6db3e2c20',
+        }] if external else []),
+    }
+
+
 # Original catalog identities, including catalog-DTD defaults. Value grammar is
 # judged after §3.3.3 normalization, separately from IDREF/ENTITY semantics.
 for case_id, catalog, uri, section, category, sha, kind, key, expectation, rationale, links in (

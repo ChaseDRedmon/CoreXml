@@ -2805,6 +2805,79 @@ canonical form, validation or processing evidence. The finite valid-case
 multiplicities above do not prove every allowed count. No validator,
 resolver, SDK, tests, harness, imports, old oracles or execution claims change.
 
+### Eight remaining Sun invalid originals (static only)
+
+Directly inspected `xmlconf/sun/sun-invalid.xml` (15563 bytes, SHA-256
+`4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132`)
+and the original members in the primary shared ZIP. Rehashed the archive:
+1574648 bytes, `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Separately rehashed the dated XML10-ed5 REC at
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`:
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+These eight `CURATED_NAMED` entries add VC relevance only.
+
+All have TYPE=invalid, RECOMMENDATION=XML1.0 and NAMESPACE=yes. The
+last two are catalog-DTD defaults; ENTITIES defaults to none except the
+explicit parameter on id01/id02/id03/root. ID, URI and SECTIONS are below;
+URI is `invalid/{stem}.xml`, with stem equal to ID except inv-required00
+and inv-required02 use required00 and required02. These are the complete
+effective attributes. VERSION, EDITION, OUTPUT and OUTPUT3 are absent:
+**no selected TEST has OUTPUT**, and OUTPUT is not defaulted.
+
+| ID | SECTIONS | Bytes | Input SHA-256 | VC key |
+|---|---|---:|---|---|
+| id01 | 3.3.1 | 130 | `f17a090629afee960b55d91f7225f4ceaa66b328b390c55860709d957c6c453b` | id |
+| id02 | 3.3.1 | 182 | `d344a499cff884668fbc4f69dad276e32b8b50b6da2d29d601d8e6b8ef14c2be` | id |
+| id03 | 3.3.1 | 172 | `4de5453feda5bd339b3b564e605e36ed9425ae8f27cf7166c9a98eb4139b5637` | one-id-per-el |
+| id06 | 3.3.1 | 196 | `669e35f1920c604cff6a0c2b46d2a4923d9009dc6936bc96ba0830abab2a09b5` | idref |
+| inv-required00 | 3.3.2 | 149 | `9dfb59a4d2c10abc975497788ee1a9468af22ea8158d86babea147e68683f9bc` | RequiredAttr |
+| inv-required02 | 3.1 2.12 | 116 | `dcade97dc188ba603681bba433335db7464124b5584bf8da70e5e34e5c3e791b` | ValueType |
+| root | 2.8 | 178 | `2bd5ac9c630983a46eaafd60a796ed5719c8e78123e797d95f34c02db76d227c` | vc-roottype |
+| empty | 2.4 2.7 [18] 3 | 336 | `c3a4e38bfd2d92f73692267f94f9ea6a0248e5ef75cba47676a73e05ad48051b` | elementvalid |
+
+Only id01/id02/id03/root require `xmlconf/sun/valid/sa.dtd`, resolved
+from the literal `../valid/sa.dtd`: 1062 bytes, SHA-256
+`e7e377a4d1cc47387984267490f2402fef5519f455101efb99594ef6db3e2c20`.
+The other four explicitly require no companions. Notation and unparsed-entity
+system identifiers in that DTD do not authorize retrieval.
+
+In REC §3.3.1, VC ID requires both Name spelling and uniqueness: id01's
+42a fails spelling; id02's repeated a42 is a legal Name but duplicated.
+id03 adds internal id2 to external id on the **unused** attributes type;
+One ID per Element Type applies to declarations, not just instantiated types.
+Both defaults are #IMPLIED, not ID Attribute Default violations. id06's
+36d fails Name and there are no ID values at all; VC IDREF's lexical and
+matching-ID requirements are distinct, not an invented WFC.
+
+Required Attribute (§3.3.2) concerns missing req in required00. Attribute
+Value Type (§3.1) concerns undeclared xml:lang in required02; `en` is not
+an invalid language value, nor is the reserved xml prefix a namespace error.
+Root Element Type (§2.8) concerns DOCTYPE attributes versus actual root.
+The DTD does declare root. Its external default is on attributes, which is
+not instantiated; standalone=yes and an external subset alone do not establish
+VC Standalone Document Declaration failure.
+
+For empty, preserve the actual 336-byte CRLF document, not a normalized
+replacement fixture. §2.11 normalizes physical CRLF on input. Its four a
+children satisfy `(a+)`; each a is an empty-element tag with no content.
+Before the first a, `&empty;` expands to the literal empty replacement; between
+the first and second a, `&space;` expands to one literal space. Neither entity
+has character-reference replacement text. Between the second and third a is
+`<![CDATA[]]>`; between the third and fourth is `<![CDATA[ ]]>`.
+Neither CDATA section matches S, even with empty/whitespace content, under
+Element Valid clause 2 (§3). These sections are physically in foo, not inside
+an EMPTY a element, outside the document element, or in a DTD. Both satisfy
+local CDATA-section syntax [18]; the catalog's [18] is not a production
+violation. Optional physical whitespace between children does not remove
+the CDATA markup's validity consequence.
+
+All links are constraint-violated VC metadata (validation required), not
+isolated diagnostic predictions. No parser, validator, resolver, SDK, tests,
+harness or module import was run for this addition; no retrieval, validation,
+historical-output comparison or execution credit is claimed. Existing pins,
+observations and old oracles remain unchanged; review and gates belong to
+the coordinator.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
