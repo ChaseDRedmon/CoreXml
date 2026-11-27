@@ -1,12 +1,45 @@
 # Finite DTD validation controls (#4)
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Twenty-two previously verified originals plus `valid-sa-069` in source; no vendored XML or parser-derived expected
+Twenty-two previously verified originals plus `valid-sa-069` and `rmt-e2e-24` in source; no vendored XML or parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
+
+## E24 greater-than references (source only)
+
+Append `rmt-e2e-24` at ordinal 23. In the authenticated archive,
+`xmlconf/eduni/errata-2e/errata2e.xml` declares TEST ID `rmt-e2e-24`,
+TYPE `valid`, SECTIONS `E24`, URI `E24.xml`, RECOMMENDATION
+`XML1.0-errata2e`, with neither OUTPUT nor OUTPUT3. The original
+`xmlconf/eduni/errata-2e/E24.xml` is 96 bytes, SHA-256
+`39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174`.
+It declares `foo ANY` and `gt` as `">"`; both `]]&gt;` and `]]&#62;`
+are permitted. No repair, dependency, resolver request or generic promotion
+of valid catalog entries is authorized.
+
+Producer conventions were checked against `ThirdFormWriter.ObserveCore` and
+its declaration call site in `DtdValidationComparison`: ordinary DocumentType
+is ignored; only the three existing notation/entity profiles call
+`ObserveDeclarations`. E24 has no such declarations and emits no DOCTYPE.
+Text escapes `>` as `&gt;`, the XML declaration/comments and outside-root
+whitespace are omitted, and UTF-8 has no BOM or trailing newline. Thus the exact
+expected bytes are `<foo>You can use ]]&gt; or ]]&gt;</foo>` (39 bytes), SHA-256
+`16f7edb164ba2fc480e3fb4874a8facfefe659266865512c767a1eecb7c31c44`.
+The sibling `xmlconf/eduni/errata-2e/out/E24.xml` independently has those exact
+bytes, but is **not catalog OUTPUT3** and is not promoted to one.
+
+The exact model allowlist requires the ID, valid expectation, input path,
+metadata and actual 96-byte hash, one file and no dependencies; only `foo ANY`
+is admitted. Passing requires successful validating EOF, zero errors and
+warnings, no resolver requests, and the actual producer's completed bytes,
+length and SHA-256 matching this oracle. Expected bytes never supply output.
+A failed, unsupported or withheld producer fails the original. Optional paired
+syntax remains an independent read; ordinary report/exit behavior and all prior
+controls remain unchanged. These are source/pin observations, not runtime proof;
+SDK execution, tests and independent review remain coordinator-owned.
 
 ## Paired original processing (source only)
 

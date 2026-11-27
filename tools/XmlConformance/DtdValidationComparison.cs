@@ -535,6 +535,11 @@ internal static class DtdValidationComparison
         // This profile is admitted end-to-end, not merely as a validity observation.
         if (fixture.Pin.Id == "valid-sa-069")
             matched &= model is not null && thirdFormResult.Classification == "actual-third-form-utf8";
+        if (fixture.Pin.Id == "rmt-e2e-24")
+            matched &= model is not null && thirdFormResult.Classification == "actual-third-form-utf8"
+                && thirdFormResult.Bytes == 39
+                && thirdFormResult.Sha256 == "16f7edb164ba2fc480e3fb4874a8facfefe659266865512c767a1eecb7c31c44"
+                && thirdFormResult.Utf8Base64 == Convert.ToBase64String(Encoding.UTF8.GetBytes("<foo>You can use ]]&gt; or ]]&gt;</foo>"));
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
             !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
             eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute, compoundControls, omittedControl);
@@ -545,6 +550,16 @@ internal static class DtdValidationComparison
         // Independent exact eligibility allowlist, not an inference from Expected=valid.
         var p = fixture.Pin;
         if (p.Expected != "valid") return null;
+        if (p.Id == "rmt-e2e-24")
+            return p.Input.Path == "xmlconf/eduni/errata-2e/E24.xml"
+                && p.Input.Length == 96
+                && p.Input.Sha256 == "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174"
+                && p.Dependencies.Length == 0 && fixture.Files.Count == 1
+                && fixture.Files[p.Input.Path].Length == 96
+                && Hash(fixture.Files[p.Input.Path]) == "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174"
+                ? new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
+                    { ["foo"] = ThirdFormWriter.ContentModel.Any }
+                : null;
         if (p.Id == "valid-sa-069")
             return p.Input.Path == "xmlconf/xmltest/valid/sa/069.xml"
                 && p.Dependencies.Length == 0 && fixture.Files.Count == 1
