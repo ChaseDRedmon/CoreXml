@@ -124,6 +124,13 @@ CURATED_PRODUCTIONS = {
         'Sha256': '71c02ff05652c206803bc2d2051fae75210bcfb5921dc6be448ef32c77051c5f',
         'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '43',
         'Expectation': 'production-violated',
+        'RequiredCompanions': [],
+        'AdditionalRules': [{'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+                             'Rationale': reason} for key, reason in (
+            ('9', 'The quoted EntityValue permits the literal markup characters in </foo><foo>.'),
+            ('71', 'The internal general entity declaration of e is locally well spelled.'),
+            ('68', 'The content reference &e; matches EntityRef independently of the replacement boundary.')
+        )],
         'Rationale': 'Section 4.3.2 requires the internal general entity replacement text itself to match content. </foo><foo> starts with an unmatched end-tag; the surrounding document cannot supply its start-tag.'
     },
     "x-rmt-008b": {
@@ -2161,6 +2168,13 @@ CURATED_NAMED = {
         "Kind": "VC",
         "Key": "vc-entdeclared",
         "Expectation": "constraint-violated",
+        "RequiredCompanions": [],
+        'AdditionalRules': [{'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+                             'Rationale': reason} for key, reason in (
+            ('28a', 'The internal %pe; occurs between declarations, in DeclSep position.'),
+            ('69', 'The spelling %pe; matches PEReference and names the declared parameter entity.'),
+            ('68', 'The content reference &ent2; matches EntityRef syntax without a matching declaration.')
+        )],
         "Rationale": "Internal %pe; expands to the declaration of ent1, not ent2; content references undeclared ent2. No standalone declaration or external subset: the parameter entity reference makes Entity Declared a VC under section 4.1, not the same-titled WFC."
     },
     "rmt-ns10-029": {
