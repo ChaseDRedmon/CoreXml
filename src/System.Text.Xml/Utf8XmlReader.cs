@@ -314,7 +314,7 @@ public sealed partial class Utf8XmlReader
                 if (lexicalMode && c == '?') { lexicalState = LexicalState.Target; }
                 else if (lexicalMode && c == '!') { lexicalState = LexicalState.Bang; }
                 else if (c == '/') { state = State.EndName; }
-                else { if (!Name(c, true)) Fail("Unsupported markup."); StartName(c); state = State.StartName; }
+                else { if (!Name(c, true)) Fail("Unsupported markup."); AppendName(c); state = State.StartName; }
                 break;
             case State.StartName:
                 if (Name(c, false)) AppendName(c);
