@@ -17,7 +17,8 @@ internal enum ParserErrorCode
     // Proven content entity nesting violation (XML 1.0 §4.3.2), not an ordinary bad tag.
     EntityBoundaryMismatch,
     // Optional report for reserved xml:space values (XML §2.10), not a syntax verdict.
-    InvalidXmlSpace
+    InvalidXmlSpace,
+    UnparsedEntityInEntityValue
 }
 
 // Throw-site evidence for the two proven content boundary paths only.
