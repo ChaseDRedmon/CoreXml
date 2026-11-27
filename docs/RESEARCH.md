@@ -214,10 +214,25 @@ This is not XSD nil validation: XML S text remains permitted in nil elements. Pr
 NBSP (U+00A0), NEL (U+0085) and EM SPACE (U+2003) were silently ignored by these structural
 checks; they are now rejected, including in CDATA and character-reference content.
 Mapped XmlText and nonnil scalar content retain Unicode text without this structural filtering.
-The asynchronous scalar nil path checks every Text, CDATA, Whitespace and SignificantWhitespace
-event separately, without accumulating nil text; comments and processing instructions remain
-ignored, while child elements remain rejected. The synchronous nil path also rejects child
-elements. Strict mode accepts no additional attributes on a nil value.
+The asynchronous built-in scalar nil path (both document reads and List item enumeration)
+checks every Text, CDATA, Whitespace and SignificantWhitespace event with awaited
+`ReadValueChunkAsync`, without `GetValueAsync` materialization or nil-text accumulation.
+One 1024-character array is allocated lazily per nil scalar and reused across its value nodes;
+this bounds serializer-owned scratch, not native CDATA/value caches or total reader memory.
+The shared synchronous span predicate accepts exactly empty text or XML S; synchronous callers
+still pass strings by implicit span conversion. Each current value is drained even after non-S
+text is found, so native late decoding, quota or transport faults encountered within that value
+precede the nil binding error. The chunk helper never advances to another node: absent
+cancellation or native failure, invalid text rejects before reading the next node.
+Cancellation is checked before each chunk operation and after its awaited successful settlement,
+including cached-value chunks; an already-started native fault is observed before checking the
+token. This adds a bounded cooperative cancellation fence between chunks (at most 1024 returned
+characters), not a latency bound on native work. Cancellation may stop draining the value;
+transport token forwarding and pending-operation settlement remain unchanged. Nonnil scalar
+`GetValueAsync` and accumulation, child/EOF behavior, and DTD policy are unchanged. Comments
+and processing instructions remain ignored, while child elements remain rejected. The synchronous
+nil path also rejects child elements. Strict mode accepts no additional attributes on a nil value.
+These are source changes, not new execution or memory-measurement evidence.
 Empty nullable value-type text maps to null; null reference-type text cannot be represented unambiguously
 and serialization rejects it. Empty string text is preserved.
 Configure options before first use; racing configuration with use is unsupported.

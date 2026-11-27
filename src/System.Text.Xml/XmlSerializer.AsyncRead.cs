@@ -80,19 +80,22 @@ public static partial class XmlSerializer
             throw Error(reader, $"Null cannot represent '{type}'.");
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         var text = new StringBuilder();
+        char[]? nilBuffer = null;
         if (!reader.IsEmptyElement)
         {
             while (await ReadAsyncNode(reader, options, cancellationToken).ConfigureAwait(false) && reader.NodeType != XmlNodeType.EndElement)
             {
                 if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
                 {
-                    string value = await reader.GetValueAsync().ConfigureAwait(false);
                     if (isNil)
                     {
-                        if (!IsXmlWhitespaceOrEmpty(value)) throw Error(reader, "A nil element must not contain text.");
+                        nilBuffer ??= new char[1024];
+                        if (!await IsAsyncNilValueWhitespace(reader, nilBuffer, cancellationToken).ConfigureAwait(false))
+                            throw Error(reader, "A nil element must not contain text.");
                     }
                     else
                     {
+                        string value = await reader.GetValueAsync().ConfigureAwait(false);
                         if (value.Length > options.MaxCharactersInDocument - text.Length || value.Length > int.MaxValue - text.Length)
                             throw Error(reader, "Scalar exceeds the character limit.");
                         text.Append(value);
@@ -104,6 +107,22 @@ public static partial class XmlSerializer
             if (reader.NodeType != XmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
         }
         return (isNil, text.ToString());
+    }
+
+    // Drain only the current value, even after non-S text, so late native failures win.
+    private static async ValueTask<bool> IsAsyncNilValueWhitespace(XmlReader reader, char[] buffer,
+        CancellationToken cancellationToken)
+    {
+        bool whitespace = true;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = await reader.ReadValueChunkAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            // Observe native settlement/fault before cooperative cancellation, including cached values.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (count == 0) return whitespace;
+            if (whitespace) whitespace = IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count));
+        }
     }
 
     // XmlReader has no token parameter. Forward the operation token at the transport boundary;

@@ -827,7 +827,7 @@ public static partial class XmlSerializer
         return Scalar.IsDefault(member, property.PropertyType);
     }
 
-    private static bool IsXmlWhitespaceOrEmpty(string value) => value.AsSpan().Trim(" \t\r\n").IsEmpty;
+    private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
 
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
