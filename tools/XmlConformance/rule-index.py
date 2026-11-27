@@ -353,6 +353,56 @@ for production, suffix, sha, rationale in (
         })
 
 
+
+# Original P47/P48: occurrence suffix placement, not inferred validity.
+for production, suffix, sha, rationale in (
+    ("47", "n01", "65995314b5f053a275e6137a249e288775ad4940d51527bc585483fa15990791", "Bare + lacks the required choice or seq before the optional occurrence suffix."),
+    ("47", "n02", "bb296f62a61457d53240c9d76f1fe54370e219128d5567f7003b01915921967f", "Bare * lacks the required choice or seq before the optional occurrence suffix."),
+    ("47", "n03", "1a11b985cc1923992a2986a65f2c855df8de0aa1a0392269036535025e27a7c5", "Bare ? lacks the required choice or seq before the optional occurrence suffix."),
+    ("47", "n04", "fcc63cf079d3875c3a78da7a535f290fbcc054e7591173c3d6dc97755a30e731", "In *(a,a), * precedes rather than follows the sequence; no initial choice or seq matches."),
+    ("47", "n05", "c7473fe56df35b665459e204dfcc12e9146e61cb813f6e09c0dc6c8d9d3f00d8", "In +(a|a), + precedes rather than follows the choice. This lexical failure does not require a determinism judgment about the later group."),
+    ("47", "n06", "21a45e113990dffe1537e63d26b1fc7d599906ef1383e833a873cfbcb08d9319", "In (a,a)^, (a,a) is a legal [50] seq, with two legal Name particles; ^ is an illegal suffix, not a malformed particle inside that group."),
+    ("48", "n01", "1ef74f473fb2a68c8458c7a6a29e0491caed12fdaa3ebc6a7dd4616782c5d6b9", "In ((a,a)|+), the second choice branch is bare + without Name, choice or seq; the preceding (a,a) is a legal sequence particle."),
+    ("48", "n02", "dc590d41a36f6fd5db8e6a91c9fbd63f6ea6bab8cdf7a6ff2d45bff7e3d1ed01", "In (*), the sole sequence particle is bare *, lacking Name, choice or seq."),
+    ("48", "n03", "3ca557103473d059d50ee5880f2b012a9311bc4a14f696638434fe95215f446f", "In (?|(a,a)|a), the first choice branch is bare ?, lacking Name, choice or seq."),
+    ("48", "n04", "4fc82e53e671e76420e0f568fd00fa0a08695d842b00a79c77ac77ca519ce170", "In (+(a,a)|a), + wrongly precedes the first branch sequence instead of following it."),
+    ("48", "n05", "a23335632c18271b6e3430c660fa5e94f2711c105a5de87dea5cffbd477b97a9", "In (*(a|b),a), * wrongly precedes the first sequence particle choice instead of following it."),
+    ("48", "n06", "c053783bf1226890bcbe4bd3071daae12fa13add901513f638059340922b2c65", "In (a, ?a), ? wrongly precedes the second sequence particle Name a instead of following it."),
+    ("48", "n07", "aff055d564a25e79025b52221bf7f05eb6ea6266eda8dd2c04c991020e9f343a", "In ( a^ | a ), a itself is a legal Name and a complete [48] cp with no suffix. The attempted a^ branch cannot be consumed as a particle: ^ is neither a Name character nor a permitted occurrence suffix, and is illegal at the surrounding [49] group boundary before |. This does not assert that the legal prefix a violates [48]."),
+    ("47", "v01", "14695cccd92e8782a0565c9ac176c9e31209ceca90609878659478eabc38d205", "The child0 through child8 declarations, including child5_1, lexically exercise [47] children, [48] cp, [49] choice and [50] seq. child0 (a) is a singleton seq, not a choice. child1 (a|b|c) is choice. child2 (a,b,b?,a*,c,c,a,a,b+,c) scopes ?, * and + to individual Names. child3 (a+|b)? scopes + to a and ? to the outer choice. child4 (a,(b|c)+,(a|d)?,(e|f)*)? scopes suffixes to nested choices and ? to the outer seq. child5 ((a,b)|c?|((d|e),b,c))* has an outer repeated choice, optional Name c and a nested choice inside a seq. child5_1 ((a,b)*|(c,b)?|(d,a)+|((e|f),b,c))* separately scopes *, ? and + to sequence particles inside an outer * choice. child6 (a,b,c)* repeats the whole seq. child7 ((a,b)|c*|((d|e),b,c))+ scopes * to c and + to the outer choice. child8 (a,(b|c),(a|b),b)+ repeats the outer seq with nested choices. Actual instance content is root containing a and b; b contains c and character data. None of the child declarations, nor d/e/f, is instantiated. These are lexical examples, not a claim that all declared models are deterministic or validated."),
+):
+    category = 'valid' if suffix == 'v01' else 'not-wf'
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none', 'SECTIONS': '3.2.1'}
+    if category == 'valid':
+        attrs['OUTPUT'] = 'valid/P47/out/ibm47v01.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-satisfied' if category == 'valid' else 'production-violated',
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, validation, output comparison or runtime credit. Malformed aElement declarations remain errors even though unused by the root instance.'
+                     if category == 'not-wf' else rationale + ' Static lexical review only; no parser, validation, output comparison or runtime credit.'
+    }
+    if category == 'valid':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+            'Rationale': rationale + ' Lexical declaration evidence only, not instance coverage or a determinism/validity verdict.'
+        } for key in ('48', '49', '50')]
+    elif (production, suffix) == ('47', 'n06'):
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': '50', 'Expectation': 'production-satisfied',
+            'Rationale': 'The (a,a) sequence is complete before the invalid ^ suffix.'
+        }]
+    elif (production, suffix) == ('48', 'n07'):
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': '49', 'Expectation': 'production-violated',
+            'Rationale': 'After the legal particle a, the enclosing choice cannot consume ^ before |.'
+        }]
+
 # First-binding originals: grammar links do not encode section 3.3/4.2 semantics.
 for category, suffix, key, sha, rationale, companion in (
     ('sa', '045', '52', '7cc456d94bed060c113c3cbbbf58576bcbcc059e9a499cddef1b4c758408d86d',
