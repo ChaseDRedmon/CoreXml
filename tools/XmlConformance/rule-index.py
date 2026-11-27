@@ -6464,6 +6464,228 @@ for attrs, sha in (
         'AdditionalRules': []
     }
 
+# #148: default-applicable remaining OASIS chapter-4 and Sun originals.
+# 48 OASIS (39 not-wf, 3 invalid, 6 valid); 56 Sun (42 not-wf, 14 valid).
+# ENTITIES=none, no edition restriction, XML1.0, namespace-enabled; prior pins
+# and the separately authenticated name cohort are not reclassified.
+# Group by actual local production, not historical catalog SECTIONS.
+for key, expectation, cases in (
+    ('51', 'production-satisfied', (
+        ({'URI': 'valid/dtd00.xml', 'ID': 'dtd00', 'SECTIONS': '3.2.2 [51]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/dtd00.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '63183867cc3a2979e097c8f4b190aeaa7bf0d8a06edcd37c07c7e308be157dd9', 'Mixed permits both (#PCDATA) and (#PCDATA)* declarations.', []),
+    )),
+    ('15', 'production-satisfied', (
+        ({'URI': 'valid/dtd01.xml', 'ID': 'dtd01', 'TYPE': 'valid', 'SECTIONS': '2.5 [15]', 'OUTPUT': 'valid/out/dtd01.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'debb6beb18ee0c5a6439cb3a8acbd3ee93f17843c417663f5e26b63f33ec2cd2', 'Percent-delimited text inside the comment is not a PE reference.', []),
+    )),
+    ('46', 'production-satisfied', (
+        ({'URI': 'valid/element.xml', 'ID': 'element', 'TYPE': 'valid', 'SECTIONS': '3', 'OUTPUT': 'valid/out/element.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '55f20bbec424fa0f3ec887a817340588dd1b57010bb6219f6a30b5f651df381c', 'EMPTY, ANY and Mixed declarations cover the selected element content forms.', []),
+    )),
+    ('60', 'production-satisfied', (
+        ({'URI': 'valid/required00.xml', 'ID': 'required00', 'TYPE': 'valid', 'OUTPUT': 'valid/out/required00.xml', 'SECTIONS': '3.3.2 [60]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '4500f19d571dcc9c2567299340352d91145af0a43c1fc27c95ed9e9c7f9327e1', 'The CDATA #REQUIRED declaration is grammatical and req is supplied.', [('VC', 'RequiredAttr', 'constraint-satisfied')]),
+    )),
+    ('32', 'production-satisfied', (
+        ({'URI': 'valid/sa01.xml', 'ID': 'sa01', 'TYPE': 'valid', 'SECTIONS': '2.9 [32]', 'OUTPUT': 'valid/out/sa01.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b', 'standalone=yes has an internal DTD; element-content whitespace does not depend on external declarations.', [('VC', 'vc-check-rmd', 'constraint-satisfied')]),
+        ({'URI': 'valid/sa02.xml', 'ID': 'sa02', 'TYPE': 'valid', 'SECTIONS': '2.9 [32]', 'OUTPUT': 'valid/out/sa02.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'c20fd51bcdf156016b201686e0857ca0cea3599cc3764f6a128ce6942d6cb98b', 'All declarations causing defaults and tokenized normalization are internal; standalone=yes is consistent. Section 3.3.3 normalization yields legal Name/Nmtoken lists, rather than testing the raw whitespace-bearing attribute spelling against those productions.', [('VC', 'vc-check-rmd', 'constraint-satisfied'), ('production', '7', 'production-satisfied'), ('production', '8', 'production-satisfied')]),
+    )),
+    ('59', 'production-satisfied', (
+        ({'URI': 'valid/sgml01.xml', 'ID': 'v-sgml01', 'SECTIONS': '3.3.1 [59]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/sgml01.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f13e85829325ea80e60044d25889c7638d1767e84bd27c901e01cd13d30936f6', 'final occurs in two different enumerations, not twice in one; cross-attribute token reuse is legal XML.', [('VC', 'NoDuplicateTokens', 'constraint-satisfied')]),
+    )),
+    ('41', 'production-satisfied', (
+        ({'URI': 'valid/v-lang01.xml', 'OUTPUT': 'valid/out/v-lang01.xml', 'ID': 'v-lang01', 'SECTIONS': '2.12 [35]', 'TYPE': 'valid', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '1dc740c22d92d6575ce6ba0f8faa71846a425f1b214d8f9ad761cf220d796bb8', 'The declared xml:lang CDATA attribute is quoted and grammatical. Historical [35]-[37] language productions are not Fifth Edition grammar; section 2.12 language-tag semantics are distinct from Attribute syntax.', []),
+        ({'URI': 'valid/v-lang02.xml', 'ID': 'v-lang02', 'SECTIONS': '2.12 [35]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/v-lang02.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '9117dc3ccc2c8504e4a0bc7647f3cab53062189177926b0b88277c67c51b65f9', 'The declared xml:lang CDATA attribute is quoted and grammatical. Historical [35]-[37] language productions are not Fifth Edition grammar; section 2.12 language-tag semantics are distinct from Attribute syntax.', []),
+        ({'URI': 'valid/v-lang03.xml', 'ID': 'v-lang03', 'SECTIONS': '2.12 [36]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/v-lang03.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '8cd2d1a91a46beadaa09064da854a8de57e71e58643419c264f1e28043a11987', 'The declared xml:lang CDATA attribute is quoted and grammatical. Historical [35]-[37] language productions are not Fifth Edition grammar; section 2.12 language-tag semantics are distinct from Attribute syntax.', []),
+        ({'URI': 'valid/v-lang04.xml', 'ID': 'v-lang04', 'SECTIONS': '2.12 [37]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/v-lang04.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'd45950d96f7dac408698691b3d7a37fc317cf8d3933c566955e909456c7161e3', 'The declared xml:lang CDATA attribute is quoted and grammatical. Historical [35]-[37] language productions are not Fifth Edition grammar; section 2.12 language-tag semantics are distinct from Attribute syntax.', []),
+        ({'URI': 'valid/v-lang05.xml', 'ID': 'v-lang05', 'SECTIONS': '2.12 [35]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/v-lang05.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'cb37f8aa47fc0184dedf9dc7f533fbed5d1d34f8eaf3acb9a7c3095bcd3c18a0', 'The declared xml:lang CDATA attribute is quoted and grammatical. Historical [35]-[37] language productions are not Fifth Edition grammar; section 2.12 language-tag semantics are distinct from Attribute syntax.', []),
+        ({'URI': 'valid/v-lang06.xml', 'ID': 'v-lang06', 'SECTIONS': '2.12 [37]', 'TYPE': 'valid', 'OUTPUT': 'valid/out/v-lang06.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '360d04249fc133bfa41d9108e53013ec12459f5aae5f871d96e3196100561169', 'The declared xml:lang CDATA attribute is quoted and grammatical. Historical [35]-[37] language productions are not Fifth Edition grammar; section 2.12 language-tag semantics are distinct from Attribute syntax.', []),
+    )),
+    ('9', 'production-satisfied', (
+        ({'URI': 'valid/pe03.xml', 'ID': 'v-pe03', 'SECTIONS': '4.5', 'TYPE': 'valid', 'OUTPUT': 'valid/out/pe03.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f0fe6a3ecaa6a02fea5c92ea8cf4948b781bbe68f2b4b2ab1a201553dc42c4cb', 'EntityValue character references are processed when constructing replacement text; general references are preserved until inclusion (section 4.5). The escaped ampersands do not cause recursive immediate rescanning.', []),
+    )),
+    ('54', 'production-violated', (
+        ({'ID': 'attlist01', 'URI': 'not-wf/attlist01.xml', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '439632094df043ca2c74248cfac47db2a58fd4c08cfb6bd063fd1e67578964c2', 'The SGML tokenized type is not any XML AttType alternative.', []),
+        ({'ID': 'attlist02', 'URI': 'not-wf/attlist02.xml', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'd36e6a890f89dad2ffafdb921c46eeeaa807ce235b789e6cb4c4715e9f330ab9', 'The SGML tokenized type is not any XML AttType alternative.', []),
+        ({'ID': 'attlist04', 'URI': 'not-wf/attlist04.xml', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '6157367b4bc834e2f12702c3135172f0278339cea261e63d9082022d510ce0cf', 'The SGML tokenized type is not any XML AttType alternative.', []),
+        ({'ID': 'attlist05', 'URI': 'not-wf/attlist05.xml', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '23a7f8f53b7f10a1a34433fe773e616db34d5af90adb5d62ae782dbe06549d95', 'The SGML tokenized type is not any XML AttType alternative.', []),
+        ({'ID': 'attlist06', 'URI': 'not-wf/attlist06.xml', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '6af593c79baf0eba79bfc249bfc6fbdbded5b7b5b2b344306ac9c46c6a5034fc', 'The SGML tokenized type is not any XML AttType alternative.', []),
+        ({'URI': 'not-wf/attlist07.xml', 'ID': 'attlist07', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'fca34b51e230ae628d97167978cf587ab6f5c21decb0d2576157f71d9e2e28fa', 'The SGML tokenized type is not any XML AttType alternative.', []),
+    )),
+    ('59', 'production-violated', (
+        ({'ID': 'attlist03', 'URI': 'not-wf/attlist03.xml', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [59]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '979d079a7279099d68e12caf234faab1e6c32970699cbdf5c957bd607c82a1e9', 'Enumeration separators are commas, not the required vertical bars.', []),
+    )),
+    ('60', 'production-violated', (
+        ({'URI': 'not-wf/attlist08.xml', 'ID': 'attlist08', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '256058974b6366d4f0f2061d57030f8699c01260d504df4a8a6359831d4111f5', '#CURRENT is not an XML DefaultDecl alternative.', []),
+        ({'URI': 'not-wf/attlist09.xml', 'ID': 'attlist09', 'TYPE': 'not-wf', 'SECTIONS': '3.3.1 [56]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '0dbef8951de6fb33cacac0c228cd1d4a8d788358fa73cfde044e084d3e6406d0', '#CONREF is not an XML DefaultDecl alternative.', []),
+    )),
+    ('40', 'production-violated', (
+        ({'URI': 'not-wf/attlist10.xml', 'ID': 'attlist10', 'TYPE': 'not-wf', 'SECTIONS': '3.1 [40]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'c49bad4d0d2e0219ca23b9d8e1b3dcebf87ad08c346b46efcd3da533c6842fc6', 'Adjacent attributes lack the mandatory separating S in STag.', []),
+    )),
+    ('44', 'production-violated', (
+        ({'URI': 'not-wf/attlist11.xml', 'ID': 'attlist11', 'TYPE': 'not-wf', 'SECTIONS': '3.1 [44]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '6322ecb08b455083a771a3cfb37dff8718e88e03e00790495bc695d1905e16c5', 'Adjacent attributes lack the mandatory separating S in EmptyElemTag.', []),
+    )),
+    ('47', 'production-violated', (
+        ({'URI': 'not-wf/sgml13.xml', 'ID': 'sgml13', 'TYPE': 'not-wf', 'SECTIONS': '3.2.1 [47]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'e696875eb92bf6bfe3dd4a5c1e6616fde15650a22b9c41d8e404fc7971728d59', 'Ampersand-separated unordered groups are not XML children syntax.', []),
+    )),
+    ('48', 'production-violated', (
+        ({'URI': 'not-wf/content01.xml', 'ID': 'content01', 'TYPE': 'not-wf', 'SECTIONS': '3.2.1 [48]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f575a71035f7048149ef371b9adc8503dae2a43524be99ab475ae7632fe46f03', 'Whitespace intervenes between the nested group and its occurrence indicator.', []),
+        ({'URI': 'not-wf/content02.xml', 'ID': 'content02', 'TYPE': 'not-wf', 'SECTIONS': '3.2.1 [48]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '898f13a0fe2a0ba09b0e47feb0f14f08a555b37e3dcab8d20dc4612e9c503592', 'Whitespace intervenes between the nested group and its occurrence indicator.', []),
+        ({'URI': 'not-wf/content03.xml', 'ID': 'content03', 'TYPE': 'not-wf', 'SECTIONS': '3.2.1 [48]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '956633355dc085a76e81fa05c80841b06272f3b2bae64a5ddb789809514c26ee', 'Whitespace intervenes between the Name particle and its occurrence indicator.', []),
+    )),
+    ('50', 'production-violated', (
+        ({'URI': 'not-wf/dtd00.xml', 'ID': 'nwf-dtd00', 'TYPE': 'not-wf', 'SECTIONS': '3.2.1 [55]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'e54a69c20db628cecdce89187559ebc7fd3e304f910704ba417decd9c4115a79', 'A comma is missing between sequence particles; historical [55] is StringType, not seq.', []),
+        ({'URI': 'not-wf/dtd01.xml', 'ID': 'nwf-dtd01', 'TYPE': 'not-wf', 'SECTIONS': '3.2.1 [55]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'cbf2d2df0a7ea737b2e47883b3b8497abcbf98c87c96254786114f4411f75873', 'A sequence mixes comma and vertical-bar separators; historical [55] is not this production.', []),
+    )),
+    ('69', 'production-violated', (
+        ({'URI': 'not-wf/dtd02.xml', 'ID': 'dtd02', 'TYPE': 'not-wf', 'SECTIONS': '4.1 [69]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'ce5d6dc4fa57f98bebe92a7ecd3ad33d6b76dfc4a8dddbd957a559934e31d1fb', 'Whitespace follows percent before the PE Name.', []),
+        ({'URI': 'not-wf/dtd03.xml', 'ID': 'dtd03', 'TYPE': 'not-wf', 'SECTIONS': '4.1 [69]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'fe36d530e3b48d4b8b45c918d2c67d2c05f532727f5ac79d912fa79602f9b9c5', 'Whitespace intervenes before the PE-reference semicolon.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [69]', 'ID': 'o-p69fail1', 'URI': 'p69fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '3d5cff59ba566ff47c1c1f9edd6dd95f7c8ede0af60dd61d027d2230af3c11e1', 'The PE reference lacks its semicolon.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [69]', 'ID': 'o-p69fail2', 'URI': 'p69fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '5de6c0cc592c20efec82d22b4598bfb7bda5d912bf1fbbe3f2b409b801000732', 'Whitespace follows the percent sign.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [69]', 'ID': 'o-p69fail3', 'URI': 'p69fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'abfa5061084a1a566e092c25efe0fb9a4689764da0cbd86a1c4ae90b84b3953b', 'Whitespace intervenes before the semicolon.', []),
+    )),
+    ('75', 'production-violated', (
+        ({'URI': 'not-wf/dtd04.xml', 'ID': 'dtd04', 'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '1444b068e7f47a44c2a1a292221f4fbe0399ceab75615abab2b85d4c670d0f73', 'PUBLIC identifier is not quoted as PubidLiteral. The external entity is not referenced.', []),
+        ({'URI': 'not-wf/dtd05.xml', 'ID': 'dtd05', 'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '545e9aa3aa6ba003d90efc0bae744a7b4d2700c493f764c2a761c8e8ca4e0c53', 'SYSTEM identifier is not quoted as SystemLiteral. The external entity is not referenced.', []),
+        ({'URI': 'not-wf/pubid05.xml', 'ID': 'pubid05', 'TYPE': 'not-wf', 'SECTIONS': '2.3 [12]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '61dde0a79fa6770dae7bb94e941dd7f2b814790efed5fb9597df15702204af38', 'PUBLIC entity ExternalID lacks its mandatory SystemLiteral; notation PublicID rules do not apply.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75fail1', 'URI': 'p75fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f74c40805a7c7b094ea294c493c25457aa6bdb10a28d4724f880e4e624d99f5b', 'PUBLIC lacks separating S before PubidLiteral.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75fail2', 'URI': 'p75fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f099402cfa947409ad6c22f29d356894c3ebd87341e4bdff98f503be2a9ff3d9', 'SYSTEM lacks separating S before SystemLiteral.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75fail3', 'URI': 'p75fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '70159c3d53a2fd2dddc4b38754c606a3f5a5442f3afaa41343cf3ca852b91d6f', 'PubidLiteral and SystemLiteral lack separating S.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75fail4', 'URI': 'p75fail4.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '903c965488fada5691749ca45c4604e14d27ada6b6a24aea24228e73256dec64', 'SYSTEM accepts one SystemLiteral, not two.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75fail5', 'URI': 'p75fail5.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '5cb20b65458495bf82902a09dd948a9536cd57834751541799181fe39824e1ca', 'PUBLIC requires SystemLiteral directly after PubidLiteral and S, not a SYSTEM keyword.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75fail6', 'URI': 'p75fail6.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'ea30b9d327dadffab804043b382ef421f98934435dc63aeffe59f296844eb668', 'PUBLIC entity ExternalID requires a SystemLiteral.', []),
+    )),
+    ('43', 'production-violated', (
+        ({'URI': 'not-wf/element02.xml', 'ID': 'element02', 'TYPE': 'not-wf', 'SECTIONS': '3.1 [43]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '36d4b70cc4a1f6db52474c0e17311bd76445eca0564f862045d8f72da66787f3', 'Percent after less-than cannot begin an XML content markup alternative. The script-like text is inspected only, never executed.', []),
+        ({'URI': 'not-wf/element03.xml', 'ID': 'element03', 'TYPE': 'not-wf', 'SECTIONS': '3.1 [43]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '0bcf06f6c22fc153ec4fe00222bcc0a2815ff2cb8ff17d81121617a4c9f0f619', 'Percent after less-than cannot begin an XML content markup alternative. The script-like text is inspected only, never executed.', []),
+        ({'URI': 'not-wf/element04.xml', 'ID': 'element04', 'TYPE': 'not-wf', 'SECTIONS': '3.1 [43]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '0ba4cb0e654408f272547c2370f7316e8085aced5e6f51043315de523b888f81', 'An ELEMENT declaration is not allowed in element content.', []),
+    )),
+    ('16', 'production-violated', (
+        ({'URI': 'not-wf/pi.xml', 'ID': 'pi', 'TYPE': 'not-wf', 'SECTIONS': '2.6 [16]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'ac9ad625f4cb1c78b2d842eb7cacebfa2e7c0ecd9ebe022238ff3494e0273bc4', 'Plus after the PI target is neither separating S nor the closing delimiter.', []),
+    )),
+    ('12', 'production-violated', (
+        ({'URI': 'not-wf/pubid01.xml', 'ID': 'pubid01', 'TYPE': 'not-wf', 'SECTIONS': '2.3 [12]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '6260153f38793e05a51b7f253c8ad77bf46b12d1dbf36991fe0ed03b93c85e70', 'The literal ampersand in the public identifier is forbidden PubidChar; references are not expanded here.', []),
+        ({'URI': 'not-wf/pubid02.xml', 'ID': 'pubid02', 'TYPE': 'not-wf', 'SECTIONS': '2.3 [12]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f25084931f8c26b6439392e7ab68cec81df488f9dc1fbb21a071dbe34e926e4c', 'Angle brackets are forbidden PubidChar.', []),
+        ({'URI': 'not-wf/pubid03.xml', 'ID': 'pubid03', 'TYPE': 'not-wf', 'SECTIONS': '2.3 [12]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'bb82d959e999c8bfb2c55cbccd49d1afa7d00b2ec156956591926b09469ff67e', 'Square brackets are forbidden PubidChar.', []),
+        ({'URI': 'not-wf/pubid04.xml', 'ID': 'pubid04', 'TYPE': 'not-wf', 'SECTIONS': '2.3 [12]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '31fcd989722d16505fd9eef41798587f9d98ce63effee1befd8d6d48f9280778', 'Braces are forbidden PubidChar.', []),
+    )),
+    ('39', 'production-violated', (
+        ({'URI': 'not-wf/sgml01.xml', 'ID': 'sgml01', 'TYPE': 'not-wf', 'SECTIONS': '3 [39]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '4c61134cec2de344cfdecb938a918edf5dd6d670c982e5f5c75b42fd987c2161', 'The start tag has no matching end tag.', []),
+    )),
+    ('22', 'production-violated', (
+        ({'URI': 'not-wf/sgml02.xml', 'ID': 'sgml02', 'TYPE': 'not-wf', 'SECTIONS': '2.8 ', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '28711c410b31f89ef5f640148c69f2ac83a3d192a10e17c06a1eb58901e01d46', 'Leading whitespace prevents an XMLDecl at the document beginning; xml cannot instead be a PITarget.', [('production', '17', 'production-violated')]),
+    )),
+    ('15', 'production-violated', (
+        ({'URI': 'not-wf/sgml03.xml', 'ID': 'sgml03', 'TYPE': 'not-wf', 'SECTIONS': '2.5 [15]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '2b9bf25ceea722758a3854096ed77da1309381ee01661b7d5b2231cfc4800cb3', 'The comment contains an interior double hyphen.', []),
+    )),
+    ('52', 'production-violated', (
+        ({'URI': 'not-wf/sgml04.xml', 'ID': 'sgml04', 'TYPE': 'not-wf', 'SECTIONS': '3.3 [52]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'b4f3493f5d6b2adadd26342bb25caaad25baca81c436246d3e614ca152689984', 'AttlistDecl requires a single Name, not an SGML name group.', []),
+        ({'URI': 'not-wf/sgml06.xml', 'ID': 'sgml06', 'TYPE': 'not-wf', 'SECTIONS': '3.3 [52]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '04447d47ca85a031aa67eff01da78afd77cd9c504331ec9fe9bf067e5e9ad63e', 'AttlistDecl requires a Name, not #ALL.', []),
+    )),
+    ('45', 'production-violated', (
+        ({'URI': 'not-wf/sgml05.xml', 'ID': 'sgml05', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [45]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f740a6d8c3fa1f11d6cfbdf80b990fd382b83bc1662706ad558c8192ff18d2de', 'ElementDecl requires a single Name, not an SGML name group.', []),
+        ({'URI': 'not-wf/sgml07.xml', 'ID': 'sgml07', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [45]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'd7a22671aaffc1ca4e53232db8e084dec9b5254131f62c8dbe98db23dcccdbdc', 'SGML tag-minimization indicators are not part of ElementDecl.', []),
+        ({'URI': 'not-wf/sgml08.xml', 'ID': 'sgml08', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [45]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '12f4daf430b8d0acd2e279f724e18c929b85fc63200d8c2101e0ee08fe6b54ec', 'SGML tag-minimization indicators are not part of ElementDecl.', []),
+        ({'URI': 'not-wf/sgml09.xml', 'ID': 'sgml09', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [45]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '4dcb52ef77553395bbfe7e52d35d8e1a564dff19d3700fd0d2ad43573da1c3f8', 'SGML exclusion suffix is not part of ElementDecl.', []),
+        ({'URI': 'not-wf/sgml10.xml', 'ID': 'sgml10', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [45]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '1174e3a030a699f4c268a500a869ff9216e59356f6ae4cda939c699d7583b297', 'SGML inclusion suffix is not part of ElementDecl.', []),
+    )),
+    ('46', 'production-violated', (
+        ({'URI': 'not-wf/sgml11.xml', 'ID': 'sgml11', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [46]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '2767e64764b2081511579a9002407943b57e7fc8765092029c6c09676498b296', 'CDATA is not an XML contentspec keyword.', []),
+        ({'URI': 'not-wf/sgml12.xml', 'ID': 'sgml12', 'TYPE': 'not-wf', 'SECTIONS': '3.2 [46]', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '102848988ccfc166f93163c7ae83400d40d6654a59a88d8142bee6fd3b5ade45', 'RCDATA is not an XML contentspec keyword.', []),
+    )),
+    ('68', 'production-satisfied', (
+        ({'TYPE': 'valid', 'SECTIONS': '4.1 [68]', 'ID': 'o-p68pass1', 'URI': 'p68pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '7611af7eb1375acce5a1277db026d20dbe2706123aeb5176f0f331cea62f44c4', 'The declared ent references are delimited correctly; a character reference producing ampersand is not rescanned as a reference delimiter.', []),
+    )),
+    ('70', 'production-satisfied', (
+        ({'TYPE': 'valid', 'SECTIONS': '4.2 [70]', 'ID': 'o-p70pass1', 'URI': 'p70pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '422415fce5ba49569008740b1ec5d76018f89fbd88fd60c5e9ea23f6c8c8e76d', 'Both general and parameter entity declarations match EntityDecl.', []),
+    )),
+    ('71', 'production-satisfied', (
+        ({'TYPE': 'valid', 'SECTIONS': '4.2 [71]', 'ID': 'o-p71pass1', 'URI': 'p71pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '42ec93967314899cb727eb9a34b1c3d5ade6a4fa0423f8fe995b5c012b12fbba', 'Both general entity declarations have the required Name, whitespace and quoted value.', []),
+    )),
+    ('72', 'production-satisfied', (
+        ({'TYPE': 'valid', 'SECTIONS': '4.2 [72]', 'ID': 'o-p72pass1', 'URI': 'p72pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '41de542f0e856969b5fe33e927147c7816f6f82ccbb38ed58f9714b784bea11d', 'Both PE declarations have the required percent, whitespace, Name and quoted value.', []),
+    )),
+    ('73', 'production-satisfied', (
+        ({'TYPE': 'valid', 'SECTIONS': '4.2 [73]', 'ID': 'o-p73pass1', 'URI': 'p73pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '6cea7130681ee40dda5091f7a095d5ab065dde8e4e343368308a0b88ec3c4389', 'Internal, external parsed and external unparsed general entity definitions are legal alternatives. External entities are declared but never referenced.', []),
+    )),
+    ('76', 'production-satisfied', (
+        ({'TYPE': 'valid', 'SECTIONS': '4.2.2 [76]', 'ID': 'o-p76pass1', 'URI': 'p76pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '9e383d60b668f899d7cf6a6d05e0bb2e6e9c072bfcc8db1547c2a04ce027e7dc', 'Both unparsed entity declarations have legal NDATA suffixes and a declared notation; unparsed identifiers are inert, not fetched.', []),
+    )),
+    ('66', 'production-satisfied', (
+        ({'TYPE': 'invalid', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66pass1', 'URI': 'p66pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'a4b7e21ecb563891b10d354482aca6ab294f4ca4e1bf470c6a17c3dff435eb63', 'All decimal and hexadecimal references are grammatical and denote permitted Char scalars. No DTD declares doc. The undeclared document element violates Element Valid VC; this is validity-only, not malformed local syntax.', [('VC', 'elementvalid', 'constraint-violated')]),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66fail5', 'URI': 'p66fail5.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '9b3e0126e85b6dc174152d3502f09657bc03d85297b7f92c69bb8d02dbb5b183', 'The decimal reference denotes U+0005, excluded by Char [2].', [('WFC', 'wf-Legalchar', 'constraint-violated')]),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66fail6', 'URI': 'p66fail6.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'dcf23a3a3fa9187f14e6c7b5d4266929eaa2d4ff829ca56796758dfedd061941', 'The two references denote surrogate code points, individually excluded by Char [2]; they are not combined as a UTF-16 surrogate pair.', [('WFC', 'wf-Legalchar', 'constraint-violated')]),
+    )),
+    ('74', 'production-satisfied', (
+        ({'TYPE': 'invalid', 'SECTIONS': '4.2 [74]', 'ID': 'o-p74pass1', 'URI': 'p74pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '32dde4e5856526322dd08228a11b284b2288b9f29db8454a7f3e0999d78218d1', 'Both internal and external PE definitions are grammatical; the external PE is never referenced. No element declaration exists. The undeclared document element violates Element Valid VC; this is validity-only, not malformed local syntax.', [('VC', 'elementvalid', 'constraint-violated')]),
+    )),
+    ('75', 'production-satisfied', (
+        ({'TYPE': 'invalid', 'SECTIONS': '4.2.2 [75]', 'ID': 'o-p75pass1', 'URI': 'p75pass1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'c2f977af4b1cd721c20781bbbc1b884b7b6edf7d710d610f572089bdf7137a74', 'SYSTEM and PUBLIC external identifiers are grammatical, with mandatory literals and whitespace; none of these entities is referenced. No element declaration exists. The undeclared document element violates Element Valid VC; this is validity-only, not malformed local syntax.', [('VC', 'elementvalid', 'constraint-violated')]),
+    )),
+    ('66', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66fail1', 'URI': 'p66fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '8b489a57b833475e0d7ef2140aa17722f1655bcb546759f3fe34c2b66af7e41e', 'The decimal character reference lacks its terminating semicolon.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66fail2', 'URI': 'p66fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'e972e12f125ff6c55475367a0e0fc654cdcd35dbf5f2583c7463835ee7474350', 'Whitespace is forbidden between hash and decimal digits.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66fail3', 'URI': 'p66fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '125d6ba442fab3ecaec951c6dce58542b6be74d5c7872bf66aac8ce7f56eb97c', 'A is not a decimal digit.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [66]', 'ID': 'o-p66fail4', 'URI': 'p66fail4.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f9deb10b0548ae44f0bc8f4b04ce73140468ff42ad7a7a022869b4c3921a483e', 'G is not a hexadecimal digit.', []),
+    )),
+    ('68', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [68]', 'ID': 'o-p68fail1', 'URI': 'p68fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '764c7fa38c263ad7112a5012142ecdaab4f323b338d339b3acadc073064eb9d5', 'The entity reference lacks its semicolon.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [68]', 'ID': 'o-p68fail2', 'URI': 'p68fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'dd082dca6cf43bceccda3f8af64e9c702a1270a7d8e1a53704db75867d6a8701', 'Whitespace follows the ampersand.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.1 [68]', 'ID': 'o-p68fail3', 'URI': 'p68fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '52fadd2100c87ab1a0d9d8eb5d0095393cab10a4f3d49ff00692c6e639555aa8', 'Whitespace intervenes before the semicolon.', []),
+    )),
+    ('70', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [70]', 'ID': 'o-p70fail1', 'URI': 'p70fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f7fefe3c1dd9269f7641b4de2e15ce5da4cfb21060aff88823b02693fb227f2a', 'Ampersand cannot introduce either GEDecl or PEDecl after ENTITY.', []),
+    )),
+    ('71', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [71]', 'ID': 'o-p71fail1', 'URI': 'p71fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'fdf7d20ae982a5eb97692411051a396f30aadd11bb3d4c28c95a3ec8e9c9d00c', 'Mandatory S after the entity Name is missing.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [71]', 'ID': 'o-p71fail2', 'URI': 'p71fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '93bcac76ce5cceaa51873d3db6ac3680facaa1425672cd2c300ebdec547c789b', 'The entity Name starts with hyphen, excluded by NameStartChar.', [('production', '5', 'production-violated')]),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [71]', 'ID': 'o-p71fail3', 'URI': 'p71fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'f9736f0c1c7b02d2cecb7e6a89fdd8403783757803298af79e9988ce71031e2c', 'Whitespace splits the fixed ENTITY opening delimiter.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [71]', 'ID': 'o-p71fail4', 'URI': 'p71fail4.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '5bd81abc93d613d9fd3daac277afe0aba9e6ffb3ee568766d71cc62a4b7f9cb0', 'Mandatory S after ENTITY is missing.', []),
+    )),
+    ('72', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [72]', 'ID': 'o-p72fail1', 'URI': 'p72fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '1a1bf5a10d4d853ae8977cc8eec935256acff8ef2eb12aedd5b957d6c409a673', 'Mandatory S before percent is missing.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [72]', 'ID': 'o-p72fail2', 'URI': 'p72fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'fb918ec4bec662a3e05fdec597b0140a5a51516154ff8bf9379515b60dd45bf0', 'Mandatory S after percent is missing.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [72]', 'ID': 'o-p72fail3', 'URI': 'p72fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '3806ac7840df99537db21e84b6a2c58c5f08ad8ac017b89ae44f7deb1145e14f', 'Mandatory S after the PE Name is missing.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [72]', 'ID': 'o-p72fail4', 'URI': 'p72fail4.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '9e89fe54c190fbc88bea6b294ffcb590f6f499f84cb73ed737bbb3dc2a5fa2de', 'The PE Name starts with period, excluded by NameStartChar.', [('production', '5', 'production-violated')]),
+    )),
+    ('73', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [73]', 'ID': 'o-p73fail1', 'URI': 'p73fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '45d58c98ede11e4f2341d4efd9496bf9fcc42bf8a1af187fddf3074cdd2e694d', 'CDATA is not an EntityDef alternative.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [73]', 'ID': 'o-p73fail2', 'URI': 'p73fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '9da79ba6e6018505991da7c6d9a641728db55d9e7dd7bd2441bbad65cc970b8a', 'Two quoted values cannot form one EntityDef.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [73]', 'ID': 'o-p73fail3', 'URI': 'p73fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'db7427aaf829483bdcc35300decb1cc4a73fee49c61ef90151c9f4b44c94fe9e', 'NDATA cannot follow an internal EntityValue.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [73]', 'ID': 'o-p73fail4', 'URI': 'p73fail4.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '350a0d358ab597da0ebb1e3e6f52dd52cca23a18220ca81463a1f12d5332a40e', 'The entity definition is absent.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [73]', 'ID': 'o-p73fail5', 'URI': 'p73fail5.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '348b76b4ff401347de4414adb7bc173b51f60272340b40d3f1a0e7b19aaa5825', 'NDATA alone lacks both EntityValue and ExternalID.', []),
+    )),
+    ('74', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [74]', 'ID': 'o-p74fail1', 'URI': 'p74fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'e0fdfe0e0856f5e98f138cbabf12065d2015d1c552db0b943181f088c955db0c', 'PE definitions do not permit NDATA.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [74]', 'ID': 'o-p74fail2', 'URI': 'p74fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '96620d8c154c068095989fdadadb0eb3e77de243d9a457680fa3d30128f19f7c', 'The PE definition is absent.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2 [74]', 'ID': 'o-p74fail3', 'URI': 'p74fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '4ea5fb46f8086a42b47c2abe616bbbec184a0170d935b0f424128f9ba0d53d30', 'An EntityValue followed by ExternalID cannot form one PEDef.', []),
+    )),
+    ('76', 'production-violated', (
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [76]', 'ID': 'o-p76fail1', 'URI': 'p76fail1.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '40207a52c93c66d899eaa47ec410951e668fcddaad602960f35a6eea02e64e24', 'Separating S before NDATA is absent.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [76]', 'ID': 'o-p76fail2', 'URI': 'p76fail2.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, 'b8523be84faa72918d9ddaeba843367793d9f365851190486e823f64ebc69c04', 'Lowercase ndata is not the fixed NDATA keyword.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [76]', 'ID': 'o-p76fail3', 'URI': 'p76fail3.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '3e65cf8d200dfcfd092bab3957eed10c5d2236a7a043e138e659a1c5b0492fad', 'NDATA lacks its required S and Name.', []),
+        ({'TYPE': 'not-wf', 'SECTIONS': '4.2.2 [76]', 'ID': 'o-p76fail4', 'URI': 'p76fail4.xml', 'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}, '436f58fecef01dbf170c7ec9bedf2cba7935d4cf82093f87874dd89135928079', 'The NDATA Name begins with hyphen; a later notation declaration also has an illegal Name.', [('production', '5', 'production-violated')]),
+    )),
+):
+    for attrs, sha, detail, additional in cases:
+        oasis = attrs['ID'].startswith('o-')
+        category = attrs['TYPE']
+        rationale = detail + (
+            ' Original bytes decode strictly as UTF-8; no fatal encoding defect precedes grammar.'
+            ' Required companions are explicitly empty: external identifiers here are unreferenced'
+            ' declarations or inert notation/unparsed identifiers, never retrieval authority.'
+            ' Catalog TYPE and SECTIONS are historical metadata, not a parser verdict.'
+            ' Selected OUTPUT, when present, remains the original catalog identity, not an invented oracle.'
+            ' Static original-byte relevance only; no parsing, validation, output comparison,'
+            ' resource retrieval, diagnostic ordering or execution credit.')
+        CURATED_PRODUCTIONS[attrs['ID']] = {
+            'Member': ('xmlconf/oasis/' if oasis else 'xmlconf/sun/') + attrs['URI'],
+            'Catalog': 'xmlconf/oasis/oasis.xml' if oasis else f'xmlconf/sun/sun-{category}.xml',
+            'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+            'RequiredCompanions': [], 'Kind': 'production', 'Key': key,
+            'Expectation': expectation, 'Rationale': rationale,
+            'AdditionalRules': [
+                {'Kind': kind, 'Key': rule, 'Expectation': result, 'Rationale': rationale,
+                 **({'RequiresValidation': True} if kind == 'production' and rule in ('7', '8') else {})}
+                for kind, rule, result in additional]
+        }
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
