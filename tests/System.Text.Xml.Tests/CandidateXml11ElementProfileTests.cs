@@ -173,7 +173,8 @@ public sealed class CandidateXml11ElementProfileTests
         foreach (bool bytes in new[] { false, true })
         {
             using var reader = Open(Declaration + "<!DOCTYPE r [" + subset + "]><r/>", bytes);
-            Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+            Assert.Equal(subset == "<?a:b data?>" ? ParserErrorCode.ColonInProcessingInstructionTarget : ParserErrorCode.MalformedSubset,
+                Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             Assert.Null(reader.Dtd);
             Assert.Equal(ReadState.Error, reader.ReadState);
         }
