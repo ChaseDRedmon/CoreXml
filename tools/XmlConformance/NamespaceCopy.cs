@@ -16,7 +16,10 @@ internal static class NamespaceCopy
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Relative = "eduni/namespaces/1.0/";
-    private sealed record Pin(string Id, int Length, string Sha256);
+    private sealed record Pin(string Id, int Length, string Sha256, string? DocumentType = null)
+    {
+        internal string CatalogId => (DocumentType is null ? "rmt-ns10-" : "ht-ns10-") + Id;
+    }
     private static readonly Pin[] Pins =
     [
         new("020", 126, "4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06"),
@@ -26,7 +29,9 @@ internal static class NamespaceCopy
         new("027", 118, "37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4"),
         new("040", 290, "051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5"),
         new("028", 156, "7ab821f1f5505bb4b177ce3185b4eadb54255f8ca66a0bbba3869c4eaeb42814"),
-        new("034", 140, "f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719")
+        new("034", 140, "f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719"),
+        new("047", 59, "9a4ca77085652c81087d1b05b279d23aa68e75e92b38cee53b458a717567d119", "xml:foo"),
+        new("048", 88, "6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986", "x")
     ];
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
         string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
@@ -58,16 +63,16 @@ internal static class NamespaceCopy
             var inputs = Pins.Select(p => (Pin: p, Bytes: Read(p.Id + ".xml", p.Length, p.Sha256))).ToArray();
             var results = inputs.Select(x => new
             {
-                Id = "rmt-ns10-" + x.Pin.Id, InputSha256 = x.Pin.Sha256,
+                Id = x.Pin.CatalogId, InputSha256 = x.Pin.Sha256,
                 Routes = new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }
-                    .Select(route => Execute(x.Pin.Id, x.Bytes, route)).ToArray()
+                    .Select(route => Execute(x.Pin, x.Bytes, route)).ToArray()
             }).ToArray();
             var report = new
             {
                 Mode = "namespace-copy", Schema = "namespace-copy-v1",
                 CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
                 Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
-                Limitations = "Eight pinned DTD-free originals; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
+                Limitations = "Ten pinned originals, two with source-only internal subsets omitted from projection; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
                 Results = results
             };
             using var bounded = new MatrixSnapshot.BoundedReport();
@@ -84,25 +89,27 @@ internal static class NamespaceCopy
         }
     }
 
-    private static RouteResult Execute(string id, byte[] bytes, string route)
+    private static RouteResult Execute(Pin pin, byte[] bytes, string route)
     {
         var source = new List<Event>();
         var emitted = new List<Event>();
         byte[]? output = null;
         try
         {
-            var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            // CreateReader uses the production rejecting resolver and unchanged bounded defaults.
+            var options = new XmlSerializerOptions { AllowDtd = pin.DocumentType is not null, MaxDepth = 8 };
             using Stream input = route == "nonseekable-short-read" ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
             using var reader = route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input);
             var sink = new Sink();
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
-            Capture(reader, source, writer);
+            Capture(reader, source, writer, pin.DocumentType);
             writer.Complete();
             output = sink.Bytes();
-            using var reread = options.CreateReader(new MemoryStream(output, false));
+            var outputOptions = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            using var reread = outputOptions.CreateReader(new MemoryStream(output, false));
             Capture(reread, emitted, null);
-            var expected = Expected(id);
+            var expected = Expected(pin.Id);
             bool matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected);
             return new(route, Convert.ToBase64String(output), matched,
                 matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray());
@@ -113,15 +120,29 @@ internal static class NamespaceCopy
         }
     }
 
-    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer)
+    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)
     {
+        bool sawDocumentType = false;
+        bool sawRoot = false;
         void Add(string kind) => events.Add(new(kind, r.Name, r.LocalName, r.Prefix, r.NamespaceURI,
             r.Value, r.Depth, r.LookupNamespace(""), r.LookupNamespace("a"), r.LookupNamespace("xml"), r.LookupNamespace("xmlns")));
         while (r.Read())
         {
             switch (r.NodeType)
             {
+                case XmlNodeType.DocumentType:
+                    Require(documentType is not null && !sawDocumentType && !sawRoot && r.Depth == 0
+                        && r.Name == documentType, "Unexpected DocumentType.");
+                    Require(r.GetAttribute("PUBLIC") is null && r.GetAttribute("SYSTEM") is null,
+                        "External DocumentType identifiers are prohibited.");
+                    sawDocumentType = true;
+                    break; // The authenticated internal subset is not part of the root projection.
                 case XmlNodeType.Element:
+                    if (r.Depth == 0)
+                    {
+                        Require(!sawRoot && (documentType is null || sawDocumentType), "Missing or misplaced DocumentType/root.");
+                        sawRoot = true;
+                    }
                     Add("element");
                     writer?.StartElement(r.Name);
                     bool empty = r.IsEmptyElement;
@@ -151,6 +172,7 @@ internal static class NamespaceCopy
             }
         }
         Require(r.EOF, "Reader failed to reach EOF.");
+        Require(documentType is null || sawDocumentType, "Required DocumentType missing.");
     }
 
     private static Event[] Expected(string id)
@@ -169,6 +191,19 @@ internal static class NamespaceCopy
         void Declaration(int depth, string value, string d, string? binding)
             => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
                 id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
+        if (id == "047")
+        {
+            Add("element", "xml:foo", "foo", "xml", Xml, "", 0, "", null);
+            Add("end", "xml:foo", "foo", "xml", Xml, "", 0, "", null);
+            return events.ToArray();
+        }
+        if (id == "048")
+        {
+            Add("element", "x", "x", "", "", "", 0, "", null);
+            Add("attribute", "xml:foo", "foo", "xml", Xml, "", 1, "", null);
+            Add("end", "x", "x", "", "", "", 0, "", null);
+            return events.ToArray();
+        }
         if (id == "028")
         {
             Add("element", "foo", "foo", "", "", "", 0, "", null);
