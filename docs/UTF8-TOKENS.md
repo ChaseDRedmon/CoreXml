@@ -538,6 +538,26 @@ the borrowed stream has advanced four bytes. Transport read-ahead is not parser
 progress. Bytes read but canceled before feeding also do not count; bytes already
 charged before cancellation remain counted.
 
+Both readers expose `public bool? HasUtf8Preamble`, a physical observation of
+only the first three bytes admitted by the document-byte quota, before decoding.
+It is `null` with no admitted byte or an undecided `EF` or `EF BB` prefix,
+`false` at the first mismatch (including invalid UTF-8), and `true` exactly when
+`EF BB BF` has been admitted. Empty feeds and EOF do not settle an undecided
+prefix: it remains `null` even after a final incomplete-input error. Once true
+or false, it never changes. True may precede an invalid document; false does not
+identify an encoding. Later literal or referenced U+FEFF cannot change it.
+
+Quota-refused bytes and bytes canceled before feeding do not contribute. Stream
+read-ahead can therefore include bytes that have not settled this observation,
+even when `CompletedReadBytes` has advanced. Observe the push reader only between
+settled feeds and the stream adapter only between settled operations, never during
+a read or disposal. Concurrent observation is unsupported, unlike
+`CompletedReadBytes`. The value remains available after EOF, failure and adapter
+disposal; disposal does not reset it. This reuses admitted input with no second
+sniff, side read, allocation or retry, and does not alter BOM skipping, decoding,
+quotas, declaration diagnostic priorities or token events. The existing declaration
+contradiction guard uses this same observation only when it is `true`.
+
 The eight-argument `Utf8XmlStreamReader` constructor adds a required final
 `limitReadAheadToDocumentQuota` switch. When true, each read requests at most the
 remaining document-byte quota plus one byte, never more than the configured buffer

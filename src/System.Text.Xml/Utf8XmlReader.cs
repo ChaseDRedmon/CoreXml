@@ -84,7 +84,7 @@ public sealed partial class Utf8XmlReader
     private int utfRemaining, utfScalar;
     private byte utfLead; // Nonzero only until the first continuation.
     private long bytes;
-    private bool firstScalar = true, initialUtf8Bom, skipLf, rootSeen, finished, invalid, feeding;
+    private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
 
     /// <summary>
     /// Cumulative physical input bytes admitted by the document-byte quota before decoding,
@@ -94,6 +94,17 @@ public sealed partial class Utf8XmlReader
     /// Concurrent access, including observation during Feed, is unsupported.
     /// </summary>
     public long BytesProcessed => bytes;
+
+    /// <summary>
+    /// Physical admitted-byte prefix observation: true after EF BB BF, false at the first
+    /// mismatch (even invalid UTF-8), or null with no admitted bytes or only EF or EF BB.
+    /// A pending prefix stays null on final error; true does not establish a valid document,
+    /// and false does not identify an encoding. Quota-refused bytes are excluded.
+    /// Observe only between settled feeds, including after EOF or failure; concurrent access
+    /// is unsupported. This observation does not sniff, retry or change decoding.
+    /// </summary>
+    public bool? HasUtf8Preamble { get; private set; }
+
     internal long RemainingDocumentBytes => limits.MaxDocumentBytes - bytes;
 
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
@@ -207,6 +218,13 @@ public sealed partial class Utf8XmlReader
     {
         if (bytes == limits.MaxDocumentBytes) Quota("Document byte limit.");
         bytes++;
+        if (bytes <= 3 && !HasUtf8Preamble.HasValue)
+        {
+            if (b != (bytes == 1 ? 0xEF : bytes == 2 ? 0xBB : 0xBF))
+                HasUtf8Preamble = false;
+            else if (bytes == 3)
+                HasUtf8Preamble = true;
+        }
         if (utfRemaining == 0)
         {
             if (b < 0x80) { Scalar(b, events); return; }
@@ -263,7 +281,7 @@ public sealed partial class Utf8XmlReader
         if (firstScalar)
         {
             firstScalar = false;
-            if (c == 0xFEFF) { initialUtf8Bom = true; return; }
+            if (c == 0xFEFF) return;
         }
         if (!IsXmlChar(c)) Fail("Forbidden XML character.");
         // The markup opener belongs to the next physical token, not completed text.
