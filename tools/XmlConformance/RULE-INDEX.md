@@ -255,6 +255,13 @@ one pin are rejected. All links share the same original-byte hash, catalog
 attributes and case identity; each has its own rationale. Output schema remains
 version 1, with separate flat evidence entries, not an AdditionalRules field.
 
+For `rmt-e2e-2a` and `rmt-e2e-2b`, the catalog cites `E2`. The curated XML10-ed5
+links distinguish the violated `NoDuplicateTokens` validity constraint from the
+satisfied list grammar: [59] Enumeration accepts the two Nmtokens in E2a, and
+[58] NotationType accepts the two Names in E2b. Neither production requires the
+alternatives to be distinct. Only the VC link requires validation; neither link
+is an observed validating diagnostic or a change to the matrix verdict.
+
 The exact dated REC snapshots reviewed were
 `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/{xml,ns}.html`:
 XML SHA-256 `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`;

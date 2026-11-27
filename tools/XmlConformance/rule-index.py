@@ -612,6 +612,26 @@ for suffix, sha, size, dtd_sha, rationale in (
     }
 
 
+# E2 cites an erratum, not a production or named VC. Keep the two judgments separate.
+for suffix, production, token, digest in (
+    ('a', '59', 'Nmtoken', '8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f'),
+    ('b', '58', 'Name', '91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552'),
+):
+    case_id = f'rmt-e2e-2{suffix}'
+    filename = f'E2{suffix}.xml'
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/eduni/errata-2e/' + filename,
+        'Catalog': 'xmlconf/eduni/errata-2e/errata2e.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'XML1.0-errata2e', 'SECTIONS': 'E2',
+                              'URI': filename, 'ID': case_id, 'TYPE': 'invalid'},
+        'Sha256': digest, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'NoDuplicateTokens',
+        'Expectation': 'constraint-violated',
+        'Rationale': 'The attribute declaration repeats one in (one|one), even though the instance omits the attribute.',
+        'AdditionalRules': [{'Kind': 'production', 'Key': production, 'Expectation': 'production-satisfied',
+                             'Rationale': f'Both alternatives are legal {token} tokens. Their repetition violates validity, not the list grammar.'}]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
