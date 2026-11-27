@@ -387,7 +387,10 @@ public sealed partial class Utf8XmlReader
                 if (Name(c, buffer.Length == 0)) AppendName(c);
                 else
                 {
-                    if (buffer.Length == 0 || elements.Count == 0 || Take() != elements.Peek()) Fail("Mismatched end tag.");
+                    if (buffer.Length == 0 || elements.Count == 0) Fail("Mismatched end tag.");
+                    bool matches = buffer.Equals(elements.Peek().AsSpan());
+                    buffer.Clear();
+                    if (!matches) Fail("Mismatched end tag.");
                     if (c == '>') { End(events); state = State.Content; }
                     else if (Space(c)) state = State.EndClose;
                     else Fail("Invalid end tag.");
