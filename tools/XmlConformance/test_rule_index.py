@@ -2,6 +2,8 @@
 import copy
 import hashlib
 import importlib.util
+import json
+import zipfile
 from pathlib import Path
 import tempfile
 import unittest
@@ -98,7 +100,12 @@ class RuleIndexTests(unittest.TestCase):
                 index.curated(case, 'XML10-ed5', [])
 
     def test_named_constraints_identity_controls_and_validity_boundary(self):
-        self.assertEqual(sum(p['Kind'] == 'WFC' for p in index.CURATED_NAMED.values()), 9)
+        historical_wfc = [f'ibm-not-wf-P68-ibm68n{n:02d}.xml' for n in (4, 5, 7)] + [
+            f'not-wf-sa-{n:03d}' for n in (72, 73, 76, 77, 78, 180)]
+        self.assertEqual(len(historical_wfc), 9)
+        for identity in historical_wfc:
+            self.assertEqual((index.CURATED_NAMED[identity]['Kind'], index.CURATED_NAMED[identity]['Key']),
+                             ('WFC', 'wf-entdeclared'))
         for id, pin in index.CURATED_NAMED.items():
             rules = [*pin.get('AdditionalRules', []),
                      {'Kind': pin['Kind'], 'Key': pin['Key'], 'Name': 'Entity Declared'},
@@ -111,7 +118,8 @@ class RuleIndexTests(unittest.TestCase):
                 evidence = index.curated(case, pin['Profile'], rules)[0]
                 self.assertEqual(index.encode(case), before)
                 self.assertEqual((evidence['Kind'], evidence['Key']), (pin['Kind'], pin['Key']))
-                self.assertEqual(evidence['RequiresValidation'], pin['Kind'] == 'VC')
+                self.assertEqual(evidence.get('RequiresValidation', False),
+                                 pin['Kind'] == 'VC' or pin.get('RequiresValidation') is True)
                 self.assertNotIn('Status', evidence)
                 self.assertNotIn('Diagnostic', evidence)
                 self.assertEqual(evidence['InputHashMatched'], status != 'not-run')
@@ -126,8 +134,30 @@ class RuleIndexTests(unittest.TestCase):
                 index.curated(case, pin['Profile'], rules)
             other = 'NS10-ed3' if pin['Profile'] == 'XML10-ed5' else 'XML10-ed5'
             self.assertEqual(index.curated(case, other, rules), [])
-        for id in ('rmt-ns10-034', 'ht-ns10-047', 'ht-ns10-048'):
-            self.assertEqual(index.curated({'Id': id}, 'NS10-ed3', []), [])
+        for identity, suffix, category, sections, sha, expectation in (
+            ('rmt-ns10-034', '034', 'invalid', 'NE05',
+             'f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719',
+             'processor-must-not-treat-as-fatal-error'),
+            ('ht-ns10-047', '047', 'valid', 'NE03',
+             '9a4ca77085652c81087d1b05b279d23aa68e75e92b38cee53b458a717567d119', 'constraint-satisfied'),
+            ('ht-ns10-048', '048', 'valid', 'NE03',
+             '6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986', 'constraint-satisfied')):
+            attrs = dict(RECOMMENDATION='NS1.0', SECTIONS=sections, URI=suffix + '.xml', ID=identity, TYPE=category)
+            pin = index.CURATED_NAMED[identity]
+            self.assertEqual((pin['Member'], pin['Catalog'], pin['Sha256'], pin['CatalogAttributes']),
+                ('xmlconf/eduni/namespaces/1.0/' + suffix + '.xml',
+                 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml', sha, attrs))
+            for observed in (None, sha):
+                case = dict(Id=identity, Attributes=attrs, Status='not-run' if observed is None else 'pass', InputSha256=observed)
+                evidence, = index.curated(case, 'NS10-ed3', [dict(Kind='NSC', Key='xmlReserved')])
+                self.assertEqual((evidence['Kind'], evidence['Key'], evidence['Expectation']),
+                                 ('NSC', 'xmlReserved', expectation))
+                self.assertFalse(evidence['RequiresValidation'])
+                self.assertEqual(evidence['InputHashMatched'], observed is not None)
+                self.assertEqual(index.curated(case, 'XML10-ed5', []), [])
+                self.assertEqual(index.citation(attrs, 'NS10-ed3', set())['ExactRuleKeys'], [])
+                with self.assertRaisesRegex(ValueError, 'rule missing'):
+                    index.curated(case, 'NS10-ed3', [])
 
     def test_vc_links_independent_oracle_and_observation_boundary(self):
         for id, (_, keys) in VC_FIXTURES.items():
@@ -173,14 +203,15 @@ class RuleIndexTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'metadata mismatch'):
                     index.curated(case, 'XML10-ed5', vc_rules())
 
-    def test_vc_forward_and_reverse_report_synthetic_fixture(self):
+    def synthetic_fixture(self):
         # Exercise report wiring only: synthetic provenance assertions are not authentication.
         cases = [vc_case(id) for id in VC_FIXTURES]
         cases += [dict(Id=f'synthetic-{i}', Attributes={}, Status='not-run', InputSha256=None)
                   for i in range(2585 - len(cases))]
         for ordinal, case in enumerate(cases, 1):
             case.update(Ordinal=ordinal, ExecutionStatus='pass' if case['InputSha256'] else 'not-run',
-                        CoverageStatus='fixture', CoverageReason='synthetic', Reason='synthetic')
+                        CoverageStatus='applicable' if case['InputSha256'] else 'not-applicable',
+                        CoverageReason='synthetic', Reason='synthetic')
         axes = dict(Xml='XML10-ed5', Namespaces='NS10-ed3', Validation='nonvalidating',
                     NamespaceProcessing='aware', Dtd='internal-allowed', ExternalResolution='denied',
                     Source='retained-local-snapshot-bytes',
@@ -203,8 +234,15 @@ class RuleIndexTests(unittest.TestCase):
                                       Rules=vc_rules() if target == 'XML10-ed5' else
                                       [dict(Kind='NSC', Key='synthetic', Name='synthetic', Anchor='synthetic')])
                                  for target, uri in index.TARGETS.items()])
-        before = copy.deepcopy(matrix)
+        for case in matrix['Rows'][1]['Results']:
+            case.update(InputSha256=None, Status='not-applicable', ExecutionStatus='not-run',
+                        CoverageStatus='not-applicable')
         fingerprint = index.digest(index.encode([[c['Id'], c['Attributes']] for c in cases]))
+        return matrix, registry, fingerprint
+
+    def test_vc_forward_and_reverse_report_synthetic_fixture(self):
+        matrix, registry, fingerprint = self.synthetic_fixture()
+        before = copy.deepcopy(matrix)
         with patch.object(index, 'FINGERPRINT', fingerprint):
             report = index.build(matrix, registry)
         self.assertEqual(matrix, before)
@@ -228,6 +266,274 @@ class RuleIndexTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'duplicate rule'):
                 index.build(matrix, duplicate_registry)
 
+    def test_all_production_source_links_null_hash_and_tamper_controls(self):
+        for identity, production_pin in index.CURATED_PRODUCTIONS.items():
+            # Existing named primary takes precedence (notably P56 i12); keep its ordered links.
+            pin = index.CURATED_NAMED.get(identity, production_pin)
+            links = [pin, *pin.get('AdditionalRules', [])]
+            rules = [dict(Kind=p['Kind'], Key=p['Key']) for p in links]
+            for sha in (None, pin['Sha256']):
+                case = dict(Id=identity, Attributes=copy.deepcopy(pin['CatalogAttributes']),
+                            InputSha256=sha, Status='not-run' if sha is None else 'pass')
+                before = copy.deepcopy(case)
+                evidence = index.curated(case, pin['Profile'], rules)
+                self.assertEqual(case, before)
+                self.assertEqual([(e['Kind'], e['Key'], e['Expectation']) for e in evidence],
+                                 [(p['Kind'], p['Key'], p['Expectation']) for p in links])
+                for e, p in zip(evidence, links):
+                    self.assertEqual(e['InputHashMatched'], sha is not None)
+                    self.assertEqual(e.get('RequiresValidation', False),
+                                     p['Kind'] == 'VC' or p.get('RequiresValidation') is True)
+                    self.assertNotIn('Status', e)
+                    self.assertNotIn('Diagnostic', e)
+            case['InputSha256'] = '0' * 64
+            with self.subTest(identity=identity), self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                index.curated(case, pin['Profile'], rules)
+            case['InputSha256'] = pin['Sha256']
+            for pair in rules:
+                with self.assertRaisesRegex(ValueError, 'rule missing'):
+                    index.curated(case, pin['Profile'], [p for p in rules if p != pair])
+            case['Attributes']['TYPE'] = 'tampered'
+            with self.assertRaisesRegex(ValueError, 'metadata mismatch'):
+                index.curated(case, pin['Profile'], rules)
+
+    def test_status_hash_family_and_coverage_boundaries(self):
+        matrix, registry, fingerprint = self.synthetic_fixture()
+        for status, sha, execution, coverage, family, accepted in (
+                ('applicable', None, 'not-run', 'applicable', 'XML1.0', True),
+                ('not-evaluated', None, 'not-run', 'applicable', 'XML1.0', True),
+                ('pass', None, 'not-run', 'applicable', 'XML1.0', False),
+                ('fail', None, 'not-run', 'applicable', 'XML1.0', False),
+                ('applicable', VC_FIXTURES['id04'][0], 'pass', 'applicable', 'XML1.0', False),
+                ('not-evaluated', VC_FIXTURES['id04'][0], 'indeterminate', 'applicable', 'XML1.0', False),
+                ('pass', VC_FIXTURES['id04'][0], 'pass', 'not-applicable', 'XML1.0', False),
+                ('pass', VC_FIXTURES['id04'][0], 'pass', 'applicable', 'NS1.0', False),
+                ('not-evaluated', None, 'not-run', 'applicable', 'NS1.0', False),
+                ('harness-error', None, 'not-run', 'applicable', 'XML1.0', True),
+                ('harness-error', VC_FIXTURES['id04'][0], 'indeterminate', 'applicable', 'XML1.0', True)):
+            # Build, not just the helper: constraints apply even without --archive.
+            candidate = copy.deepcopy(matrix)
+            for row in candidate['Rows']:
+                row['Results'][0]['Attributes']['RECOMMENDATION'] = family
+            candidate['Rows'][0]['Results'][0].update(Status=status, InputSha256=sha,
+                ExecutionStatus=execution, CoverageStatus=coverage)
+            fp = index.digest(index.encode([[c['Id'], c['Attributes']] for c in candidate['Rows'][0]['Results']]))
+            with self.subTest(status=status, sha=sha, coverage=coverage, family=family), patch.object(index, 'FINGERPRINT', fp):
+                if accepted:
+                    report = index.build(candidate, registry)
+                    self.assertEqual(report['Profiles'][0]['Cases'][0]['Observation']['InputSha256'], sha)
+                else:
+                    with self.assertRaises(ValueError):
+                        index.build(candidate, registry)
+
+    def archive_inventory(self):
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
+        if not archive.is_file():
+            self.skipTest('shared pinned original ZIP unavailable')
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
+                         'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb')
+        spec = importlib.util.spec_from_file_location('original_catalog', Path(__file__).with_name('verify-canonical-corpus.py'))
+        catalog = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(catalog)
+        with zipfile.ZipFile(archive) as source:
+            inventory = catalog.catalog(source)
+        self.assertEqual(len(inventory), 2585)
+        self.assertEqual(len({c['Id'] for c in inventory}), 2585)
+        self.assertEqual(index.digest(index.encode([[c['Id'], c['Attributes']] for c in inventory])),
+                         '453325fe5af7eb5bc53498a75b1c7d77655cf22bccfd2455196f73ecbd7fdf77')
+        return archive, inventory
+
+    def archive_matrix(self):
+        archive, inventory = self.archive_inventory()
+        matrix, registry, _ = self.synthetic_fixture()
+        matrix['AppliedOverlay'] = dict(Correction=dict(ManifestSha256=index.MANIFEST,
+            FromBaseUri='eduni/namespaces/misc/', ToBaseUri='eduni/misc/',
+            Reason='The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, '
+                   'but the eduni-misc entity and all nine inputs reside in eduni/misc/. '
+                   'Change only xml:base in memory.'),
+            CaseIds=[f'hst-bh-{i:03d}' for i in range(1, 7)] + [f'hst-lhs-{i:03d}' for i in range(7, 10)])
+        matrix['Provenance']['SelectedSnapshot']['Members'] = []
+        for row in matrix['Rows']:
+            row['Results'] = [dict(Id=c['Id'], Attributes=c['Attributes'], Ordinal=i, Status='not-run',
+                InputSha256=None, ExecutionStatus='not-run', CoverageStatus='not-applicable',
+                CoverageReason='static inventory only', Reason='no execution') for i, c in enumerate(inventory, 1)]
+        return archive, inventory, matrix
+
+    def test_full_source_coverage_presence_not_runtime_credit(self):
+        archive, inventory, matrix = self.archive_matrix()
+        raw = (Path(__file__).resolve().parents[2] / 'docs/evidence/candidate-name-corpus-pins.json').read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), '9285c904addeaf708a3c595d39dd54458b67768815ca4f676176d422bec0000c')
+        names = json.loads(raw)['Cases']
+        self.assertEqual(len(names), 313)
+        name_ids = {p['Id'] for p in names}
+        self.assertEqual(len(name_ids), 313)
+        mandatory = {'XML10-ed5': set(), 'NS10-ed3': set()}
+        for case in inventory:
+            a = case['Attributes']
+            ns = a['RECOMMENDATION'].startswith('NS')
+            if ns:
+                if a['RECOMMENDATION'] == 'NS1.1':
+                    continue
+            else:
+                if ('EDITION' in a and 'VERSION' not in a) or ('VERSION' in a and '1.0' not in a['VERSION'].split()):
+                    continue
+                if 'EDITION' in a and '5' not in a['EDITION'].split():
+                    continue
+            if a['NAMESPACE'] == 'no' or a['ENTITIES'] != 'none' or a['TYPE'] == 'error':
+                continue
+            mandatory['NS10-ed3' if ns else 'XML10-ed5'].add(case['Id'])
+        self.assertEqual({k: len(v) for k, v in mandatory.items()}, {'XML10-ed5': 1670, 'NS10-ed3': 48})
+        pins = {**index.CURATED_PRODUCTIONS, **index.CURATED_NAMED}
+        curated_xml = {identity for identity in mandatory['XML10-ed5'] if identity in pins and pins[identity]['Profile'] == 'XML10-ed5'}
+        transport = set(index.CURATED_TRANSPORT) & mandatory['XML10-ed5']
+        self.assertEqual((len(curated_xml), len(transport)), (1352, 5))
+        self.assertFalse(curated_xml & name_ids or transport & name_ids or transport & curated_xml)
+        self.assertEqual(curated_xml | transport | name_ids, mandatory['XML10-ed5'])
+        self.assertEqual({identity for identity in mandatory['NS10-ed3'] if identity in pins and pins[identity]['Profile'] == 'NS10-ed3'}, mandatory['NS10-ed3'])
+        with zipfile.ZipFile(archive) as source:
+            for p in names:
+                self.assertEqual(hashlib.sha256(source.read('xmlconf/' + p['Path'])).hexdigest(), p['Sha256'])
+        registry = dict(Profiles=[])
+        for target, uri in index.TARGETS.items():
+            pairs = {(link['Kind'], link['Key']) for p in pins.values() if p['Profile'] == target
+                     for link in (p, *p.get('AdditionalRules', []))}
+            if target == 'XML10-ed5':
+                pairs.update(('production', key) for _, key, _ in index.CURATED_TRANSPORT.values())
+            registry['Profiles'].append(dict(Id=target, RecommendationUri=uri,
+                SourceSha256=index.NAMED_SOURCES[target], Rules=[dict(Kind=kind, Key=key,
+                    Name=key, Anchor=key) for kind, key in sorted(pairs)]))
+        before = copy.deepcopy(matrix)
+        report = index.build(matrix, registry)
+        self.assertEqual(matrix, before)
+        for profile in report['Profiles']:
+            self.assertEqual(len(profile['Cases']), 2585)
+            for case in profile['Cases']:
+                self.assertIsNone(case['Observation']['InputSha256'])
+                self.assertEqual(case['Observation']['ExecutionStatus'], 'not-run')
+                self.assertTrue(all(not e['InputHashMatched'] for e in case['CuratedFixtureEvidence']))
+            for rule in profile['Rules']:
+                forward = [c['Id'] for c in profile['Cases'] if any((e['Kind'], e['Key']) ==
+                    (rule['Kind'], rule['Key']) for e in c['CuratedFixtureEvidence'])]
+                self.assertEqual(rule['CuratedFixtureIds'], forward)
+            summary = index.evidence_summary(profile)
+            self.assertEqual(summary['StatusCounts'], [dict(Status='not-run',
+                WithCuratedFixtureEvidence=sum(bool(c['CuratedFixtureEvidence']) for c in profile['Cases']),
+                WithoutCuratedFixtureEvidence=sum(not c['CuratedFixtureEvidence'] for c in profile['Cases']))])
+            self.assertEqual((summary['FailIds'], summary['HarnessErrorIds']), ([], []))
+            self.assertEqual(summary['RulesWithoutCuratedFixtureIds'], [
+                dict(Kind=r['Kind'], Key=r['Key']) for r in sorted(profile['Rules'], key=lambda r: (r['Kind'], r['Key']))
+                if not r['CuratedFixtureIds']])
+        ns = report['Profiles'][1]
+        reserved = next(r for r in ns['Rules'] if (r['Kind'], r['Key']) == ('NSC', 'xmlReserved'))
+        for identity in ('rmt-ns10-027', 'rmt-ns10-029', 'rmt-ns10-034', 'ht-ns10-047', 'ht-ns10-048'):
+            self.assertIn(identity, reserved['CuratedFixtureIds'])
+
+    def test_full_archive_fixture_outputs_overlay_and_explicit_guards(self):
+        archive, inventory, matrix = self.archive_matrix()
+        before = copy.deepcopy(matrix)
+        bound = index.bind_archive(matrix, archive, fixture_outputs=True)
+        self.assertEqual(matrix, before)
+        self.assertTrue(all(not p['Bindings'] for p in bound['Profiles']))
+        fixtures = bound['StaticFixtureSourceVerification']['Fixtures']
+        pins = {**index.CURATED_PRODUCTIONS, **index.CURATED_NAMED}
+        expected = {(p['Profile'], identity) for identity, p in pins.items() if 'RequiredCompanions' in p}
+        self.assertEqual({(f['Profile'], f['Id']) for f in fixtures}, expected)
+        self.assertEqual(len(fixtures), len(expected))
+        by_id = {c['Id']: c for c in inventory}
+        # Independent approved tuple digests for the final two explicit XMLTEST cohorts.
+        for chapter2, total, selected, size, digest in (
+                (True, 100, 34, 726, 'a736460469a25333f8dd88b61a0619b17abed92ac701e96ee7b69ccf5da55ece'),
+                (False, 120, 62, 1523, '896db8a5f0e2e3045c05fcb75023b7c52a571392f61e6fdfdbf558b3ebaa369f')):
+            cohort = [f for f in fixtures if pins[f['Id']]['Catalog'] == 'xmlconf/xmltest/xmltest.xml'
+                      and 'HistoricalOutput' in pins[f['Id']] and
+                      by_id[f['Id']]['Attributes']['SECTIONS'].startswith('2.') == chapter2]
+            self.assertEqual(len(cohort), total)
+            self.assertTrue(all(not f['RequiredCompanions'] for f in cohort))
+            tuples = [[f['Id'], f['HistoricalOutput']['Member'], f['HistoricalOutput']['Bytes'],
+                       f['HistoricalOutput']['Sha256']] for f in sorted(cohort, key=lambda f: f['Id'])
+                      if f['HistoricalOutput'] is not None]
+            self.assertEqual((len(tuples), sum(t[2] for t in tuples)), (selected, size))
+            self.assertEqual(hashlib.sha256(json.dumps(tuples, separators=(',', ':')).encode()).hexdigest(), digest)
+        with zipfile.ZipFile(archive) as source:
+            def identity(member):
+                raw = source.read(member)
+                return dict(Member=member, Bytes=len(raw), Sha256=hashlib.sha256(raw).hexdigest())
+            for f in fixtures:
+                original = by_id[f['Id']]
+                member = original['InputMember']
+                if f['Id'] in matrix['AppliedOverlay']['CaseIds']:
+                    member = 'xmlconf/eduni/misc/' + original['Attributes']['URI']
+                self.assertEqual(f['Original'], identity(member))
+                output = original['ExpectedMember']
+                self.assertEqual(f['HistoricalOutput'], identity(output) if output else None)
+                self.assertEqual(f['RequiredCompanions'], pins[f['Id']]['RequiredCompanions'])
+        # Explicit pin equality must reject both dict/null inversion and every identity component.
+        for fixture_id in ('valid-sa-001', 'not-wf-sa-001'):
+            owner = index.CURATED_NAMED if fixture_id in index.CURATED_NAMED else index.CURATED_PRODUCTIONS
+            pin = copy.deepcopy(owner[fixture_id])
+            actual = next(f['HistoricalOutput'] for f in fixtures if f['Id'] == fixture_id)
+            self.assertIn('HistoricalOutput', pin)
+            for wrong in ([None, {}, [], 'OUTPUT', dict(actual, Member=pin['Member']), dict(actual, Bytes=actual['Bytes'] + 1),
+                           dict(actual, Sha256='0' * 64), dict(actual, Extra='not an identity'),
+                           # Exact structured identity requires an integer byte count, not Python numeric equality.
+                           dict(actual, Bytes=float(actual['Bytes']))]
+                          if actual else [{}, [], 'OUTPUT', dict(Member=pin['Member'], Bytes=0, Sha256='0' * 64)]):
+                altered = dict(pin, HistoricalOutput=wrong)
+                with patch.dict(owner, {fixture_id: altered}), self.assertRaisesRegex(ValueError, 'OUTPUT identity mismatch'):
+                    index.bind_archive(matrix, archive, fixture_outputs=True)
+        original_pin = index.CURATED_PRODUCTIONS['valid-sa-001']
+        without_explicit_output = {k: v for k, v in original_pin.items() if k != 'HistoricalOutput'}
+        with patch.dict(index.CURATED_PRODUCTIONS, {'valid-sa-001': without_explicit_output}):
+            self.assertEqual(index.bind_archive(matrix, archive, fixture_outputs=True), bound)
+        for field, value in (('Member', 'xmlconf/xmltest/valid/sa/002.xml'), ('Sha256', '0' * 64),
+                ('CatalogAttributes', dict(original_pin['CatalogAttributes'], OUTPUT='')),
+                ('RequiredCompanions', [dict(Member=original_pin['Member'], Bytes=0, Sha256='0' * 64)])):
+            with patch.dict(index.CURATED_PRODUCTIONS, {'valid-sa-001': dict(original_pin, **{field: value})}), \
+                    self.assertRaises(ValueError):
+                index.bind_archive(matrix, archive, fixture_outputs=True)
+        legacy = index.bind_archive(matrix, archive)
+        self.assertNotIn('HistoricalOutputScope', legacy['StaticFixtureSourceVerification'])
+        self.assertTrue(all('HistoricalOutput' not in f for f in legacy['StaticFixtureSourceVerification']['Fixtures']))
+        for key, value in (('CaseIds', list(reversed(matrix['AppliedOverlay']['CaseIds']))), ('Correction', {})):
+            altered = copy.deepcopy(matrix)
+            altered['AppliedOverlay'][key] = value
+            with self.assertRaisesRegex(ValueError, 'unapproved matrix overlay'):
+                index.bind_archive(altered, archive, fixture_outputs=True)
+
+    def test_nine_overlay_member_identities_and_snapshot_tampering(self):
+        archive, inventory, matrix = self.archive_matrix()
+        pins = (
+            (108, 'b2ca9dde9200bcdaefa3283086042873e4324c7bfac24f020fef8dc3acafc6fc'),
+            (108, '7481b3fc7c50b7adb7ff28a82664ec7293c1453f042a9b7f4da0eb3dcc3a97b5'),
+            (108, '1227d4d627648bd055521a734caeb3ee1aee65af27a4f570b23b6433bd56e27a'),
+            (108, 'e350568ae35e236404b102baf397d754e2750d708e06cf7f289dc1c5315292dd'),
+            (90, 'c930086b623e842c8ba1ad0463f026b0059a9c301eaef4762a71ea9e9cf698fd'),
+            (72, '72e049020e89f3d3aa9557294feff27bc67f4e35f277d772c3e25f41fe055791'),
+            (51, '0fcc1fc486096eda1651958a907dfaa8c10c9602ba2c0e506dd4db19853d68ce'),
+            (86, 'b79f9e33fed1756114406089b89d7dd77edd7d5e10512703c6d35cd1281f8783'),
+            (31, '56e5b24929e94ad20dd3c8038391554253fd7a26cd5cb2c14078b939fad09375'))
+        expected = []
+        for number, (case_id, (length, sha)) in enumerate(zip(matrix['AppliedOverlay']['CaseIds'], pins), 1):
+            case = next(c for c in matrix['Rows'][0]['Results'] if c['Id'] == case_id)
+            case.update(InputSha256=sha, Status='unverified', ExecutionStatus='indeterminate', CoverageStatus='applicable')
+            member = dict(Member=f'xmlconf/eduni/misc/{number:03d}.xml', Bytes=length, Sha256=sha)
+            matrix['Provenance']['SelectedSnapshot']['Members'].append(member)
+            expected.append(dict(Ordinal=case['Ordinal'], Id=case_id,
+                CatalogInputMember=f'xmlconf/eduni/namespaces/misc/{number:03d}.xml', **member))
+        bound = index.bind_archive(matrix, archive)
+        self.assertEqual(bound['Profiles'][0]['Bindings'], expected)
+        self.assertEqual(bound['Profiles'][1]['Bindings'], [])
+        for field, value in (('Member', 'xmlconf/eduni/misc/002.xml'), ('Bytes', 109), ('Sha256', '0' * 64)):
+            altered = copy.deepcopy(matrix)
+            altered['Provenance']['SelectedSnapshot']['Members'][0][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'exact archive/snapshot member'):
+                index.bind_archive(altered, archive)
+        for status in ('pass', 'fail'):
+            altered = copy.deepcopy(matrix)
+            altered['Rows'][0]['Results'][0].update(Status=status, InputSha256=None)
+            with self.assertRaisesRegex(ValueError, 'null input cannot pass/fail'):
+                index.bind_archive(altered, archive)
+
     def test_duplicate_curated_pairs_rejected(self):
         pin = copy.deepcopy(index.CURATED_NAMED['id04'])
         duplicate = {k: pin[k] for k in ('Kind', 'Key', 'Expectation', 'Rationale')}
@@ -240,7 +546,7 @@ class RuleIndexTests(unittest.TestCase):
     def test_vc_original_bytes_catalog_and_dated_rec_independent_oracle(self):
         import re
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.exists():
             self.skipTest('original ZIP not supplied')
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
@@ -274,12 +580,12 @@ class RuleIndexTests(unittest.TestCase):
         import hashlib
         import re
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.exists():
             self.skipTest('original ZIP not supplied; unit controls remain runnable offline')
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), index.ARCHIVE)
         with zipfile.ZipFile(archive) as source:
-            for id, pin in index.CURATED_NAMED.items():
+            for id, pin in {**index.CURATED_PRODUCTIONS, **index.CURATED_NAMED}.items():
                 self.assertEqual(hashlib.sha256(source.read(pin['Member'])).hexdigest(), pin['Sha256'])
                 catalog = source.read(pin['Catalog']).decode('utf-8')
                 entries = []
@@ -287,7 +593,9 @@ class RuleIndexTests(unittest.TestCase):
                     attrs = {k: v for k, quote, v in re.findall(r'''([A-Z]+)\s*=\s*(["'])(.*?)\2''', tag)}
                     if attrs.get('ID') == id:
                         entries.append(attrs)
-                self.assertEqual(entries, [pin['CatalogAttributes']])
+                defaults = dict(ENTITIES='none', RECOMMENDATION='XML1.0', NAMESPACE='yes')
+                self.assertEqual([dict(defaults, **entry) for entry in entries],
+                                 [dict(defaults, **pin['CatalogAttributes'])])
 
     def test_dated_recommendation_bytes(self):
         import hashlib
@@ -297,11 +605,45 @@ class RuleIndexTests(unittest.TestCase):
         for filename, profile in (('xml.html', 'XML10-ed5'), ('ns.html', 'NS10-ed3')):
             raw = (root / filename).read_bytes()
             self.assertEqual(hashlib.sha256(raw).hexdigest(), index.NAMED_SOURCES[profile])
+            import re
+            plain = re.sub(r'<[^>]*>', '', raw.decode('utf-8'))
             for pin in index.CURATED_NAMED.values():
                 if pin['Profile'] == profile:
-                    self.assertIn(('id="' + pin['Key'] + '"').encode(), raw)
-                    for additional in pin.get('AdditionalRules', []):
-                        self.assertIn(('id="' + additional['Key'] + '"').encode(), raw)
+                    for link in (pin, *pin.get('AdditionalRules', [])):
+                        if link['Kind'] == 'production':
+                            # Production keys are numbers, not REC id anchors.
+                            self.assertRegex(plain, r'\[\s*' + re.escape(link['Key']) + r'\s*\]')
+                        else:
+                            self.assertIn(('id="' + link['Key'] + '"').encode(), raw)
+                    for uri in pin.get('RecommendationLinks', []):
+                        self.assertTrue(uri.startswith(index.TARGETS[profile] + '#'))
+                        self.assertIn(('id="' + uri.split('#', 1)[1] + '"').encode(), raw)
+
+    def test_fixture_outputs_requires_archive_before_loading(self):
+        argv = ['rule-index', '--matrix', 'unread', '--registry', 'unread', '--output', 'unwritten', '--fixture-outputs']
+        with patch('sys.argv', argv), patch.object(index, 'load') as load, patch.object(index, 'build') as build:
+            with self.assertRaises(SystemExit) as caught:
+                index.main()
+            self.assertEqual(caught.exception.code, 2)
+            load.assert_not_called()
+            build.assert_not_called()
+
+    def test_summary_counts_distinct_cases_and_preserves_failures(self):
+        profile = dict(Cases=[dict(Id=identity, Observation=dict(Status=status),
+            CuratedFixtureEvidence=[{}, {}] if mapped else []) for identity, status, mapped in (
+                ('original-fail', 'fail', True), ('null-prehash-harness', 'harness-error', False),
+                ('hashed-harness', 'harness-error', True), ('unrun', 'not-run', False))],
+            Rules=[dict(Kind='VC', Key='z', CuratedFixtureIds=[]),
+                   dict(Kind='WFC', Key='a', CuratedFixtureIds=['original-fail']),
+                   dict(Kind='VC', Key='a', CuratedFixtureIds=[])])
+        before = copy.deepcopy(profile)
+        self.assertEqual(index.evidence_summary(profile), dict(StatusCounts=[
+            dict(Status='fail', WithCuratedFixtureEvidence=1, WithoutCuratedFixtureEvidence=0),
+            dict(Status='harness-error', WithCuratedFixtureEvidence=1, WithoutCuratedFixtureEvidence=1),
+            dict(Status='not-run', WithCuratedFixtureEvidence=0, WithoutCuratedFixtureEvidence=1)],
+            FailIds=['original-fail'], HarnessErrorIds=['null-prehash-harness', 'hashed-harness'],
+            RulesWithoutCuratedFixtureIds=[dict(Kind='VC', Key='a'), dict(Kind='VC', Key='z')]))
+        self.assertEqual(profile, before)
 
     def test_bounded_regular_input_and_duplicates(self):
         with tempfile.TemporaryDirectory() as root:
