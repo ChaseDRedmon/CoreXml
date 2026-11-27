@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace System.Text.Xml;
 
 /// <summary>
-/// Asynchronous pull adapter for <see cref="Utf8XmlReader"/>.
+/// Synchronous and asynchronous pull adapter for <see cref="Utf8XmlReader"/>.
 /// Borrows a readable stream at its current position; never seeks, closes or disposes it.
 /// Each instance owns one fixed input buffer of 1..65536 bytes. By default reads eagerly request that
 /// entire buffer, but stop as soon as a nonempty token batch is available. The parser's
@@ -91,6 +91,40 @@ public sealed class Utf8XmlStreamReader : IDisposable
     }
 
     /// <summary>
+    /// Synchronously returns the next nonempty owned token batch, or null after successful
+    /// final EOF, using Stream.Read directly without async blocking or cancellation.
+    /// Empty batches continue reading; zero bytes validates final EOF. Final tokens precede
+    /// null. Earlier batches remain provisional until successful EOF validation.
+    /// May alternate with ReadAsync between settled operations. Overlaps (including disposal)
+    /// reject without changing the active operation; admitted failures permanently fault
+    /// the adapter. Never closes or disposes the borrowed stream.
+    /// </summary>
+    public Utf8XmlReader.Token[]? Read()
+    {
+        Enter();
+        try
+        {
+            CheckState();
+            try
+            {
+                if (eof) return null;
+                while (true)
+                {
+                    int request = GetReadRequest();
+                    int count = stream.Read(buffer, 0, request);
+                    RecordRead(count, request);
+                    var tokens = Feed(count);
+                    if (count == 0) eof = true;
+                    if (tokens.Length != 0) return tokens;
+                    if (eof) return null;
+                }
+            }
+            catch { faulted = true; throw; }
+        }
+        finally { Exit(); }
+    }
+
+    /// <summary>
     /// Returns the next nonempty owned token batch, or null after successful final EOF.
     /// Zero bytes from the stream means EOF, not a retry. Final tokens are returned before
     /// null; subsequent calls return null without reading or feeding the sealed parser.
@@ -111,8 +145,7 @@ public sealed class Utf8XmlStreamReader : IDisposable
         Enter();
         try
         {
-            if (disposed) throw new ObjectDisposedException(nameof(Utf8XmlStreamReader));
-            if (faulted) throw new InvalidOperationException("Reader is faulted.");
+            CheckState();
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -120,22 +153,12 @@ public sealed class Utf8XmlStreamReader : IDisposable
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    int request = buffer.Length;
-                    if (limitReadAheadToDocumentQuota && parser.RemainingDocumentBytes < request)
-                        request = (int)parser.RemainingDocumentBytes + 1;
+                    int request = GetReadRequest();
                     int count = await stream.ReadAsync(buffer.AsMemory(0, request), cancellationToken).ConfigureAwait(false);
-                    if ((uint)count > (uint)request)
-                        throw new IOException("Stream returned an invalid byte count.");
-                    // The operation gate provides the sole writer. All prior successful feeds
-                    // admit their entire reads; at most one further read of <=65536 bytes can
-                    // exceed the signed document quota before terminal failure, so ulong fits.
-                    if (count != 0)
-                        Volatile.Write(ref completedReadBytes, completedReadBytes + (ulong)count);
+                    RecordRead(count, request);
                     cancellationToken.ThrowIfCancellationRequested();
                     bool finalBlock = count == 0;
-                    var tokens = parser.Feed(buffer.AsSpan(0, count), finalBlock, out int consumed);
-                    if (consumed != count)
-                        throw new InvalidOperationException("Parser did not consume the input batch.");
+                    var tokens = Feed(count);
                     cancellationToken.ThrowIfCancellationRequested();
                     if (finalBlock) eof = true;
                     if (tokens.Length != 0) return tokens;
@@ -156,6 +179,40 @@ public sealed class Utf8XmlStreamReader : IDisposable
         Enter();
         try { disposed = true; }
         finally { Exit(); }
+    }
+
+    private void CheckState()
+    {
+        if (disposed) throw new ObjectDisposedException(nameof(Utf8XmlStreamReader));
+        if (faulted) throw new InvalidOperationException("Reader is faulted.");
+    }
+
+    private int GetReadRequest()
+    {
+        int request = buffer.Length;
+        if (limitReadAheadToDocumentQuota && parser.RemainingDocumentBytes < request)
+            request = (int)parser.RemainingDocumentBytes + 1;
+        return request;
+    }
+
+    private void RecordRead(int count, int request)
+    {
+        // Signed comparisons also reject negative counts in checked builds.
+        if (count < 0 || count > request)
+            throw new IOException("Stream returned an invalid byte count.");
+        // The operation gate provides the sole writer. All prior successful feeds
+        // admit their entire reads; at most one further read of <=65536 bytes can
+        // exceed the signed document quota before terminal failure, so ulong fits.
+        if (count != 0)
+            Volatile.Write(ref completedReadBytes, completedReadBytes + (ulong)count);
+    }
+
+    private Utf8XmlReader.Token[] Feed(int count)
+    {
+        var tokens = parser.Feed(buffer.AsSpan(0, count), count == 0, out int consumed);
+        if (consumed != count)
+            throw new InvalidOperationException("Parser did not consume the input batch.");
+        return tokens;
     }
 
     private void Enter()

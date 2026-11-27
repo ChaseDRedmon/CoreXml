@@ -65,8 +65,9 @@ state/options/DOM/converter types.
   `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
   includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
 - **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
-  (default 4096; 1–65536), reader limits and switches; `ReadAsync(CancellationToken)`
-  returns `ValueTask<Utf8XmlReader.Token[]?>`; `Dispose` releases only the adapter.
+  (default 4096; 1–65536), reader limits and switches; synchronous `Read()` returns
+  `Utf8XmlReader.Token[]?`, and `ReadAsync(CancellationToken)` returns
+  `ValueTask<Utf8XmlReader.Token[]?>`; `Dispose` releases only the adapter.
 - **Utf8XmlStreamWriter** moves the stream writer: borrowed `Stream`, explicit writer
   limits, staging budget (1 byte–1 MiB) and switches; asynchronous counterparts of
   the writer operations, `CompleteAsync`, explicit `FlushAsync` and `BytesWritten`.
@@ -653,7 +654,7 @@ or live-progress guarantee is provided for `BytesProcessed`.
 
 The stream adapter separately exposes `public ulong CompletedReadBytes`, an atomic
 snapshot of cumulative bytes returned by reads it has observed to complete successfully
-with a count valid for the actual requested memory length. The operation gate provides
+with a count valid for the actual requested byte count. The operation gate provides
 the sole writer; `Volatile.Write` publishes each positive return and `Volatile.Read`
 allows concurrent observation, including while reading or disposing. Zero returns add
 nothing. Pending reads, throwing or canceled awaits, and impossible negative or
@@ -678,15 +679,28 @@ no events from that call and permanently invalidates the reader, including alloc
 failures. Earlier successful batches remain provisional until final EOF. No rollback,
 reset or recovery. Nested feeds reject before mutation; concurrency is unsupported.
 
+The stream reader's synchronous `Read()` calls `stream.Read(buffer, 0, request)`
+directly, without an async state machine, task blocking, a cancellation parameter or
+additional stream probes. It shares the async path's instance gate, parser, limits,
+request sizing, returned-count validation, counters and terminal state. Negative or
+over-request counts throw `IOException` (also in checked builds) before counting or
+feeding. Both paths continue past empty batches. They may alternate between settled
+operations, but cannot overlap each other or disposal; rejected nested operations do
+not poison the active owner. Admitted transport, count or parser failures are sticky.
+A synchronous read runs to settlement; no cancellation or abandonment is provided.
+This is a source contract update, not executed verification or readiness evidence.
+
 The stream reader treats a zero-byte read as final EOF, returns final tokens before
 `null`, and later successful EOF calls return `null` without more I/O. Disposal is
 idempotent and does not drain/validate unread input or close the stream. Overlaps and
 reentrant disposal reject without changing the active operation. Disposed/faulted state
-precedes cancellation. An admitted cancellation, even pre-cancellation or cancellation
+precedes async cancellation. An admitted cancellation, even pre-cancellation or cancellation
 on an otherwise idempotent EOF call, faults the adapter. Pre-cancellation does no stream
 or parser work. Pending reads are awaited to settlement, even on non-cooperative streams;
 read faults/invalid counts precede post-read cancellation, which is checked before feed
-and publication. Streams remain open at possibly read-ahead offsets.
+and publication. Async cancellation is checked after counting and before feeding,
+and again after feeding but before EOF state or token publication. Streams remain
+open at possibly read-ahead offsets; neither read path disposes the borrowed stream.
 
 The buffer writer borrows its sink and never flushes/disposes it. `Complete` validates
 one closed document, not transport delivery; later operations reject. Sink callback
