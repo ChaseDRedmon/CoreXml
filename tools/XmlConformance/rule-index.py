@@ -142,6 +142,15 @@ CURATED_PRODUCTIONS = {
         "Profile": "XML10-ed5",
         "Kind": "production",
         "Key": "26",
+        "RequiredCompanions": [],
+        "AdditionalRules": [
+            {"Kind": "production", "Key": "23", "Expectation": "production-satisfied",
+             "Rationale": "The original <?xml version=\"1.7\"?> has required VersionInfo and no optional EncodingDecl or SDDecl; it satisfies local XMLDecl syntax in Fifth Edition."},
+            {"Kind": "production", "Key": "24", "Expectation": "production-satisfied",
+             "Rationale": "The original space followed by version=\"1.7\" has S, literal version, Eq and a matching quoted Fifth Edition VersionNum; local VersionInfo syntax is satisfied."},
+            {"Kind": "production", "Key": "28", "Expectation": "production-satisfied",
+             "Rationale": "The actual original retains <!DOCTYPE foo [ <!ELEMENT foo ANY> ]> with whitespace/newlines: Name foo, no ExternalID, and a legal internal subset. Local doctypedecl syntax is satisfied; this is not a DTD-free derivative or parser acceptance."}
+        ],
         "Expectation": "production-satisfied",
         "Rationale": "The original declaration's version 1.7 matches Fifth Edition VersionNum '1.' [0-9]+. This is production relevance, not a WFC/VC or a parser execution verdict; the same member has a distinct earlier-edition catalog selection x-rmt-008."
     }
