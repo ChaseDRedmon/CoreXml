@@ -148,6 +148,37 @@ CURATED_PRODUCTIONS = {
 }
 
 
+# Original P44 empty-element tags: raw section 3.1 is not an exact rule citation.
+for suffix, category, sha, expectation, rationale in (
+    ('n01', 'not-wf', '61fdd24bcb5f6e6d6cc2b723eae95b0167e72fe842013fcb5867d3fb77f13e48',
+     'production-violated', 'The original < /> lacks the required element Name.'),
+    ('n02', 'not-wf', 'd3df272e78d479d9dba38e61407f702bca86325eb0ec958550ba04abb71b1a4f',
+     'production-violated', 'In <attr1="any" root/>, attr1 can match the element Name, but the immediately following = cannot match (S Attribute)* S? or the closing />; this is not simply a missing Name.'),
+    ('n03', 'not-wf', '47d66d04488a9f2b292f4cdf313aa5db86cb445eced6ec2ec91dc6ac765078dd',
+     'production-violated', 'The original <root attr1="any"\\> ends with a backslash and >, not the required />.'),
+    ('n04', 'not-wf', 'ecaca90bce3f67d3548c80330bb67ebc2ca59e8430081d0ddb7fe1a9f70f3109',
+     'production-satisfied', 'The original <root attr1="any1" attr1="any2"/> lexically matches [44], including two Attribute occurrences; raw duplicate names violate the separate WFC Unique Att Spec.'),
+    ('v01', 'valid', 'cf9980cf3a4084d2ab3521b45baa17a520623a5b5bc3b3cd8e2f69184b3143d2',
+     'production-satisfied', 'The four forms are <b/>, <b />, <b attr1="value1" />, and <b attr1="value1" attr2="value2" attr3 = "value3"/>. The last has S on both sides of = in Eq. The internal DTD declares b EMPTY and attr1, attr2, attr3 as CDATA #IMPLIED; all three are explicitly used, without defaults. Catalog OUTPUT is historical only.'),
+):
+    case_id = f'ibm-{category}-P44-ibm44{suffix}.xml'
+    attrs = {'URI': f'{category}/P44/ibm44{suffix}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '3.1'}
+    if suffix == 'v01':
+        attrs['OUTPUT'] = 'valid/P44/out/ibm44v01.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '44', 'Expectation': expectation,
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, DTD validation, canonical-output or runtime credit.'
+    }
+CURATED_PRODUCTIONS['ibm-not-wf-P44-ibm44n04.xml']['AdditionalRules'] = [{
+    'Kind': 'WFC', 'Key': 'uniqattspec', 'Expectation': 'constraint-violated',
+    'Rationale': 'The same raw attribute name attr1 occurs twice with values any1 and any2 in one empty-element tag. XML10-ed5 section 3.1 WFC Unique Att Spec forbids this independently of lexical [44]. This is neither a namespace-alias collision nor a DTD uniqueness validity constraint; no runtime verdict is claimed.'
+}]
+
+
 # First-binding originals: grammar links do not encode section 3.3/4.2 semantics.
 for category, suffix, key, sha, rationale, companion in (
     ('sa', '045', '52', '7cc456d94bed060c113c3cbbbf58576bcbcc059e9a499cddef1b4c758408d86d',
