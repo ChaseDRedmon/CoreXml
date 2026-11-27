@@ -389,6 +389,8 @@ This is bounded provenance documentation, not legal assurance for a future full 
 - InternalSubsetReader is a real lexical consumer: whitespace, quoted internal and inert external/
   unparsed ENTITY declarations and top-level references to previously declared parameter entities, plus comments, PIs, ATTLISTs,
   ELEMENTs and NOTATIONs. First stored declaration wins; duplicates still parse for well-formedness.
+  Duplicate notation declarations consume and check their PUBLIC/SYSTEM literals without building
+  identifier strings or replacing the original metadata. This is not a notation-uniqueness validity check.
   No token/declaration/literal can span a popped entity boundary. Top-level entry/exit is an implicit
   separating boundary equivalent to §4.4.8 padding for this complete-token grammar; spaces are not
   materialized or charged. This does not implement external-PE/declaration-internal padding behavior.

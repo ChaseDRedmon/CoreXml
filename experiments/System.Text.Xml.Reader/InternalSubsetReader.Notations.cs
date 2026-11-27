@@ -15,6 +15,7 @@ internal sealed partial class InternalSubsetReader
         RequireWhitespace();
         SkipWhitespace();
 
+        bool retain = !_notations.ContainsKey(name);
         string? publicId = null;
         string? systemId = null;
         string keyword = ReadName();
@@ -23,19 +24,19 @@ internal sealed partial class InternalSubsetReader
         {
             RequireWhitespace();
             SkipWhitespace();
-            systemId = ReadExternalIdLiteral(false);
+            systemId = ReadExternalIdLiteral(false, retain);
         }
         else if (keyword == "PUBLIC")
         {
             RequireWhitespace();
             SkipWhitespace();
-            publicId = ReadExternalIdLiteral(true);
+            publicId = ReadExternalIdLiteral(true, retain);
             bool separated = _input.Peek() is ' ' or '\t' or '\r' or '\n';
             SkipWhitespace();
             if (_input.Peek() is '\'' or '"')
             {
                 if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required before notation system identifier.");
-                systemId = ReadExternalIdLiteral(false);
+                systemId = ReadExternalIdLiteral(false, retain);
             }
             else systemId = null;
         }
@@ -43,10 +44,10 @@ internal sealed partial class InternalSubsetReader
 
         SkipWhitespace();
         Expect('>');
-        _notations.TryAdd(name, new DtdNotationDefinition(name, publicId, systemId, origin));
+        if (retain) _notations.Add(name, new DtdNotationDefinition(name, publicId, systemId, origin));
     }
 
-    private string ReadExternalIdLiteral(bool publicId, bool retain = true)
+    private string ReadExternalIdLiteral(bool publicId, bool retain)
     {
         int quote = _input.Peek();
         if (quote is not ('\'' or '"'))
@@ -55,7 +56,7 @@ internal sealed partial class InternalSubsetReader
             _input.Throw(ParserErrorCode.MalformedSubset, "Quoted external identifier required.");
         }
         _input.Read();
-        var value = new StringBuilder();
+        var value = retain ? new StringBuilder() : null;
         bool fragment = false;
         while (true)
         {
@@ -65,14 +66,12 @@ internal sealed partial class InternalSubsetReader
             {
                 _input.Read();
                 if (fragment) _input.Throw(ParserErrorCode.MalformedSubset, "System identifier must not contain a fragment.");
-                return retain ? value.ToString() : "";
+                return value?.ToString() ?? string.Empty;
             }
             if (publicId && !IsPublicIdCharacter(ch))
                 _input.Throw(ParserErrorCode.MalformedSubset, "Invalid character in public identifier.");
             if (!publicId && ch == '#') fragment = true;
             ReadXmlCharacter(value);
-            // Ignored DOCTYPE identifiers reuse character validation with at most one scalar retained.
-            if (!retain) value.Clear();
         }
     }
 
