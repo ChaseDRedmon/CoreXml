@@ -319,8 +319,7 @@ internal static class SelectedDiagnostics
                     category = "encoding-bom-conflict";
                 if (failure.Code == ParserErrorCode.ColonInProcessingInstructionTarget)
                     category = "colon-in-pi-target";
-                if (failure.Code == ParserErrorCode.MalformedSubset
-                    && HasGuardMessage(e, "DTD entity and notation declaration names must not contain a colon."))
+                if (failure.Code == ParserErrorCode.ColonInDtdDeclarationName)
                     category = "colon-in-dtd-declaration-name";
                 outcome = failure.Code switch {
                     ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit

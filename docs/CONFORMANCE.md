@@ -980,10 +980,11 @@ and 99/1 respectively. The 044 comment and catalog prose incorrectly say entity;
 its markup is NOTATION, not an NDATA reference. Oracle pins cover original bytes
 and effective TEST attributes (NS1.0, NE08, not-wf, default ENTITIES=none and
 NAMESPACE=yes, no VERSION/EDITION). Existing admission filters admit both IDs.
-Candidate classification requires `MalformedSubset` and the owned phrase
-`DTD entity and notation declaration names must not contain a colon.`; it fails
-at the leading or embedded colon before consuming it, only in declaration Names.
-Production classification requires that same owned declaration guard, never a
+Candidate classification requires `ColonInDtdDeclarationName`, independent of message text.
+The candidate stops before consuming the colon in a general entity, parameter entity, or
+notation declaration name. This identifies a namespace NCName violation, not malformed
+XML in a namespace-unaware profile. It does not classify references, PI targets, or QNames.
+Production classification still requires its owned declaration guard message, never a
 generic native error or the distinct NDATA-reference guard. Its native DTD event
 coordinates are not the declaration token location. These additions preserve the
 previous four oracles and observation/report schema; no new execution is claimed.
