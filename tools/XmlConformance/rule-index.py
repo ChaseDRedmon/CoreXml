@@ -4231,6 +4231,187 @@ for case_id, member, catalog, attrs, sha, rationale in (
     }
 
 
+# Original errata-4e external-entity signatures; IDs are catalog selections, not filenames.
+BOM_ENTITY_FIXTURES = [
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "invalid",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-1",
+            "URI": "inclbom_be.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0",
+            "OUTPUT": "inclbom_out.xml"
+        },
+        "38b46b2e6d7acd59259e8b368ccb5588437bbf5c2848d2fc202eaa29ccc32945",
+        "bom_be.xml",
+        10,
+        "60f92b6a69e061ea7d29edcd9ad69519ceeefafc3f1f0584bc2be13c24d2fe18"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "invalid",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-2",
+            "URI": "inclbom_le.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0",
+            "OUTPUT": "inclbom_out.xml"
+        },
+        "80621e0104caceedab6578509d0f405ee5de1d15a9a235bbc8c4e68ca9e8aa01",
+        "bom_le.xml",
+        10,
+        "0730ba06a2666c94f0898609470ef876661bbbd561781e196057fb34049f0396"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "invalid",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-3",
+            "URI": "incl8bom.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0",
+            "OUTPUT": "inclbom_out.xml"
+        },
+        "72699e3c0429e974d84cc21c19045b82166944b31d1df15c01efa4f84c4265c5",
+        "8bom.xml",
+        7,
+        "20925dd0f4149936111110de4fa4e7dc5c21027cf98bd4ffd8573c641a15fb75"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "invalid",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-4",
+            "URI": "inclbombom_be.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0",
+            "OUTPUT": "inclbombom_out.xml"
+        },
+        "1b1258436f73f581747f36debca113433968df482a393e76d8dbf382f47c834e",
+        "bombom_be.xml",
+        12,
+        "3322af6489c8fe4b1b67c11914e40a4d4da3baeee41b8240626331f6755776d5"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "invalid",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-5",
+            "URI": "inclbombom_le.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0",
+            "OUTPUT": "inclbombom_out.xml"
+        },
+        "e4ff0493ec8d6be672695b419788e1b10e1b6d90d4b7e174ce6536fd7536c1d4",
+        "bombom_le.xml",
+        12,
+        "6c1466425f90848b0fd90ae2f26d7bdc14ef6ae8e2bad1dbd070241dc891e059"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "invalid",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-6",
+            "URI": "incl8bombom.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0",
+            "OUTPUT": "inclbombom_out.xml"
+        },
+        "cfa49549af988eea65149753afb5f1688c641b724750c18efb6318fbc0fea678",
+        "8bombom.xml",
+        10,
+        "da8d4757ee89738a00ed604539f6eec911cd99ced625178a27eedd207e08d58b"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "error",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-7",
+            "URI": "inclbomboom_be.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0"
+        },
+        "bc7bbdf5ddae320f3a3ea2154a8d1ac95775aa8e96d87cf0eedcb05f26c7690a",
+        "bomboom_be.xml",
+        12,
+        "4559d90b2392224ea7d45fd3e59b4dce0f750b551b21a727fb5a08fd3460fd93"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "error",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-8",
+            "URI": "inclbomboom_le.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0"
+        },
+        "b5a325cd2e3fa787c606d8d99d84b1c523347767fd8729aafadbe7eb44dc0182",
+        "bomboom_le.xml",
+        12,
+        "43706f3f7160deed9b16d0ddfa8e5cab3c19b400c5612b7c92f6f69afbaf6d74"
+    ],
+    [
+        {
+            "NAMESPACE": "yes",
+            "RECOMMENDATION": "XML1.0-errata4e",
+            "TYPE": "error",
+            "ENTITIES": "general",
+            "ID": "invalid-bo-9",
+            "URI": "incl8bomboom.xml",
+            "SECTIONS": "4.3.3",
+            "VERSION": "1.0"
+        },
+        "06593c4784e98f3030c421f7e29742a7a84b30df8bbc2c8e57e6cb586570a44a",
+        "8bomboom.xml",
+        10,
+        "5f0cfe96442d98ad3aa68e6b42e9b68c56bbba6d481f3c44957613fc619ddd14"
+    ]
+]
+for attrs, sha, companion, size, companion_sha in BOM_ENTITY_FIXTURES:
+    number = int(attrs['ID'].rsplit('-', 1)[1])
+    rationale = (
+        'Section 4.3.3 consumes the initial encoding signature, not character data. '
+        + ('Only <f/> remains; no U+FEFF character remains. ' if number <= 3 else
+           'The second mark is character U+FEFF, permitted by [2] Char, before <f/>. ' if number <= 6 else
+           'After the signature, U+FFFE precedes <f/>: legal decoding but excluded by [2] Char. ')
+        + 'This Char judgment is conditional on reading the external parsed entity; it is not a main-document Char violation or decoder failure. '
+        'Section 4.4.3 requires validating inclusion. A nonvalidating processor MAY include the replacement text; if it does not, it MUST inform the application that it recognized, but did not read, the entity. '
+        'The internal subset declares no elements: root is undeclared, and f is also undeclared if included, separately violating [39] Element Valid (elementvalid). '
+        'No resolver permission, expansion observation, parser pass, diagnostic order, output comparison or execution credit is implied.'
+    )
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/eduni/errata-4e/' + attrs['URI'],
+        'Catalog': 'xmlconf/eduni/errata-4e/errata4e.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [{'Member': 'xmlconf/eduni/errata-4e/' + companion,
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'Kind': 'production', 'Key': '2',
+        'Expectation': 'production-violated' if number >= 7 else 'production-satisfied',
+        'Rationale': rationale,
+        'RecommendationLinks': [TARGETS['XML10-ed5'] + '#' + anchor
+                                for anchor in ('charencoding', 'include-if-valid', 'elementvalid')],
+        'AdditionalRules': [{'Kind': 'VC', 'Key': 'elementvalid',
+                             'Expectation': 'constraint-violated', 'Rationale': rationale}]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
