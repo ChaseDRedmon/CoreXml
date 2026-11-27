@@ -152,7 +152,8 @@ public sealed class DtdModelTests
     [InlineData("CDATA '&unknown;'")]
     [InlineData("CDATA '&#0;'")]
     [InlineData("CDATA '&#x110000;'")]
-    public void Malformed_attribute_definitions_fail_closed(string definition) => Reject("<!ATTLIST r a " + definition + ">", "MalformedSubset");
+    public void Malformed_attribute_definitions_fail_closed(string definition) => Reject("<!ATTLIST r a " + definition + ">",
+        definition == "NOTATION (a:b) 'x'" ? "ColonInNotationAttributeMember" : "MalformedSubset");
 
     [Theory]
     [InlineData("<!ATTLIST :r a CDATA 'x'>")]

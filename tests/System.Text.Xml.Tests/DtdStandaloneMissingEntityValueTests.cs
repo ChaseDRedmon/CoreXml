@@ -43,7 +43,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
             {
                 var error = Assert.Throws<ParserFailure>(() => reader.Read());
                 Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
-                Assert.Equal(Location(xml, "<!ENTITY % p"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
+                // The profile gate precedes missing-reference checks and reports the first nonempty effective PE binding.
+                Assert.Equal(Location(xml, "<!ENTITY % "), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
             }
             Assert.Equal(history == "none" ? 0 : Comment.Length, reader.Input.Budget.EntityCharacters);
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
