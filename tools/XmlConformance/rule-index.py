@@ -3361,6 +3361,55 @@ for production, suffix, sha, rationale in (
     }
 
 
+# XMLTEST tokenized attributes: section 3.3.3 prose is not a rule key.
+for number, sha, output_bytes, output_sha, rationale in (
+    ('058', '39bbe31e5a853122a02f4913b87e636c92b26427b953d195b4311def1f615cfe',
+     20, 'b0864d0a531a9fc009e5352ed0cc5940720189057d65f7ed13c47476597bb755',
+     'Explicit a1 NMTOKENS #IMPLIED has literal leading/trailing spaces and tabs around 1 and 2, not character references. Section 3.3.3 maps literal whitespace to U+0020, then non-CDATA normalization trims and collapses U+0020 runs to give 1 2. This matches [8] Nmtokens; each digit is a [7] Nmtoken, not a Name.'),
+    ('073', '93d9f5d7e9e04fde822f6e79ecafbf82ab4357ba910bdb2af2fc09aed114a7ed',
+     11, 'cb80096267f115dc1bf811dc7a6297fa988cd00e80124eee3afbdf366f8be191',
+     'The declaration a IDREFS #IMPLIED satisfies [52], [56] and [60]. Attribute a is absent in <doc></doc>; #IMPLIED supplies no default. This is declaration syntax only, not an actual [6] Names value, IDREF reference resolution, or Name Token VC evidence.'),
+    ('095', '47ff460f33dded1f61b5568606de09278ffbeb9d0459ffdd793ffd6d02b0d24e',
+     21, 'e5b641d228f3c2cb1580e06b70617235bb4007d3330e0c8c2c8bb0f6e58d985b',
+     'The first a1 declaration is CDATA #IMPLIED; section 3.3 makes that binding effective and ignores the subsequent NMTOKENS declaration. The later keyword still lexically satisfies [56], not an effective tokenized type. Explicit a1="1  2" retains two literal U+0020 spaces under CDATA normalization. Despite the catalog description, this is not an effective [8] Nmtokens value or Name Token VC witness.'),
+    ('096', '2e1bf00ea9a490d8b4ebf57267fb08009c6e4f3f908f4fe97da7af9d329d3608',
+     20, 'b0864d0a531a9fc009e5352ed0cc5940720189057d65f7ed13c47476597bb755',
+     'Attribute a1 is absent from the instance; its NMTOKENS default contains literal spaces and tabs around 1 and 2, not references. Section 3.3.2 supplies the default and section 3.3.3 maps literal whitespace to U+0020, then non-CDATA trimming and collapse give 1 2. The normalized default matches [8] Nmtokens and each digit matches [7] Nmtoken, not Name.'),
+    ('111', '70a0207bccf5a1b6258cf660be90f368f6e5d477da4c97e3b706c3ddc7062f67',
+     19, '1b95ade1bd056634666ffe8e9c520a0f73984ee9cf8218bec810bf49a3150494',
+     'Explicit a NMTOKENS #IMPLIED is "&#32;x&#32;&#32;y&#32;": these are character references, not literal whitespace. Section 3.3.3 appends each referenced U+0020, then the non-CDATA trim/collapse step yields x y. Thus [8] Nmtokens and its [7] Nmtoken components satisfy VC Name Token; reference-origin spaces are not exempt from that final collapse.'),
+):
+    case_id = 'valid-sa-' + number
+    uri = f'valid/sa/{number}.xml'
+    attrs = {'TYPE': 'valid', 'ENTITIES': 'none', 'ID': case_id, 'URI': uri,
+             'SECTIONS': '3.3 3.3.1 [52] [56]' if number == '073' else '3.3.3',
+             'OUTPUT': f'valid/sa/out/{number}.xml',
+             # Preserve catalog DTD defaults for the effective-attribute join.
+             'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}
+    rationale += (f' Historical catalog OUTPUT xmlconf/xmltest/{attrs["OUTPUT"]}: '
+                  f'{output_bytes} bytes, SHA-256 {output_sha}. '
+                  'Static original-byte relevance only; no parser, validation, output comparison or execution credit.')
+    links = [('production', '52'), ('production', '60')]
+    if number == '095':
+        links.append(('production', '55'))
+    elif number != '073':
+        links.extend([('production', '8'), ('production', '7'), ('VC', 'nmtok')])
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/xmltest/' + uri, 'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [],
+        'Kind': 'production', 'Key': '56', 'Expectation': 'production-satisfied',
+        'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': kind, 'Key': key,
+             'Expectation': 'constraint-satisfied' if kind == 'VC' else 'production-satisfied',
+             **({'RequiresValidation': True} if key in ('7', '8') else {}),
+             'Rationale': rationale}
+            for kind, key in links
+        ]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
