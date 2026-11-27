@@ -4732,6 +4732,161 @@ for number, sha, output_bytes, output_sha, rationale in (
     }
 
 
+
+
+# Original OASIS literal controls: UTF-16 content versus UTF-8 prolog position.
+for production, number, sha in (
+    ('02', 1, 'c1cd0422f5f7090b91c6bc6156e0d8f943f522d7b09cbb204886328f91f4c23e'),
+    ('02', 2, '665f6d2c602b44622f11a6d9b5312e65bcbbb2fe2dcec3a1b94f6be178c7d2aa'),
+    ('02', 3, '2e34626c4a6c425c81c94e18334ecc5827881209466dc0dff50747603b15a25f'),
+    ('02', 4, '40e23102c5372b581e2433f7f61cd6e4547cc1f7e8fde8a1ed51124df62793aa'),
+    ('02', 5, 'fc09a68ef98161a0879506c5d5c0ef920a6c8824e5d881b94cebaab1e2159578'),
+    ('02', 6, '0ed35000c2a7b8b47d6eb5eee7743bffc5348f89928fa02a9f93e4fd5e48bbf9'),
+    ('02', 7, '140d6283ebb071ce293680ef3279916e40f2e01451c509877ad68baf4fadce0d'),
+    ('02', 8, 'b42d9037203a5a93a2d0d226fceb99c8aab4c8c5b253c1648f6cfa314008801b'),
+    ('02', 9, '5d00b5b624202edc89c2e38b57d99c3864af9bf81b196c0c6837341e45ed2799'),
+    ('02', 10, 'e6f476b02efd1a53e3e561c2abf6f55d999a85136571139ea13239ab00b8d608'),
+    ('02', 11, '25089555865bacd4d5fea321656ec23428cf8d6d476ad3825530e5afc1c23135'),
+    ('02', 12, '4831b7730f905f629387874320deb36cb6e5051b90663f06b2877fe1974a90b3'),
+    ('02', 13, 'a70b22b992637d0757bd793ed35a1ad449d010ea88633a95a612c0b9e7ec11e9'),
+    ('02', 14, 'af2ac56fc53555e1a38971c1e593e188a4f2d0fd93170237eb89f0a6e9b52c86'),
+    ('02', 15, '54672bf14a909ecd859628c51a1880c583a21d4dd90368bc85d05ffea1443d32'),
+    ('02', 16, 'a4efba58bcf4e0a0263b4a458ecffa81ef32697208b5af65b78f71263b343874'),
+    ('02', 17, '9de9d77915632619875b895399f30c4a41bde5506acd5c9e14b4e969c1e587ec'),
+    ('02', 18, 'd0a3b5064ce6d9da521aae8f0b45e9fa372718f0b4a6beddcdceae58b7c38844'),
+    ('02', 19, 'a05c58460d03fbc9fca62797d0b2fd276f0d6c42c454611ff396a8d8c968eefc'),
+    ('02', 20, '0254cd69b76f5e71eb328ad664e05c747adecddab8d3f171cc165a8c7616ee38'),
+    ('02', 21, '4bd84d5d14f217cd80035698aaab83312cea0b4743e0ed6662d0f940291e1c08'),
+    ('02', 22, '359fef8ddc6928aab663112e7e91af8166538d3a1444cc39f69eed0d230dc886'),
+    ('02', 23, '0518900163d661302bcd5245f72578db830855b2eef548fb782ec6b9943804f6'),
+    ('02', 24, 'b57677ca5e04c0cf3c61877a34e0f09ab7a7e4749ffdded91adbacac6cb65698'),
+    ('02', 25, '6b06519f2c0a8fe3f3527137565751f50b7c6ffc8496d6dbf156c53cf7524b42'),
+    ('02', 26, '06b4562b8ecd7eea62fafa7c96c9700882254acf622e9687d0f51cd61e41b54f'),
+    ('02', 27, '3dd1ef6487cec8812433af23438c6905da8950dadc5b2bf87212d1f790d502ba'),
+    ('02', 28, 'cbd3ff301ca87342a4991565ee0aa07b778a3bc40a27d28f435e4a3900a023d8'),
+    ('02', 29, 'da03bd67c10c600e17f29beea332207ef975d3ce134dd6b3f6e5f5f9840c7720'),
+    ('02', 30, 'e5f67829fd91e431e9b8b027deb85e61baf24265b448bb7c38a9914c94b08016'),
+    ('02', 31, '54876cbf06acfa533918791104d1c5f15af242ced5ff2257bd3b3f81413c5b75'),
+    ('03', 1, 'e74340b284574b3577a1a42318b11a94858dc093a308e7bbe53da623d00e522e'),
+    ('03', 2, '1bbe92be0a8f23ec5a9545972e32300cd03247e74f8eb6ec30ddc3866e051ab3'),
+    ('03', 3, '641c0f77f370a4905b63e93a04bf2f027f30ce0a3d04962eafba2018a6157977'),
+    ('03', 4, '6dccd8f27322ba19ab3f5f42424931fe11950b8aad72b10e5c53cdc4e2ae1159'),
+    ('03', 5, '88ff88b606f044b498de7b6e9a0a0eb55bed5c7baa3d319e7e1bef1f2cea3c60'),
+    ('03', 7, 'db9cffc9807dd764de1a959c59b553e4af349f2cae7db9c06c9b0848c0f53742'),
+    ('03', 8, '5da22f72c6e3b935df4ea62d91bd57475efa06ec4387e1855c2f38cb4b8462fb'),
+    ('03', 9, 'cb6a9aee62b51f4646b201de14f17618678a6b301392c2f038535b494362579c'),
+    ('03', 10, '9fe9df2284b7420ec96cc3b362b48e019171f5635d75fb9abad862053db9db7d'),
+    ('03', 11, 'd066ec27714be6391a7ff041e59d32d5759fb3182278243356f41b8afc87a0a3'),
+    ('03', 12, '4d64d4c4c76fe2b1781c68c3d9778c64edc37a80885ea23eb708349c3c26588d'),
+    ('03', 13, '335f3faf5f31b703c82c02704bc3e4d50de5a73a79e45c2731f8c2d7b0ce9c4f'),
+    ('03', 14, '8d7f10ca7a31cb24da7f21118864b240998f24ca06242005c68e4a9e11ea19d0'),
+    ('03', 15, '93970c30aba257d6c092b26be169fb201c8d5856ef6214fed07982c45b31113a'),
+    ('03', 16, 'ac0d18301f3d9db30081eb19db21e2017e9c87b1486637f5a856d7bc781b456f'),
+    ('03', 17, 'cbdfb9732e1a8622fd0e6424d0763de03c8a77b47f61e089430a0119bdebcbd6'),
+    ('03', 18, '81cde841d064b66d0b6481d2bbb4c217b4a6dcd6ff9b15e69e5323a56a9513f4'),
+    ('03', 19, 'e84bc1e505e92f82b086a97281c0e5cb1c41ead22b0f902db7f3fe1ef1e60754'),
+    ('03', 20, '5a0a523addcd8ee0e16aa68118a5e37aa762a51b41775b0f5f49f50ef030cc33'),
+    ('03', 21, 'd71ce70f2c0544171c72ad129b5b0d905ed96e01a21ff7ae435c3d1b41f35b7f'),
+    ('03', 22, '60e2145bcfceec267f9d47b3aa5331856c358d38d9d2168c904c008fdf4fa92d'),
+    ('03', 23, '957466c3ec5f8728cc853c678ef99786b84415b05a32f8f02c46ee94edbfe3d8'),
+    ('03', 24, '2497f7960a29c866ce2c25d5572f22a72c8e430bfbb625c42d13ace7c1e921ef'),
+    ('03', 25, 'c1d84e3de29bec9b0926a9de9d259974e600009487044acf741655b201531b9f'),
+    ('03', 26, '12d866c0b259cd5275515e014d5401c599caf4b20f9c8c1a173111178ea1211c'),
+    ('03', 27, '7c2ea659f6dc3b3f8e7d4f697c25d204ab909996f00a1bae74bd7905218f62a8'),
+    ('03', 28, 'd3023c88e695c5687077fffd530b379670247117067b98aff913bf3a70cb9e5b'),
+    ('03', 29, 'e026489ab4ef514b9de315a8b403247a27dafed1c19a9f6ec37074c6fcaaea6c'),
+):
+    case_id = f'o-p{production}fail{number}'
+    uri = f'p{production}fail{number}.xml'
+    scalar = (number - 1 if number <= 9 else number + 1) if number <= 29 else (
+        0xFFFE if number == 30 else 0xFFFF)
+    rationale = (
+        f'Original FF FE BOM selects UTF-16LE; the literal U+{scalar:04X} is between <doc> and </doc>. '
+        if production == '02' else
+        f'Original initial byte {scalar:02X} decodes as U+{scalar:04X} in UTF-8 before <doc/>. '
+    ) + (
+        'Decoding succeeds; this scalar is excluded by Fifth Edition [2] Char. '
+        'This is a literal character, not a reference, surrogate or malformed code-unit sequence. '
+    )
+    links = []
+    if production == '03':
+        rationale += (
+            'It also cannot match [3] S, so it cannot supply [27] Misc in the [22] prolog. '
+            'The catalog whitespace citation is retained, but these originals are not valid Char-but-not-S samples. '
+            'They do not exercise element content, tag separators or attribute normalization. '
+        )
+        links = [{'Kind': 'production', 'Key': key, 'Expectation': 'production-violated',
+                  'Rationale': 'The illegal initial control is neither S, comment nor PI and cannot form prolog Misc; this is source context, not a diagnostic-order claim.'}
+                 for key in ('3', '27', '22')]
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/oasis/' + uri, 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': {'TYPE': 'not-wf', 'SECTIONS': '2.2 [2]' if production == '02' else '2.3 [3]',
+                              'ID': case_id, 'URI': uri, 'ENTITIES': 'none',
+                              'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+        'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': '2',
+        'Expectation': 'production-violated', 'AdditionalRules': links,
+        'Rationale': rationale + 'No external dependency or OUTPUT is selected. Original catalog TYPE and edition-unspecified SECTIONS are retained. Static original-byte relevance only; no parser, validation, diagnostic-order or execution credit.'
+    }
+
+
+CURATED_PRODUCTIONS['o-p03pass1'] = {
+    'Member': 'xmlconf/oasis/p03pass1.xml', 'Catalog': 'xmlconf/oasis/oasis.xml',
+    'CatalogAttributes': {'TYPE': 'invalid', 'SECTIONS': '2.3 [3]',
+                          'ID': 'o-p03pass1', 'URI': 'p03pass1.xml',
+                          'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+    'Sha256': 'aa0a4b857912c027f6b457e2c9fd33d019a330be5c409c388f75b5edbe5cf3e9', 'Profile': 'XML10-ed5',
+    'RequiredCompanions': [], 'Kind': 'production', 'Key': '3',
+    'Expectation': 'production-satisfied',
+    'Rationale': 'Original bytes are TAB CR LF SPACE followed by <doc/>. All are legal Char; section 2.11 folds CR LF to LF before grammar, leaving S. Leading whitespace is prolog Misc, not element content. No DTD or element declaration exists: TYPE=invalid concerns validity, not an S or document-grammar violation. Section 2.8 requires a DTD for validity. No OUTPUT or external companion is selected. Static original-byte relevance only; no parsing, validation, output-comparison or execution credit.',
+    'AdditionalRules': [
+        {'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+         'Rationale': 'The legal leading S forms prolog Misc and <doc/> supplies the single empty root; no doctype is required by well-formed document grammar.'}
+        for key in ('2', '27', '22', '44', '1')
+    ] + [{'Kind': 'VC', 'Key': 'elementvalid', 'Expectation': 'constraint-violated',
+          'Rationale': 'The root doc has no element declaration. This validity defect does not negate locally satisfied S or well-formed document grammar; no validating execution is claimed.'}]
+}
+
+
+# Original XMLTEST positive Char selections, retaining their actual content/name roles.
+for number, sha, output_bytes, output_sha, rationale in (
+    (49, '64abd7e7d104031c2ef8c975f3240661557bde04f46108b66ea2e25d17c9d358',
+     13, '25ed7b2f0fae37af47392145b0a9497b3b6bbfcebdbeac8fe98c3a5223f6187a',
+     'FF FE selects UTF-16LE; literal U+00A3 is doc character data.'),
+    (50, '7650e8370a5a11705223bbe501bfc8e1bdd407e9d8bcaed58cc8b9f808cd79d5',
+     26, 'ae9b20a442f4a01973c6c6e7d3999b2ef56b834aabc835981bcc38497e8eebf0',
+     'FF FE selects UTF-16LE; U+0E40 U+0E08 U+0E21 U+0E2A U+0E4C are doc character data.'),
+    (51, '9d943b6b0c3b9f945c45529cd6b65c0faa2772e1b42ed34de399d0e4c70dea29',
+     35, 'a552b2e6860bdf01185ca29d45fdba8ee80fdd03e3ffb038c2d46ded0e379fec',
+     'FF FE selects UTF-16LE; U+0E40 U+0E08 U+0E21 U+0E2A U+0E4C spell the doctype, element declaration and matching start/end Names, not character data. Fifth Edition [4] admits all five as NameStartChar (including U+0E4C), hence [4a] and [5] are satisfied.'),
+    (52, 'aead6e1cfdf115f622cd53aa621d171ae718c12fb0ddeac264e00085e27333bd',
+     19, '69132115e729a3811b51cad1d934aae826e7212b7b5aad007a6b4860f3aa2ac3',
+     'BOM-less UTF-8 F0 90 80 80 and F4 8F BF BD decode to U+10000 and U+10FFFD in doc character data. These are legal supplementary Char, not surrogate literals or malformed UTF-8.'),
+):
+    case_id = f'valid-sa-{number:03}'
+    uri = f'valid/sa/{number:03}.xml'
+    rationale += (
+        ' All sampled scalars satisfy [2] Char but none is [3] S. Their actual name/content positions do not require S. '
+        'The internal DTD declares the actual root with (#PCDATA); no external entity or companion is needed. '
+        f'Historical selected OUTPUT xmlconf/xmltest/valid/sa/out/{number:03}.xml is UTF-8, {output_bytes} bytes, SHA-256 {output_sha}; '
+        'it retains the corresponding name/content scalars without the DTD or surrounding CRLF. '
+        'Static original-byte relevance only; no parser, validation, decoder-support or output-comparison execution credit.'
+    )
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/xmltest/' + uri, 'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'valid', 'ENTITIES': 'none', 'ID': case_id,
+                              'URI': uri, 'SECTIONS': '2.2 [2]',
+                              'OUTPUT': f'valid/sa/out/{number:03}.xml',
+                              'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'RequiredCompanions': [],
+        'Kind': 'production', 'Key': '2', 'Expectation': 'production-satisfied',
+        'Rationale': rationale,
+        'AdditionalRules': [{'Kind': 'production', 'Key': key,
+                             'Expectation': 'production-satisfied', 'Rationale': rationale}
+                            for key in (('4', '4a', '5') if number == 51 else ('14', '43'))]
+    }
+
+
 # Original Sun encoding spellings and BOM-bearing UTF-16 documents. encoding01
 # deliberately remains in CURATED_TRANSPORT with its existing report shape.
 for case_id, sha, rationale in (
