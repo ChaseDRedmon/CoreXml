@@ -49,8 +49,6 @@ public sealed class NativeDtdExternalNameTests
     [InlineData("<!-- % -->")]
     [InlineData("<?probe % ?>")]
     [InlineData("<!ENTITY opaque SYSTEM 'urn:100%25'>")]
-    [InlineData("<!ELEMENT r (child*)>")]
-    [InlineData("<!ATTLIST r a CDATA #IMPLIED>")]
     public void Unsupported_or_percent_prefix_and_suffix_delegate_the_entire_subset(string unsupported)
     {
         foreach (string colon in new[]
@@ -64,6 +62,23 @@ public sealed class NativeDtdExternalNameTests
         }
         // These native-accepted normative negatives document the guard ceiling;
         // they must not be counted as namespace standards passes.
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT r (child*)>")]
+    [InlineData("<!ATTLIST r a CDATA #IMPLIED>")]
+    public void Supported_prefix_and_suffix_do_not_hide_external_declaration_or_NDATA_names(string supported)
+    {
+        // These are the original supported inputs formerly classified as fallback.
+        foreach (string colon in new[]
+        {
+            "<!ENTITY bad:name SYSTEM 'urn:unused'>",
+            "<!ENTITY good PUBLIC 'id' 'urn:unused' NDATA missing:name>"
+        })
+        {
+            CheckSubset(supported + colon, refused: true);
+            CheckSubset(colon + supported, refused: true);
+        }
     }
 
     [Theory]
