@@ -347,7 +347,12 @@ returned before null, subject to the existing cancellation fences. These are sou
 contracts, not executed verification or readiness evidence.
 
 Strict UTF-8 rejects malformed/overlong encodings, surrogates, forbidden XML characters,
-and truncated final scalars. An optional BOM is consumed only at byte zero, even split
+and truncated final scalars. After `E0`, `ED`, `F0`, or `F4`, the first continuation
+must respectively be `A0–BF`, `80–9F`, `90–BF`, or `80–8F` (hex). A second byte
+outside that range fails immediately, even on a nonfinal feed; bytes after it are not
+charged or consumed by the parser. The document-byte quota is still checked before
+decoding that byte. A viable but unfinished prefix can still span feeds.
+An optional BOM is consumed only at byte zero, even split
 across feeds. Later U+FEFF is ordinary data/name content, not XML whitespace outside
 the root. UTF-16/32 input and non-UTF-8 declaration encodings reject; lexical declarations
 are XML 1.0 and, when encoding is supplied, UTF-8. In lexical mode, a physically

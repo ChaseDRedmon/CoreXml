@@ -81,7 +81,8 @@ public sealed partial class Utf8XmlReader
     private State state, referenceReturn;
     private string attributeName = "";
     private int quote, attributeCount, brackets, tokenScalars, output, tokens;
-    private int utfRemaining, utfScalar, utfMinimum;
+    private int utfRemaining, utfScalar;
+    private byte utfLead; // Nonzero only until the first continuation.
     private long bytes;
     private bool firstScalar = true, initialUtf8Bom, skipLf, rootSeen, finished, invalid, feeding;
 
@@ -207,19 +208,25 @@ public sealed partial class Utf8XmlReader
         bytes++;
         if (utfRemaining == 0)
         {
-            if (b < 0x80) Scalar(b, events);
-            else if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; utfMinimum = 0x80; }
-            else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; utfMinimum = 0x800; }
-            else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; utfMinimum = 0x10000; }
+            if (b < 0x80) { Scalar(b, events); return; }
+            utfLead = b;
+            if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; }
+            else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; }
+            else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; }
             else Fail("Invalid UTF-8 lead byte.");
         }
         else
         {
             if ((b & 0xC0) != 0x80) Fail("Invalid UTF-8 continuation.");
+            // RFC 3629: these lead bytes restrict the first continuation, not later ones.
+            if ((utfLead == 0xE0 && b < 0xA0) || (utfLead == 0xED && b > 0x9F) ||
+                (utfLead == 0xF0 && b < 0x90) || (utfLead == 0xF4 && b > 0x8F))
+                Fail("Invalid UTF-8 scalar.");
+            utfLead = 0;
             utfScalar = (utfScalar << 6) | (b & 63);
             if (--utfRemaining == 0)
             {
-                if (utfScalar < utfMinimum || !IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
+                if (!IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
                 Scalar(utfScalar, events);
             }
         }
