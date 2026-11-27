@@ -308,7 +308,17 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void XmlDeclaration(bool includeEncoding, bool? standalone)
+    public void XmlDeclaration(bool includeEncoding, bool? standalone) =>
+        WriteDeclaration("1.0", includeEncoding, standalone);
+
+    /// <summary>
+    /// Writes an XML 1.0 Fifth Edition declaration with the exact VersionNum spelling
+    /// 1.[0-9]+. Requires lexical mode and the first operation; does not enable XML 1.1.
+    /// </summary>
+    public void Xml10Declaration(string version, bool includeEncoding, bool? standalone) =>
+        WriteDeclaration(version, includeEncoding, standalone);
+
+    private void WriteDeclaration(string version, bool includeEncoding, bool? standalone)
     {
         EnsureActive(declaration: true);
         try
@@ -316,8 +326,19 @@ public sealed class Utf8XmlWriter
             EnsureLexicalMode();
             if (_operationStarted)
                 throw new InvalidOperationException("The declaration must be the first operation.");
+            ArgumentNullException.ThrowIfNull(version);
+            if (version.Length < 3 || version[0] != '1' || version[1] != '.' ||
+                version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
+                throw new ArgumentException("An XML 1.0 Fifth Edition VersionNum (1.[0-9]+) is required.", nameof(version));
             _operationStarted = true;
-            Write("<?xml version=\"1.0\"");
+            // Preserve the legacy declaration's callback chunks and quota boundaries.
+            if (version == "1.0") Write("<?xml version=\"1.0\"");
+            else
+            {
+                Write("<?xml version=\"");
+                Write(version);
+                Write("\"");
+            }
             if (includeEncoding) Write(" encoding=\"UTF-8\"");
             if (standalone.HasValue) Write(standalone.Value ? " standalone=\"yes\"" : " standalone=\"no\"");
             Write("?>");

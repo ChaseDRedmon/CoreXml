@@ -293,6 +293,27 @@ and cancellation fences as numeric references. Staging failure sends no bytes fr
 that operation; earlier output is not rolled back. No constructor, default, ordinary
 text escaping or serializer/backend routing changes.
 
+`Utf8XmlWriter.Xml10Declaration(string version, bool includeEncoding, bool? standalone)`
+and `Utf8XmlStreamWriter.Xml10DeclarationAsync(string version, bool includeEncoding,
+bool? standalone, CancellationToken cancellationToken = default)` explicitly write
+XML 1.0 Fifth Edition [26] VersionNum spelling. They require lexical mode and the
+first operation, just like the existing declaration methods. After reentry/terminal,
+lexical-mode and first-operation checks, null throws `ArgumentNullException` and
+anything other than `1.[0-9]+` throws `ArgumentException`, before any sink callback.
+Only ASCII digits are accepted; no trimming, numeric parsing or raw markup is used.
+The exact version text is retained, including leading/trailing zeroes and literal
+`1.1`; none selects XML 1.1 character, name or line-ending rules.
+
+The original `XmlDeclaration`/`XmlDeclarationAsync` still emit `1.0` with unchanged
+callback chunks and quota boundaries; explicit `1.0` shares that path. Other versions
+are emitted through bounded runs, without constructing an unbounded declaration.
+Existing document quotas and terminal failure behavior apply; a synchronous sink
+failure can leave a prefix. The async method uses the normal operation gate,
+cancellation admission, bounded staging and awaited transport settlement. Staging
+failure sends no bytes from the operation, not a rollback of earlier output.
+Reader acceptance of non-`1.0` spelling requires the opt-in below and remains subject
+to reader limits. This is not arbitrary reader/writer roundtrip preservation.
+
 The original optional reader constructors and defaults are unchanged and delegate
 with `allowXml10VersionNumbers=false`. Explicit opt-in uses required arguments only:
 
