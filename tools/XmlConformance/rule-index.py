@@ -801,6 +801,35 @@ for suffix, category, sha, expectation, rationale in (
     }
 
 
+# Individually reviewed NS10-ed3 originals; raw section citations stay untouched.
+for suffix, sections, category, sha, kind, key, expectation, rationale in (
+    ('013', '3', 'not-wf', '13a6b7c98a6234a32cc662a5ed8040c2a9029cbb78bb714c121f1f3776975dda', 'production', '7', 'production-violated', 'Attribute name a:b:attr has two colons; neither QName alternative permits it.'),
+    ('014', '3', 'not-wf', '7e6fc99e94f977a932a1e4914306831cc1d47688f3a77c8dab56d7eea77b9137', 'production', '7', 'production-violated', 'Element name foo: lacks the required NCName LocalPart after the colon.'),
+    ('015', '3', 'not-wf', '9b7a43c8c2e28a0c596578611d7660535b2da69c8c58a20ae11a6e6248d910ac', 'production', '7', 'production-violated', 'Element name :foo lacks the required NCName Prefix before the colon.'),
+    ('016', '2', 'not-wf', '8b79faca6c5bcff48fc9b27ccbadeb79e966d9192a3f2ee5e8815f6666afe124', 'production', '2', 'production-violated', 'Declaration name xmlns: lacks the NCName required after xmlns: by PrefixedAttName.'),
+    ('017', '-', 'invalid', '92bc5636cbf15fc1805f9af2cbcb1a5d753c8dac841f7be254dc238eaa71f52c', 'production', '9', 'production-satisfied', 'Element name foo matches UnprefixedName via LocalPart and NCName; no namespace declaration is present. This is not DTD validity.'),
+    ('018', '5.2', 'invalid', '7553ea188d8a9f48894513012f470d8ed2708330bacba84617cca20ee41e1a91', 'production', '3', 'production-satisfied', 'Declaration name xmlns matches DefaultAttName. Separately, section 6.2 places the empty-element foo in http://example.org/namespace; production 3 alone proves no scope behavior.'),
+    ('019', '4', 'invalid', '30870398793901d9f2bf29afdf1a4d201753806d87b2535d86879dc2b73ac31b', 'NSC', 'nsc-NSDeclared', 'constraint-satisfied', 'Element prefix a in a:foo is declared on that same empty-element tag as http://example.org/namespace.'),
+    ('020', '4', 'invalid', '4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06', 'NSC', 'nsc-NSDeclared', 'constraint-satisfied', 'Attribute prefix a in a:attr is declared on the containing start-tag as http://example.org/namespace; unprefixed foo needs no prefix declaration.'),
+    ('021', '5.2', 'invalid', '2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e', 'production', '3', 'production-satisfied', 'Both xmlns names match DefaultAttName. Separately, section 6.2 gives outer foo http://example.org/namespace and inner foo no namespace: xmlns="" legally clears the default in its scope. Production 3 alone proves no scope behavior; this is not named-prefix undeclaring.'),
+    ('022', '5.2', 'invalid', 'eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003', 'production', '3', 'production-satisfied', 'Both xmlns names match DefaultAttName. Separately, section 6.2 gives outer foo http://example.org/namespace and inner foo http://example.org/other-namespace, excluding the inner declaration scope from the outer. Production 3 alone proves no scope behavior.'),
+    ('023', '2', 'not-wf', '58e0b5ac0bfc7b30302159a3fe634365168bc43db1f9769366ec50ae393013a3', 'NSC', 'nsc-NoPrefixUndecl', 'constraint-violated', 'Inner xmlns:a="" is a named-prefix declaration with an empty value, forbidden in NS1.0. Unlike 021, it is not an empty default namespace declaration.'),
+    ('024', '5.1', 'invalid', 'b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe', 'NSC', 'nsc-NSDeclared', 'constraint-satisfied', 'Both a:foo elements declare a on their own start-tags: outer http://example.org/namespace, inner http://example.org/other-namespace. Section 6.1 scopes the inner rebinding; neither use is undeclared.'),
+    ('025', '4', 'not-wf', '9253b2b7ad5d82698fbaf3aef5f0f31510ce35cab3e596e916ba6f7b8e3d0ec9', 'NSC', 'nsc-NSDeclared', 'constraint-violated', 'Element name a:foo is a syntactically valid QName, but prefix a has no declaration on that tag or an ancestor. This is a binding violation, not a QName syntax violation.'),
+    ('026', '4', 'not-wf', 'd3eef8afc317f5e0d90160df2f345c006df9783263a226cfa68c8262fef8692b', 'NSC', 'nsc-NSDeclared', 'constraint-violated', 'Attribute name a:attr is a syntactically valid QName, but prefix a has no declaration on the containing tag or an ancestor. This is a binding violation, not a QName syntax violation.'),
+):
+    case_id = f'rmt-ns10-{suffix}'
+    pins = CURATED_PRODUCTIONS if kind == 'production' else CURATED_NAMED
+    pins[case_id] = {
+        'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'NS1.0', 'SECTIONS': sections,
+                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': category},
+        'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': kind, 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:

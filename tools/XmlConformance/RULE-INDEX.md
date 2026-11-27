@@ -469,6 +469,83 @@ hash/metadata guards and schema are unchanged. No tests, SDK, harness or
 report execution was performed; independent review and runtime verification
 remain separate coordinator gates.
 
+### QName syntax and declaration scope: originals 013–026
+
+Each original was read individually from the shared primary ZIP above
+(SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Members are `xmlconf/eduni/namespaces/1.0/{suffix}.xml`; catalog
+`xmlconf/eduni/namespaces/1.0/rmt-ns10.xml` hashes to
+`c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e`.
+Every TEST has exactly five explicit attributes:
+`RECOMMENDATION="NS1.0"`, `URI="{suffix}.xml"`,
+`ID="rmt-ns10-{suffix}"`, plus the raw SECTIONS and TYPE below.
+These attributes and individual original-byte hashes are pinned in the existing
+curated dictionaries, not a new tracking system.
+
+The registry's exact NS10-ed3 production keys are [7] QName (§4),
+[2] PrefixedAttName and [3] DefaultAttName (§3), and [9] UnprefixedName (§4).
+The named NSCs below are §5 Prefix Declared and No Prefix Undeclaring.
+The supplied `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/ns.html`
+was rehashed to `b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8`,
+matching the registry's dated Third Edition REC pin.
+
+| Suffix | Raw SECTIONS | Raw TYPE | Original byte SHA-256 | Curated target and expectation |
+| --- | --- | --- | --- | --- |
+| 013 | `3` | not-wf | `13a6b7c98a6234a32cc662a5ed8040c2a9029cbb78bb714c121f1f3776975dda` | [7] production-violated |
+| 014 | `3` | not-wf | `7e6fc99e94f977a932a1e4914306831cc1d47688f3a77c8dab56d7eea77b9137` | [7] production-violated |
+| 015 | `3` | not-wf | `9b7a43c8c2e28a0c596578611d7660535b2da69c8c58a20ae11a6e6248d910ac` | [7] production-violated |
+| 016 | `2` | not-wf | `8b79faca6c5bcff48fc9b27ccbadeb79e966d9192a3f2ee5e8815f6666afe124` | [2] production-violated |
+| 017 | `-` | invalid | `92bc5636cbf15fc1805f9af2cbcb1a5d753c8dac841f7be254dc238eaa71f52c` | [9] production-satisfied |
+| 018 | `5.2` | invalid | `7553ea188d8a9f48894513012f470d8ed2708330bacba84617cca20ee41e1a91` | [3] production-satisfied |
+| 019 | `4` | invalid | `30870398793901d9f2bf29afdf1a4d201753806d87b2535d86879dc2b73ac31b` | nsc-NSDeclared constraint-satisfied |
+| 020 | `4` | invalid | `4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06` | nsc-NSDeclared constraint-satisfied |
+| 021 | `5.2` | invalid | `2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e` | [3] production-satisfied |
+| 022 | `5.2` | invalid | `eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003` | [3] production-satisfied |
+| 023 | `2` | not-wf | `58e0b5ac0bfc7b30302159a3fe634365168bc43db1f9769366ec50ae393013a3` | nsc-NoPrefixUndecl constraint-violated |
+| 024 | `5.1` | invalid | `b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe` | nsc-NSDeclared constraint-satisfied |
+| 025 | `4` | not-wf | `9253b2b7ad5d82698fbaf3aef5f0f31510ce35cab3e596e916ba6f7b8e3d0ec9` | nsc-NSDeclared constraint-violated |
+| 026 | `4` | not-wf | `d3eef8afc317f5e0d90160df2f345c006df9783263a226cfa68c8262fef8692b` | nsc-NSDeclared constraint-violated |
+
+Individual content rationales:
+
+- **013:** Attribute name a:b:attr has two colons; neither QName alternative permits it.
+- **014:** Element name foo: lacks the required NCName LocalPart after the colon.
+- **015:** Element name :foo lacks the required NCName Prefix before the colon.
+- **016:** Declaration name xmlns: lacks the NCName required after xmlns: by PrefixedAttName.
+- **017:** Element name foo matches UnprefixedName via LocalPart and NCName; no namespace declaration is present. This is not DTD validity.
+- **018:** Declaration name xmlns matches DefaultAttName. Separately, section 6.2 places the empty-element foo in http://example.org/namespace; production 3 alone proves no scope behavior.
+- **019:** Element prefix a in a:foo is declared on that same empty-element tag as http://example.org/namespace.
+- **020:** Attribute prefix a in a:attr is declared on the containing start-tag as http://example.org/namespace; unprefixed foo needs no prefix declaration.
+- **021:** Both xmlns names match DefaultAttName. Separately, section 6.2 gives outer foo http://example.org/namespace and inner foo no namespace: xmlns="" legally clears the default in its scope. Production 3 alone proves no scope behavior; this is not named-prefix undeclaring.
+- **022:** Both xmlns names match DefaultAttName. Separately, section 6.2 gives outer foo http://example.org/namespace and inner foo http://example.org/other-namespace, excluding the inner declaration scope from the outer. Production 3 alone proves no scope behavior.
+- **023:** Inner xmlns:a="" is a named-prefix declaration with an empty value, forbidden in NS1.0. Unlike 021, it is not an empty default namespace declaration.
+- **024:** Both a:foo elements declare a on their own start-tags: outer http://example.org/namespace, inner http://example.org/other-namespace. Section 6.1 scopes the inner rebinding; neither use is undeclared.
+- **025:** Element name a:foo is a syntactically valid QName, but prefix a has no declaration on that tag or an ancestor. This is a binding violation, not a QName syntax violation.
+- **026:** Attribute name a:attr is a syntactically valid QName, but prefix a has no declaration on the containing tag or an ancestor. This is a binding violation, not a QName syntax violation.
+
+[§6.2 Namespace Defaulting](https://www.w3.org/TR/2009/REC-xml-names-20091208/#defaulting)
+governs actual default scope: from the declaration's start-tag through its
+end-tag, excluding inner default declarations; for an empty tag, that tag
+itself. It applies to unprefixed element names, not directly to attribute
+names. An empty default is valid and removes the default namespace within
+its scope (021); a named empty binding is forbidden by nsc-NoPrefixUndecl
+(023). These prose explanations add no fabricated normative NSC or scope
+execution credit. Matching [3] alone proves only the declaration name syntax.
+025/026 violate declaration requirements despite valid QName syntax;
+no additional production links are inferred for them.
+
+Raw citation policy and outputs are unchanged: `references("-")` finds no
+bracket groups and returns an empty list, so 017 remains
+`Qualification=section-only`, `ProductionKeys=[]`, `ExactRuleKeys=[]`.
+The other raw section-only values likewise gain no exact rule citation.
+The new links are curated relevance, not authentication of historical SECTIONS.
+Existing rows, observations, hash/metadata guards and per-link output semantics
+remain untouched: NSCs retain `RequiresValidation=false`; these syntax-only
+production links add no validation flag. No DTD validity, parser result,
+general conformance or readiness approval is claimed. No SDK, tests or
+harness execution was performed; independent review and verification belong
+to the coordinator.
+
 ### Reserved prefixes: NS10-ed3 §3 xmlReserved
 
 The complete 027–034 family links only to
