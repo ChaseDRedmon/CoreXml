@@ -98,12 +98,26 @@ def execution(row, profile, source):
         if attrs['TYPE'] in ('valid', 'invalid'):
             require(reason.endswith('Document consumed to EOF; syntax-only acceptance.'), 'Acceptance without EOF')
         else:
-            require(any('; ' + code + ':' in reason for code in (
-                'MalformedDocument', 'MalformedSubset', 'TruncatedToken', 'RecursiveEntity', 'InvalidEncoding'))
-                or '; Entity Declared WFC (§4.1):' in reason, 'Negative pass without syntax failure')
+            syntax = ('MalformedDocument', 'MalformedSubset', 'TruncatedToken', 'RecursiveEntity', 'InvalidEncoding')
+            constraints = {
+                'ColonInProcessingInstructionTarget': 'Namespace-aware PI target NCName constraint ([4], §7): ',
+                'ColonInDtdDeclarationName': 'Namespace-aware entity or notation declaration NCName constraint: ',
+                'ColonInNDataNotationName': 'Namespace-aware NDATA notation Name NCName constraint ([76], Namespaces §7): ',
+                'ColonInNotationAttributeMember': 'Namespace-aware NOTATION attribute list member NCName constraint ([58], Namespaces §7): ',
+                'ColonInGeneralEntityReference': 'Namespace-aware EntityRef Name NCName constraint ([68], Namespaces §7): ',
+                'UnparsedEntityReference': 'Parsed Entity WFC (§4.1, #textent): ',
+                'ExternalParsedEntityInAttributeValue': 'No External Entity References WFC (§3.1, NoExternalRefs): ',
+            }
+            require(any('; ' + code + ':' in reason for code in syntax) or
+                    any('; ' + prefix + code + ':' in reason for code, prefix in constraints.items()) or
+                    '; EntityBoundaryMismatch:' in reason or
+                    '; Entity Declared WFC (§4.1): MalformedSubset:' in reason,
+                    'Negative pass without precise syntax/namespace/WFC evidence')
         require(not any(s in reason for s in ('UnsupportedXml11Profile', 'UnsupportedDtdProfile',
                 'DtdProhibited', 'ExternalResource', 'No complete validated', 'Failure before complete',
-                'Unresolved entity reference', 'unresolved entity references', 'Unclassified XML failure')),
+                'Unresolved entity reference', 'unresolved entity references', 'Unclassified XML failure',
+                'MissingPriorParameterEntityBinding', 'SystemIdentifierFragment',
+                'UnparsedEntityInEntityValue', 'InvalidXmlSpace')),
                 'Policy/declaration rejection counted as pass')
     return True
 
@@ -427,6 +441,24 @@ def main():
                 except ValueError:
                     continue
                 raise ValueError('Pinned false-pass mutation survived: ' + identity)
+        # Source-level enum migrations exercise report strings, never new XML payloads.
+        negative = dict(Status='pass', CoverageStatus='applicable', InputSha256=sha,
+                        Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', TYPE='not-wf'))
+        prefix = 'CandidateXmlReader; original bytes; encoding=utf-8; '
+        for reason in (
+                'Namespace-aware entity or notation declaration NCName constraint: ColonInDtdDeclarationName: observed',
+                'Namespace-aware PI target NCName constraint ([4], §7): ColonInProcessingInstructionTarget: observed',
+                'Parsed Entity WFC (§4.1, #textent): UnparsedEntityReference: observed',
+                'No External Entity References WFC (§3.1, NoExternalRefs): ExternalParsedEntityInAttributeValue: observed'):
+            require(execution(dict(negative, Reason=prefix + reason), 'XML11-ed2', {sha: data}),
+                    'Precise constraint observation rejected')
+        for code in ('ColonInDtdDeclarationName', 'InvalidXmlSpace', 'SystemIdentifierFragment',
+                     'UnparsedEntityInEntityValue', 'MissingPriorParameterEntityBinding'):
+            try:
+                execution(dict(negative, Reason=prefix + code + ': observed'), 'XML11-ed2', {sha: data})
+            except ValueError:
+                continue
+            raise ValueError('Unqualified/policy enum counted as syntax pass: ' + code)
         for enabled in (False, True):
             good = dict(Status='pass' if enabled else 'policy-excluded', CoverageStatus='applicable',
                         InputSha256=sha, Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.1', TYPE='valid'),

@@ -71,6 +71,14 @@ def canonical(value):
     return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode()
 
 
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, 'duplicate JSON key: ' + key)
+        result[key] = value
+    return result
+
+
 def verify(archive, pins):
     pin_bytes = snapshot(pins, 1024 * 1024)
     require(hashlib.sha256(pin_bytes).hexdigest() == PINS_SHA256, 'pins identity')
@@ -176,9 +184,290 @@ def verify_wire(actual, expected, label):
     require(wire == expected, label + ': emitted wire differs from independent finite projection')
 
 
+# Each schema enables exactly these fields; earlier report shapes remain unchanged.
+SCHEMAS = {
+    'name-event-roundtrip-v1': (),
+    'name-event-roundtrip-v2': ('DependencyPaths',),
+    'name-event-roundtrip-v3': ('DependencyPaths',),
+    'name-event-roundtrip-v4': ('DependencyPaths',),
+    'name-event-roundtrip-metadata-v1': ('MetadataPaths',),
+    'name-event-roundtrip-metadata-v2': ('MetadataPaths', 'RootMetadata'),
+    'name-event-roundtrip-scalar-v1': ('MetadataPaths', 'RootMetadata', 'ScalarRoundtrip'),
+    'name-event-roundtrip-member-v1': ('MetadataPaths', 'MemberRoundtrip'),
+    'name-event-roundtrip-production-output-v1': ('ProductionOutputReread',),
+    'name-event-roundtrip-production-output-v2': ('ProductionOutputReread', 'ProductionOutputTextReader'),
+    'name-event-roundtrip-utf8-writer-v1': ('Utf8WriterRoundtrip',),
+    'name-event-roundtrip-utf8-writer-v2': ('Utf8WriterRoundtrip', 'StreamWriterRoundtrip'),
+}
+OPTIONAL_FIELDS = set().union(*SCHEMAS.values())
+
+
+def count(value, limit, label):
+    require(type(value) is int and 0 <= value <= limit, label + ': integer count/limit')
+
+
+def rejection(actual, label):
+    expected = {'xml-exception-rejection': 'System.Xml.XmlException',
+                'argument-exception-rejection': 'System.ArgumentException'}
+    require(actual['Classification'] in expected and
+            actual['ExceptionType'] == expected[actual['Classification']] and
+            isinstance(actual['Detail'], str) and 0 < len(actual['Detail']) <= 512,
+            label + ': constructor rejection type/detail')
+
+
+def metadata(actual, label):
+    if actual['Classification'] == 'accepted':
+        require(actual['ExceptionType'] is None and actual['Detail'] is None, label + ': accepted error')
+    else:
+        rejection(actual, label)
+
+
+SCALAR_TEXT = 'scalar <&> "quoted" \'apostrophe\' — Ω'
+
+
+def scalar_wire(name, namespace, member):
+    # The authenticated finite inventory has no namespaced or attribute members.
+    # Do not guess native prefix allocation or claim a general serializer oracle.
+    require(namespace == '', 'finite scalar oracle: unexpected namespace')
+    text = SCALAR_TEXT.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    wire = '<' + name + '>' + text + '</' + name + '>'
+    return ('<probe>' + wire + '</probe>' if member else wire).encode('utf-8')
+
+
+def scalar(actual, member, label, name='root', namespace=''):
+    if actual['Classification'] != 'matched':
+        rejection(actual, label)
+        require(actual['Stage'] == ('construct-member' if member else 'construct-metadata') and
+                actual['WireLength'] is None and actual['WireSha256'] is None and
+                actual['WireReachedEof'] is False and actual['ValueMatched'] is False and
+                actual['WireClassification'] == actual['DeserializeClassification'] == 'not-reached',
+                label + ': only constructor rejection is observational')
+        return
+    count(actual['WireLength'], 65536, label)
+    require(actual['WireLength'] > 0 and isinstance(actual['WireSha256'], str) and
+            re.fullmatch('[0-9a-f]{64}', actual['WireSha256']) and actual['Stage'] == 'complete' and
+            actual['WireReachedEof'] is True and actual['ValueMatched'] is True and
+            actual['WireClassification'] == actual['DeserializeClassification'] == 'matched' and
+            actual['ExceptionType'] is None and actual['Detail'] is None,
+            label + ': scalar/member complete wire and independent value checks')
+    wire = scalar_wire(name, namespace, member)
+    require(actual['WireLength'] == len(wire) and actual['WireSha256'] == hashlib.sha256(wire).hexdigest(),
+            label + ': independent finite scalar/member wire identity')
+
+
+def native_capture_boundaries(expected, wire, label):
+    # This is the finite authenticated writer projection, not a general XML parser.
+    # One native Read/Capture emits both events of an empty element together.
+    offset, i, boundaries = 0, 0, [0]
+    while i < len(expected):
+        event = expected[i]
+        kind, name, value = event['Kind'], event['Name'], event['Value']
+        if kind == 'element':
+            start = ('<' + name).encode('utf-8')
+            if wire.startswith(start + b'/>', offset):
+                require(i + 1 < len(expected) and expected[i + 1] == dict(event, Kind='end'),
+                        label + ': expected empty element pair')
+                part = start + b'/>'
+                i += 1
+            else:
+                part = start + b'>'
+        elif kind == 'end':
+            part = ('</' + name + '>').encode('utf-8')
+        elif kind == 'PI':
+            part = ('<?' + name + (' ' + value if value else '') + '?>').encode('utf-8')
+        else:
+            require(kind == 'text', label + ': unknown finite projection kind')
+            part = value.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').encode('utf-8')
+        require(wire.startswith(part, offset), label + ': native capture wire boundary')
+        offset += len(part)
+        i += 1
+        boundaries.append(i)
+    require(offset == len(wire), label + ': unconsumed finite projection bytes')
+    return boundaries
+
+
+def production(actual, expected, digest, label, wire=None):
+    require(actual['OutputSha256'] == digest, label + ': exact output identity')
+    events = actual['ObservedEvents']
+    require(isinstance(events, list), label + ': event array')
+    count(actual['ObservedEventCount'], len(expected), label)
+    count(actual['SuccessfulReads'], 4 * 1024 * 1024, label)
+    require(actual['ObservedEventCount'] == len(events) and
+            canonical(events) == canonical(expected[:len(events)]), label + ': ordered partial/full native projection')
+    if wire is None:
+        wire = shipping_wire(expected)
+    boundaries = native_capture_boundaries(expected, wire, label)
+    require(len(events) in boundaries, label + ': partial native events split a capture')
+    captures = boundaries.index(len(events))
+    reads = actual['SuccessfulReads']
+    if actual['Classification'] == 'matched':
+        require(reads == len(boundaries) - 1, label + ': exact finite native successful-read count')
+        require(actual['ReachedEof'] is True and events == expected and actual['Stage'] == 'compare'
+                and actual['ExceptionType'] is None and actual['Detail'] is None,
+                label + ': native match needs EOF/full events')
+    else:
+        require(actual['Classification'] == 'xml-exception-rejection' and
+                actual['ReachedEof'] is False and actual['Stage'] in ('create-reader', 'read', 'capture') and
+                actual['ExceptionType'] == 'System.Xml.XmlException' and
+                isinstance(actual['Detail'], str) and 0 < len(actual['Detail']) <= 512,
+                label + ': native rejection observation only; no decoder/failure credit')
+        stage = actual['Stage']
+        require((stage == 'create-reader' and reads == captures == 0) or
+                (stage == 'read' and reads == captures) or
+                (stage == 'capture' and reads == captures + 1 and reads < len(boundaries)),
+                label + ': native rejection stage/read count disagreement')
+
+
+def dependencies(actual, schema, root, label):
+    routes = {'ProductionReader': 'read-production-reader',
+              'DomViaProductionReader': 'read-after-root-subtree',
+              'DomViaCandidateReader': 'read-after-root-subtree'}
+    if schema.endswith('v3'):
+        routes.update(LinqViaProductionReader='read-after-root-subtree',
+                      LinqViaCandidateReader='read-after-root-subtree')
+    if schema.endswith('v4'):
+        routes['ProductionTextReader'] = 'read-production-reader'
+    require(set(actual) == set(routes), label + ': dependency routes')
+    for route, completed_stage in routes.items():
+        observation = actual[route]
+        classification = observation['Classification']
+        observed_root = observation['Root']
+        expected_root = dict(Name=root['Name'], LocalName=root['LocalName'],
+                             Prefix=root['Prefix'], NamespaceUri=root['Namespace'])
+        if route.startswith('Linq'):
+            expected_root.update(Name=None, Prefix=None)
+        if observed_root is not None:
+            require(observed_root == expected_root, label + '/' + route + ': root expanded/lexical identity')
+        if classification == 'accepted':
+            require(observation['ReaderEOF'] is True and observed_root == expected_root and
+                    observation['Stage'] == completed_stage and observation['Exception'] is None and
+                    observation['PolicyReason'] is None, label + '/' + route + ': accepted EOF/root')
+        else:
+            require(classification in ('rejected', 'policy-excluded'), label + '/' + route + ': hard route failure')
+            error = observation['Exception']
+            require(isinstance(error, dict) and isinstance(error['Type'], str) and error['Type'] and
+                    isinstance(error['Message'], str) and 0 < len(error['Message']) <= 1024,
+                    label + ': dependency rejection evidence')
+            require(observation['ReaderEOF'] is None or type(observation['ReaderEOF']) is bool,
+                    label + ': partial EOF type')
+            stages = {'create-reader', 'read-to-document-element', 'load-root-subtree-dom-pipeline',
+                      'load-root-subtree-linq-pipeline', 'read-after-root-subtree', 'read-production-reader'}
+            require(observation['Stage'] in stages, label + ': rejection stage (not decoding/disposal)')
+            if classification == 'rejected':
+                require(error['Type'] in ('System.Xml.XmlException',
+                        'System.Text.Xml.Experimental.Reader.ParserFailure') and
+                        observation['PolicyReason'] is None, label + ': XML rejection only')
+            else:
+                require(observation['PolicyReason'] in ('external-resource-policy', 'resource-limit-policy',
+                        'unsupported-profile-policy'), label + ': known policy reason')
+            for key in ('Line', 'Column'):
+                require(error[key] is None or type(error[key]) is int and error[key] > 0,
+                        label + ': error coordinates')
+    if 'ProductionTextReader' in routes:
+        stream, text = actual['ProductionReader'], actual['ProductionTextReader']
+        require(stream['Classification'] == text['Classification'], label + ': paired route classification')
+        if stream['Classification'] == 'policy-excluded':
+            require(stream['PolicyReason'] == text['PolicyReason'], label + ': paired policy reason')
+
+
+def shipping_wire(expected):
+    # Replay the finite, namespace-free event inventory, not arbitrary XML.
+    parts, pending = [], False
+    for item in expected:
+        kind, name, value = item['Kind'], item['Name'], item['Value']
+        if kind == 'end' and pending:
+            parts.append('/>')
+            pending = False
+            continue
+        if pending:
+            parts.append('>')
+            pending = False
+        if kind == 'element':
+            parts.append('<' + name)
+            pending = True
+        elif kind == 'end':
+            parts.append('</' + name + '>')
+        elif kind == 'PI':
+            parts.append('<?' + name + (' ' + value if value else '') + '?>')
+        else:
+            require(kind == 'text', 'finite shipping inventory: no unmodeled attributes')
+            parts.append(value.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
+    require(not pending, 'finite shipping inventory: unclosed start')
+    return ''.join(parts).encode('utf-8')
+
+
+def verify_optional(actual, schema, expected, label, baseline_wire=None):
+    fields = SCHEMAS[schema]
+    require(set(actual) & OPTIONAL_FIELDS == set(fields), label + ': exact opt-in fields/schema')
+    roots = [e for e in expected if e['Kind'] == 'element' and e['Depth'] == 0]
+    require(len(roots) == 1, label + ': one original root')
+    root = roots[0]
+    if 'DependencyPaths' in fields:
+        dependencies(actual['DependencyPaths'], schema, root, label)
+    members = list(dict.fromkeys((e['Kind'], e['LocalName'], e['Namespace']) for e in expected
+                   if e['Kind'] in ('element', 'attribute') and
+                   not (e['Kind'] == 'attribute' and e['Namespace'] == 'http://www.w3.org/2000/xmlns/')))
+    for field in ('MetadataPaths', 'MemberRoundtrip'):
+        if field not in fields:
+            continue
+        observations = actual[field]
+        require(isinstance(observations, list) and
+                [(o['Kind'], o['LocalName'], o['NamespaceUri']) for o in observations] == members,
+                label + ': ordered distinct eligible members')
+        for observation in observations:
+            if field == 'MetadataPaths':
+                metadata(observation, label)
+            else:
+                require(observation['Kind'] == 'element', label + ': unmodeled finite member kind')
+                scalar(observation['Roundtrip'], True, label, observation['LocalName'], observation['NamespaceUri'])
+    if 'RootMetadata' in fields:
+        observation = actual['RootMetadata']
+        require((observation['InputLocalName'], observation['InputNamespaceUri']) ==
+                (root['LocalName'], root['Namespace']), label + ': root input identity')
+        metadata(observation, label)
+        if observation['Classification'] == 'accepted':
+            require((observation['ObservedLocalName'], observation['ObservedNamespaceUri']) ==
+                    (root['LocalName'], root['Namespace']), label + ': constructed root identity')
+        else:
+            require(observation['ObservedLocalName'] is None and observation['ObservedNamespaceUri'] is None,
+                    label + ': constructor rejection cannot expose constructed identity')
+    if 'ScalarRoundtrip' in fields:
+        scalar(actual['ScalarRoundtrip'], False, label, root['LocalName'], root['Namespace'])
+    for field in ('ProductionOutputReread', 'ProductionOutputTextReader'):
+        if field in fields:
+            production(actual[field], expected, actual['OutputSha256'], label + '/' + field, baseline_wire)
+    if 'ProductionOutputTextReader' in fields:
+        require(actual['ProductionOutputReread']['Classification'] ==
+                actual['ProductionOutputTextReader']['Classification'], label + ': paired output classifications')
+    if 'Utf8WriterRoundtrip' in fields:
+        observation = actual['Utf8WriterRoundtrip']
+        wire = shipping_wire(expected)
+        digest = hashlib.sha256(wire).hexdigest()
+        require(observation['Classification'] == 'matched' and observation['Stage'] == 'candidate-compare'
+                and observation['CandidateReachedEof'] is True and
+                type(observation['CandidateEventCount']) is int and observation['CandidateEventCount'] == len(expected)
+                and observation['ExceptionType'] is None and observation['Detail'] is None,
+                label + ': qualified shipping candidate projection/EOF')
+        require(type(observation['BytesWritten']) is int and type(observation['WrittenCount']) is int and
+                observation['BytesWritten'] == observation['WrittenCount'] == len(wire) and
+                observation['OutputSha256'] == digest, label + ': finite shipping wire count/hash')
+        production(observation['ProductionOutputReread'], expected, digest, label + '/shipping-native', wire)
+        if 'StreamWriterRoundtrip' in fields:
+            stream = actual['StreamWriterRoundtrip']
+            require(stream['Classification'] == 'matched' and stream['Stage'] == 'compare-bytes' and
+                    stream['Completed'] is True and stream['Flushed'] is True and stream['ExactBytesEqual'] is True
+                    and stream['ExceptionType'] is None and stream['Detail'] is None,
+                    label + ': stream completion/flush/exact bytes')
+            for key in ('BytesWritten', 'CompletedWriteBytes', 'ActualLength'):
+                require(type(stream[key]) is int and stream[key] == len(wire), label + ': stream ' + key)
+            for key in ('WrittenEventCount', 'SourceEventCount'):
+                require(type(stream[key]) is int and stream[key] == len(expected), label + ': stream ' + key)
+            require(stream['OutputSha256'] == digest, label + ': stream identity')
+
+
 def bind_report(path, archive, rows):
-    report = json.loads(snapshot(path, 32 * 1024 * 1024))
-    require(report['Schema'] == 'name-event-roundtrip-v1', 'report schema: require NameEventRoundtrip Results with SourceEvents, OutputEvents and ObservedLocations')
+    report = json.loads(snapshot(path, 32 * 1024 * 1024), object_pairs_hook=unique)
+    require(report['Schema'] in SCHEMAS, 'unknown name-event report schema')
     require(report['ArchiveSha256'] == ARCHIVE_SHA256 and report['PinsSha256'] == PINS_SHA256, 'report input identity')
     results = report['Results']
     require(len(results) == len(rows), 'report row count')
@@ -203,7 +492,7 @@ def bind_report(path, archive, rows):
             verify_wire(actual, projected_wire(text, row['Cohort'], row['ExpectedNameEvents']), label)
             expected = projected(text, row['Cohort'], row['ExpectedNameEvents'])
             for field in ('SourceEvents', 'OutputEvents'):
-                require(actual[field] == expected, label + ': ' + field + ' differs from independent literal PI/data/element projection; require complete ordered events including native controls')
+                require(canonical(actual[field]) == canonical(expected), label + ': ' + field + ' differs from independent literal PI/data/element projection; require complete ordered events including native controls')
             observed = []
             for e in expected:
                 name = e['Name']
@@ -214,6 +503,9 @@ def bind_report(path, archive, rows):
                 placement = ('internal-subset-pi' if row['Cohort'] == 'subset-pi' else 'document-pi') if e['Kind'] == 'PI' else e['Kind']
                 observed.append(dict(Placement=placement, Name=name))
             require(actual['ObservedLocations'] == observed, label + ': observed target roles/order/multiplicity')
+            require(actual['Status'] == ('pass' if observed else 'no target witness'), label + ': witness status')
+            verify_optional(actual, report['Schema'], expected, label,
+                            projected_wire(text, row['Cohort'], row['ExpectedNameEvents']))
 
 
 def self_test():
