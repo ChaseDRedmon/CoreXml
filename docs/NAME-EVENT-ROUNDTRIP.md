@@ -194,6 +194,45 @@ tests or harness execution accompanies this source change. Matching verification
 and fresh independent review remain coordinator-owned; the v1 verifier does not
 validate this schema.
 
+## Optional explicit-metadata member roundtrip (source only)
+
+The strict trailing sequence `--metadata-paths --member-roundtrip` selects
+`name-event-roundtrip-member-v1`. It cannot be combined with root/scalar,
+dependency or standalone options. Reordered, repeated and valued flags are
+refused before I/O. Old schemas and omitted fields are unchanged.
+
+After authenticated candidate source EOF, `MemberRoundtrip` records one entry
+per distinct observed `(Kind, LocalName, NamespaceUri)` element/attribute identity,
+in first-observed order, excluding XMLNS declarations. The source root is also
+an element-member identity. Each entry contains these identities and `Roundtrip`,
+using the scalar observation fields/stages/classifications. Existing constructor-only
+`MetadataPaths` observations remain separate.
+
+Each actual `XmlPropertyInfo` has a real getter/setter on a small probe object.
+Explicit `XmlTypeInfo` uses the no-namespace `probe` root and exactly that member.
+Public Stream Serialize writes the existing ScalarSentinel into a fixed,
+non-expandable 64 KiB buffer reused across names. Length/hash cover actual partial
+output even on serialization failure; no member wire bytes are retained.
+
+A fresh DTD-prohibited bounded production reader independently consumes the
+actual emitted document through EOF. It requires one neutral root, exactly one
+member of the requested kind, depth and expanded identity, exact sentinel value,
+and no extra non-namespace attributes, elements or text. XMLNS declarations,
+XML declaration, comments, PIs and grammar-level outside-root whitespace alone
+are ignored: they carry no scalar member value. A separate rewind calls public
+Stream Deserialize with the same explicit metadata and requires the probe's
+actual setter-populated value. Deserialization is attempted even after handled
+wire inspection failure. Prefix fidelity is not claimed.
+
+Only XmlException or exact ArgumentException from the member constructor earns
+observational rejection. All subsequent non-OOM failures are hard harness errors;
+OOM propagates. Missing/empty evidence or any outcome other than matched or these
+constructor rejections forces exit 1, as do existing baseline failures. Completed
+and partial per-member results survive handled later baseline failures. These
+observations earn no writer or name-witness credit. No SDK, tests, build or
+execution is implied; matching verification and fresh independent review remain
+coordinator-owned. The existing v1 verifier does not validate this schema.
+
 ## Optional production output reread (source only)
 
 A standalone option selects `name-event-roundtrip-production-output-v1`:
