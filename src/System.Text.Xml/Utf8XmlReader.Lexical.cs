@@ -36,6 +36,7 @@ public sealed partial class Utf8XmlReader
                 break;
             case LexicalState.DoctypeBoundary:
                 if (!Space(c)) Fail("Invalid lexical opener.");
+                if (rootSeen) Fail("DOCTYPE is only permitted before the document element.");
                 Unsupported("Unsupported declaration.");
                 break;
             case LexicalState.Target:
