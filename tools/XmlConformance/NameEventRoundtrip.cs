@@ -21,11 +21,12 @@ internal static class NameEventRoundtrip
     internal static int Run(string[] args)
     {
         // Options are positional and opt-in: never interpret an option as a file path.
-        bool dependencyPaths = args.Length == 5 && args[4] == "--dependency-paths";
+        bool linqPaths = args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--linq-paths";
+        bool dependencyPaths = (args.Length == 5 && args[4] == "--dependency-paths") || linqPaths;
         if ((args.Length != 4 && !dependencyPaths) || args[0] != "--name-event-roundtrip"
             || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths]");
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths]]");
             return 2;
         }
         try
@@ -63,23 +64,24 @@ internal static class NameEventRoundtrip
             var results = inputs.Select(x =>
             {
                 // Observe the authenticated original, even when the writer projection fails.
-                var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes) : null;
+                var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes, linqPaths) : null;
                 return Execute(x.Pin, x.Bytes) with { DependencyPaths = paths };
             }).ToArray();
             var report = new
             {
-                Schema = dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Schema = linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
                     + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : ""),
                 Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
-                    + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : ""),
+                    + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
+                    + (linqPaths ? " Two additional independent routes load XDocument with PreserveWhitespace from fresh production/candidate root subtrees, never a DocumentType. Each requires subtree EOF, a nonnull XElement root and source EOF. LINQ root names report only expanded LocalName/NamespaceUri; lexical Name/Prefix are null. Rejection is observational, not whole-document fidelity or backend promotion." : ""),
                 Results = results
             };
             using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
             return results.Any(r => r.Status == "fail"
-                || (r.DependencyPaths is { } paths && HasHarnessFailure(paths))) ? 1 : 0;
+                || (dependencyPaths && (r.DependencyPaths is not { } paths || HasHarnessFailure(paths, linqPaths)))) ? 1 : 0;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException or XmlException)
         {
@@ -96,9 +98,12 @@ internal static class NameEventRoundtrip
         public NameDependencyPaths.Report? DependencyPaths { get; init; }
     }
 
-    private static bool HasHarnessFailure(NameDependencyPaths.Report paths) =>
+    private static bool HasHarnessFailure(NameDependencyPaths.Report paths, bool linqPaths) =>
         paths.ProductionReader.Classification == "harness-error" || paths.DomViaProductionReader.Classification == "harness-error"
-        || paths.DomViaCandidateReader.Classification == "harness-error";
+        || paths.DomViaCandidateReader.Classification == "harness-error"
+        || (linqPaths && (paths.LinqViaProductionReader is null || paths.LinqViaCandidateReader is null
+            || paths.LinqViaProductionReader.Classification == "harness-error"
+            || paths.LinqViaCandidateReader.Classification == "harness-error"));
 
     private static Result Execute(Pin pin, byte[] bytes)
     {
