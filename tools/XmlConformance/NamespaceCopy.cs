@@ -42,19 +42,22 @@ internal static class NamespaceCopy
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StreamOutputResult? StreamOutput = null);
     private sealed record StreamOutputResult(string OutputBase64, bool Matched, string Detail,
         Event[] OutputEvents, long BytesWritten, long CompletedWriteBytes, long DestinationLength,
-        TokenRereadResult TokenReread);
+        TokenRereadResult TokenReread,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TokenRereadResult? SyncTokenReread = null);
     private sealed record TokenObservation(string Kind, string Name, string Value, string NamespaceUri,
         bool? HasExpandedName);
     private sealed record TokenRereadResult(bool Matched, string Detail, bool EOF,
         TokenObservation[] Tokens, long BytesProcessed, ulong CompletedReadBytes, bool? HasUtf8Preamble);
-    private static TokenRereadResult TokenRereadNotReached() =>
-        new(false, "Token reread not reached: stream writer must complete successfully.", false, [], 0, 0, null);
+    private static TokenRereadResult TokenRereadNotReached(bool synchronous = false) =>
+        new(false, (synchronous ? "Sync token" : "Token") + " reread not reached: stream writer must complete successfully.", false, [], 0, 0, null);
 
     internal static int Run(string[] args)
     {
-        if (args.Length is not (3 or 4) || (args.Length == 4 && args[3] != "--stream-output"))
+        if (args.Length is not (3 or 4 or 5)
+            || (args.Length >= 4 && args[3] != "--stream-output")
+            || (args.Length == 5 && args[4] != "--sync-token-reread"))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output]");
+            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output [--sync-token-reread]]");
             return 2;
         }
         try
@@ -76,7 +79,7 @@ internal static class NamespaceCopy
             {
                 Id = x.Pin.CatalogId, InputSha256 = x.Pin.Sha256,
                 Routes = new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }
-                    .Select(route => Execute(x.Pin, x.Bytes, route, args.Length == 4)).ToArray()
+                    .Select(route => Execute(x.Pin, x.Bytes, route, args.Length >= 4, args.Length == 5)).ToArray()
             }).ToArray();
             var report = new
             {
@@ -91,8 +94,9 @@ internal static class NamespaceCopy
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             bounded.Position = 0;
             bounded.CopyTo(output);
-            return results.Any(r => r.Routes.Any(route => !route.Matched || (args.Length == 4
-                && (route.StreamOutput?.Matched != true || route.StreamOutput?.TokenReread.Matched != true)))) ? 1 : 0;
+            return results.Any(r => r.Routes.Any(route => !route.Matched || (args.Length >= 4
+                && (route.StreamOutput?.Matched != true || route.StreamOutput?.TokenReread.Matched != true))
+                || (args.Length == 5 && route.StreamOutput?.SyncTokenReread?.Matched != true))) ? 1 : 0;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -101,13 +105,13 @@ internal static class NamespaceCopy
         }
     }
 
-    private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput)
+    private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput, bool syncTokenReread)
     {
         var source = new List<Event>();
         var emitted = new List<Event>();
         byte[]? output = null;
         StreamOutputResult? streamed = streamOutput
-            ? new("", false, "Stream replay not reached: source Capture must succeed through EOF.", [], 0, 0, 0, TokenRereadNotReached())
+            ? new("", false, "Stream replay not reached: source Capture must succeed through EOF.", [], 0, 0, 0, TokenRereadNotReached(), syncTokenReread ? TokenRereadNotReached(true) : null)
             : null;
         try
         {
@@ -120,7 +124,7 @@ internal static class NamespaceCopy
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
             Capture(reader, source, writer, pin.DocumentType);
             var expected = Expected(pin.Id);
-            if (streamOutput) streamed = ReplayAsync(source, expected).GetAwaiter().GetResult();
+            if (streamOutput) streamed = ReplayAsync(source, expected, syncTokenReread).GetAwaiter().GetResult();
             writer.Complete();
             output = sink.Bytes();
             var outputOptions = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
@@ -136,7 +140,7 @@ internal static class NamespaceCopy
         }
     }
 
-    private static async Task<StreamOutputResult> ReplayAsync(List<Event> source, Event[] expected)
+    private static async Task<StreamOutputResult> ReplayAsync(List<Event> source, Event[] expected, bool syncTokenReread)
     {
         // Fixed, non-expandable destination, independent of the baseline sink.
         using var destination = new MemoryStream(new byte[4096], 0, 4096, true, true);
@@ -145,6 +149,7 @@ internal static class NamespaceCopy
         var emitted = new List<Event>();
         bool matched = false;
         var tokenReread = TokenRereadNotReached();
+        TokenRereadResult? synchronousReread = syncTokenReread ? TokenRereadNotReached(true) : null;
         string detail;
         try
         {
@@ -162,6 +167,7 @@ internal static class NamespaceCopy
             }
             await writer.CompleteAsync();
             tokenReread = await RereadTokensAsync(destination, expected);
+            if (syncTokenReread) synchronousReread = await RereadTokensAsync(destination, expected, synchronous: true);
             // Native reread and writer counters remain mandatory even if token reread failed.
             var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
             destination.Position = 0;
@@ -178,10 +184,10 @@ internal static class NamespaceCopy
             detail = e.Message;
         }
         return new(Convert.ToBase64String(destination.ToArray()), matched, detail, emitted.ToArray(),
-            writer.BytesWritten, writer.CompletedWriteBytes, destination.Length, tokenReread);
+            writer.BytesWritten, writer.CompletedWriteBytes, destination.Length, tokenReread, synchronousReread);
     }
 
-    private static async Task<TokenRereadResult> RereadTokensAsync(MemoryStream destination, Event[] expected)
+    private static async Task<TokenRereadResult> RereadTokensAsync(MemoryStream destination, Event[] expected, bool synchronous = false)
     {
         destination.Position = 0;
         using var reader = new Utf8XmlStreamReader(destination, bufferSize: 3,
@@ -193,7 +199,7 @@ internal static class NamespaceCopy
         string? fault = null;
         try
         {
-            while (await reader.ReadAsync() is { } batch) tokens.AddRange(batch);
+            while ((synchronous ? reader.Read() : await reader.ReadAsync()) is { } batch) tokens.AddRange(batch);
             eof = true; // Only the actual terminal null establishes successful EOF.
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
