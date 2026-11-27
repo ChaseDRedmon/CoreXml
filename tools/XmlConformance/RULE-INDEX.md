@@ -208,6 +208,15 @@ rationales and the raw IBM catalog attributes. Each gets a curated XML10-ed5
 These links express grammar judgments, not parser results. Runtime and report
 verification remain pending.
 
+### Internal entity content: `not-wf-sa-074`
+
+The catalog cites §4.3.2, not a numbered production. That section requires an
+internal general parsed entity’s replacement text to match [43] `content`.
+The declared `e` starts with `</foo>` and opens a new `<foo>`; it cannot close
+and reopen the caller’s element. This curated [43] violation applies to the
+replacement text, not the flattened document. [78] applies to external parsed
+entities. The link does not change the syntax verdict or attribute a diagnostic.
+
 ### IBM P11: contextual SystemLiteral grammar
 
 `SYSTEMLITERAL_FIXTURES` pins exactly eight original IBM P11 members and their
