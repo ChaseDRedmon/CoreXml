@@ -764,6 +764,132 @@ for production, suffix, sha, rationale in (
             })
     CURATED_PRODUCTIONS[case_id] = pin
 
+
+# IBM P28–P31 originals: local DTD grammar is separate from validity and PE placement.
+for attrs, sha, rationale in (
+    ({"URI":"not-wf/P28/ibm28n01.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n01.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     '81097357c0435ede13d00a5b4d4f055305ecf8a6f4e7bf287745c0da765cc08a',
+     "SYSTEM can lexically be Name, but the following quoted literal cannot be ExternalID without its keyword; the intended root Name is missing. The stray literal names an archive file but does not establish an external subset."),
+    ({"URI":"not-wf/P28/ibm28n02.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n02.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     '4907a0538938d3f604977d70229f284a67b772e6b2d3f90751015725160123b1',
+     "The internal subset precedes the required Name, and animal appears after ]; [28] permits only S? then > there."),
+    ({"URI":"not-wf/P28/ibm28n03.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n03.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'e54ef85b3504b17c8e76f241ef4b5890d51313cb9fa6dfb14db8af445419983a',
+     "ExternalID and root Name are reversed. Taking SYSTEM as Name leaves an illegal quoted literal; the later animal cannot repair it. The stray literal is not a bound external identifier."),
+    ({"URI":"not-wf/P28/ibm28n04.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n04.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'fb617999951b61cba1026f93b7f6c370caa6b5a6b31e513818506babbcd4afd8',
+     "aniaml is a legal Name, but &generalE; is neither markupdecl nor DeclSep in intSubset [28b]; the tail ] animal> also violates [28]. In the instance &generalE lacks its semicolon, independently violating [68]. The mismatched aniaml/animal names concern the separate root-type VC, not lexical Name syntax. The standalone %parameterE; between declarations is legal [28a]/[69]."),
+    ({"URI":"not-wf/P28/ibm28n05.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n05.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     '969c6162d81f430648981c15c8d198b8c572825b6ada6b123f2096b33198dea7',
+     "<!DOCtYPE has wrong case for the exact <!DOCTYPE keyword."),
+    ({"URI":"not-wf/P28/ibm28n06.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n06.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     '4f61c994f15f1ba54a1eb3a3a9a8fbab441c4df3489ca6160a10da2645924aad',
+     "The internal subset lacks closing ] before >."),
+    ({"URI":"not-wf/P28/ibm28n07.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n07.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     '1015d522bdaec2d449f189f691b6a62040eb11d7c1b7dea2ee61519d78fcb61e',
+     "The opening { cannot replace the required [."),
+    ({"URI":"not-wf/P28/ibm28n08.xml","TYPE":"not-wf","ID":"ibm-not-wf-P28-ibm28n08.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'e65d8c100fa12b44bfbc94484da69754a90261e623b2b7634f658c7784566e76',
+     "<?DOCTYPE is PI-like, not <!DOCTYPE. It also lacks the PI terminator ?>; ]> does not close a PI."),
+    ({"URI":"not-wf/P29/ibm29n01.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n01.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'f5ce59090f348c42984829c72e3ee59f981decd8b53a6d59653b82f311c292b9',
+     "An XMLDecl-shaped <?xml version=\"1.0\" encoding=\"ASCII\" ?> occurs inside the internal DTD, not at document start. It is not a [29] alternative: xml is forbidden as PITarget, and XMLDecl is not markupdecl."),
+    ({"URI":"not-wf/P29/ibm29n02.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n02.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'e9bec7d7c9fe02460c2471e3f846ee91faa225a41a12c4366f4cf43f089c8c3b',
+     "%parameterE; occurs within internal elementdecl, attempting to supply leopard EMPTY>. Its [69] spelling is legal but placement violates PEs in Internal Subset."),
+    ({"URI":"not-wf/P29/ibm29n03.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n03.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     '93eb6e24b5edf58a8abd219f809182a71784980579534b34241cf6b27767bf99',
+     "%parameterE; occurs within internal AttlistDecl, attempting to supply attribute Name color. Its [69] spelling is legal but placement violates PEs in Internal Subset."),
+    ({"URI":"not-wf/P29/ibm29n04.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n04.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'ab15d9448735e942e75141d97cd2df96104112e971cc1358fd4bf1c545e4f061',
+     "%parameterE; occurs in the EntityValue of an internal general entity declaration. The EntityDecl matches the [29] grammar because EntityValue permits [69]; it is the separate PEs in Internal Subset constraint that forbids the reference at that position."),
+    ({"URI":"not-wf/P29/ibm29n05.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n05.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'b070cba8444375892e6ccf7886b57f59a1797ea278fb83178a0470e35b304b37',
+     "The attempted PI <?music %parameterE; has no ?> terminator. PE references are not recognized inside PI data: the replacement text ending ?> cannot close it. Literal %parameterE; has [69] shape, not an actual expanded reference here; do not infer a placement-WFC violation from the catalog comment."),
+    ({"URI":"not-wf/P29/ibm29n06.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n06.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'b0c6d91cedb41fb12712f66f845dce9d11e7a223d08094a678f804037851af08',
+     "The comment <!-- This is %parameterE; has no --> terminator. PE references are not recognized inside comments: replacement text ending --> cannot close it. Literal %parameterE; has [69] shape only; do not infer an actual PE expansion or placement-WFC violation."),
+    ({"URI":"not-wf/P29/ibm29n07.xml","TYPE":"not-wf","ID":"ibm-not-wf-P29-ibm29n07.xml","ENTITIES":"none","SECTIONS":"2.8"},
+     'ae95c779a94d31fe6357eb30f2aa3b39aff4fc9ed03391b3b18c41140e3532e5',
+     "%parameterE; occurs inside internal NotationDecl, attempting to supply cat SYSTEM. Its [69] spelling is legal but placement violates PEs in Internal Subset. cat.txt is a notation identifier, not a required entity."),
+    ({"URI":"not-wf/P30/ibm30n01.xml","TYPE":"not-wf","ID":"ibm-not-wf-P30-ibm30n01.xml","ENTITIES":"parameter","SECTIONS":"2.8"},
+     '2d5e0b311f7617dcd21f8b99a35c9ac2d52b1338027ccaa16c55310c768dfa1f',
+     "The external subset starts with animal EMPTY and then an XML TextDecl-shaped sequence. [30] permits TextDecl only at the beginning; the later <?xml ...?> cannot be [29] PI because xml is reserved. The leading elementdecl alone satisfies [29], not the complete external subset."),
+    ({"URI":"not-wf/P31/ibm31n01.xml","TYPE":"not-wf","ID":"ibm-not-wf-P31-ibm31n01.xml","ENTITIES":"parameter","SECTIONS":"2.8"},
+     'f6a278c3e4a1fd9cd92f3e8f264f649ff8f5715089295d48fdab3890d36be9e3',
+     "The external subset begins with a legal TextDecl, then legal animal EMPTY and generalE declarations. The standalone &generalE; in the external subset refers to the declared internal general entity, but is not markupdecl, conditionalSect or DeclSep; [31] forbids it here. A general reference cannot be substituted for a [28a] parameter reference."),
+    ({"URI":"invalid/P28/ibm28i01.xml","TYPE":"invalid","ID":"ibm-invalid-P28-ibm28i01.xml","ENTITIES":"none","SECTIONS":"2.8","OUTPUT":"invalid/P28/out/ibm28i01.xml"},
+     'e3146fdf2852bb3f12714f0903242f5594ce26f28fdf7cfbfb5551472872aaaf',
+     "The complete <!DOCTYPE tiger [<!ELEMENT tiger EMPTY>]> satisfies local [28] syntax. The instance root is animal, not tiger, violating the separate Root Element Type VC; animal is also undeclared, independently violating Element Valid. Historical OUTPUT is <animal></animal>, not validation evidence."),
+    ({"URI":"valid/P28/ibm28v01.xml","TYPE":"valid","ID":"ibm-valid-P28-ibm28v01.xml","ENTITIES":"none","SECTIONS":"2.8","OUTPUT":"valid/P28/out/ibm28v01.xml"},
+     'ed81c494e675f0cd896edf22c96e450b7256ebacf65c92c9863f58f9bf0f10c5',
+     "The internal animal EMPTY declaration and <!DOCTYPE animal [...]> satisfy [28]. The instance is <animal/>; historical OUTPUT is <animal></animal>."),
+    ({"URI":"valid/P28/ibm28v02.xml","TYPE":"valid","ID":"ibm-valid-P28-ibm28v02.xml","ENTITIES":"parameter","SECTIONS":"2.8","OUTPUT":"valid/P28/out/ibm28v02.xml"},
+     '96a1dcb9d403687083b81c970521475b14cfb4f7ac0d0dcb8921836f15165d86',
+     "DOCTYPE combines SYSTEM ibm28v02.dtd with an internal subset. The companion declares animal (cat|tiger|leopard)+. Internal PE references between declarations supply leopard, small, big and the tiger ATTLIST; forcat is an internal general entity used in content. The notation system literal ibm28v02.txt is not an entity dependency. Historical OUTPUT retains the sound PI and notation, expands forcat and spells empty tags explicitly."),
+    ({"URI":"valid/P29/ibm29v01.xml","TYPE":"valid","ID":"ibm-valid-P29-ibm29v01.xml","ENTITIES":"none","SECTIONS":"2.8","OUTPUT":"valid/P29/out/ibm29v01.xml"},
+     '417a596e70993bc47a427a9104345b4ab2c4ee08ae4710a850a00b2e404f36a4',
+     "The internal subset contains all six [29] alternatives: elementdecl, AttlistDecl, EntityDecl, NotationDecl, PI and Comment. Whitespace is [28a], not [29]. forcat is internal and used in cat content. The notation ibm29v01.txt is not an external entity. Historical OUTPUT retains sound PI/notation, expands forcat and omits comments."),
+    ({"URI":"valid/P29/ibm29v02.xml","TYPE":"valid","ID":"ibm-valid-P29-ibm29v02.xml","ENTITIES":"parameter","SECTIONS":"2.8","OUTPUT":"valid/P29/out/ibm29v02.xml"},
+     '11ecc2b067a3eb616d310df8692f420aa0316198f797faffa3179f616b27191a',
+     "The internal subset contains all six [29] alternatives. %make_leopard_element; occurs between declarations as [28a]/[69], supplying a complete leopard declaration, not as a [29] alternative itself. forcat is an internal general entity actually used in cat content. Despite ENTITIES=parameter, there is no external entity declaration, external subset or entity companion; ibm29v01.txt is only a notation identifier. Historical OUTPUT retains sound PI/notation and expands forcat."),
+    ({"URI":"valid/P30/ibm30v01.xml","TYPE":"valid","ID":"ibm-valid-P30-ibm30v01.xml","ENTITIES":"parameter","SECTIONS":"2.8","OUTPUT":"valid/P30/out/ibm30v01.xml"},
+     'ace3c09d10a6a92f56325e061a0da2cb68cb98923b5b4697481234ffed2e16f5',
+     "The external subset contains only <!ELEMENT animal EMPTY> and whitespace: [30] permits TextDecl to be absent. The declaration is [29]; whitespace is [28a] within [31]. Historical OUTPUT is <animal></animal>."),
+    ({"URI":"valid/P30/ibm30v02.xml","TYPE":"valid","ID":"ibm-valid-P30-ibm30v02.xml","ENTITIES":"parameter","SECTIONS":"2.8","OUTPUT":"valid/P30/out/ibm30v02.xml"},
+     '29a291a8419c59c6c9a1dd7718ec8432021c4566ef9425381a5c6b5aa234473c',
+     "The external subset starts with a [77] TextDecl including required encoding, followed by animal EMPTY and whitespace. [30] permits this order. TextDecl is not [29]; the element declaration is [29], whitespace [28a]. Historical OUTPUT is <animal></animal>."),
+    ({"URI":"valid/P31/ibm31v01.xml","TYPE":"valid","ID":"ibm-valid-P31-ibm31v01.xml","ENTITIES":"parameter","SECTIONS":"2.8","OUTPUT":"valid/P31/out/ibm31v01.xml"},
+     '240b01ef6088e5c88830f87aac47b842871e5d0c10d14ceb8c737319d6ac2f2d',
+     "After the initial TextDecl, the external subset uses INCLUDE to declare rootElement, then %rootElement; to supply animal ANY; a comment and make_tiger_element declaration/reference supply tiger EMPTY. IGNORE contains an inactive animal EMPTY declaration. Thus [31] combines conditionalSect, markupdecl and DeclSep; standalone PE references and whitespace are [28a], not [29]. TextDecl belongs to [30], not [31]. Historical OUTPUT contains animal with tiger explicitly closed."),
+):
+    production = attrs['URI'].split('/')[1][1:]
+    case_id = attrs['ID']
+    pin = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f"xmlconf/ibm/ibm_oasis_{attrs['TYPE']}.xml",
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': ('production-violated' if attrs['TYPE'] == 'not-wf' and
+                        case_id != 'ibm-not-wf-P29-ibm29n04.xml' else 'production-satisfied'),
+        'RequiredCompanions': [],
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, validation, diagnostics, retrieval, output comparison or runtime credit.'
+    }
+    companion = {
+        'ibm-valid-P28-ibm28v02.xml': ('valid/P28/ibm28v02.dtd', 40, '35d9929e420b86abdf5091535ba8b1ac4916810451d93ba23f6fd80961d3849b'),
+        'ibm-not-wf-P30-ibm30n01.xml': ('not-wf/P30/ibm30n01.dtd', 129, '791bdef395c990962b57dd6fdfd933469d837359da40addc6279a884d85af6f2'),
+        'ibm-valid-P30-ibm30v01.xml': ('valid/P30/ibm30v01.dtd', 25, 'fe34d07374dd5e75c049a9bbd2a88ec05e14dbfcdecfbb2d1a6f27803f7a0749'),
+        'ibm-valid-P30-ibm30v02.xml': ('valid/P30/ibm30v02.dtd', 65, '7645697b8e023e19c7a4bd1276a6e87eb483706ab16dc86bccaa6628bd3edf04'),
+        'ibm-not-wf-P31-ibm31n01.xml': ('not-wf/P31/ibm31n01.dtd', 167, '3922a58d76c8d1815409721f99f004816cbdf91dda606e388af8068cee65d06e'),
+        'ibm-valid-P31-ibm31v01.xml': ('valid/P31/ibm31v01.dtd', 286, '7f206226ac397e3e04de2a60bc1f15a9c9919cecce56568887d895829848aea6'),
+    }.get(case_id)
+    if companion:
+        member, size, companion_sha = companion
+        pin['RequiredCompanions'] = [{'Member': 'xmlconf/ibm/' + member,
+                                      'Bytes': size, 'Sha256': companion_sha}]
+    extra = []
+    if case_id == 'ibm-invalid-P28-ibm28i01.xml':
+        extra = [('VC', 'vc-roottype', 'constraint-violated'),
+                 ('VC', 'elementvalid', 'constraint-violated')]
+    elif production == '29' and attrs['TYPE'] == 'not-wf' and attrs['URI'][-7:-4] in ('n02', 'n03', 'n04', 'n07'):
+        extra = [('WFC', 'wfc-PEinInternalSubset', 'constraint-violated'),
+                 ('production', '69', 'production-satisfied')]
+    elif production == '29' and attrs['URI'].endswith(('ibm29n05.xml', 'ibm29n06.xml')):
+        extra = [('production', '16' if attrs['URI'].endswith('ibm29n05.xml') else '15', 'production-violated')]
+    elif production == '30':
+        extra = [('production', '31', pin['Expectation'])]
+    elif production == '31':
+        extra = [('production', '30', pin['Expectation'])]
+    if attrs['TYPE'] == 'valid' and (production in ('30', '31') or
+                                     attrs['URI'].endswith(('ibm28v02.xml', 'ibm29v02.xml'))):
+        extra.append(('production', '28a', 'production-satisfied'))
+    if attrs['TYPE'] == 'valid' and production == '31':
+        extra.append(('production', '29', 'production-satisfied'))
+    pin['AdditionalRules'] = [
+        {'Kind': kind, 'Key': key, 'Expectation': expectation, 'Rationale': rationale}
+        for kind, key, expectation in extra]
+    CURATED_PRODUCTIONS[case_id] = pin
+
 # First-binding originals: grammar links do not encode section 3.3/4.2 semantics.
 for category, suffix, key, sha, rationale, companion in (
     ('sa', '045', '52', '7cc456d94bed060c113c3cbbbf58576bcbcc059e9a499cddef1b4c758408d86d',
