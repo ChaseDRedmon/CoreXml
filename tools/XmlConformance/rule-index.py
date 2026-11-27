@@ -2538,6 +2538,61 @@ CURATED_NAMED = {
 }
 
 
+# Third-edition errata originals: curated ed5 relevance, not raw erratum citations.
+for suffix, category, sha, key, expectation, rationale in (
+    ('05a', 'valid', 'ff5df21e7697285ba98c633ff7f9e7703dfa3a040b947a90cf37b4e4f0eeba8d',
+     'elementvalid', 'constraint-satisfied',
+     'Element Valid clause 3: foo (#PCDATA|foo)* admits character data and the actual CDATA section; there are no child elements.'),
+    ('05b', 'valid', '3d378aee9754b528947c779a3d22a3a9a882b9686e9817fa5608cade9d1fc3c8',
+     'elementvalid', 'constraint-satisfied',
+     'Element Valid clause 4: foo ANY admits the actual character data, CDATA section, comment and PI; there are no child elements requiring declarations.'),
+    ('06a', 'invalid', 'a96aca18afa22544c1732bd83ee3d6b34ff8ec7c5bba1d6700373ca24a44e4f6',
+     'defattrvalid', 'constraint-violated',
+     'Unused IDREF default 34 fails Name. Explicit a=g0034 is a Name and matches actual ID id=g0034.'),
+    ('06b', 'invalid', 'a0e89f0cdde7c575f42e1ce8f5f15a27c4c2272ea8650eaacd62c5af0a7f71e9',
+     'defattrvalid', 'constraint-violated',
+     'Unused ENTITY default 34 fails Name. Explicit a=ent names the declared unparsed entity ent with declared notation not; SYSTEM literals require no retrieval.'),
+    ('06c', 'invalid', 'a3061628bc22e67a03b511fe2167b5f7d806d00135d23b479ea35722c683157a',
+     'defattrvalid', 'constraint-violated',
+     'Unused IDREFS default 34 fails Names. Explicit a=g0034 is a one-token Names list matching actual ID id=g0034.'),
+    ('06d', 'invalid', '448eb6604010ad5ae4a6debe0c3d4e7c19f03ef639f89a1a05ac5bb14b5da693',
+     'defattrvalid', 'constraint-violated',
+     'Unused ENTITIES default 34 fails Names. Explicit a=ent is a one-token Names list naming the declared unparsed entity ent with notation not; no retrieval is needed.'),
+    ('06e', 'invalid', '6687106053b772cca410078fb10877305a3d9ec46e0652b224e90dfcd9b35cf2',
+     'defattrvalid', 'constraint-violated',
+     'Unused NMTOKEN default 34+ fails Nmtoken because of +. Explicit a=34 satisfies Nmtoken; unlike Name, a digit may start it.'),
+    ('06f', 'invalid', '599a3f2dea7feee0b95f716f7e02f24ecbf74ead81e3681e676b403d0606bb5e',
+     'defattrvalid', 'constraint-violated',
+     'Unused NMTOKENS default 34+ fails Nmtokens because of +. Explicit a=34 is a legal one-token Nmtokens list.'),
+    ('06g', 'invalid', '464b7f717614676dd85a3a3735ca95631dd2e53dca5e13f381053e715c7425da',
+     'defattrvalid', 'constraint-violated',
+     'Unused NOTATION default not2 is a Name and a declared notation, but is not in (not). Enumeration membership is required by defattrvalid even for unused defaults. Explicit a=not is permitted; foo ANY contains junk.'),
+    ('06h', 'invalid', '56e892f89e781b7b8007a89d5d6df2fbcdc47c7603b39db47c2e530bb6d017a1',
+     'defattrvalid', 'constraint-violated',
+     'Unused enumeration default four is a Nmtoken but not in (one|two|three). Explicit a=one is permitted; unused defaults still require enumeration membership.'),
+    ('06i', 'valid', 'd84b73c3a9ad32732cb2d7253380c095d0b8a452f63d22b313c320179821811b',
+     'defattrvalid', 'constraint-satisfied',
+     'Unused IDREF ref and ENTITY ent defaults undef both satisfy Name. Non-syntactic target checks apply only when defaulted: actual id=g0034, ref=g0034 and ent=ent resolve to the actual ID and declared unparsed entity with notation not. No NOTATION attribute is tested and no SYSTEM resource is retrieved.'),
+    ('12', 'not-wf', '21a46082eda3b61dc11430840bb0f0eca4f62af47a89f9d543001716ac2bec1a',
+     'NoExternalRefs', 'constraint-violated',
+     'The CDATA default contains a direct &ent; reference to an external parsed entity (SYSTEM ent), violating No External Entity References even though explicit a="not defaulted" overrides it. This is a WFC, not validity or a retrieval attempt; external bytes are unnecessary.'),
+):
+    case_id = 'rmt-e3e-' + suffix
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/eduni/errata-3e/E{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/errata-3e/errata3e.xml',
+        'CatalogAttributes': {
+            'RECOMMENDATION': 'XML1.0-errata3e', 'SECTIONS': 'E' + suffix[:2],
+            'URI': f'E{suffix}.xml', 'ID': case_id, 'TYPE': category,
+            'ENTITIES': 'none', 'NAMESPACE': 'yes',
+        },
+        'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'WFC' if suffix == '12' else 'VC', 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale,
+        'RequiredCompanions': [],
+    }
+
+
 # Sun invalid originals: static VC relevance, not validator diagnostics.
 for case_id, stem, section, sha, key, rationale in (
     ('id01', 'id01', '3.3.1',
