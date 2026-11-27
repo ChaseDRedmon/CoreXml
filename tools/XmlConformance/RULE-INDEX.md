@@ -1,5 +1,69 @@
 # Offline rule citation index (#4 / #148)
 
+### Sun standalone originals: §2.9, not catalog prose
+
+The 13 `inv-not-sa01`, `02`, `04`–`14` originals are pinned to XML10-ed5
+VC `vc-check-rmd`. Source: the shared primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+(1,574,648 bytes, SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Catalog `xmlconf/sun/sun-invalid.xml`: 15,563 bytes, SHA-256
+`4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132`.
+Each effective TEST has exactly `URI="invalid/not-saNN.xml"`,
+`ID="inv-not-saNN"`, `ENTITIES="parameter"`, `TYPE="invalid"`,
+defaulted `RECOMMENDATION="XML1.0"` and `NAMESPACE="yes"`,
+and `SECTIONS="2.9"` except 14 (`SECTIONS="3"`). No selected OUTPUT:
+`OUTPUT` is absent for all 13, not an empty value or an inferred valid/out path.
+All inputs declare `standalone='yes'` and SYSTEM `../valid/sa.dtd`.
+The sole required companion is `xmlconf/sun/valid/sa.dtd` (1,062 bytes,
+SHA-256 `e7e377a4d1cc47387984267490f2402fef5519f455101efb99594ef6db3e2c20`).
+
+The four §2.9 clauses concern (1) external attribute defaults used on omitted
+attributes, (2) external entity declarations whose entities are referenced,
+(3) externally declared attribute types changing normalization, and (4)
+externally declared element content with whitespace directly inside an instance.
+These cases witness clauses 1, 3 and 4, not clause 2. External declarations
+alone, or names in ENTITY/ENTITIES values, are not entity references.
+External IDs are values, not instructions to retrieve `file:/dev/null`,
+`file:/dev/tty`, `file:/dev/console` or `scheme://host/data`; neither notation
+resources nor unparsed entity resources are required companions.
+
+Members below are relative to `xmlconf/sun/invalid/`; `\\r`, `\\n`, `\\t`
+in witness text denote actual characters, not literal backslash sequences.
+
+| ID suffix | Bytes | SHA-256 | Actual witness |
+|---|---:|---|---|
+| 01 | 213 | `20e19d8c195fa8ab48b459c39ed9906423b13229f76b338bbea8c033f1cde8b2` | Clause 4: root has externally declared element content (child\|attributes)* and literal whitespace directly before and after child. The text inside child is permitted by its (#PCDATA) declaration, not the standalone witness. |
+| 02 | 734 | `f3f1ef3c2ba56b132a3b0de61ce18a92049d6428ecab161a793c1c5adc098ceb` | Clauses 1 and 3: token is absent and receives external enumeration default a. Explicit notation is ENUMERATION (nonce\|foo\|bar), not NOTATION, and normalizes to nonce; nmtoken NMTOKEN becomes this-gets-normalized; nmtokens NMTOKENS becomes this\r\n also gets normalized (CR/LF remain). id ID and idref IDREF become number99; idrefs IDREFS becomes number99 number99 number99. First internal-subset entity internal, replacement " number99", wins over the later external declaration; the shadowed replacement containing &number; is not used. entity ENTITY becomes unparsed-1; entities ENTITIES becomes unparsed-1 unparsed-2. cdata CDATA remains nothing happens to this one!. The declared unparsed entities are attribute values, not parsed entity references or retrieval requests. |
+| 04 | 172 | `9b8829bde896d1818fcec9115ee5406ec839e7e196abc905f7ad4ee761ef1999` | Clause 1: attributes has no explicit attributes; external token enumeration (a\|b\|c) defaults to a. Every other attribute is #IMPLIED and stays absent, including id/idref/idrefs: no internal or external entity substitution occurs. The trailing PI supplies no attribute value. |
+| 05 | 173 | `9f7998f22f55c874b3e2675e9244d3d15ff9e30d7266c4561485bb32265f68ec` | Clause 3: explicit token enumeration (a\|b\|c) value " c " normalizes to c; its default a is not used. |
+| 06 | 200 | `bb249d8e1ce88ad08e31b441442c618405811891f2be5b6dc8f8fdd445366996` | Clause 3: explicit notation=" nonce " normalizes to nonce. Despite the catalog/comment label, its effective type is ENUMERATION (nonce\|foo\|bar), not NOTATION. Explicit token=b is unchanged, so no default is used. |
+| 07 | 212 | `6d99b4bc15cbe3f5b2fe71d7168e8e90dd86a0d8b57a2de7526f098070108afc` | Clause 3: explicit nmtoken NMTOKEN value " this-gets-normalized " becomes this-gets-normalized. Explicit token=b is unchanged. |
+| 08 | 238 | `db8d47280f1560054f5c416179aef47e478508ec8d8caa604574e0a6ecc6d2e0` | Clause 3: explicit nmtokens NMTOKENS value " this&#x0d;&#x0a; also\t gets&#x20; normalized " becomes this\r\n also gets normalized. Literal tab maps to space, direct numeric CR/LF remain, and only #x20 is trimmed/collapsed in the final non-CDATA step. Explicit token=b is unchanged. |
+| 09 | 187 | `2433b15bbe22a1df5548f976fafe7ae035691c557a0c1427d0de2b5ce2132331` | Clause 3: explicit id ID value tab+cindy+space normalizes to cindy. Explicit token=b is unchanged. |
+| 10 | 212 | `3a736581993d541e66189797c617d8ac8294de7d271de253e3806689c0a71beb` | Clause 3: explicit idref IDREF value with leading space and trailing literal newline/spaces normalizes to id43, matching explicit id ID id43. Explicit token=b is unchanged. |
+| 11 | 234 | `af9211925b64028cf5045b0ebfcd7c8a64728f5c3fc85e666fac94139d8201b2` | Clause 3: explicit idrefs IDREFS value with literal spaces/newline/tab normalizes to date28 date28 date28, each matching explicit id ID date28. Explicit token=b is unchanged. |
+| 12 | 200 | `e0ebc38bd784f0a1212a2a7f39c580bcc594c043bc277f54ab911800ea75bf09` | Clause 3: explicit entity ENTITY value " unparsed-1 " becomes unparsed-1, an externally declared unparsed entity name, not a parsed entity reference or retrieval. Explicit token=b is unchanged. |
+| 13 | 232 | `e56afb23b31fd225a33233cd4ffd96f56bbdb38a5a2415b4e0046da0a06ce354` | Clause 3: explicit entities ENTITIES value with literal newlines/spaces/tabs becomes unparsed-1 unparsed-2, both declared unparsed entity names, not retrieval requests. Explicit token=b is unchanged. |
+| 14 | 291 | `2457653d2adc9b4dc7fc2636c570861e2dec37b0a9bbe00d9c64b047147160dc` | Clause 4: root has externally declared element content (child\|attributes)* and whitespace directly inside root, supplied by CDATA sections before and after child. This is character data, not lexical S; independently Element Valid clause 2 is violated. The ordinary text inside child is permitted by (#PCDATA). |
+
+For 05–13 all omitted #IMPLIED attributes remain absent; only 02/04 use
+the omitted token default. CDATA cdata in 02 is unchanged. Non-CDATA
+normalization first maps literal whitespace to #x20 and expands references,
+then trims/collapses **only #x20**. Direct numeric CR/LF in 02/08 survive;
+the resulting `this\r\n also gets normalized` fails [8] Nmtokens, so both
+also link to VC `nmtok` (Name Token), independently of §2.9. In 02, the first
+internal-subset `internal` binding yields ` number99`; the later external
+`internal`/`number` declarations do not replace it. No entity substitution
+is inferred in documents without a reference.
+
+14 additionally links to `elementvalid`, clause 2: whitespace-only CDATA is
+character data, not lexical S. This differs from 01's literal inter-child S.
+The catalog NOTATION label for 06 does not override the actual ENUMERATION
+declaration. These are static source adjudications, not isolated runtime
+diagnostics, validation, output comparison, resource resolution or certification.
+No new resolver, cohort, test, SDK or harness is introduced; all old oracles remain.
+
+
 ## Opt-in evidence summary
 
 Add `--evidence-summary` to include `EvidenceSummary` in each existing profile.
