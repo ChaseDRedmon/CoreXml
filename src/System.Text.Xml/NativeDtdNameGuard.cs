@@ -12,7 +12,7 @@ internal static class NativeDtdNameGuard
         bool referenceColon = false;
         bool attributeNotationColon = false;
         bool externalPredefined = false;
-        bool invalidPlainPredefined = false;
+        bool invalidPredefinedReplacement = false;
         while (true)
         {
             Space(ref subset);
@@ -22,7 +22,7 @@ internal static class NativeDtdNameGuard
                 if (referenceColon) return "DTD unparsed entity notation references must not contain a colon.";
                 if (attributeNotationColon) return "DTD NOTATION attribute type names must not contain a colon.";
                 if (externalPredefined) return "Predefined general entities must be internal.";
-                return invalidPlainPredefined ? "Invalid literal replacement for a predefined general entity." : null;
+                return invalidPredefinedReplacement ? "Invalid literal replacement for a predefined general entity." : null;
             }
             if (Take(ref subset, "<!--"))
             {
@@ -56,16 +56,17 @@ internal static class NativeDtdNameGuard
                     var quoted = subset;
                     if (!Literal(ref subset)) return null;
                     var value = quoted.Slice(1, quoted.Length - subset.Length - 2);
-                    // No reference spelling can be inferred from plain text. Leave all
-                    // reference-bearing EntityValues to native parsing; never expand them.
-                    invalidPlainPredefined |= (name switch
+                    char expected = name switch
                     {
-                        "lt" or "amp" => true,
-                        "gt" => value is not ">",
-                        "apos" => value is not "'",
-                        "quot" => value is not "\"",
-                        _ => false
-                    }) && !value.Contains('&');
+                        "lt" => '<',
+                        "amp" => '&',
+                        "gt" => '>',
+                        "apos" => '\'',
+                        "quot" => '"',
+                        _ => '\0'
+                    };
+                    if (expected != '\0' && !invalidPredefinedReplacement)
+                        invalidPredefinedReplacement = !PredefinedReplacement(value, expected);
                 }
                 else
                 {
@@ -127,6 +128,72 @@ internal static class NativeDtdNameGuard
             Space(ref subset);
             if (!Take(ref subset, ">")) return null;
         }
+    }
+
+    private static bool PredefinedReplacement(ReadOnlySpan<char> value, char expected)
+    {
+        // EntityValue decodes raw CharRefs once. General references bypass that
+        // processing and cannot match either allowed form; never look them up.
+        if (!ReplacementUnit(ref value, out char unit)) return false;
+        if (unit == expected && expected is not ('<' or '&')) return value.IsEmpty;
+        if (unit != '&' || !ReplacementUnit(ref value, out unit) || unit != '#' ||
+            !ReplacementUnit(ref value, out unit)) return false;
+        int radix = 10;
+        if (unit == 'x')
+        {
+            radix = 16;
+            if (!ReplacementUnit(ref value, out unit)) return false;
+        }
+        int number = 0;
+        bool digits = false;
+        while (true)
+        {
+            if (unit == ';') return digits && number == expected && value.IsEmpty;
+            int digit = ReferenceDigit(unit, radix);
+            if (digit < 0 || number > (expected - digit) / radix) return false;
+            number = number * radix + digit;
+            digits = true;
+            if (!ReplacementUnit(ref value, out unit)) return false;
+        }
+    }
+
+    private static bool ReplacementUnit(ref ReadOnlySpan<char> value, out char unit)
+    {
+        unit = '\0';
+        if (value.IsEmpty) return false;
+        unit = value[0];
+        value = value[1..];
+        if (unit != '&') return unit <= 127;
+        if (!Take(ref value, "#")) return false;
+        int radix = Take(ref value, "x") ? 16 : 10;
+        int number = 0;
+        bool digits = false;
+        while (!value.IsEmpty)
+        {
+            char c = value[0];
+            value = value[1..];
+            if (c == ';')
+            {
+                unit = (char)number;
+                return digits;
+            }
+            int digit = ReferenceDigit(c, radix);
+            if (digit < 0 || number > (127 - digit) / radix) return false;
+            number = number * radix + digit;
+            digits = true;
+        }
+        return false;
+    }
+
+    private static int ReferenceDigit(char c, int radix)
+    {
+        if (c is >= '0' and <= '9') return c - '0';
+        if (radix == 16)
+        {
+            if (c is >= 'A' and <= 'F') return c - 'A' + 10;
+            if (c is >= 'a' and <= 'f') return c - 'a' + 10;
+        }
+        return -1;
     }
 
     private static bool ContentModel(ref ReadOnlySpan<char> text)
