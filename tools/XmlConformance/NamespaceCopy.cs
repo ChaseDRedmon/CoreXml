@@ -23,7 +23,8 @@ internal static class NamespaceCopy
         new("021", 150, "2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e"),
         new("022", 184, "eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003"),
         new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe"),
-        new("027", 118, "37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4")
+        new("027", 118, "37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4"),
+        new("040", 290, "051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5")
     ];
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
         string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
@@ -64,7 +65,7 @@ internal static class NamespaceCopy
                 Mode = "namespace-copy", Schema = "namespace-copy-v1",
                 CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
                 Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
-                Limitations = "Five pinned DTD-free originals; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
+                Limitations = "Six pinned DTD-free originals; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
                 Results = results
             };
             using var bounded = new MatrixSnapshot.BoundedReport();
@@ -166,6 +167,21 @@ internal static class NamespaceCopy
         void Declaration(int depth, string value, string d, string? binding)
             => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
                 id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
+        if (id == "040")
+        {
+            const string uri = "http://example.org/~wilbur";
+            Add("element", "foo", "foo", "", uri, "", 0, uri, uri);
+            Add("attribute", "xmlns:a", "a", "xmlns", Xmlns, uri, 1, uri, uri);
+            Add("attribute", "xmlns", "xmlns", "", Xmlns, uri, 1, uri, uri);
+            Add("text", "", "", "", "", "\n\n", 1, uri, uri);
+            Add("element", "bar", "bar", "", uri, "", 1, uri, uri);
+            Add("attribute", "a:attr", "attr", "a", uri, "1", 2, uri, uri);
+            Add("attribute", "attr", "attr", "", "", "2", 2, uri, uri);
+            Add("end", "bar", "bar", "", uri, "", 1, uri, uri);
+            Add("text", "", "", "", "", "\n\n", 1, uri, uri);
+            Add("end", "foo", "foo", "", uri, "", 0, uri, uri);
+            return events.ToArray();
+        }
         Element("element", 0, rootNs, defaultNs, a);
         if (id == "027")
         {
