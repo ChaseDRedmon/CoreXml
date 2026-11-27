@@ -706,6 +706,59 @@ original-ZIP check independently reads member bytes and catalog TEST tags;
 it skips explicitly if that supplied archive is absent. No parser, validator,
 SDK or network execution is part of these Python checks.
 
+### Physical EOL and character references: originals valid-sa-068/108/116
+
+Read directly from the primary shared archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`:
+1,574,648 bytes, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The original catalog `xmlconf/xmltest/xmltest.xml` is 80,073 bytes, SHA-256
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Each TEST has exactly six explicit attributes: `TYPE="valid"`,
+`ENTITIES="none"`, `ID="valid-sa-{suffix}"`, `URI="valid/sa/{suffix}.xml"`,
+`OUTPUT="valid/sa/out/{suffix}.xml"`, and the raw SECTIONS below.
+All six attributes and input-byte hashes are bound in `CURATED_PRODUCTIONS`.
+
+| Suffix | Raw SECTIONS | Input bytes | Input SHA-256 | XML10-ed5 lexical links |
+| --- | --- | --- | --- | --- |
+| 068 | `2.11, 4.5` | 84 | `70554ede2f457750980a032908c348ef1dec605a15edb76ba3c4d8a673be2566` | [66] CharRef and [9] EntityValue, production-satisfied |
+| 108 | `2.11, 3.3.3` | 121 | `75c81335a7a4bd62b1c56d50690b82b51cbfcb8996547144129d3008d013a62e` | [10] AttValue, production-satisfied |
+| 116 | `2.11` | 74 | `ae776a7be0ccdfc140c350193f48211c8a9c29e20ced187e7ff2d9e840542078` | [18] CDSect, production-satisfied |
+
+Inputs are `xmlconf/xmltest/valid/sa/{suffix}.xml`. Their raw section-only
+citations stay section-only: no ProductionKeys or ExactRuleKeys are inferred
+from SECTIONS. These are separate curated lexical links, not prose rules,
+normalization execution credit, or newly authenticated parser observations.
+
+- **068:** `<!ENTITY e "&#13;">` contains a [66] CharRef inside a [9]
+  EntityValue. Under §4.5 its replacement text contains CR (U+000D).
+  This character-reference result is not physical input EOL subject to §2.11;
+  physical CRLF line endings elsewhere in the source do not change that fact.
+- **108:** `a="x&e;y"` satisfies [10] AttValue via its entity Reference.
+  The internal declaration is byte-exact `b'<!ENTITY e "\r\n">'`:
+  actual physical CRLF, not `&#13;`, `&#10;`, or escaped source text.
+  §2.11 first makes that CRLF one LF; §3.3.3 then recursively processes the
+  replacement text and makes its whitespace a space, producing `x y`.
+  Lexical AttValue satisfaction alone proves neither normalization step.
+- **116:** `b'<![CDATA[\r\n]]>'` satisfies [18] CDSect. Independently,
+  §2.11 applies before parsing even inside CDATA, making physical CRLF one LF.
+
+The following are the **real catalog OUTPUT members**, read directly from
+that ZIP, not OUTPUT3, parser observations, or newly generated expectations.
+Python bytes notation below is exact; none has a trailing newline.
+
+| Original OUTPUT member | Bytes | SHA-256 | Complete bytes |
+| --- | --- | --- | --- |
+| `xmlconf/xmltest/valid/sa/out/068.xml` | 16 | `886ba8cce2d9afa8079bc756d14203ef9486cfec6ada9dbfeaf58c34380b9844` | `b'<doc>&#13;</doc>'` |
+| `xmlconf/xmltest/valid/sa/out/108.xml` | 19 | `1b95ade1bd056634666ffe8e9c520a0f73984ee9cf8218bec810bf49a3150494` | `b'<doc a="x y"></doc>'` |
+| `xmlconf/xmltest/valid/sa/out/116.xml` | 16 | `be6c4d7029fa008a06a57af1a356a92dadd759741a34b98b88755f2075163e67` | `b'<doc>&#10;</doc>'` |
+
+These serialized reference spellings describe the archived OUTPUT bytes;
+they are not literal document text values or observed parser outputs.
+Schema, snapshot routing/expectations, prior oracles and observations are
+unchanged. No SDK, tests, harness or parser execution was performed.
+Independent review and coordinator verification remain separate gates.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification

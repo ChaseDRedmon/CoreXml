@@ -147,6 +147,30 @@ CURATED_PRODUCTIONS = {
     }
 }
 
+# Original XML EOL witnesses: lexical links only; normalization is separate prose.
+for suffix, sections, sha, key, rationale in (
+    ('068', '2.11, 4.5', '70554ede2f457750980a032908c348ef1dec605a15edb76ba3c4d8a673be2566', '66',
+     'The literal &#13; matches [66] CharRef inside the quoted EntityValue. Separately, sections 4.5 and 2.11 distinguish the resulting CR replacement character from physical input EOL: it is not normalized to LF.'),
+    ('108', '2.11, 3.3.3', '75c81335a7a4bd62b1c56d50690b82b51cbfcb8996547144129d3008d013a62e', '10',
+     'The quoted attribute value x&e;y matches [10] AttValue, including its Reference. Separately, the internal EntityValue contains actual physical CRLF, not a character reference: section 2.11 first normalizes it to one LF; section 3.3.3 recursively normalizes the entity replacement whitespace to a space, yielding x y.'),
+    ('116', '2.11', 'ae776a7be0ccdfc140c350193f48211c8a9c29e20ced187e7ff2d9e840542078', '18',
+     'The CDATA delimiters and intervening data match [18] CDSect. Separately, section 2.11 normalizes the physical CRLF inside the CDATA section to one LF; production satisfaction alone does not prove normalization.'),
+):
+    case_id = f'valid-sa-{suffix}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/xmltest/valid/sa/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'valid', 'ENTITIES': 'none', 'ID': case_id,
+                              'URI': f'valid/sa/{suffix}.xml', 'SECTIONS': sections,
+                              'OUTPUT': f'valid/sa/out/{suffix}.xml'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': 'production-satisfied', 'Rationale': rationale
+    }
+CURATED_PRODUCTIONS['valid-sa-068']['AdditionalRules'] = [{
+    'Kind': 'production', 'Key': '9', 'Expectation': 'production-satisfied',
+    'Rationale': 'The quoted entity value "&#13;" matches [9] EntityValue via Reference. This lexical judgment is separate from the CR replacement-text semantics of section 4.5 and physical EOL normalization in section 2.11.'
+}]
+
 # Original default declaration names only: URI-value judgments are separate prose,
 # not invented registry rules or processor observations (NS10-ed3 sections 2 and 8).
 for suffix, category, sha, value_judgment in (
