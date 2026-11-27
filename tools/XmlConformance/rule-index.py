@@ -185,6 +185,45 @@ CURATED_PRODUCTIONS['ibm-not-wf-P23-ibm23n04.xml']['AdditionalRules'] = [{
     'Rationale': 'PITarget excludes XML in every case combination; <?XML cannot be reinterpreted as a PI.'
 }]
 
+# Explicit catalog categories: a satisfied subproduction does not imply TYPE=valid.
+SYSTEMLITERAL_FIXTURES = (
+    ('ibm11v01.xml', 'valid', 'none', '0ff9514d8ca5ffa4e2494f0280a68a197378840b53b17d4968ee56bf4bec84f7', 'production-satisfied',
+     'Empty double-quoted SystemLiteral in an unreferenced entity declaration.'),
+    ('ibm11v02.xml', 'valid', 'none', 'fded07b9f2f9e388672d73dfca148196829a1730ab218943a08797eeb40fc317', 'production-satisfied',
+     'Empty single-quoted SystemLiteral in an unreferenced entity declaration.'),
+    ('ibm11v03.xml', 'valid', 'parameter', 'e18a932ae91730ab8393218223941a1d40cd18ba47f14784fa44898e134fa3ec', 'production-satisfied',
+     'Single-quoted student.dtd closes at the first matching quote.'),
+    ('ibm11v04.xml', 'valid', 'parameter', '76e3b857af5f335be8cb504aeef4d9cf5c13881366fae5f4ac48391c32568a17', 'production-satisfied',
+     'Double-quoted student.dtd closes at the first matching quote.'),
+    ('ibm11n01.xml', 'not-wf', 'none', '8f0a1c85001340aa1a945ea4f25565782bdd2e913d21b868a6463f40707eb36b', 'production-satisfied',
+     'The first matching double quote closes legal SystemLiteral "student"; the following .dtd is outside it.'),
+    ('ibm11n02.xml', 'not-wf', 'none', 'd77744981c5644bcd21315b76c353e67c0550b029cccda4a3a3d964ab525484e', 'production-satisfied',
+     "The first matching single quote closes legal SystemLiteral 'student'; the following .dtd is outside it."),
+    ('ibm11n03.xml', 'not-wf', 'none', 'd2ad26ca93534445633cd8f79f7bab9b0a99b00ff27f4a5aa2f442652a5477e6', 'production-violated',
+     'Opening double quote has no matching double quote through EOF.'),
+    ('ibm11n04.xml', 'not-wf', 'none', '98154d42f01cf65e5c5614dd71dce1305226347a57316ba9c4d5fbe6ced7fc32', 'production-violated',
+     'Opening single quote has no matching single quote through EOF.'),
+)
+for filename, category, entities, sha, expectation, rationale in SYSTEMLITERAL_FIXTURES:
+    uri = f'{category}/P11/{filename}'
+    case_id = f'ibm-{category}-P11-{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {
+            'URI': uri, 'TYPE': category, 'ID': case_id, 'ENTITIES': entities,
+            'SECTIONS': '2.3',
+            **({'OUTPUT': f'valid/P11/out/{filename}'} if category == 'valid' else {})
+        },
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '11',
+        'Expectation': expectation, 'Rationale': rationale
+    }
+for filename in ('ibm11n01.xml', 'ibm11n02.xml'):
+    CURATED_PRODUCTIONS[f'ibm-not-wf-P11-{filename}']['AdditionalRules'] = [{
+        'Kind': 'production', 'Key': '28', 'Expectation': 'production-violated',
+        'Rationale': 'After the complete ExternalID, .dtd is not permitted by doctypedecl before the internal subset.'
+    }]
+
 CURATED_NAMED = {
     "rmt-e3e-13": {
         "Member": "xmlconf/eduni/errata-3e/E13.xml",
