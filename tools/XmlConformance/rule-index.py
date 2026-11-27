@@ -200,6 +200,20 @@ for suffix, sections, sha, size, companion_sha, rationale in (
     ('011', '2.11 4.2.2 [75]', 'b0a9b635d65106b859546ca951ec72436f38d5161c56baf2a8c14ac376395bf5', 7,
      '1038889577ed3cafab85d810185fa404f7fd6726d96da8157376eef69a982a6b',
      'The document declares e with PUBLIC "a not very interesting file" and the required system literal "011.ent". The companion is xyzzy followed by final CRLF; independently, section 2.11 makes that pair one LF. Raw [75] concerns ExternalID in the declaration, not the companion extParsedEnt grammar.'),
+    ("003", "3.1 4.1 [43] [68]", "fe1032121dac1e7fc44f44ea9d2517526b9f87d9191a5039d773ee1cb30901ff", 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "003.ent is present and authenticated, exactly zero bytes: empty content satisfies [78]; this is not an absent member. Archived OUTPUT is <doc></doc>."),
+    ("005", "3.2.1 4.2.2 [48] [75]", "05cb6f6ae116abc41fc591d10a0ac864a7dc80461bd7a9290b1d8b66a8b45a31", 12, "c292234fe40dcb0fc1f607a2800dfe490f36ef5f177c56fe2e8015c4caaa3e83",
+     "005.ent is <e/><e/><e/>: three complete empty elements in ONE parsed entity, not three entities or a document with three roots. The document declares doc (e*) and e EMPTY; archived OUTPUT expands each empty-element tag."),
+    ("007", "4.2.2 4.4.3 [75]", "1793603be7fe8e19d6e91e6507d4e3ed7369d9205c922011b999e5dc4daa28b1", 4, "61b1aa38c5a8f5435365a305d8599596174b488061f4be92529a7744ac7d0d19",
+     "007.ent starts FF FE, a UTF-16LE encoding signature, followed by Y. The signature is not content; archived OUTPUT is <doc>XYZ</doc>."),
+    ("008", "4.2.2 4.3.3. 4.4.3 [75] [80]", "90b0c697fa6ff2d3bbc8e11118c370a5392d30e5ccd0e3021a95c6e428f6622d", 54, "ea540f674582133e7e1acef49cf827ff84f05aaeddb7730cc3674a5d9c9f9c6e",
+     "008.ent has a UTF-16LE signature and TextDecl <?xml encoding=\"UTF-16\"?> followed by Y. Neither signature nor TextDecl is replacement content; archived OUTPUT is <doc>XYZ</doc>. Raw 4.3.3. punctuation and [75]/[80] are retained."),
+    ("012", "4.2.1 4.2.2", "a029dbd3f2a6cb0789d4d235352cb2619d628cb47567b55d6e7a154960c75981", 4, "32f13a974afa450e890ed58f71607354f33a315c7d10bacb7ae8b7001165c763",
+     "The full chain is document &e1; -> internal e1=&e2; -> internal e2=&e3; -> external e3 SYSTEM \"012.ent\" -> companion &e4; -> internal e4=&e5; -> internal e5=\"(e5)\". Archived OUTPUT is <doc>(e5)</doc>; these are general references, not parameter entities."),
+    ("013", "3.3.3", "1723060ac407c832ac214328d2b239da5780ad58625c5035537759ccefa74377", 4, "7346fe36a6a63ecad9e4bd4759c96bb68bde1e20415729063803ca1fde0fb9ae",
+     "013.ent is only <e/>, with NO explicit attributes. The document internal DTD supplies a1 CDATA \"a1 default\" and a2 NMTOKENS \"a2 default\"; archived OUTPUT includes both defaults. [78] alone does not establish defaulting or attribute normalization."),
+    ("014", "4.1 4.4.3 [68]", "f207ef640e0f7f54063461010925fb9f3a2975fd85b2bbaed2c948258208488c", 12, "1d7f05ec53de9d2f12ee64a073b30bf01914b072eee2e53f36df2278c72f19c2",
+     "014.ent starts FF FE FF FE: the first pair is the UTF-16LE encoding signature, the second decodes to literal U+FEFF content followed by data. Archived UTF-8 OUTPUT retains U+FEFF before data; stripping both pairs would lose content."),
 ):
     case_id = f'valid-ext-sa-{suffix}'
     CURATED_PRODUCTIONS[case_id] = {
@@ -212,9 +226,16 @@ for suffix, sections, sha, size, companion_sha, rationale in (
         'Expectation': 'production-satisfied',
         'RequiredCompanions': [{'Member': f'xmlconf/xmltest/valid/ext-sa/{suffix}.ent',
                                 'Bytes': size, 'Sha256': companion_sha}],
-        'Rationale': 'The required companion bytes satisfy [78] extParsedEnt = TextDecl? content, with no TextDecl. This judgment applies to the external parsed GENERAL entity, not the document entity. ' + rationale +
+        'Rationale': 'The required companion bytes satisfy [78] extParsedEnt = TextDecl? content, with ' +
+                     ('a TextDecl. ' if suffix == '008' else 'no TextDecl. ') +
+                     'This judgment applies to the external parsed GENERAL entity, not the document entity. ' + rationale +
                      ' Production satisfaction is separate from EOL normalization and section 4.4.3 inclusion: validating processors must include replacement text; nonvalidating processors may omit this external general entity but must inform the application if recognized and unread. These are not the prior parameter-entity cases. Static companion verification and historical catalog OUTPUT do not prove retrieval or execution and grant no external I/O permission.'
     }
+
+CURATED_PRODUCTIONS['valid-ext-sa-008']['AdditionalRules'] = [{
+    'Kind': 'production', 'Key': '77', 'Expectation': 'production-satisfied',
+    'Rationale': 'The authenticated UTF-16LE companion begins, after its encoding signature, with <?xml encoding="UTF-16"?> matching [77] TextDecl with optional VersionInfo absent and required EncodingDecl present. This scoped curated link is not a raw SECTIONS citation, document XMLDecl, retrieval or execution verdict.'
+}]
 
 # Original XML EOL witnesses: lexical links only; normalization is separate prose.
 for suffix, sections, sha, key, rationale in (
