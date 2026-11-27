@@ -1,36 +1,50 @@
+using System.Text.Json.Serialization;
 using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
+using System.Xml.Linq;
 
 namespace XmlConformance;
 
 // Observation only: the caller authenticates the finite 313-input selection before calling.
-// No DOM nodes, input bytes, rewritten XML, or case/report-derived expectations are retained.
+// No tree nodes, input bytes, rewritten XML, or case/report-derived expectations are retained.
 internal static class NameDependencyPaths
 {
     private const int FileLimit = 1024 * 1024;
     private const int MessageLimit = 1024;
 
     internal sealed record Report(Observation ProductionReader, Observation DomViaProductionReader,
-        Observation DomViaCandidateReader);
-    internal sealed record Root(string Name, string LocalName, string Prefix, string NamespaceUri);
+        Observation DomViaCandidateReader)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Observation? LinqViaProductionReader { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Observation? LinqViaCandidateReader { get; init; }
+    }
+    internal sealed record Root(string? Name, string LocalName, string? Prefix, string NamespaceUri);
     internal sealed record Error(string Type, string Message, int? Line, int? Column);
-    // accepted requires completed processing AND EOF. A DOM rejection is a pipeline
-    // rejection, not evidence that XmlDocument alone rejected the input.
+    // accepted requires completed processing AND EOF. A tree-route rejection is a pipeline
+    // rejection, not evidence that the tree loader alone rejected the input.
     internal sealed record Observation(string Classification, string Stage, bool? ReaderEOF,
         Root? Root, string? PolicyReason, Error? Exception);
 
-    internal static Report Observe(byte[] original)
+    internal static Report Observe(byte[] original, bool linqPaths = false)
     {
         ArgumentNullException.ThrowIfNull(original);
         if (original.Length > FileLimit)
             throw new ArgumentOutOfRangeException(nameof(original), "Input exceeds 1 MiB.");
         // The caller must not mutate the authenticated byte array during these synchronous passes.
-        return new(ObservePath(original, false, false), ObservePath(original, true, false),
-            ObservePath(original, true, true));
+        return new(ObservePath(original, Tree.None, false), ObservePath(original, Tree.Dom, false),
+            ObservePath(original, Tree.Dom, true))
+        {
+            LinqViaProductionReader = linqPaths ? ObservePath(original, Tree.Linq, false) : null,
+            LinqViaCandidateReader = linqPaths ? ObservePath(original, Tree.Linq, true) : null
+        };
     }
 
-    private static Observation ObservePath(byte[] original, bool dom, bool candidate)
+    private enum Tree { None, Dom, Linq }
+
+    private static Observation ObservePath(byte[] original, Tree tree, bool candidate)
     {
         string stage = "create-reader";
         bool readerCreated = false;
@@ -52,19 +66,29 @@ internal static class NameDependencyPaths
             XmlDocument? document = null;
             try
             {
-                stage = dom ? "read-to-document-element" : "read-production-reader";
-                if (dom)
+                stage = tree == Tree.None ? "read-production-reader" : "read-to-document-element";
+                if (tree != Tree.None)
                 {
-                    // Never offer a DocumentType to XmlDocument: its internal-subset reparse
+                    // Never offer a DocumentType to a tree loader: an internal-subset reparse
                     // would not inherit the source reader's expansion budget.
                     if (reader.MoveToContent() != XmlNodeType.Element || reader.Depth != 0)
                         return new("harness-error", stage, reader.EOF, null, null, null);
-                    stage = "load-root-subtree-dom-pipeline";
-                    document = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
+                    stage = tree == Tree.Linq ? "load-root-subtree-linq-pipeline" : "load-root-subtree-dom-pipeline";
+                    if (tree == Tree.Dom) document = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
                     using (var subtree = reader.ReadSubtree())
                     {
-                        document.Load(subtree);
-                        root = ObserveRoot(document.DocumentElement);
+                        if (tree == Tree.Linq)
+                        {
+                            var loaded = XDocument.Load(subtree, LoadOptions.PreserveWhitespace);
+                            // XName retains expanded names, not lexical QNames or prefixes.
+                            if (loaded.Root is { } element)
+                                root = new(null, element.Name.LocalName, null, element.Name.NamespaceName);
+                        }
+                        else
+                        {
+                            document!.Load(subtree);
+                            root = ObserveRoot(document.DocumentElement);
+                        }
                         if (!subtree.EOF || root is null)
                             return new("harness-error", stage, reader.EOF, root, null, null);
                     }
@@ -79,7 +103,7 @@ internal static class NameDependencyPaths
                         if (root is null && reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
                             root = new(reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI);
                 }
-                // DOM subtree completion and source-document EOF are separate requirements.
+                // Tree subtree completion and source-document EOF are separate requirements.
                 if (!reader.EOF || root is null)
                     return new("harness-error", stage, reader.EOF, root, null, null);
                 return new("accepted", stage, reader.EOF, root, null, null);

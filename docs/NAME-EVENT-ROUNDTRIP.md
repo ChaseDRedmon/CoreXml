@@ -39,6 +39,34 @@ verifier and matching execution/review belong to the coordinator-authorized
 final gate; no SDK, test, build or CI run is implied here. These finite paths do
 not establish backend adoption, production readiness or XML certification.
 
+## Optional LINQ dependency paths (v3, source only)
+
+The only additional accepted form appends `--linq-paths` after `--dependency-paths`:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --dependency-paths --linq-paths
+```
+
+This selects `name-event-roundtrip-v3`. Every row must contain both
+`DependencyPaths.LinqViaProductionReader` and `DependencyPaths.LinqViaCandidateReader`;
+missing routes or any new `harness-error` force exit 1. Rejections remain observational
+and earn no writer pass credit. Without `--linq-paths`, v1/v2 fields, omission and
+status semantics remain unchanged; the two LINQ properties are omitted in v2.
+
+Each additional route opens a fresh reader over the authenticated original bytes,
+using the same source-reader limits, external-resource denial and policy/error
+classification as the existing routes. After `MoveToContent` verifies a depth-zero
+Element, `XDocument.Load(subtree, LoadOptions.PreserveWhitespace)` receives only
+that root subtree, never a DocumentType or its internal subset. Acceptance requires
+subtree EOF, a nonnull XElement root and full source EOF after the subtree.
+Failures retain stage attribution, including `load-root-subtree-linq-pipeline`.
+LINQ root observations contain the expanded `LocalName` and `NamespaceUri` only:
+`Name` and `Prefix` are null, not reconstructed lexical QNames or inferred prefixes.
+
+This adds no whole-document fidelity claim, backend promotion or executed evidence.
+The existing v1 verifier does not validate v3; matching verification and independent
+review remain coordinator-owned. No SDK, tests, build or harness execution is implied.
+
 ## Existing v1 verifier
 
 ```sh
