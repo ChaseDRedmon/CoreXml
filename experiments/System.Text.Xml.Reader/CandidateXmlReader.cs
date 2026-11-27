@@ -202,8 +202,18 @@ internal sealed partial class CandidateXmlReader
         ClearContext();
     }
 
+    private bool _namespaceLookupPending;
+    private ParserFailure? _namespaceLookupFailure;
+
     private void GuardNavigation()
     {
+        if (_namespaceLookupPending)
+        {
+            _namespaceLookupFailure ??= new ParserFailure(ParserErrorCode.ReentrantOperation,
+                "Reentrant QName namespace-resolver operation.", CurrentLocation);
+            FaultReader();
+            throw _namespaceLookupFailure;
+        }
         if (_reading) _input.Throw(ParserErrorCode.ReentrantOperation, "Reentrant document-reader operation.");
     }
 
