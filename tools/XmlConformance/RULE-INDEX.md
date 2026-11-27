@@ -358,14 +358,88 @@ archive is used to obtain OUTPUT bytes. A missing referenced member fails
 through the main error handler before final output creation.
 
 `HistoricalOutput` is a separate historical identity, or explicit JSON `null`
-when the original catalog has no OUTPUT. Of the current 78 XML10-ed5 fixtures
-with required companions, 47 name nonempty output files and 31 omit OUTPUT.
+when the original catalog has no OUTPUT. Of the current 80 XML10-ed5 fixtures
+with required companions, 49 name nonempty output files and 31 omit OUTPUT.
 These counts describe the pinned sources, not parser outcomes. The field is independent of the observed
 input/hash, including null inputs. `HistoricalOutputScope` describes this
 limited claim without changing the existing source-verification `Claim`.
 This establishes no snapshot membership, execution, output comparison,
 validation or parser retrieval; it does not expand the selected snapshot or
 weaken the existing non-null input binding gate.
+
+### IBM P51 originals: Mixed syntax and separate validity constraints
+
+Exactly 11 originals are mapped: n01–07/i01/i03/v01/v02; no i02.
+All add XML10-ed5 [51] Mixed, violated for n01–07 and lexically satisfied
+for the other four. The unchanged IBM catalog attributes are URI
+`{category}/P51/ibm51{suffix}.xml`, TYPE `{category}`, ID
+`ibm-{category}-P51-ibm51{suffix}.xml`, SECTIONS `3.2.2`, and ENTITIES
+`parameter` only for i01/v02, otherwise `none`. Categories are `not-wf`,
+`invalid`, and `valid` for n/i/v. Only the four i/v entries explicitly name
+OUTPUT, `{category}/P51/out/ibm51{suffix}.xml`; n entries omit it.
+Catalog hashes are the unchanged IBM hashes at the top of this document.
+
+All paths below are relative to `xmlconf/ibm/` in the pinned archive.
+
+| XML member | Bytes | SHA-256 | Source evidence |
+|---|---:|---|---|
+| not-wf/P51/ibm51n01.xml | 213 | `deca7aefd3dc593ee2be8beb68b1f6a22332a44e3ab873279e1a2d222c5dfff2` | Wrong-case #pcdata. |
+| not-wf/P51/ibm51n02.xml | 222 | `f67057a9bf2c2eda2d0b44ed9afc39da3f3bc347cbcab8ad285ae2c4eb00e2b6` | #PCDATA follows Names instead of coming first. |
+| not-wf/P51/ibm51n03.xml | 205 | `da08375141aca968a6565b4b7d471717addc982019011cc6ebf6b45d33e570ae` | Missing pipe before a. |
+| not-wf/P51/ibm51n04.xml | 209 | `619c3f6dd3dedb25f4c172297b0b4d9dc089e53ee57bb277ed6561131d3f1865` | #CDATA is not #PCDATA. |
+| not-wf/P51/ibm51n05.xml | 213 | `429ef19fc9bd673b32af73ec6a28407a12cd653de0c38f6eb7848cbe80087611` | Names require adjacent )*. |
+| not-wf/P51/ibm51n06.xml | 217 | `15028efca3d6d47cd25c0249c3070a3ee1717f5fe1362e30395434ca49a48348` | ] replaces ). |
+| not-wf/P51/ibm51n07.xml | 213 | `56508db3441bdf538145457d5663100ac0dca943a93483baee681397ec618c07` | Missing ); bare * cannot follow #PCDATA. |
+| invalid/P51/ibm51i01.xml | 225 | `daee97bdd1c378d95f43c216a84a2bdf47441ed437ef31837044664a1ad5ae11` | Expanded e is legal Mixed; separate nesting VC violated. |
+| invalid/P51/ibm51i03.xml | 409 | `cd366ef30f6afa170fcd12a1cf992628ad7297d82dfb11c6b54be3cf6eccf1e3` | e (#PCDATA\|a\|a\|b\|c)* is lexical Mixed; a occurs twice. |
+| valid/P51/ibm51v01.xml | 604 | `d4cd10d0a95f8fdd15ccb22f3f69eedf0d67f2ea53d6c9e2e72936eefcf0ee5e` | a–i are lexical Mixed examples. |
+| valid/P51/ibm51v02.xml | 336 | `c536cc8f463d440a0b895da067c46ea442e364c13eb1cbf323a55e0bce6a0f77` | Expanded Mixed and properly nested groups. |
+
+Only two referenced DTDs enter `RequiredCompanions`:
+
+| Member | Bytes | SHA-256 |
+|---|---:|---|
+| invalid/P51/ibm51i01.dtd | 375 | `ee142998a57a5391a542e0ce05517e0f86a311579171f5ab39cd99e5b61f4a33` |
+| valid/P51/ibm51v02.dtd | 495 | `153022f97bc8794b8852abe35a07927843b697eda711cf56b6226a499a260893` |
+
+For i01, DTD inclusion pads mixed1 and mixed2, yielding
+` (#PCDATA|  c|b|a)* ` for e. This satisfies [51], but mixed1 contains the
+opening parenthesis and mixed2 the closing one: separate `vc-PEinGroup`
+constraint-violated. e is unused; root instantiates only a and b.
+i03 instead uses an internal subset with no SYSTEM identifier: the archived
+`ibm51i03.dtd` is unrelated and is not required. Its unused e repeats **a**,
+not b, so `vc-MixedChildrenUnique` is constraint-violated independently of
+[51] and instance use. Root again instantiates only a and b.
+
+v01 exercises legal `(#PCDATA)*` (a/c, with optional S) as well as
+`(#PCDATA)` (b/g/h/i, with optional S). d/f name c and e names c,b,a;
+when Names occur, the trailing adjacent `)*` is mandatory. Actual root
+children are a,b,c,d,e; d contains c and e contains a,b,c, alongside text.
+f/g/h/i are declaration-only examples, not instance coverage.
+
+In v02, mixed0 `(#PCDATA|c)*` is included **inside mixed1's EntityValue**
+under §4.4.5, without §4.4.8 padding. Later DTD inclusion of mixed1 adds
+padding and supplies d's whole group. mixed1.5 supplies only `c| b`, no
+parentheses, inside e's literal `(#PCDATA|  c| b  |a)*`. mixed2 supplies i's
+whole `( #PCDATA )` group. `vc-PEinGroup` is constraint-satisfied. Actual
+instance use is the same as v01; f/g/h/i remain unused.
+
+All four explicit OUTPUT members were inspected in the archive: i01/i03
+are each 78 bytes, SHA-256
+`bf253cd00d7b083193ba8afaa51c93fd272ce392e551240b43013165b728d619`;
+v01/v02 are each 200 bytes, SHA-256
+`9946b682f7a8a68c6e92c480aa1e0ff6fd9773cacfe73bbdb309c7bf5b2cb0be`.
+These are historical identities, not output comparisons or validation.
+The required-companion tally increases by only two (both have OUTPUT).
+
+Normative basis: dated XML10-ed5 REC §3.2.2
+[[51] Mixed](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-Mixed),
+[No Duplicate Types](https://www.w3.org/TR/2008/REC-xml-20081126/#vc-MixedChildrenUnique),
+[Proper Group/PE Nesting](https://www.w3.org/TR/2008/REC-xml-20081126/#vc-PEinGroup),
+[§4.4.5](https://www.w3.org/TR/2008/REC-xml-20081126/#inliteral) and
+[§4.4.8](https://www.w3.org/TR/2008/REC-xml-20081126/#as-PE).
+Static source review only: no source correction, parser execution, broad
+validity, retrieval, output-comparison or backend-conformance credit.
 
 ### IBM P23: XML declaration grammar
 

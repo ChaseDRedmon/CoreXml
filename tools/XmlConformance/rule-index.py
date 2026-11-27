@@ -734,6 +734,53 @@ for attrs, sha, size, companion_sha, links in (
     }
 
 
+# Original P51: expanded Mixed syntax is separate from validation-only VCs.
+for suffix, sha, rationale in (
+    ('n01', 'deca7aefd3dc593ee2be8beb68b1f6a22332a44e3ab873279e1a2d222c5dfff2', '(#pcdata)* has the wrong-case keyword; #PCDATA is exact.'),
+    ('n02', 'f67057a9bf2c2eda2d0b44ed9afc39da3f3bc347cbcab8ad285ae2c4eb00e2b6', '( a | b|#PCDATA)* puts #PCDATA after Names rather than first.'),
+    ('n03', 'da08375141aca968a6565b4b7d471717addc982019011cc6ebf6b45d33e570ae', '( #PCDATA a )* lacks | before Name a.'),
+    ('n04', '619c3f6dd3dedb25f4c172297b0b4d9dc089e53ee57bb277ed6561131d3f1865', '(#CDATA) uses #CDATA rather than #PCDATA.'),
+    ('n05', '429ef19fc9bd673b32af73ec6a28407a12cd653de0c38f6eb7848cbe80087611', '( #PCDATA | a ) lacks the required adjacent * after ) when Names occur.'),
+    ('n06', '15028efca3d6d47cd25c0249c3070a3ee1717f5fe1362e30395434ca49a48348', '( #PCDATA | a ]* closes with ] instead of ).'),
+    ('n07', '56508db3441bdf538145457d5663100ac0dca943a93483baee681397ec618c07', '( #PCDATA * lacks closing ); bare * cannot follow #PCDATA.'),
+    ('i01', 'daee97bdd1c378d95f43c216a84a2bdf47441ed437ef31837044664a1ad5ae11', 'External e expands to " (#PCDATA|  c|b|a)* ": legal [51] after DTD PE padding, but mixed1 supplies ( and mixed2 supplies ). Proper Group/PE Nesting is violated even though e is unused. Only a and b are instantiated under root.'),
+    ('i03', 'cd366ef30f6afa170fcd12a1cf992628ad7297d82dfb11c6b54be3cf6eccf1e3', 'Internal e (#PCDATA|a|a|b|c)* satisfies [51] lexically; Name a actually occurs twice, violating No Duplicate Types. e is unused; only a and b are instantiated under root. There is no SYSTEM identifier; the archived ibm51i03.dtd is unrelated.'),
+    ('v01', 'd4cd10d0a95f8fdd15ccb22f3f69eedf0d67f2ea53d6c9e2e72936eefcf0ee5e', 'All a through i declarations satisfy [51]: a/c use legal (#PCDATA)* with optional S; b/g/h/i use legal (#PCDATA) with optional S; d/f include c and e includes c,b,a, requiring )*. Actual root children are a,b,c,d,e; d contains c and e contains a,b,c, alongside text. f,g,h,i are declaration-only examples.'),
+    ('v02', 'c536cc8f463d440a0b895da067c46ea442e364c13eb1cbf323a55e0bce6a0f77', 'External declarations satisfy [51]. mixed0 is included inside mixed1 EntityValue without section 4.4.8 padding (section 4.4.5); mixed1 is then padded on DTD inclusion, supplying the whole (#PCDATA|c)* group to d. mixed1.5 supplies c| b without parentheses inside the literal e group (#PCDATA|  c| b  |a)*. mixed2 supplies the whole ( #PCDATA ) group to i. All group parentheses remain properly nested. Actual root children are a,b,c,d,e; d contains c and e contains a,b,c, alongside text. f,g,h,i are unused.'),
+):
+    category = {'n': 'not-wf', 'i': 'invalid', 'v': 'valid'}[suffix[0]]
+    stem = f'ibm51{suffix}'
+    uri = f'{category}/P51/{stem}.xml'
+    case_id = f'ibm-{category}-P51-{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'parameter' if suffix in ('i01', 'v02') else 'none', 'SECTIONS': '3.2.2'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P51/out/{stem}.xml'
+    pin = {
+        'Member': 'xmlconf/ibm/' + uri, 'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '51',
+        'Expectation': 'production-violated' if category == 'not-wf' else 'production-satisfied',
+        'Rationale': rationale + ' Static original-byte review only; no parser, validation, retrieval, output comparison or execution credit.'
+    }
+    if category == 'not-wf':
+        pin['Rationale'] += ' The malformed aElement declaration is unused but remains a syntax error.'
+    if suffix in ('i01', 'v02'):
+        length, companion_sha = {
+            'i01': (375, 'ee142998a57a5391a542e0ce05517e0f86a311579171f5ab39cd99e5b61f4a33'),
+            'v02': (495, '153022f97bc8794b8852abe35a07927843b697eda711cf56b6226a499a260893'),
+        }[suffix]
+        pin['RequiredCompanions'] = [{'Member': 'xmlconf/ibm/' + uri[:-3] + 'dtd',
+                                      'Bytes': length, 'Sha256': companion_sha}]
+    if suffix in ('i01', 'i03', 'v02'):
+        pin['AdditionalRules'] = [{
+            'Kind': 'VC', 'Key': 'vc-MixedChildrenUnique' if suffix == 'i03' else 'vc-PEinGroup',
+            'Expectation': 'constraint-satisfied' if suffix == 'v02' else 'constraint-violated',
+            'Rationale': rationale + ' This VC is independent of expanded lexical syntax and instance use; no validating result is claimed.'
+        }]
+    CURATED_PRODUCTIONS[case_id] = pin
+
+
 # External general parsed entities: [78] applies to companions, not document entities.
 for suffix, sections, sha, size, companion_sha, rationale in (
     ('001', '2.11', '4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f', 6,
