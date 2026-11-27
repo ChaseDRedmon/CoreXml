@@ -85,7 +85,14 @@ execution and independent review remain pending; this finite native observation
 is not broader encoding conformance. Probe source, exact argv and results are retained
 at `/var/tmp/stx-p3-widebom-probe01/` (`Program.cs`, `argv-results.txt`).
 
-`unicode` (including mixed case) and `unicodeFFFE` are excluded from the wide-mark
+The current wide-mark and no-BOM-signature width-conflict policy treats `ucs-2`
+and `iso-10646-ucs-2` like generic `utf-16`, and `ucs-4` and
+`iso-10646-ucs-4` like generic `utf-32` (exact ordinal-ignore-case names).
+These aliases select only a width family for conflict comparison: they do not
+map byte order or select a decoder. They are not looked up, and same-width
+native behavior remains unchanged. This supersedes the previous policy, which
+recognized only the generic UTF-16/UTF-32 names for width-family comparison.
+`unicode` (including mixed case) and `unicodeFFFE` remain excluded from the wide-mark
 policy entirely pending independent qualification of native decoder-switch semantics.
 The additive UTF-16LE/BE tests compare native success/output or failure on all four
 routes, without assuming acceptance or intended characters for swapped aliases.
@@ -103,8 +110,8 @@ paths also apply the same finite wide conflict table to the exact initial bytes
 `00 00 00 3C` (UTF-32BE) and `3C 00 00 00` (UTF-32LE), the standard
 XML Appendix F no-BOM layouts. The existing passive four-byte observer adds no
 reads or redecoding. A contradiction reports an initial-byte-signature error,
-not a byte-order-mark error; existing marked messages and alias policy remain
-unchanged. Known marks use the shared comparison only once.
+not a byte-order-mark error. Both routes use the width-family policy above;
+marked inputs retain their existing diagnostic. Neither route probes a decoder.
 
 Absence of a BOM alone establishes no encoding constraint. ASCII-compatible,
 EBCDIC, unusual byte orders, incomplete/unrecognized prefixes and unknown aliases
