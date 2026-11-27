@@ -431,8 +431,8 @@ internal static class EditionMatrix
             string recommendation = attributes.GetProperty("RECOMMENDATION").GetString()!;
             string target = recommendation.StartsWith("NS", StringComparison.Ordinal) ? "NS10-ed3" : "XML10-ed5";
             var current = targets[target][index];
-            string category = current.InputSha256 is not null ? current.ExecutionStatus
-                : current.Status == "harness-error" ? "harness-error"
+            string category = current.Status == "harness-error" || current.CoverageStatus == "harness-error" ? "harness-error"
+                : current.InputSha256 is not null ? current.ExecutionStatus
                 : current.Status == "policy-excluded" ? "policy-excluded"
                 : current.CoverageStatus == "not-applicable" ? "matrix-excluded"
                 : current.Status is "unresolved" or "unverified" ? "indeterminate"
