@@ -18,7 +18,8 @@ internal static class SelectedDiagnostics
         string? ExceptionType, string? Code, int? HResult, string? Message,
         int? Line, int? Column, string? SourceUri, long? EntityId,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublishedElements? PublishedElements = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsInGeneralEntityReplacement = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsInGeneralEntityReplacement = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NativeResourceTextMatch = null);
 
     private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
         long ReadCalls, Observation Observation, bool MatchesBaseline);
@@ -308,7 +309,11 @@ internal static class SelectedDiagnostics
                 outcome = "rejection-publication-mismatch";
             return new(engine, outcome, category, e.GetType().FullName, failure?.Code.ToString(), e.HResult,
                 e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId, published,
-                oracle.Id == "not-wf-sa-074" ? failure?.IsInGeneralEntityReplacement : null);
+                oracle.Id == "not-wf-sa-074" ? failure?.IsInGeneralEntityReplacement : null,
+                !experimental && oracle.Id == "rmt-e2e-61" && e.GetType() == typeof(XmlException)
+                    && e.LineNumber == 0 && e.LinePosition == 0
+                    && e.Message == "There is no Unicode byte order mark. Cannot switch to Unicode."
+                    ? "Xml_MissingByteOrderMark" : null);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, e is NotSupportedException ? "policy-error" : "harness-error", null,
@@ -322,7 +327,8 @@ internal static class SelectedDiagnostics
         && (baseline.IsInGeneralEntityReplacement is null && actual.IsInGeneralEntityReplacement is null
             || baseline.SourceUri == actual.SourceUri && baseline.EntityId == actual.EntityId
                 && baseline.IsInGeneralEntityReplacement == actual.IsInGeneralEntityReplacement)
-        && baseline.PublishedElements == actual.PublishedElements;
+        && baseline.PublishedElements == actual.PublishedElements
+        && baseline.NativeResourceTextMatch == actual.NativeResourceTextMatch;
 
     // XmlException appends runtime/localized location text; only the owned phrase is matched.
     private static bool HasGuardMessage(XmlException error, string phrase) =>

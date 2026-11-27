@@ -742,10 +742,15 @@ XmlException location suffix convention). Source chain: CandidateXmlReader's
 declaration completion calls XmlStreamTextReader.CompleteEncoding; its generic
 UTF-16 branch calls Fail, which calls ParserInput.Throw with InvalidEncoding.
 The generic contradiction phrase, code alone, decoder failure or policy refusal
-cannot corroborate this category. No independently precise pinned native
-resource/source message is supplied: native rejection remains unclassified,
-not inferred from a generic message or from candidate behavior. Consequently a
-native unclassified observation prevents exit 0 under the unchanged runner gate.
+cannot corroborate this category. For this original only, the native byte route
+records `NativeResourceTextMatch: "Xml_MissingByteOrderMark"` if a top-level
+`XmlException` at 0/0 exactly matches the pinned English resource string.
+See [`CheckEncoding` and `ThrowWithoutLineInfo`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs)
+and [`Strings.resx`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/Resources/Strings.resx).
+This identifies a text match, not the resource ID or throw site of a live exception.
+Different or localized wording yields no marker. The marker must agree across
+capped reads but does not change the category or confer corroboration; a native
+unclassified observation still prevents exit 0.
 
 Transport parity reuses both ordinary-stream baselines and independent 1/7-byte
 capped streams per engine, retaining delivery counts and actual diagnostics.
