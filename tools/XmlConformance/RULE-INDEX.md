@@ -1027,6 +1027,74 @@ oracles, observations, optional ZIP binding and schema are unchanged. No tests,
 SDK, harness or parser execution was performed. Source authorship is not
 execution or readiness approval; independent review remains the parent's gate.
 
+### External-subset conditional sections: eleven XMLTEST originals
+
+The primary shared ZIP was read directly (1,574,648 bytes; SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Catalog `xmlconf/xmltest/xmltest.xml` SHA-256:
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+The supplied `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+rehashes to the XML10-ed5 pin
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Its §3.4 [62] [includeSect](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-includeSect)
+requires INCLUDE, opening `[`, extSubsetDecl and closing `]]>`;
+[63] [ignoreSect](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-ignoreSect)
+uses IGNORE and ignoreSectContents*. Optional S permits compact literal forms.
+These are production judgments, not inferred VCs.
+
+Every TEST has exactly TYPE, ENTITIES="both", ID, URI and SECTIONS;
+only the seven positives additionally have OUTPUT. TYPE is valid or not-wf
+as indicated by the ID prefix; URI is `{TYPE}/not-sa/{suffix}.xml`,
+and positive OUTPUT is exactly `valid/not-sa/out/{suffix}.xml`.
+Malformed entries have no OUTPUT attribute, not an empty value.
+SECTIONS is verbatim `3.4 [62]` except 015's `3.4 [63]`.
+The existing curated dictionary pins this complete explicit attribute set.
+All document inputs are 46 bytes except 014/016 (76) and 015 (75).
+Members below are under `xmlconf/xmltest/{TYPE}/not-sa/`.
+
+| ID | Input SHA-256 | Required .ent bytes | Required .ent SHA-256 | XML10-ed5 production |
+| --- | --- | --- | --- | --- |
+| not-wf-not-sa-001 | `b5112e4143639fcb62e75a14686d2b0db3cffcbdd92c64666ad8e2d4032ad661` | 45 | `611a7402c45b31b0bf81cf03f80ae6e8e1e0cb484488e0869755e9458ac06bd7` | [62], violated |
+| not-wf-not-sa-003 | `19ae73f88dce9ad1a74fe10c685e43d5dcc3c6ed4c165d73e0c290a18eab7929` | 40 | `4a065297be981bd380418bd7a4f48e914f5b5ffbda3f77b6083f5a6698110b6d` | [63], violated |
+| not-wf-not-sa-004 | `635bc6b7fa6c53c0fbde687fd35ac5bd9845dc96a905b81d4d113deacc28fb49` | 41 | `c82dfa6928b69d03645de6a0387f753e6eba9a88d85ff270b4980c7e7ac73f2c` | [62], violated |
+| not-wf-not-sa-006 | `9d1c3a8b30cd41f5727819366c7f9c6ffa1bc0e6c92e1d7fac1200f97511dd88` | 43 | `fabb23ce739661f3761489a5101ba34dae11b9bd9a8df24c3cc7e4330527206c` | [62], violated |
+| valid-not-sa-013 | `a9d463fd81e3789f58d7346cc5a99d12f8dffd0846fbe134090c5fe358b80e09` | 76 | `ee1876d2522600510fab7f3683e5c1cb1d16a1a15de5e3de72de9bc8b66fd98b` | [62], satisfied |
+| valid-not-sa-014 | `f952de508d3f7f0c31680828b5d9573d9360b2b24eb7929895970ae3ef536638` | 72 | `64a71d75804caf6205d2f1a0bdfc514714d9ed3e07a5621799d0974085a3a91c` | [62], satisfied |
+| valid-not-sa-015 | `8b08e3f1cc4084cd5c72f66db64e19698f06d22b9560e23be28a1a2325e49eb4` | 102 | `581efa0da2ee6ab812e92b2905c3084418db207033a987682dbe58e19f600f4c` | [63], satisfied |
+| valid-not-sa-016 | `4f00a2c7c4f7b6398544494596b00218b17f5b34fe9ab1a228925237a99eb2a8` | 70 | `011c2c06b222683e1ca89b136598fccd2b6fdbf327abd9179533ef2435e03d33` | [62], satisfied |
+| valid-not-sa-028 | `54ff25efe5fb6fa48bc51a3ebf48ee64ed07baa5de4ff5403267b9d4bfb672af` | 70 | `f97a3b22c87ca5da4105020b51d58376d61d6ada61f70ce818b18587d903427a` | [62], satisfied |
+| valid-not-sa-029 | `25cf799bca8135959efd948c681cabca9778aba2ee0553b6bfa5ab705c2688d7` | 99 | `f1bad605527c7896c8fc3ddf3a07f78539f7c949677c8924b342226d90a0a223` | [63], satisfied |
+| valid-not-sa-030 | `12623056e79c1a01bebafd417e0a8f5c1cce915a766459b656ac855f54c98eb0` | 57 | `7e41ca5b731b791b7332ef74917969cd4e3d4008cfd3878ec097a074eace2383` | [63] and [62], satisfied |
+
+- **not-wf-not-sa-001:** Literal INCLUDE opens a section but the physical closing bytes are ]> instead of required ]]>, violating [62].
+- **not-wf-not-sa-003:** Literal IGNORE opens a section and reaches EOF without ]]>, violating [63]. Raw SECTIONS [62] is retained verbatim, not the actual keyword grammar.
+- **not-wf-not-sa-004:** Literal INCLUDE opens a section and reaches EOF without ]]>, violating [62].
+- **not-wf-not-sa-006:** Literal INCLUDE is followed by CRLF then <!ELEMENT: the required opening [ after INCLUDE is missing, despite a later ]]>. This violates [62], not an absent closing delimiter.
+- **valid-not-sa-013:** Literal spaced INCLUDE includes the a1 CDATA v1 declaration; historical OUTPUT has a1="v1".
+- **valid-not-sa-014:** Internal PE e supplies INCLUDE in the external subset keyword position; the included a1 CDATA v1 declaration appears in historical OUTPUT as a1="v1".
+- **valid-not-sa-015:** Internal PE e supplies IGNORE in the keyword position; the apparent a1 default declaration inside is ignored, while the following a2 CDATA v2 declaration is included. Historical OUTPUT has only a2="v2".
+- **valid-not-sa-016:** Physical bytes are <![%e;[ with no spaces around the PE reference. Internal e is INCLUDE; section 4.4.8 pads its replacement with a leading and trailing space on inclusion, not physical source bytes. The included a1 CDATA v1 declaration yields historical OUTPUT a1="v1".
+- **valid-not-sa-028:** Literal <![INCLUDE[ needs no optional S; its a1 CDATA v1 declaration is included. Historical OUTPUT has a1="v1".
+- **valid-not-sa-029:** Literal <![IGNORE[ ignores the apparent a1 v1 declaration; the following a1 CDATA v2 declaration supplies historical OUTPUT a1="v2". Raw SECTIONS cites [62], retained verbatim; actual keyword selects [63].
+- **valid-not-sa-030:** Literal <![IGNORE[]]> has empty ignored contents and satisfies [63]. No defaults are declared; historical OUTPUT is <doc></doc>.
+
+For 030 the separate literal `<![INCLUDE[]]>` also satisfies [62] with
+empty extSubsetDecl; both actual sections receive satisfied links.
+For 016, §4.4.8 replacement-text padding is distinct from physical whitespace;
+014's physical spaces do not make it the same byte-level witness.
+For 029 and malformed 003, raw [62] remains historical citation data,
+while curated [63] follows the actual IGNORE keyword. No citation is repaired
+or upgraded to edition-authenticated raw evidence.
+
+Historical OUTPUT bytes above were inspected, not produced by an execution.
+Included versus ignored declarations describe static subset semantics, not
+proof of retrieval, default application by a processor, validity or conformance.
+Nonvalidating processors may omit the external subset. Existing oracles,
+observations, optional archive binding and lookup mechanisms are unchanged.
+No SDK, tests, harness or parser execution was performed; source authorship
+is not execution/readiness approval. Independent review and coordinator
+verification remain separate gates.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification

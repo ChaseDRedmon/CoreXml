@@ -180,6 +180,74 @@ for category, suffix, key, sha, rationale, companion in (
            if companion else {})
     }
 
+
+# External-subset conditional sections: actual keywords, not historical citations.
+for category, suffix, sections, sha, size, companion_sha, key, rationale in (
+    ("not-wf", "001", "3.4 [62]",
+     "b5112e4143639fcb62e75a14686d2b0db3cffcbdd92c64666ad8e2d4032ad661", 45,
+     "611a7402c45b31b0bf81cf03f80ae6e8e1e0cb484488e0869755e9458ac06bd7", "62",
+     "Literal INCLUDE opens a section but the physical closing bytes are ]> instead of required ]]>, violating [62]."),
+    ("not-wf", "003", "3.4 [62]",
+     "19ae73f88dce9ad1a74fe10c685e43d5dcc3c6ed4c165d73e0c290a18eab7929", 40,
+     "4a065297be981bd380418bd7a4f48e914f5b5ffbda3f77b6083f5a6698110b6d", "63",
+     "Literal IGNORE opens a section and reaches EOF without ]]>, violating [63]. Raw SECTIONS [62] is retained verbatim, not the actual keyword grammar."),
+    ("not-wf", "004", "3.4 [62]",
+     "635bc6b7fa6c53c0fbde687fd35ac5bd9845dc96a905b81d4d113deacc28fb49", 41,
+     "c82dfa6928b69d03645de6a0387f753e6eba9a88d85ff270b4980c7e7ac73f2c", "62",
+     "Literal INCLUDE opens a section and reaches EOF without ]]>, violating [62]."),
+    ("not-wf", "006", "3.4 [62]",
+     "9d1c3a8b30cd41f5727819366c7f9c6ffa1bc0e6c92e1d7fac1200f97511dd88", 43,
+     "fabb23ce739661f3761489a5101ba34dae11b9bd9a8df24c3cc7e4330527206c", "62",
+     "Literal INCLUDE is followed by CRLF then <!ELEMENT: the required opening [ after INCLUDE is missing, despite a later ]]>. This violates [62], not an absent closing delimiter."),
+    ("valid", "013", "3.4 [62]",
+     "a9d463fd81e3789f58d7346cc5a99d12f8dffd0846fbe134090c5fe358b80e09", 76,
+     "ee1876d2522600510fab7f3683e5c1cb1d16a1a15de5e3de72de9bc8b66fd98b", "62",
+     "Literal spaced INCLUDE includes the a1 CDATA v1 declaration; historical OUTPUT has a1=\"v1\"."),
+    ("valid", "014", "3.4 [62]",
+     "f952de508d3f7f0c31680828b5d9573d9360b2b24eb7929895970ae3ef536638", 72,
+     "64a71d75804caf6205d2f1a0bdfc514714d9ed3e07a5621799d0974085a3a91c", "62",
+     "Internal PE e supplies INCLUDE in the external subset keyword position; the included a1 CDATA v1 declaration appears in historical OUTPUT as a1=\"v1\"."),
+    ("valid", "015", "3.4 [63]",
+     "8b08e3f1cc4084cd5c72f66db64e19698f06d22b9560e23be28a1a2325e49eb4", 102,
+     "581efa0da2ee6ab812e92b2905c3084418db207033a987682dbe58e19f600f4c", "63",
+     "Internal PE e supplies IGNORE in the keyword position; the apparent a1 default declaration inside is ignored, while the following a2 CDATA v2 declaration is included. Historical OUTPUT has only a2=\"v2\"."),
+    ("valid", "016", "3.4 [62]",
+     "4f00a2c7c4f7b6398544494596b00218b17f5b34fe9ab1a228925237a99eb2a8", 70,
+     "011c2c06b222683e1ca89b136598fccd2b6fdbf327abd9179533ef2435e03d33", "62",
+     "Physical bytes are <![%e;[ with no spaces around the PE reference. Internal e is INCLUDE; section 4.4.8 pads its replacement with a leading and trailing space on inclusion, not physical source bytes. The included a1 CDATA v1 declaration yields historical OUTPUT a1=\"v1\"."),
+    ("valid", "028", "3.4 [62]",
+     "54ff25efe5fb6fa48bc51a3ebf48ee64ed07baa5de4ff5403267b9d4bfb672af", 70,
+     "f97a3b22c87ca5da4105020b51d58376d61d6ada61f70ce818b18587d903427a", "62",
+     "Literal <![INCLUDE[ needs no optional S; its a1 CDATA v1 declaration is included. Historical OUTPUT has a1=\"v1\"."),
+    ("valid", "029", "3.4 [62]",
+     "25cf799bca8135959efd948c681cabca9778aba2ee0553b6bfa5ab705c2688d7", 99,
+     "f1bad605527c7896c8fc3ddf3a07f78539f7c949677c8924b342226d90a0a223", "63",
+     "Literal <![IGNORE[ ignores the apparent a1 v1 declaration; the following a1 CDATA v2 declaration supplies historical OUTPUT a1=\"v2\". Raw SECTIONS cites [62], retained verbatim; actual keyword selects [63]."),
+    ("valid", "030", "3.4 [62]",
+     "12623056e79c1a01bebafd417e0a8f5c1cce915a766459b656ac855f54c98eb0", 57,
+     "7e41ca5b731b791b7332ef74917969cd4e3d4008cfd3878ec097a074eace2383", "63",
+     "Literal <![IGNORE[]]> has empty ignored contents and satisfies [63]. No defaults are declared; historical OUTPUT is <doc></doc>."),
+):
+    case_id = f'{category}-not-sa-{suffix}'
+    uri = f'{category}/not-sa/{suffix}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/xmltest/' + uri,
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': category, 'ENTITIES': 'both', 'ID': case_id,
+                              'URI': uri, 'SECTIONS': sections,
+                              **({'OUTPUT': f'valid/not-sa/out/{suffix}.xml'} if category == 'valid' else {})},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': 'production-satisfied' if category == 'valid' else 'production-violated',
+        'RequiredCompanions': [{'Member': f'xmlconf/xmltest/{category}/not-sa/{suffix}.ent',
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'Rationale': rationale + ' This is external-subset grammar relevance only, not a VC, retrieval or execution verdict; nonvalidating processors may omit external subset processing.'
+    }
+
+CURATED_PRODUCTIONS['valid-not-sa-030']['AdditionalRules'] = [{
+    'Kind': 'production', 'Key': '62', 'Expectation': 'production-satisfied',
+    'Rationale': 'The separate literal <![INCLUDE[]]> has empty extSubsetDecl and satisfies [62]; the same companion also has a distinct empty [63] IGNORE section. Neither declares defaults. Static grammar relevance only, not retrieval or execution.'
+}]
+
 # External general parsed entities: [78] applies to companions, not document entities.
 for suffix, sections, sha, size, companion_sha, rationale in (
     ('001', '2.11', '4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f', 6,
