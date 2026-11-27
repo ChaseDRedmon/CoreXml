@@ -166,13 +166,7 @@ public sealed partial class Utf8XmlReader
                     unsupported ??= "Only UTF-8 declarations are supported.";
                 // EncName has already been restricted to ASCII; recognize only this finite family.
                 if (HasUtf8Preamble == true && admittedVersion)
-                    incompatibleEncoding = BomObservingStream.IsAsciiOrLatin1Encoding(encoding) ||
-                        encoding.Equals("UTF-16", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-16LE", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-16BE", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-32", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-32LE", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-32BE", StringComparison.OrdinalIgnoreCase);
+                    incompatibleEncoding = BomObservingStream.ConflictsWithUtf8(encoding);
                 stage = 1;
             }
             else if (body[i] == 's' && stage < 2)

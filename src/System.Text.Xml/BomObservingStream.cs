@@ -84,23 +84,9 @@ internal class BomObservingStream(Stream input) : Stream
             throw new IOException("The input stream returned an invalid read count.");
     }
 
-    // Exact legal EncNames shared with the UTF-8 token declaration policy.
-    internal static bool IsAsciiOrLatin1Encoding(ReadOnlySpan<char> name) =>
-        name.Equals("US-ASCII", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("ASCII", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("ISO-8859-1", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("ISO_8859-1", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("latin1", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("l1", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("IBM819", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("CP819", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("csISOLatin1", StringComparison.OrdinalIgnoreCase);
-
-    internal static bool ConflictsWithUtf8(string name)
+    internal static bool ConflictsWithUtf8(ReadOnlySpan<char> name)
     {
         // Deliberately finite: do not resolve untrusted names through encoding providers.
-        // Unknown names and UTF-8 aliases retain native compatibility.
-        if (IsAsciiOrLatin1Encoding(name.AsSpan())) return true;
         foreach (string conflict in ConflictingNames)
             if (name.Equals(conflict, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
@@ -108,7 +94,8 @@ internal class BomObservingStream(Stream input) : Stream
 
     private static readonly string[] ConflictingNames =
     [
-        "iso_8859-1:1987",
+        "US-ASCII", "ASCII", "ISO-8859-1", "ISO_8859-1", "latin1", "l1", "IBM819", "CP819", "csISOLatin1",
+        "iso_8859-1:1987", // Native compatibility; ':' is not a legal token EncName character.
         "utf-16", "utf-16le", "utf-16be", "unicode", "unicodeFFFE", "ucs-2", "iso-10646-ucs-2",
         "utf-32", "utf-32le", "utf-32be", "ucs-4", "iso-10646-ucs-4",
         "iso-8859-2", "windows-1252", "utf-7"
