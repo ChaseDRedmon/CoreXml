@@ -529,12 +529,14 @@ one of these exact, case-insensitive legal EncNames is a contradiction:
 
 - ASCII: `US-ASCII`, `ASCII`.
 - Latin-1: `ISO-8859-1`, `ISO_8859-1`, `latin1`, `l1`, `IBM819`, `CP819`, `csISOLatin1`.
-- UTF-16/32: `UTF-16`, `UTF-16LE`, `UTF-16BE`, `UTF-32`, `UTF-32LE`, `UTF-32BE`.
+- UTF-16/32 and related names: `UTF-16`, `UTF-16LE`, `UTF-16BE`, `unicode`, `unicodeFFFE`,
+  `ucs-2`, `iso-10646-ucs-2`, `UTF-32`, `UTF-32LE`, `UTF-32BE`, `ucs-4`, `iso-10646-ucs-4`.
+- Other known incompatible names: `iso-8859-2`, `windows-1252`, `utf-7`.
 
-These 15 names throw an ordinary `FormatException`, not an `Unsupported`
-`PolicyException`. No other names are added: `UTF8`, `ucs-2`, `unicode`,
-`windows-1252`, `utf-7` and unknown legal EncNames remain unsupported token policy,
-even with a BOM. `ISO_8859-1:1987` remains malformed token declaration syntax
+These names throw an ordinary `FormatException`, not an `Unsupported`
+`PolicyException`. The token and stream readers share the finite conflict list; neither
+consults encoding providers for this check. `UTF8` and unknown legal EncNames remain
+unsupported token policy even with a BOM. `ISO_8859-1:1987` remains malformed token declaration syntax
 because a colon is not legal in EncName; native-only aliases are not token aliases.
 The entire declaration must validate before this distinction is made. Without that BOM, or
 for an unknown encoding alias, a syntactically valid non-UTF-8 declaration remains
@@ -551,11 +553,10 @@ not separate substring copies. The finite incompatible encoding names are compar
 ordinally, case-insensitively, without an uppercased copy, only when an initial BOM
 and an admitted version make the distinction relevant. Body strings and event
 batches still allocate; this is not an allocation-free or measured speed claim.
-The ASCII/Latin-1 span predicate is shared with the native reader's UTF-8 BOM
-check; its additional aliases and separate wide-signature checks are unchanged. This is a
-source contract update, not a fresh execution result. Historical results for the
-previous eight canonical names do not verify the seven added names (`ASCII`,
-`ISO_8859-1`, `latin1`, `l1`, `IBM819`, `CP819`, `csISOLatin1`) or this candidate.
+Sharing the native UTF-8 BOM check adds nine legal conflict names to the token reader;
+its previous list covered 15. The native reader's separate wide-signature checks are
+unchanged. Historical runs for eight canonical names do not verify all 24 legal
+spellings or the behavior of this revision.
 Token writer output is strict UTF-8 and remains BOMless by default. Only the explicit
 lexical-mode preamble methods above emit an initial BOM; ordinary text U+FEFF remains
 content, not a request for a preamble. Serializer and other backend defaults are unchanged.
