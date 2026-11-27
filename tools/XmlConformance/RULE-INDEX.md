@@ -720,6 +720,60 @@ needed to inspect that attribute constraint. `RequiresValidation=true` is
 explicit: a nonvalidating syntax pass cannot prove this expectation, and no
 validating execution was run or inferred. Catalog TYPE remains invalid.
 
+### End-tag syntax, completeness and name equality: XML10-ed5 originals
+
+The shared primary ZIP at
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+was read directly and rehashed to the existing archive pin
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The dated `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+rehashes to the existing XML10-ed5 source pin
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+[§3.1](https://www.w3.org/TR/2008/REC-xml-20081126/#sec-starttags)
+defines [39] element as EmptyElemTag or STag content ETag, [40] STag,
+and [42] ETag as `'</' Name S? '>'`.
+[WFC GIMatch](https://www.w3.org/TR/2008/REC-xml-20081126/#GIMatch)
+separately requires the end-tag Name to match the start-tag element type.
+
+| Original | Bytes | Original byte SHA-256 | Curated links and actual bytes |
+| --- | --- | --- | --- |
+| IBM P42 n01 | 147 | `cb1ac68e7c72dabab5e3fa0e4750307e6f85d285536ec47452b393a738f2817d` | [42] violated: `</>` lacks Name. |
+| IBM P42 n02 | 163 | `0edd1b2a26e7a80d8196b2c6a8d29f2508e4e69e84af60da5ebf99e3d5e4e76e` | [42] violated: less-than, backslash, `root>` cannot begin ETag or STag; no mismatching end Name exists. |
+| IBM P42 n03 | 162 | `c529dd0dc73dcfaaf13cb8f4856c0e2aca0a8640274906d256312e565d2a3618` | [40] satisfied by final nested `<root>`; [39] violated because both elements remain unclosed at EOF. Not malformed [42] or unequal Names. |
+| IBM P42 n04 | 170 | `4553f2af64906a33bc7b10f02990059f1a3b5fa897c93d2abc4a7013dbfe140f` | [42] violated: `</ root>` has whitespace before Name. |
+| IBM P42 n05 | 150 | `67937ddb9a110fb7a888b113a54a30640424a5a4663aff11df9ea3f923e6e9ea` | [42] violated: `</root attr1="any">` has an attribute-shaped tail. |
+| IBM P42 v01 | 261 | `9d937fc252a71e82bfc4d63c14729e51b436d15e20456689f31049f0155fb33e` | [42] satisfied: `</c >` uses permitted trailing S. |
+| XMLTEST not-wf-sa-039 | 21 | `fa11ba659490a24760aed638ca38eab9b44e3dd769555f0b82c4ea1f0b7250e0` | [42] satisfied; GIMatch violated: `<doc><a></aa></doc>`. |
+| XMLTEST not-wf-sa-053 | 13 | `06f37a58e1a949304cd5d79752d3e60faa4557a113a95967498c164a2e511c68` | [42] satisfied; GIMatch violated: `<doc></DOC>` differs in case. |
+| XMLTEST not-wf-sa-176 | 50 | `ac4c7634e9a53dce11917f81e6eb4860db982e2a4010a3b1880160541115ef2f` | [39] violated: EOF after `<doc>` and newline, with no ETag, not a mismatching end Name. |
+
+IBM members are `xmlconf/ibm/{not-wf,valid}/P42/ibm42{suffix}.xml`.
+Their catalogs `xmlconf/ibm/ibm_oasis_not-wf.xml` and
+`xmlconf/ibm/ibm_oasis_valid.xml` hash respectively to
+`86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e` and
+`821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`.
+Each n01–n05 TEST has exactly five explicit attributes:
+`URI="not-wf/P42/ibm42{suffix}.xml" TYPE="not-wf"`,
+`ID="ibm-not-wf-P42-ibm42{suffix}.xml" ENTITIES="none" SECTIONS="3.1"`.
+OUTPUT is absent. v01 has the corresponding valid URI/TYPE/ID, the same
+ENTITIES/SECTIONS, and a sixth attribute
+`OUTPUT="valid/P42/out/ibm42v01.xml"`. OUTPUT is historical metadata,
+not a new companion or execution oracle. The n03 catalog describes a wrong
+ETag beginning; the actual nested STag and missing closing tags govern this mapping.
+
+XMLTEST members are `xmlconf/xmltest/not-wf/sa/{039,053,176}.xml`;
+`xmlconf/xmltest/xmltest.xml` hashes to
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Each TEST has exactly five explicit attributes: `TYPE="not-wf"`,
+`ENTITIES="none"`, `ID="not-wf-sa-{suffix}"`,
+`URI="not-wf/sa/{suffix}.xml"`, and SECTIONS respectively `3`,
+`3.1 [42]`, `3 [39]`. OUTPUT is absent in all three. The curated dictionaries
+pin these explicit attributes unchanged; raw citation qualification is unchanged.
+These are syntax/completeness and non-validating WFC relevance links only,
+with no VC, validity, parser execution, companion or readiness credit.
+Old observations, oracles and guards are untouched. No tests, SDK or harness
+were run; independent review and verification remain coordinator gates.
+
 Five further XML10-ed5 validity-only pins were adjudicated directly from the
 same original ZIP and pinned XML REC bytes, not validation reports:
 

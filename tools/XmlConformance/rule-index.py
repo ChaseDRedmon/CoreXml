@@ -1355,6 +1355,55 @@ CURATED_NAMED['invalid-not-sa-022'] = {
 }
 
 
+# End-tag originals: lexical ETag, element completeness and name equality are distinct.
+for suffix, category, sha, key, expectation, rationale in (
+    ('n01', 'not-wf', 'cb1ac68e7c72dabab5e3fa0e4750307e6f85d285536ec47452b393a738f2817d', '42', 'production-violated', 'Literal </> lacks the Name required by ETag; no pair of end/start Names exists for an unequal-name judgment.'),
+    ('n02', 'not-wf', '0edd1b2a26e7a80d8196b2c6a8d29f2508e4e69e84af60da5ebf99e3d5e4e76e', '42', 'production-violated', 'The literal less-than followed by backslash in <\\root> cannot begin ETag or STag: ETag requires </ and backslash cannot start the STag Name. There is no imaginary mismatching end Name.'),
+    ('n03', 'not-wf', 'c529dd0dc73dcfaaf13cb8f4856c0e2aca0a8640274906d256312e565d2a3618', '39', 'production-violated', 'The final <root> is a lexically valid nested [40] STag, not malformed [42] ETag. Both root elements remain unclosed at EOF, violating [39] element completeness; no unequal end Name occurs.'),
+    ('n04', 'not-wf', '4553f2af64906a33bc7b10f02990059f1a3b5fa897c93d2abc4a7013dbfe140f', '42', 'production-violated', 'Literal </ root> has initial whitespace where ETag requires Name immediately after </; this is syntax, not unequal Names.'),
+    ('n05', 'not-wf', '67937ddb9a110fb7a888b113a54a30640424a5a4663aff11df9ea3f923e6e9ea', '42', 'production-violated', 'Literal </root attr1="any"> has an attribute-shaped tail where ETag permits only optional S then >. The root spelling is not an unequal end Name.'),
+    ('v01', 'valid', '9d937fc252a71e82bfc4d63c14729e51b436d15e20456689f31049f0155fb33e', '42', 'production-satisfied', 'Literal </c > satisfies ETag: S is permitted after Name and before >. The other original end-tags also match [42]; catalog valid and OUTPUT confer no validity or execution credit.'),
+):
+    filename = f'ibm42{suffix}.xml'
+    case_id = f'ibm-{category}-P42-{filename}'
+    uri = f'{category}/P42/{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/ibm/{uri}',
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': category, 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': '3.1',
+                              **({'OUTPUT': 'valid/P42/out/ibm42v01.xml'} if category == 'valid' else {})},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale
+    }
+CURATED_PRODUCTIONS['ibm-not-wf-P42-ibm42n03.xml']['AdditionalRules'] = [{
+    'Kind': 'production', 'Key': '40', 'Expectation': 'production-satisfied',
+    'Rationale': 'The final <root> matches STag exactly, opening a nested element; its missing ETag is a separate [39] failure at EOF.'
+}]
+
+for suffix, sections, sha, key, expectation, rationale in (
+    ('039', '3', 'fa11ba659490a24760aed638ca38eab9b44e3dd769555f0b82c4ea1f0b7250e0', '42', 'production-satisfied', 'Both </aa> and </doc> match ETag syntax. The a/aa inequality is a separate GIMatch WFC violation, not malformed [42].'),
+    ('053', '3.1 [42]', '06f37a58e1a949304cd5d79752d3e60faa4557a113a95967498c164a2e511c68', '42', 'production-satisfied', 'Literal </DOC> matches ETag syntax. Case-sensitive doc/DOC inequality violates GIMatch, not [42] lexical grammar; raw [42] remains only the original citation.'),
+    ('176', '3 [39]', 'ac4c7634e9a53dce11917f81e6eb4860db982e2a4010a3b1880160541115ef2f', '39', 'production-violated', 'The original ends after <doc> and a newline: no ETag is present. This violates [39] element completeness, not end-name equality or malformed ETag syntax.'),
+):
+    case_id = f'not-wf-sa-{suffix}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/xmltest/not-wf/sa/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'not-wf', 'ENTITIES': 'none', 'ID': case_id,
+                              'URI': f'not-wf/sa/{suffix}.xml', 'SECTIONS': sections},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale
+    }
+    if suffix != '176':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'WFC', 'Key': 'GIMatch', 'Expectation': 'constraint-violated',
+            'Rationale': 'Section 3.1 Element Type Match requires exactly equal Names: ' +
+                         ('a differs from aa in <a></aa>.' if suffix == '039' else
+                          'doc differs from DOC in <doc></DOC>; comparison is case-sensitive.')
+        }]
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
