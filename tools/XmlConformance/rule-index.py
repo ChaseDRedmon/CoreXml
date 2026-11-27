@@ -2649,6 +2649,93 @@ for suffix, sha, rationale in (
     CURATED_PRODUCTIONS[case_id] = pin
 
 
+# Original IBM P69: spelling, declaration order and placement are independent.
+for suffix, sha, rationale in (
+    ('n01', '86eb9225fbb187bc062c6c5dbad79d65a716e0616124426a67285cd9900a52de',
+     '%; lacks the required Name.'),
+    ('n02', 'a4ef5413783c8f1ff0c3ecd93413bde3fce3175990a690515ed260698ad8123c',
+     '%paaa lacks the required semicolon.'),
+    ('n03', '1fd933310aea9e1949bed4c048dc782e1ae80cbf148531d978d4c4a0382909d8',
+     '%paaa ; has forbidden S between Name and semicolon.'),
+    ('n04', 'de00aa58704fe9906ee80a8c1668229c85ad6c798ff9b2289a09c6ea214faa8f',
+     '% paaa; has forbidden S between % and Name.'),
+    ('n05', '784908e8a143541fa6271f3b6475b129d6669a05281c2c37009f1d9118246d0a',
+     'standalone="yes"; well-spelled %paaa; precedes its internal declaration, between declarations. '
+     'The REC vc-entdeclared PE-order sentence requires the declaration to precede any reference. '
+     'Its preceding conditional name-match clause excludes standalone documents, but the PE-order sentence is unqualified. '
+     'wf-entdeclared applies under standalone=yes, yet its name-match requirement has a matching internal declaration; '
+     'its explicit precedence sentence concerns GENERAL entities in attribute defaults, not this PE. '
+     'Thus the comment calling this WFC Entity Declared is not an exact rule attribution. Raw TYPE=error is preserved.'),
+    ('n06', '5a59625d177c807634998e261c66672e415e9d4545f44daacc23c94e4732dd60',
+     'Well-spelled %paaa; occurs inside the internal GE bbb EntityValue, violating PEs in Internal Subset. '
+     'paaa contains &bbb;, but no top-level PE expansion or instance entity use occurs. '
+     'The recursive-reference comment is not an executed No Recursion witness.'),
+    ('n07', 'a60c1e75d7e839c718ade59b78ea39693d88de85f996e722981c73e4f4fdcf5c',
+     'Well-spelled %paaa; occurs inside the internal GE eee EntityValue, violating PEs in Internal Subset. '
+     'paaa contains &bbb;, and bbb -> ccc -> ddd -> eee are general-entity references; '
+     'no top-level PE expansion or instance entity use occurs. The indirect-recursion comment is not an executed No Recursion witness.'),
+    ('i01', '54e963d7c9de94eef2d86fbf3761ebdf3b064fabdf75a3aea5117c4a6ca5f942',
+     'External subset declares pe1 but references undeclared %pe2; between declarations. '
+     'No standalone declaration: VC Entity Declared name matching is violated.'),
+    ('i02', 'e5a542d5f7e59692902798d7dd9d6af24097b9621d8042b16b52943e79e12e35',
+     'External subset references %pe1; BEFORE its declaration, literally between declarations, NOT inside an attribute default despite the comment. '
+     'The earlier default references general ge1, already declared. No standalone declaration: VC Entity Declared PE order is violated.'),
+    ('i03', '7e76c9776f0c2eb11ccdaf7c0ba94004549900eab9e270e823f58032eaf6a3c4',
+     'standalone=no; internal pe1 is declared before %pe1;. Its external .ent declares pe2 but references undeclared %pe3; '
+     'between declarations, violating VC Entity Declared name matching. No a element occurs.'),
+    ('i04', '0d5bbe6ede135f73e7cc7963e9840c52cc9dd5016b46082a379bcb682fa3c460',
+     'standalone=no; internal pe1 is declared before %pe1;. Its external .ent references %pe2; BEFORE its declaration, '
+     'literally between declarations, NOT in an attribute default despite the comment. The earlier default references already-declared ge1. '
+     'VC Entity Declared PE order is violated; no a element occurs.'),
+    ('v01', '57ba033cb8f7ca80141e78f581a9264a691d73c008863c8493ba76f630b15005',
+     'standalone=no; internal pe1 is declared before both internal and external-subset %pe1; references; its replacement is a comment. '
+     'VC Entity Declared is satisfied. External ge1 precedes its attribute default reference; the instance explicitly supplies attr1="xyz".'),
+    ('v02', '8a97c4475aaed2e05de4c0e24866f2a43e060fc89744c60fdafb1b55e088a11f',
+     'standalone=no; internal external-PE declaration pe1 precedes %pe1;. Its .ent declares epe1 before %epe1;, which supplies a comment. '
+     'VC Entity Declared is satisfied. External ge1 precedes its default reference, but no a element occurs.'),
+):
+    category = {'n': 'not-wf', 'i': 'invalid', 'v': 'valid'}[suffix[0]]
+    stem = 'ibm69' + suffix
+    case_id = f'ibm-{category}-P69-{stem}.xml'
+    uri = f'{category}/P69/{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': 'error' if suffix == 'n05' or category == 'invalid' else category,
+             'ID': case_id, 'ENTITIES': 'none' if category == 'not-wf' else
+             'parameter' if suffix in ('i01', 'i02', 'v01') else 'both', 'SECTIONS': '4.1'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P69/out/{stem}.xml'
+        size, output_sha = ((65, '0259a806665026c50fa2dbdc8169f3c01cef0d238866f73af33f0aedf1df1539')
+                            if suffix in ('i01', 'i02', 'v01') else
+                            (39, 'b571b1b4631f7413c041b27bd3904d740f5c29f0e4462115a0eacd7723dca445'))
+        rationale += f' Catalog-selected historical OUTPUT identity only: {size} bytes, SHA-256 {output_sha}.'
+    rationale += (' Static original-byte relevance only; no parser, validation, diagnostic-order, retrieval, '
+                  'output-comparison or runtime verdict. Nonvalidating processors need not read external subsets/PEs.')
+    pin = {'Member': 'xmlconf/ibm/' + uri,
+           'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml', 'CatalogAttributes': attrs,
+           'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '69',
+           'Expectation': 'production-violated' if suffix in ('n01', 'n02', 'n03', 'n04') else 'production-satisfied',
+           'Rationale': rationale}
+    if suffix in ('n06', 'n07'):
+        pin['AdditionalRules'] = [{'Kind': 'WFC', 'Key': 'wfc-PEinInternalSubset',
+                                   'Expectation': 'constraint-violated', 'Rationale': rationale}]
+    elif suffix == 'n05' or category != 'not-wf':
+        pin['AdditionalRules'] = [{'Kind': 'VC', 'Key': 'vc-entdeclared',
+                                   'Expectation': 'constraint-satisfied' if category == 'valid' else 'constraint-violated',
+                                   'Rationale': rationale}]
+    companion = {
+        'i01': ('dtd', 201, '74326b4d3e15e008652c1290422967c0714c7855727670ce6563527f0d179ad8'),
+        'i02': ('dtd', 198, '58f8e7b40c7aa0996c751885c5bb98440884a9d63273bfd60fac969dee05309b'),
+        'i03': ('ent', 201, '61e2342f86772494303b8964ae6912b7eb2472302e8fc9bc110392cc99c9d45b'),
+        'i04': ('ent', 202, 'da1611b8b34867cef88015f12aa54e221161095b6d17e11a26982e215b7ce120'),
+        'v01': ('dtd', 85, '8ccff0ab8f8622bb888410a423e20e8d2468af6796cbf88b6364adec32c0faa9'),
+        'v02': ('ent', 131, '0b9197a6b6be5f2ae7a982eaa8a8e337af47cc60e2ce708cde8fe7dcba1a1de3'),
+    }.get(suffix)
+    if companion:
+        extension, size, companion_sha = companion
+        pin['RequiredCompanions'] = [{'Member': 'xmlconf/ibm/' + uri[:-3] + extension,
+                                      'Bytes': size, 'Sha256': companion_sha}]
+    CURATED_PRODUCTIONS[case_id] = pin
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
