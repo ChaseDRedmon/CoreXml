@@ -171,14 +171,9 @@ public static partial class XmlSerializer
     private static async Task WriteAsyncLayout(XmlWriter writer, int depth, XmlSerializerOptions options, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (writer.XmlSpace == XmlSpace.Preserve) return;
-        if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
-        await writer.WriteRawAsync(string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
-            (options.NewLine, options.IndentCharacter), static (span, settings) =>
-            {
-                settings.NewLine.AsSpan().CopyTo(span);
-                span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
-            })).ConfigureAwait(false);
+        var layout = GetLayout(writer, depth, options);
+        if (layout is null) return;
+        await writer.WriteRawAsync(layout).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
     }
 

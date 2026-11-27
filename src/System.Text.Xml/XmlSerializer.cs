@@ -753,16 +753,23 @@ public static partial class XmlSerializer
     private static void WriteLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
     {
         // Consult the effective parent scope, after its attributes and before opening a child.
-        if (writer.XmlSpace == XmlSpace.Preserve) return;
+        var layout = GetLayout(writer, depth, options);
+        if (layout is not null) writer.WriteRaw(layout);
+    }
+
+    private static string? GetLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
+    {
+        if (writer.XmlSpace == XmlSpace.Preserve) return null;
         if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+        if (depth == 0 || options.IndentSize == 0) return options.NewLine;
         // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.
         // Only internally constructed XML S is raw; Entitize must not escape the layout's CRLF.
-        writer.WriteRaw(string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
+        return string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
             (options.NewLine, options.IndentCharacter), static (span, settings) =>
-        {
-            settings.NewLine.AsSpan().CopyTo(span);
-            span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
-        }));
+            {
+                settings.NewLine.AsSpan().CopyTo(span);
+                span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
+            });
     }
 
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
