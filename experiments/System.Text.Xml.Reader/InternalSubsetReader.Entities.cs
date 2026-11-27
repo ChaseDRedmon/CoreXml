@@ -6,7 +6,7 @@ namespace System.Text.Xml.Experimental.Reader;
 internal sealed partial class InternalSubsetReader
 {
     // XML [75]: unlike NOTATION PUBLIC, PUBLIC here requires a system literal.
-    internal (string? PublicId, string SystemId) ReadRequiredExternalIdentifier(string identifierKind, bool retain = true)
+    internal (string? PublicId, string SystemId) ReadRequiredExternalIdentifier(string identifierKind, bool retain)
     {
         RequireWhitespace();
         SkipWhitespace();
@@ -24,7 +24,9 @@ internal sealed partial class InternalSubsetReader
     // XML [73]-[76]. Identifiers are inert metadata; PushEntity alone authorizes expansion.
     private void ReadExternalEntityDeclaration(string name, bool parameter, string identifierKind, DeclarationOrigin origin)
     {
-        var (publicId, systemId) = ReadRequiredExternalIdentifier(identifierKind);
+        var key = (name, parameter);
+        bool retain = !_entities.ContainsKey(key);
+        var (publicId, systemId) = ReadRequiredExternalIdentifier(identifierKind, retain);
         string? notationName = null;
         bool separated = _input.Peek() is ' ' or '\t' or '\r' or '\n';
         SkipWhitespace();
@@ -46,7 +48,8 @@ internal sealed partial class InternalSubsetReader
         // XML §4.6 requires ALL five predefined general entities to be internal, even on duplicates.
         if (!parameter && PredefinedCharacter(name) is not null)
             _input.Throw(ParserErrorCode.MalformedSubset, "Predefined general entities must be internal.");
-        _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, "",
-            origin.Location.BaseUri, origin.Location.Line, origin.Location.Column, origin, publicId, systemId, notationName));
+        if (retain)
+            _entities.Add(key, new EntityDefinition(name, parameter, "",
+                origin.Location.BaseUri, origin.Location.Line, origin.Location.Column, origin, publicId, systemId, notationName));
     }
 }

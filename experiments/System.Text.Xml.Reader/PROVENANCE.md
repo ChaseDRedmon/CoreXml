@@ -11,6 +11,14 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## Duplicate external entity declarations (source candidate; verification pending)
+
+External entity identifiers on duplicate declarations are parsed into the existing nullable
+literal sink: XML grammar, NDATA, whitespace, fragment, quotas and closing checks still run,
+and predefined general-entity misuse is still reported after `>` even for duplicates.
+Only the first binding allocates and stores `EntityDefinition` metadata. Internal entity values,
+standalone/reference history and eligibility are unchanged. No tests or SDK checks were run.
+
 ## XML 1.0 DOCTYPE external identifier prefix (source only; verification pending)
 
 Only `allowDtd:true` (necessarily XML 1.0) now reads the required external identifier
