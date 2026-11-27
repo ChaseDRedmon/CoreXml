@@ -302,6 +302,57 @@ CURATED_PRODUCTIONS['ibm-not-wf-P44-ibm44n04.xml']['AdditionalRules'] = [{
 }]
 
 
+# Original P45/P46 declarations: lexical grammar and EDUnique are separate.
+for production, suffix, sha, rationale in (
+    ("45", "n01", "f7d2c69a3bd1a8346319c382a23835525dfc5dd0787f60a74e28c49f43fe4a97", "<!ELEMENT (#PCDATA)> lacks Name before contentspec."),
+    ("45", "n02", "8371a783bf6b889b79eabc0ac1f32ed29984ba2f3cbaaa543e34ff1dce847fa9", "<!ELEMENT aEle(#PCDATA)> lacks required S between Name and contentspec."),
+    ("45", "n03", "a5bc9f156aff41f1f2a6e3752af4c36eada9f7f9db1eae7d71898fe54f72fd79", "<!ELEMENT root > lacks contentspec."),
+    ("45", "n04", "d66906b382ece3b76cce074a5ba929e1ec6d5b58627c854fc84ee9dff5a88863", "<!ELEMENT root> lacks required S after Name and contentspec."),
+    ("45", "n05", "58b658c4e1eb5c7f2af95a482e72a6104900bec8817103f1011635541571b6ff", "<!ELEMENT > lacks Name, the following required S and contentspec."),
+    ("45", "n06", "ff83af8bf4cd784658017269789d61e81fd2cd5f3e39d27ec528d26c8d322e40", "<!ELEMENT (#PCDATA) aElement > reverses Name and contentspec; ( cannot begin Name."),
+    ("45", "n07", "d05666aa40081389f57df86d320e239fe9d74c83e63a90b48d84c85394b8185f", "<ELEMENT aElement (#PCDATA)> lacks ! in the required <!ELEMENT opener."),
+    ("45", "n08", "d182324afd15b59cead4ed7531a892bd41faff38fb16489e4cd9cb619e832087", "<!Element aElement (#PCDATA)> has wrong-case declaration keyword; <!ELEMENT is exact."),
+    ("45", "n09", "af9d02185780abf796d80c29fb36943e996da5a001a2253de082c6a53ac18767", "<!element aElement (#PCDATA)> has wrong-case declaration keyword; <!ELEMENT is exact."),
+    ("45", "i01", "679578ce6925617742664959d8de849614ac4bf7a8d02f1ca6cf77aed438978e", "The three separate not_unique declarations ANY, EMPTY and (b,b) each satisfy [45] and [46]. Repeated declaration is a separate EDUnique VC violation regardless of instance use; not_unique is unused. No first-binding validator behavior is inferred."),
+    ("45", "v01", "6e3939c89e31b37951dfdb77a17d851d6e992d803192b580011376a1302231e2", "All declarations satisfy [45] and [46]: root (#PCDATA|b)*, b EMPTY (no space before > is required), and distinct unique, unique-, unique_, unique. each ANY. Attribute CDATA declarations are separate [52] syntax."),
+    ("46", "n01", "2446aa10b7efd2f3688e4b1a1c75f54ba1113f1a3909e5529a9fc3b1c8bb658c", "The contentspec empty is not exact EMPTY; keywords are case-sensitive."),
+    ("46", "n02", "fcad3e1c6ba3b1a824570661930877bd5fa06ea26efb2dbbca566344d39d74d5", "The contentspec Empty is not exact EMPTY; keywords are case-sensitive."),
+    ("46", "n03", "2f891d05a995eee16722e299e5d9294b1438dc219df0fad2e4aaeb5c697ce617", "The contentspec Any is not exact ANY; keywords are case-sensitive."),
+    ("46", "n04", "633e56e05e138f21b4bc8a846fda16908b40c5db3243961d9ac7c9dd01de8fb3", "The contentspec any is not exact ANY; keywords are case-sensitive."),
+    ("46", "n05", "842b7906909d532deb19f6c61ebd5c4d5febbc0ba4dd8a43eb8e2112d170eb97", "The bare #CDATA is neither EMPTY nor ANY nor Mixed nor children. Mixed requires parenthesized #PCDATA, not #CDATA; children requires a parenthesized choice or sequence. This is element contentspec, not attribute CDATA."),
+):
+    category = {'n': 'not-wf', 'i': 'invalid', 'v': 'valid'}[suffix[0]]
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none', 'SECTIONS': '3.2'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P{production}/out/ibm{production}{suffix}.xml'
+    expectation = 'production-violated' if category == 'not-wf' else 'production-satisfied'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production, 'Expectation': expectation,
+        'Rationale': rationale + ' Static original-byte review only; no parser, validator, output comparison or execution credit.'
+    }
+    if production == '46' or category != 'not-wf':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': '45' if production == '46' else '46',
+            'Expectation': expectation,
+            'Rationale': rationale + ' [45] requires a [46] contentspec. Lexical judgment only, independent of validity.'
+        }]
+    if category != 'not-wf':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'].append({
+            'Kind': 'VC', 'Key': 'EDUnique',
+            'Expectation': 'constraint-violated' if category == 'invalid' else 'constraint-satisfied',
+            'Rationale': ('not_unique is declared three times, with ANY, EMPTY and (b,b); each is syntactically legal but the element type MUST NOT be declared more than once, even if unused.'
+                          if category == 'invalid' else
+                          'Every element type is declared once. unique, unique-, unique_ and unique. are four distinct Names, not duplicate declarations.') +
+                         ' Static uniqueness review only; no validator or first-binding execution credit.'
+        })
+
+
 # First-binding originals: grammar links do not encode section 3.3/4.2 semantics.
 for category, suffix, key, sha, rationale, companion in (
     ('sa', '045', '52', '7cc456d94bed060c113c3cbbbf58576bcbcc059e9a499cddef1b4c758408d86d',

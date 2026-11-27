@@ -1651,6 +1651,74 @@ judgments. Raw section-only citations, observations and old oracles remain
 unchanged. No WFC/VC, validity, parser, SDK, tests, harness or readiness credit
 is claimed; independent review and coordinator verification remain pending.
 
+## IBM P45/P46 original declaration curation (source only)
+
+All 16 catalog originals are retained: P45 n01–n09, i01, v01 and P46
+n01–n05. There is **no P46 valid catalog entry**; P45v01 also covers [46].
+The shared ZIP at
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+hashes to `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Members below are relative to `xmlconf/ibm/`.
+
+| Member | Bytes | Original SHA-256 | Static lexical judgment |
+| --- | --- | --- | --- |
+| not-wf/P45/ibm45n01.xml | 163 | `f7d2c69a3bd1a8346319c382a23835525dfc5dd0787f60a74e28c49f43fe4a97` | <!ELEMENT (#PCDATA)> lacks Name before contentspec. |
+| not-wf/P45/ibm45n02.xml | 170 | `8371a783bf6b889b79eabc0ac1f32ed29984ba2f3cbaaa543e34ff1dce847fa9` | <!ELEMENT aEle(#PCDATA)> lacks required S between Name and contentspec. |
+| not-wf/P45/ibm45n03.xml | 162 | `a5bc9f156aff41f1f2a6e3752af4c36eada9f7f9db1eae7d71898fe54f72fd79` | <!ELEMENT root > lacks contentspec. |
+| not-wf/P45/ibm45n04.xml | 177 | `d66906b382ece3b76cce074a5ba929e1ec6d5b58627c854fc84ee9dff5a88863` | <!ELEMENT root> lacks required S after Name and contentspec. |
+| not-wf/P45/ibm45n05.xml | 164 | `58b658c4e1eb5c7f2af95a482e72a6104900bec8817103f1011635541571b6ff` | <!ELEMENT > lacks Name, the following required S and contentspec. |
+| not-wf/P45/ibm45n06.xml | 172 | `ff83af8bf4cd784658017269789d61e81fd2cd5f3e39d27ec528d26c8d322e40` | <!ELEMENT (#PCDATA) aElement > reverses Name and contentspec; ( cannot begin Name. |
+| not-wf/P45/ibm45n07.xml | 179 | `d05666aa40081389f57df86d320e239fe9d74c83e63a90b48d84c85394b8185f` | <ELEMENT aElement (#PCDATA)> lacks ! in the required <!ELEMENT opener. |
+| not-wf/P45/ibm45n08.xml | 179 | `d182324afd15b59cead4ed7531a892bd41faff38fb16489e4cd9cb619e832087` | <!Element aElement (#PCDATA)> has wrong-case declaration keyword; <!ELEMENT is exact. |
+| not-wf/P45/ibm45n09.xml | 179 | `af9d02185780abf796d80c29fb36943e996da5a001a2253de082c6a53ac18767` | <!element aElement (#PCDATA)> has wrong-case declaration keyword; <!ELEMENT is exact. |
+| invalid/P45/ibm45i01.xml | 549 | `679578ce6925617742664959d8de849614ac4bf7a8d02f1ca6cf77aed438978e` | The three separate not_unique declarations ANY, EMPTY and (b,b) each satisfy [45] and [46]. Repeated declaration is a separate EDUnique VC violation regardless of instance use; not_unique is unused. No first-binding validator behavior is inferred. |
+| valid/P45/ibm45v01.xml | 558 | `6e3939c89e31b37951dfdb77a17d851d6e992d803192b580011376a1302231e2` | All declarations satisfy [45] and [46]: root (#PCDATA\|b)*, b EMPTY (no space before > is required), and distinct unique, unique-, unique_, unique. each ANY. Attribute CDATA declarations are separate [52] syntax. |
+| not-wf/P46/ibm46n01.xml | 175 | `2446aa10b7efd2f3688e4b1a1c75f54ba1113f1a3909e5529a9fc3b1c8bb658c` | The contentspec empty is not exact EMPTY; keywords are case-sensitive. |
+| not-wf/P46/ibm46n02.xml | 174 | `fcad3e1c6ba3b1a824570661930877bd5fa06ea26efb2dbbca566344d39d74d5` | The contentspec Empty is not exact EMPTY; keywords are case-sensitive. |
+| not-wf/P46/ibm46n03.xml | 169 | `2f891d05a995eee16722e299e5d9294b1438dc219df0fad2e4aaeb5c697ce617` | The contentspec Any is not exact ANY; keywords are case-sensitive. |
+| not-wf/P46/ibm46n04.xml | 170 | `633e56e05e138f21b4bc8a846fda16908b40c5db3243961d9ac7c9dd01de8fb3` | The contentspec any is not exact ANY; keywords are case-sensitive. |
+| not-wf/P46/ibm46n05.xml | 180 | `842b7906909d532deb19f6c61ebd5c4d5febbc0ba4dd8a43eb8e2112d170eb97` | The bare #CDATA is neither EMPTY nor ANY nor Mixed nor children. Mixed requires parenthesized #PCDATA, not #CDATA; children requires a parenthesized choice or sequence. This is element contentspec, not attribute CDATA. |
+
+Every record pins all explicit catalog attributes: URI as above,
+TYPE equal to the path category, ID=`ibm-{TYPE}-P{production}-ibm{production}{suffix}.xml`,
+ENTITIES=`none`, and raw SECTIONS=`3.2`. Raw sections are not rewritten
+as exact production citations. Catalog members are
+`xmlconf/ibm/ibm_oasis_not-wf.xml` (SHA-256
+`86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e`),
+`xmlconf/ibm/ibm_oasis_invalid.xml`
+(`1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b`),
+and `xmlconf/ibm/ibm_oasis_valid.xml`
+(`821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`).
+
+Only i01 and v01 have explicit OUTPUT attributes:
+`invalid/P45/out/ibm45i01.xml` and `valid/P45/out/ibm45v01.xml`.
+Both original members were read: each 172 bytes, SHA-256
+`4fb8e19068e00eb41bdebd717cfc5e25fc583218c985108f12433317e7c41335`.
+They contain identical historical root/b output with expanded empty tags,
+explicit attributes and escaped newlines. This is not an output comparison,
+new fixture oracle, companion requirement or validator result.
+
+The supplied dated REC snapshot
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html` hashes to
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Its [45] elementdecl requires exact `<!ELEMENT`, S, Name, S,
+contentspec, optional S and `>`. P45 negatives violate that structure;
+their other legal root declaration does not repair the malformed declaration.
+[46] contentspec is exact case-sensitive EMPTY or ANY or Mixed or children.
+P46 negatives therefore violate [46] and consequently [45]; bare #CDATA
+is not attribute CDATA and is neither Mixed nor children.
+
+P45i01 and v01 satisfy both lexical productions. Separately,
+[VC: Unique Element Type Declaration](https://www.w3.org/TR/2008/REC-xml-20081126/#EDUnique)
+is violated by i01's three individually legal not_unique declarations,
+regardless of whether the instance uses that type. This is not a
+first-declaration-wins exception. v01 satisfies uniqueness: unique,
+unique-, unique_ and unique. are distinct, as are root and b.
+These are separate static VC judgments, not validator execution evidence.
+No parser, SDK, tests, harness, first-binding or readiness credit is claimed.
+All old records, raw citations and oracles remain unchanged; independent
+review and coordinator verification are separate gates.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
