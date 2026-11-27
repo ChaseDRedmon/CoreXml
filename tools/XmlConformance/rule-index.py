@@ -286,6 +286,85 @@ for production, suffix, sha in (
     }
 
 
+
+
+# Original XMLTEST [2] selections: literal characters, references and decoding are distinct.
+# Existing transport/IBM observations are not identities for these original selections.
+for number, sha, rationale in (
+    (30, '63ff689d7e5d0e6b0f0afc98ff6ddccdfa8b6b477ddf99e8e223e1c20de133e3',
+     "Literal U+000C in doc character data is excluded by [2]."),
+    (31, '9c853519244a324ea772c307711046072f548243547212fe08dbb30a193970fa',
+     "Literal U+000C in PI data inside doc is excluded by [2]; PI data is not exempt."),
+    (32, 'dc5c16b1253363c0212f47f51a0c3da5a61f0b5938aef8fa6d23e15e3bb33048',
+     "Literal U+000C in a comment inside doc is excluded by [2]; comments are not exempt."),
+    (33, 'f8436a3c9a4c8c313a19cc972f864119449e02cd2c1383e82fbafefb72ee8e13',
+     "Literal U+001B in doc character data is excluded by [2]."),
+    (34, '6f0147ad1e4d63f632faaf730a70d0d1cabd7e9555c3aa7fbcb011820a67a21a',
+     "Literal U+000C follows doc in both start-tag and end-tag. It is excluded by [2], not XML [3] S or [4a] NameChar; the actual context is tag syntax, not character data."),
+    (142, 'db8a7573e86d46f19ce04c84f9a40b79e2dfbe4ab6cbf53ec81b3af74282be45',
+     "Content reference &#0; denotes excluded U+0000."),
+    (143, '014439478205426e64f12acfcfd4d7150cdcce4a7ec526e07c1795c7cdfd5bfc',
+     "Content reference &#31; denotes excluded U+001F."),
+    (144, 'b63175e7d4d24ba52bd90218a17cb91a04401852bd98cf56009377d2fe364389',
+     "Content reference &#xFFFF; denotes excluded U+FFFF."),
+    (145, 'c0101e48691381570e0e38756ecb49914468ff9c75c1793bb297e0a0fd8bd66d',
+     "Content reference &#xD800; denotes an excluded surrogate value, not half of a decoded UTF-16 pair."),
+    (146, '67dfc896b4e0e9d6729f83dbe754813a70ab3f9ed7cc7585bc68cd055afdc2f0',
+     "Content reference &#x110000; denotes a value above the [2] maximum U+10FFFF."),
+    (166, '564fd583fa38e5b16f3fe031d7565d654b9f60878e3f12c3f600116be855f7e6',
+     "EF BF BF in doc character data decodes as literal U+FFFF, excluded by [2]."),
+    (167, '69e952c15060607f73c7e423eac273c6410c8c77696f6a105c48ee7779ebdb14',
+     "EF BF BE in doc character data decodes as literal U+FFFE, excluded by [2]."),
+    (168, '40d90de8bc80dbe5d3a10a9725c5eda7403f731e4821fe6463dfe11ea245d491',
+     "ED A0 80 in the apparent doc content attempts U+D800, a surrogate, and fails strict UTF-8 decoding."),
+    (169, '2ad5d77ddd29d4766aaf0bc354860e17320636446ddea021b6c7966aedba8766',
+     "ED B0 80 in the apparent doc content attempts U+DC00, a surrogate, and fails strict UTF-8 decoding."),
+    (170, 'd9751d2911ae4c32b2374f0f44019c8f4debf953e89bda7ac40abe3b61e6b489',
+     "F7 80 80 80 in the apparent doc content attempts U+1C0000 under historical UTF-8 arithmetic, above Unicode U+10FFFF, and fails strict UTF-8 decoding."),
+    (171, '22e29bef8f4516752ce50e4a6f396ae94dcd1bbb1d225d28a242f78c48850b18',
+     "EF BF BF in a prolog comment decodes as literal U+FFFF, excluded by [2]."),
+    (172, '733ac4487b4011c604651aa2598ba3d97fbaa5b3e44576eafa5f2f721a26a6d1',
+     "EF BF BF in prolog PI data decodes as literal U+FFFF, excluded by [2]."),
+    (173, 'a0d52ffba68e2c8d02f18fb9ea783a04f420f5a16d449243339168bdd50b8ace',
+     "EF BF BF in the explicit attribute a value decodes as literal U+FFFF, excluded by [2]."),
+    (174, '3652c7d7aee1d19b10a5ab9fafd54a87b4da4b20b3a9ba26cdc29d4b93efa677',
+     "EF BF BF in doc CDATA decodes as literal U+FFFF, excluded by [2]; CDATA does not exempt it."),
+    (175, 'f8cc7fab6e2eddc771a93ed7285fb4b51306923cb3af26c16aa4dcd995e12104',
+     "EF BF BF in the internal parameter entity e EntityValue decodes as literal U+FFFF, excluded by [2]. The entity is never referenced; non-use does not excuse the illegal literal in the declaration. Catalog ENTITIES=none is retained, not interpreted as absence of an internal DTD."),
+    (177, 'da1089bae8fde1f3b737f4a20ee603468bc956331acde27bfd4f4a1aa05700fa',
+     "EF BF BF after A in doc character data decodes as literal U+FFFF, excluded by [2]. The internal DTD does not exempt it."),
+):
+    case_id = f'not-wf-sa-{number:03}'
+    reference = 142 <= number <= 146
+    decoding = number in (168, 169, 170)
+    attrs = {'TYPE': 'not-wf', 'ENTITIES': 'none', 'ID': case_id,
+             'URI': f'not-wf/sa/{number:03}.xml', 'SECTIONS': '2.2 [2]',
+             'NAMESPACE': 'yes'}
+    qualification = (
+        ' All original bytes are ASCII and decode successfully. The reference lexically satisfies [66] CharRef, but WFC Legal Character requires its referred value to match [2]; there is no illegal literal character in these bytes.'
+        if reference else
+        ' No BOM or encoding declaration is present. Section 4.3.3 requires UTF-8; these ill-formed code units are fatal before grammar. No decoded character exists for [2] assessment; the historical catalog character label is not a Fifth Edition decoding verdict.'
+        if decoding else
+        ' No BOM or encoding declaration is present; the bytes decode as UTF-8 under section 4.3.3. This is an illegal literal XML Char, not a decoding failure or character reference.'
+    )
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/xmltest/' + attrs['URI'],
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [],
+        'Kind': 'production', 'Key': '66' if reference else '2',
+        'Expectation': ('production-satisfied' if reference else
+                        'encoding-fatal-before-grammar' if decoding else 'production-violated'),
+        'Rationale': rationale + qualification +
+                     ' Original catalog TYPE and edition-unspecified SECTIONS are retained separately from this Fifth Edition adjudication. No OUTPUT is selected. Static original-byte relevance only; no runtime, diagnostic-order, validation or output-comparison credit.'
+    }
+    if reference:
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'WFC', 'Key': 'wf-Legalchar', 'Expectation': 'constraint-violated',
+            'Rationale': rationale + ' The ASCII reference spelling satisfies [66], independently of its prohibited referred value under [2]. Static source relevance only; no decoding failure, execution or diagnostic credit.'
+        }]
+
+
 # Cataloged XML10 P04/P05 only: historical P04 NameChar is Fifth [4a], not [4].
 # P05 n04/n05 are uncataloged ZIP members; there are no cataloged P06-P08 cases.
 for production, suffix, sha, sample in (
