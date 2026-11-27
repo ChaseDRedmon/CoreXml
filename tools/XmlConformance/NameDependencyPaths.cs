@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
@@ -20,6 +21,8 @@ internal static class NameDependencyPaths
         public Observation? LinqViaProductionReader { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Observation? LinqViaCandidateReader { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Observation? ProductionTextReader { get; init; }
     }
     internal sealed record Root(string? Name, string LocalName, string? Prefix, string NamespaceUri);
     internal sealed record Error(string Type, string Message, int? Line, int? Column);
@@ -28,7 +31,7 @@ internal static class NameDependencyPaths
     internal sealed record Observation(string Classification, string Stage, bool? ReaderEOF,
         Root? Root, string? PolicyReason, Error? Exception);
 
-    internal static Report Observe(byte[] original, bool linqPaths = false)
+    internal static Report Observe(byte[] original, bool linqPaths = false, bool textReader = false)
     {
         ArgumentNullException.ThrowIfNull(original);
         if (original.Length > FileLimit)
@@ -38,27 +41,33 @@ internal static class NameDependencyPaths
             ObservePath(original, Tree.Dom, true))
         {
             LinqViaProductionReader = linqPaths ? ObservePath(original, Tree.Linq, false) : null,
-            LinqViaCandidateReader = linqPaths ? ObservePath(original, Tree.Linq, true) : null
+            LinqViaCandidateReader = linqPaths ? ObservePath(original, Tree.Linq, true) : null,
+            ProductionTextReader = textReader ? ObservePath(original, Tree.None, false, true) : null
         };
     }
 
     private enum Tree { None, Dom, Linq }
 
-    private static Observation ObservePath(byte[] original, Tree tree, bool candidate)
+    private static Observation ObservePath(byte[] original, Tree tree, bool candidate, bool textReader = false)
     {
-        string stage = "create-reader";
+        string stage = textReader ? "decode-original-utf8" : "create-reader";
         bool readerCreated = false;
         try
         {
-            using var input = new MemoryStream(original, writable: false);
+            // The authenticated finite inventory is BOM-free UTF-8 with no XML declaration.
+            // Decode strictly without transport heuristics, stripping, or stream encoding credit.
+            using var text = textReader ? new StringReader(new UTF8Encoding(false, true).GetString(original)) : null;
+            stage = "create-reader";
+            using var input = textReader ? null : new MemoryStream(original, writable: false);
+            var options = candidate ? null : new XmlSerializerOptions
+            {
+                AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
+                MaxCharactersFromEntities = FileLimit
+            };
             using XmlReader reader = candidate
-                ? new CandidateXmlReader(input, allowDtd: true, documentLimit: FileLimit,
+                ? new CandidateXmlReader(input!, allowDtd: true, documentLimit: FileLimit,
                     entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32)
-                : new XmlSerializerOptions
-                {
-                    AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
-                    MaxCharactersFromEntities = FileLimit
-                }.CreateReader(input);
+                : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
             readerCreated = true;
             // Core exposes no entity-nesting setting. Its character/depth limits and
             // rejecting resolver remain in force; CandidateXmlReader never resolves externally.
