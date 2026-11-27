@@ -435,8 +435,12 @@ serializer-routing or backend-adoption change.
 
 The full-close operation shares the existing close path, checking for an active
 element before committing a pending start tag through `CloseStart`. Namespace
-validation, scope removal, byte quotas, sink callback/reentry rules and sticky
-failure behavior remain unchanged. The experimental writer adapter routes
+validation runs before output. For a still-pending namespace start tag, the writer
+checks the full close against the remaining document and pending-tag byte budgets
+before the first sink callback. Replacing `/>` with `></name>` needs two extra
+markup bytes plus the UTF-8 byte length of `name`. An over-budget close faults
+without emitting that element; earlier output is not rolled back. This does not
+make arbitrary sink failures atomic or change namespace-free writes. The experimental writer adapter routes
 `WriteFullEndElement` through this operation, after its existing base64 draining,
 not through synthetic empty text.
 
