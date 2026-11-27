@@ -742,6 +742,37 @@ for suffix, category, sha, expectation, rationale in (
     }
 
 
+# NS10-ed3 section 3 xmlReserved; raw 2/NE05 are not exact rule citations.
+# Keep the original 029 pin unchanged. 034 is a processor obligation, not
+# blanket author compliance or an observed acceptance result.
+for suffix, category, sha, expectation, rationale in (
+    ('027', 'invalid', '37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4', 'constraint-satisfied',
+     'Section 3 binds xml implicitly to http://www.w3.org/XML/1998/namespace; xml:lang="en" needs no declaration. This binding judgment is not DTD validity.'),
+    ('028', 'invalid', '7ab821f1f5505bb4b177ce3185b4eadb54255f8ca66a0bbba3869c4eaeb42814', 'constraint-satisfied',
+     'Section 3 permits the explicit xmlns:xml binding to http://www.w3.org/XML/1998/namespace. This binding judgment is not DTD validity.'),
+    ('030', 'not-wf', '91da4d93ff82a6474d76d6fbf018241073676c76caf1d6130bef70f3ef6a4e92', 'constraint-violated',
+     'Section 3 prohibits binding another prefix, here yml, to http://www.w3.org/XML/1998/namespace.'),
+    ('031', 'not-wf', '61cd2e3484747174488b93231bc7ec23f083e9ea4ef02d1e64b52ca807b2bb81', 'constraint-violated',
+     'Section 3 prohibits declaring xmlns even with its predefined namespace name http://www.w3.org/2000/xmlns/.'),
+    ('032', 'not-wf', '6512b88f9728d000d2c33daacfd25dab4a043bab4509dd2859a831366b9785ee', 'constraint-violated',
+     'Section 3 prohibits declaring xmlns; this declaration also gives it the incorrect namespace name http://example.org/namespace.'),
+    ('033', 'not-wf', 'c2eb1ce79f56e54d2f22bcc4d31117936190554ff3a899843bf541772713a92a', 'constraint-violated',
+     'Section 3 prohibits binding another prefix, here ymlns, to http://www.w3.org/2000/xmlns/.'),
+    ('034', 'invalid', 'f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719', 'processor-must-not-treat-as-fatal-error',
+     'Section 3 reserves xml2 as a prefix beginning with xml: users SHOULD NOT use it except as defined by later specifications, but processors MUST NOT treat that reserved-prefix use as a fatal error. The original xmlns:xml2="http://example.org/namespace" supplies this processor expectation only, not measured acceptance, DTD validity or blanket author compliance.'),
+):
+    case_id = f'rmt-ns10-{suffix}'
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'NS1.0',
+                              'SECTIONS': '2' if suffix == '027' else 'NE05',
+                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': category},
+        'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': 'NSC', 'Key': 'xmlReserved',
+        'Expectation': expectation, 'Rationale': rationale
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:

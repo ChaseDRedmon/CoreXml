@@ -424,10 +424,47 @@ DTD validity verdict. Original 035–037 pins, raw citations, observations, sche
 hash/metadata guards and per-link semantics are unchanged. No parser execution,
 report verification or readiness approval is claimed.
 
-**NSC xmlReserved**: 029 binds xml to an incorrect URI, an actual violation.
-034's xml2 reserved-prefix prose is not a fatal namespace constraint witness;
-047/048 use xml names legally. All three remain unmapped negative controls,
-not invented NSCs or production credits.
+### Reserved prefixes: NS10-ed3 §3 xmlReserved
+
+The complete 027–034 family links only to
+[§3 xmlReserved](https://www.w3.org/TR/2009/REC-xml-names-20091208/#xmlReserved).
+The primary shared ZIP named above was read directly: 1,574,648 bytes,
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The supplied `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/ns.html`
+was rehashed as `b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8`,
+matching the pinned NS10-ed3 source. Original members are under
+`xmlconf/eduni/namespaces/1.0/`; none were rewritten.
+
+| ID suffix | Original member SHA-256 | Original form and curated expectation |
+| --- | --- | --- |
+| 027 | `37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4` | `xml:lang="en"` without a declaration: implicit xml binding, constraint-satisfied |
+| 028 | `7ab821f1f5505bb4b177ce3185b4eadb54255f8ca66a0bbba3869c4eaeb42814` | `xmlns:xml="http://www.w3.org/XML/1998/namespace"`: permitted explicit binding, constraint-satisfied |
+| 029 | `4290b4117adcee0ae6c0d68bd0f0d0e023a33c4146e9efade4b2de80c5b1c5c9` | `xmlns:xml="http://example.org/namespace"`: prohibited rebinding, constraint-violated; original pin unchanged |
+| 030 | `91da4d93ff82a6474d76d6fbf018241073676c76caf1d6130bef70f3ef6a4e92` | `xmlns:yml="http://www.w3.org/XML/1998/namespace"`: another prefix bound to xml namespace, constraint-violated |
+| 031 | `61cd2e3484747174488b93231bc7ec23f083e9ea4ef02d1e64b52ca807b2bb81` | `xmlns:xmlns="http://www.w3.org/2000/xmlns/"`: declaring xmlns is prohibited even with its predefined URI, constraint-violated |
+| 032 | `6512b88f9728d000d2c33daacfd25dab4a043bab4509dd2859a831366b9785ee` | `xmlns:xmlns="http://example.org/namespace"`: prohibited xmlns declaration with incorrect URI, constraint-violated |
+| 033 | `c2eb1ce79f56e54d2f22bcc4d31117936190554ff3a899843bf541772713a92a` | `xmlns:ymlns="http://www.w3.org/2000/xmlns/"`: another prefix bound to xmlns namespace, constraint-violated |
+| 034 | `f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719` | `xmlns:xml2="http://example.org/namespace"`: processor-must-not-treat-as-fatal-error |
+
+All eight original TEST entries in `rmt-ns10.xml` have exactly
+`RECOMMENDATION="NS1.0" URI="{suffix}.xml" ID="rmt-ns10-{suffix}"`,
+plus raw `SECTIONS="2"` for 027 and `SECTIONS="NE05"` for 028–034.
+Original TYPE is `invalid` for 027/028/034 and `not-wf` for 029–033.
+These attributes remain pinned unchanged: raw 2 and NE05 remain section-only,
+with no production or exact-rule keys; the curated target is §3, not a rewrite
+of the original citation. Satisfied binding expectations do not assert DTD validity.
+
+For 034, authors **SHOULD NOT** use other xml-prefixed prefixes except as
+defined by later specifications; processors **MUST NOT** treat that use as a
+fatal error. Its distinct `Expectation=processor-must-not-treat-as-fatal-error`
+is a processor obligation, not measured acceptance or blanket author compliance.
+It is not a fatal-violation witness or a `constraint-satisfied` author judgment.
+047/048 remain unmapped negative controls; no production credit is added.
+
+All eight NSC links retain per-link `RequiresValidation=false`; no global flag
+or output field is added. The original 029 record, prior link shapes, metadata
+and hash guards, null-input semantics, observations and counts are unchanged.
+This source-only addition does not authenticate execution or readiness.
 
 XML10-ed5 **VC entname**: IBM invalid P56 12 gives an ENTITY attribute the
 value notimage, with no matching unparsed entity declaration. This is genuine
@@ -491,7 +528,9 @@ Catalog paths and all original TEST attributes are embedded beside these
 hashes in the source and emitted as inert metadata. Unit controls exercise
 all pins with pass/fail/policy-excluded/not-run observations without changing
 those observations, wrong hashes, wrong kinds sharing a key/title, metadata
-mutation, cross-profile exclusion and reserved-prose nonmapping. The optional
+mutation, cross-profile exclusion and prior reserved-prose nonmapping. Those
+prior controls are not verification of the new 027–034 links; no tests were run
+for this source-only addition. The optional
 original-ZIP check independently reads member bytes and catalog TEST tags;
 it skips explicitly if that supplied archive is absent. No parser, validator,
 SDK or network execution is part of these Python checks.
