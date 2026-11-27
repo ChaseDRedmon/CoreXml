@@ -105,6 +105,45 @@ root-contract validation, executed evidence or backend readiness. No tests, SDK
 or harness run is implied; matching verification and independent review remain
 coordinator-owned. The existing v1 verifier does not validate this schema.
 
+## Optional root metadata (source only)
+
+The only additional metadata form appends `--root-metadata` after `--metadata-paths`:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --metadata-paths --root-metadata
+```
+
+This selects `name-event-roundtrip-metadata-v2`. Lone, repeated, reordered,
+valued or dependency-combined root flags are refused with exit 2 before I/O.
+All previous CLI forms and report shapes, including metadata-v1, stay unchanged;
+`RootMetadata` is omitted without the new flag.
+
+After authenticated candidate source EOF and before copying, exactly one
+observed `element` event at depth zero is required. Its expanded identity is
+passed to the actual public constructor
+`new XmlTypeInfo(typeof(object), localName, null, Array.Empty<XmlPropertyInfo>(), namespaceUri)`.
+There is no activation. `accepted` requires the returned `Type` to equal
+`typeof(object)` and actual `RootName.Name` and `RootName.Namespace` to match
+exactly. This observation is separate from the root's existing element-member
+probe, name witnesses and writer outcomes.
+
+Each row's `RootMetadata` contains `InputLocalName`, `InputNamespaceUri`,
+`ObservedLocalName`, `ObservedNamespaceUri`, `Classification`, `ExceptionType`
+and `Detail`. Observed identity comes from the constructed metadata, not from
+expected-name guesses; constructor failures leave it null. `XmlException` and
+exact ordinary `ArgumentException` use `xml-exception-rejection` and
+`argument-exception-rejection`. Unexpected non-OOM exceptions and identity
+mismatches use `harness-error`; exception detail is capped at 512 characters.
+OOM propagates. Missing/duplicate source roots fail the row; missing required
+root evidence or `harness-error` forces exit 1. Partial source observation does
+not earn a probe. Completed root evidence survives handled later copy failures.
+Neither constructor acceptance nor rejection earns writer pass credit.
+
+This is constructor-only source work, not serialization, options, reflection or
+generator validation, backend readiness or executed evidence. Matching verification
+and fresh independent review remain coordinator-owned; no SDK, tests or harness
+execution is implied. The existing v1 verifier does not validate this schema.
+
 ## Existing v1 verifier
 
 ```sh
