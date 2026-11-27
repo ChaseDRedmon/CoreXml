@@ -2,6 +2,8 @@
 import base64
 import copy
 import importlib.util
+import json
+import zipfile
 from pathlib import Path
 import unittest
 
@@ -141,12 +143,170 @@ class OracleTests(unittest.TestCase):
             for witness in (r, r['Controls']['Syntax'], r['Controls']['Repaired']):
                 witness['Rule'] = v.P58_RULE
             rows.append(r)
+        for ordinal, name, value, default in (
+                (13, 'color', 'yellow', True),
+                (14, 'class', 'NMTOKEN_with_leading_and_trailing_space', False)):
+            rows[ordinal]['DefaultAttribute'] = dict(Name=name, Value=value, IsDefault=default)
+            rows[ordinal]['Controls']['Repaired']['DefaultAttribute'] = dict(Name=name, Value=value, IsDefault=False)
+        # Synthetic reports exercise the oracle only; these are not native observations.
+        for identity, errors in zip((p[0] for p in v.NEW_PINS), (0, 0, 1, 1, 0, 0, 1, 1, 0, 1)):
+            r = row(identity, 'invalid' if errors else 'valid')
+            if identity in v.REPAIRS:
+                target, replacement, sha = v.REPAIRS[identity]
+                r['Controls'] = dict(
+                    Repair=f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member',
+                    RepairedSha256=sha, Syntax=row(identity, syntax=True), Repaired=row(identity))
+            if identity in ('rmt-e2e-9a', 'rmt-e2e-9b'):
+                r['DefaultAttribute'] = dict(Name='bar', Value='declared', IsDefault=False)
+                if r['Controls']:
+                    r['Controls']['Repaired']['DefaultAttribute'] = copy.deepcopy(r['DefaultAttribute'])
+            if identity in ('valid-sa-069', 'rmt-e2e-24'):
+                wire = (b"<!DOCTYPE doc [\n<!NOTATION n PUBLIC 'whatever'>\n]>\n<doc></doc>"
+                        if identity == 'valid-sa-069' else b'<foo>You can use ]]&gt; or ]]&gt;</foo>')
+                r['ThirdForm'] = dict(Classification='actual-third-form-utf8',
+                    Detail='Bounded finite subset only; not compared to OUTPUT3.',
+                    Utf8Base64=base64.b64encode(wire).decode(), Sha256=v.digest(wire), Bytes=len(wire))
+            for witness in (r, *((r['Controls']['Syntax'], r['Controls']['Repaired']) if r['Controls'] else ())):
+                witness['Rule'] = v.NEW_RULES[identity]
+            rows.append(r)
         self.report = dict(Mode='finite-pinned-dtd-validation', Stage='complete', Failure=None,
                            FailureClassification=None, Authenticated=True, ArchiveSha256=v.ARCHIVE_HASH,
                            Authentication=[], Results=rows)
 
     def verify(self, report):
         v.validate_report(report, [], self.hashes)
+
+    def test_new_rows_and_controls_reject_tampering(self):
+        self.verify(self.report)
+        self.assertEqual(len(self.report['Results']), 32)
+        for ordinal in range(22, 32):
+            r = self.report['Results'][ordinal]
+            for route in ([None, 'Syntax', 'Repaired'] if r['Controls'] else [None]):
+                for key, value in (('Id', 'substituted'), ('Expected', 'not-wf'), ('Status', 'fail'),
+                        ('Rule', 'wrong normative attribution'),
+                        ('Stage', 'read-to-eof'), ('Eof', False), ('ValidityErrors', 9),
+                        ('Requests', [{}]), ('Diagnostics', [dict(Severity='Warning')]),
+                        ('ThirdForm', {}), ('CompoundControls', {}), ('OmittedControl', {}),
+                        ('NonvalidatingOriginal', {}), ('DefaultAttribute', {})):
+                    with self.subTest(ordinal=ordinal, route=route, key=key):
+                        report = copy.deepcopy(self.report)
+                        witness = report['Results'][ordinal]
+                        if route:
+                            witness = witness['Controls'][route]
+                        witness[key] = value
+                        with self.assertRaises((RuntimeError, KeyError, TypeError)):
+                            self.verify(report)
+            if r['Controls']:
+                for key, value in (('Repair', 'changed'), ('RepairedSha256', '0' * 64), ('RepairedMember', 'other.xml')):
+                    report = copy.deepcopy(self.report)
+                    report['Results'][ordinal]['Controls'][key] = value
+                    with self.assertRaises(RuntimeError):
+                        self.verify(report)
+        for ordinal in (13, 14, 30, 31):
+            for route in (None, 'Repaired') if self.report['Results'][ordinal]['Controls'] else (None,):
+                for key, value in (('Name', 'other'), ('Value', 'other'), ('IsDefault', 1),
+                                   ('IsDefault', not (ordinal == 13 and route is None))):
+                    report = copy.deepcopy(self.report)
+                    witness = report['Results'][ordinal]
+                    if route:
+                        witness = witness['Controls'][route]
+                    witness['DefaultAttribute'][key] = value
+                    with self.assertRaises(RuntimeError):
+                        self.verify(report)
+
+    def test_new_output_wires_and_metadata_are_not_expected_substitutes(self):
+        for ordinal, wires in (
+                (22, (b'<doc></doc>', b"<!DOCTYPE doc [\n<!NOTATION n SYSTEM 'whatever'>\n]>\n<doc></doc>")),
+                (23, (b'<foo>You can use ]]> or ]]></foo>', b'<foo>You can use ]]&#62; or ]]&#62;</foo>',
+                      b'<foo>You can use ]]&gt; or ]]&gt;</foo>\n'))):
+            for wire in wires:
+                report = copy.deepcopy(self.report)
+                report['Results'][ordinal]['ThirdForm'].update(Utf8Base64=base64.b64encode(wire).decode(),
+                    Sha256=v.digest(wire), Bytes=len(wire))
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
+            for key, value in (('Classification', 'historical-output'), ('Detail', 'Compared to OUTPUT3.'),
+                               ('Bytes', float(self.report['Results'][ordinal]['ThirdForm']['Bytes']))):
+                report = copy.deepcopy(self.report)
+                report['Results'][ordinal]['ThirdForm'][key] = value
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
+
+    def test_new_original_bytes_repairs_and_output_identity(self):
+        # Byte transcription from the original ZIP, not C# pins or observed reports.
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
+        if not archive.is_file():
+            self.skipTest('shared pinned original ZIP unavailable')
+        authentication, hashes = v.authenticate(archive)
+        self.assertEqual(len(authentication), 40)
+        originals = {
+            'valid-sa-069': b'<!DOCTYPE doc [\r\n<!ELEMENT doc (#PCDATA)>\r\n<!NOTATION n PUBLIC "whatever">\r\n]>\r\n<doc></doc>\r\n',
+            'rmt-e2e-24': b'<!DOCTYPE foo [\n<!ELEMENT foo ANY>\n<!ENTITY gt ">">\n]>\n<foo>You can use ]]&gt; or ]]&#62;</foo>\n',
+            'rmt-e2e-2a': b'<!DOCTYPE foo [\n<!ELEMENT foo ANY>\n<!ATTLIST foo bar (one|one) #IMPLIED>\n]>\n<foo/>\n\n',
+            'rmt-e2e-2b': b'<!DOCTYPE foo [\n<!ELEMENT foo ANY>\n<!NOTATION one SYSTEM "file:///usr/bin/awk">\n<!ATTLIST foo bar NOTATION (one|one) #IMPLIED>\n]>\n<foo/>\n',
+            'rmt-e2e-15e': b'<!DOCTYPE foo [\n<!ELEMENT foo (foo*)>\n<!ENTITY space " ">\n]>\n<foo><foo/>&space;<foo/></foo>\n',
+            'rmt-e2e-15f': b'<!DOCTYPE foo [\n<!ELEMENT foo (foo*)>\n<!ENTITY space "&#32;">\n]>\n<foo><foo/>&space;<foo/></foo>\n',
+            'rmt-e2e-15g': b'<!DOCTYPE foo [\n<!ELEMENT foo (foo*)>\n]>\n<foo><foo/>&#32;<foo/></foo>\n',
+            'rmt-e2e-15h': b'<!DOCTYPE foo [\n<!ELEMENT foo (foo*)>\n<!ENTITY space "&#38;#32;">\n]>\n<foo><foo/>&space;<foo/></foo>\n',
+            'rmt-e2e-9a': b'<!DOCTYPE foo [\n<!ELEMENT foo ANY>\n<!NOTATION gif SYSTEM "file:///usr/X11R6/bin/xv">\n<!ENTITY declared SYSTEM "xyzzy" NDATA gif>\n<!ATTLIST foo bar ENTITY "undeclared">\n]>\n<foo bar="declared"/>\n',
+            'rmt-e2e-9b': b'<!DOCTYPE foo [\n<!ELEMENT foo ANY>\n<!NOTATION gif SYSTEM "file:///usr/X11R6/bin/xv">\n<!ENTITY declared SYSTEM "xyzzy" NDATA gif>\n<!ATTLIST foo bar ENTITY "7">\n]>\n<foo bar="declared"/>\n',
+        }
+        with zipfile.ZipFile(archive) as source:
+            for identity, member, length, sha in v.NEW_PINS:
+                raw = source.read(member)
+                self.assertEqual(raw, originals[identity])
+                self.assertEqual((len(raw), v.digest(raw)), (length, sha))
+            historical = source.read('xmlconf/xmltest/valid/sa/out/069.xml')
+            self.assertEqual((len(historical), v.digest(historical)),
+                (62, 'c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007'))
+        for identity, before, after, length in (
+                ('rmt-e2e-2a', b'(one|one)', b'(one)', 80),
+                ('rmt-e2e-2b', b'(one|one)', b'(one)', 133),
+                ('rmt-e2e-15g', b'&#32;', b' ', 66),
+                ('rmt-e2e-15h', b'&#38;#32;', b'&#32;', 96),
+                ('rmt-e2e-9b', b'ENTITY "7"', b'ENTITY "undeclared"', 193)):
+            self.assertEqual(originals[identity].count(before), 1)
+            repaired = originals[identity].replace(before, after)
+            self.assertEqual((len(repaired), v.digest(repaired)), (length, hashes[identity]))
+        self.assertNotEqual(originals['rmt-e2e-15h'], originals['rmt-e2e-15f'])
+        self.assertEqual(originals['rmt-e2e-15h'].replace(b'&#38;#32;', b'&#32;'), originals['rmt-e2e-15f'])
+        self.assertEqual(originals['rmt-e2e-9b'].replace(b'ENTITY "7"', b'ENTITY "undeclared"'), originals['rmt-e2e-9a'])
+        wire = b'<foo>You can use ]]&gt; or ]]&gt;</foo>'
+        self.assertEqual((len(wire), v.digest(wire)), (39, '16f7edb164ba2fc480e3fb4874a8facfefe659266865512c767a1eecb7c31c44'))
+
+    def paired_report(self):
+        report = copy.deepcopy(self.report)
+        report['Mode'] += '-paired-originals'
+        for r in report['Results']:
+            identity, member, length, sha = next(p for p in v.PINS if p[0] == r['Id'] and p[1].endswith('.xml'))
+            syntax = row(identity, syntax=True)
+            for key in ('ThirdForm', 'Controls'):
+                syntax.pop(key)
+            syntax.update(Mode='native-ValidationType.None-original', Expected=r['Expected'],
+                Input=dict(Path=member, Sha256=sha, Length=length),
+                DependenciesComplete=True, Requests=copy.deepcopy(r['Requests']))
+            r['NonvalidatingOriginal'] = syntax
+        return report
+
+    def test_paired_originals_metadata_and_legacy_equality(self):
+        report = self.paired_report()
+        v.validate_paired_report(report, self.report, [], self.hashes)
+        for ordinal in range(32):
+            for key, value in (('Mode', 'derived'), ('Expected', 'not-wf'), ('Id', 'wrong'),
+                    ('Input', {}), ('DependenciesComplete', False), ('Requests', [{}]),
+                    ('ValidityErrors', 1), ('Eof', False), ('Controls', {})):
+                altered = copy.deepcopy(report)
+                altered['Results'][ordinal]['NonvalidatingOriginal'][key] = value
+                with self.subTest(ordinal=ordinal, key=key), self.assertRaises((RuntimeError, KeyError)):
+                    v.validate_paired_report(altered, self.report, [], self.hashes)
+        altered = copy.deepcopy(report)
+        altered['Results'][23]['NonvalidatingOriginal']['Input']['Length'] = 96.0
+        with self.assertRaises(RuntimeError):
+            v.validate_paired_report(altered, self.report, [], self.hashes)
+        for altered in (dict(report, Results=report['Results'][:-1]),
+                        dict(report, Results=list(reversed(report['Results'])))):
+            with self.assertRaises((RuntimeError, KeyError)):
+                v.validate_paired_report(altered, self.report, [], self.hashes)
 
     def test_p58_mutations(self):
         self.verify(self.report)
@@ -186,11 +346,11 @@ class OracleTests(unittest.TestCase):
 
     def test_p58_archive_repairs(self):
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 30)
+        self.assertEqual(len(authentication), 40)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, length, sha in (
                     ('01', b'<blob content-encoding = "raw">', b'<blob content-encoding = "base64">',
@@ -247,7 +407,7 @@ class OracleTests(unittest.TestCase):
 
     def test_p60_archive_repairs(self):
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         _, hashes = v.authenticate(archive)
@@ -315,7 +475,7 @@ class OracleTests(unittest.TestCase):
 
     def test_id04_independent_bytes(self):
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, _ = v.authenticate(archive)
@@ -334,7 +494,7 @@ class OracleTests(unittest.TestCase):
 
     def test_id05_independent_repair(self):
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         _, hashes = v.authenticate(archive)
@@ -392,6 +552,9 @@ class OracleTests(unittest.TestCase):
                 self.verify(report)
 
     def test_positive_report(self):
+        # Frozen ordered 30-record authentication identity of the former 22-row gate.
+        self.assertEqual(v.digest(json.dumps(v.PINS[:30], separators=(',', ':')).encode()),
+                         '19e7c0c50c0d86969300ccbc6972268692e57c125163ebe351bfd08769811430')
         self.verify(self.report)
         for witness in (self.report['Results'][17],
                         self.report['Results'][17]['Controls']['Syntax'],
@@ -431,11 +594,11 @@ class OracleTests(unittest.TestCase):
 
     def test_p49_independent_dependency_repair(self):
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 30)
+        self.assertEqual(len(authentication), 40)
         with zipfile.ZipFile(archive) as source:
             original = source.read('xmlconf/ibm/invalid/P49/ibm49i01.dtd')
             instance = source.read('xmlconf/ibm/invalid/P49/ibm49i01.xml')
@@ -478,7 +641,9 @@ class OracleTests(unittest.TestCase):
                     lambda r: witness(r).update(Expected='invalid' if route else 'valid'),
                     lambda r: witness(r)['Diagnostics'].append(dict(Severity='Warning')),
                     lambda r: witness(r).update(ThirdForm=copy.deepcopy(r['Results'][0]['ThirdForm'])),
-                    lambda r: witness(r).update(DefaultAttribute=dict(Name='color', Value='yellow', IsDefault=True)),
+                    lambda r: witness(r).update(DefaultAttribute=dict(Name='color', Value='wrong', IsDefault=True)),
+                    lambda r: witness(r).update(DefaultAttribute=None) if index in (13, 14) and route != 'Syntax'
+                              else witness(r).update(DefaultAttribute=dict(Name='color', Value='yellow', IsDefault=True)),
                 ]
                 if route is None:
                     mutations.append(lambda r: witness(r)['Diagnostics'][0].update(Severity='Warning'))
@@ -500,11 +665,11 @@ class OracleTests(unittest.TestCase):
     def test_p32_independent_repairs(self):
         # Independent source literals: standalone=yes and every DTD byte survive.
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         authentication, hashes = v.authenticate(archive)
-        self.assertEqual(len(authentication), 30)
+        self.assertEqual(len(authentication), 40)
         with zipfile.ZipFile(archive) as source:
             for number, before, after, sha in (
                     ('01', b'<animal/>', b'<animal color="yellow"/>',
@@ -544,7 +709,7 @@ class OracleTests(unittest.TestCase):
 
     def test_p32_whitespace_repair_preserves_child_and_flags(self):
         import zipfile
-        archive = Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
         if not archive.is_file():
             self.skipTest('original pinned archive unavailable')
         with zipfile.ZipFile(archive) as source:
