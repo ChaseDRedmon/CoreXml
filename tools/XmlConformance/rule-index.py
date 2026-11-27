@@ -27,6 +27,28 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def validate_case_status(case, target):
+    """Validate observation consistency, not selection or execution authenticity."""
+    status, sha = case['Status'], case['InputSha256']
+    require(status in {'applicable', 'not-evaluated', 'pass', 'fail', 'policy-excluded',
+                       'not-applicable', 'optional', 'unverified', 'unresolved',
+                       'harness-error', 'not-run'}, 'unknown status')
+    require(status not in {'pass', 'fail'} or sha is not None,
+            'pass/fail requires an input hash')
+    inventory = status in {'applicable', 'not-evaluated'}
+    require(not inventory or sha is None, 'inventory status requires a null input hash')
+    if sha is not None:
+        require(status in {'pass', 'fail', 'policy-excluded', 'unverified', 'harness-error'},
+                'input hash requires an execution status')
+    if sha is not None or inventory:
+        require(case['CoverageStatus'] == 'applicable' and
+                target.startswith('NS') == case['Attributes'].get('RECOMMENDATION', 'XML1.0').startswith('NS'),
+                'observation outside applicable recommendation family')
+    execution = 'not-run' if sha is None else {'pass': 'pass', 'fail': 'mismatch',
+                'policy-excluded': 'policy-excluded'}.get(status, 'indeterminate')
+    require(case['ExecutionStatus'] == execution, 'execution/status/hash disagreement')
+
+
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
@@ -4930,22 +4952,10 @@ def build(matrix, registry):
         indexed = []
         for ordinal, case in enumerate(cases, 1):
             require(case['Ordinal'] == ordinal, 'ordinal drift')
-            status, sha = case['Status'], case['InputSha256']
-            require(status in {'pass', 'fail', 'policy-excluded', 'not-applicable', 'optional',
-                               'unverified', 'unresolved', 'harness-error', 'not-run'}, 'unknown status')
+            sha = case['InputSha256']
             require(sha is None or (bool(re.fullmatch('[0-9a-f]{64}', sha)) and sha in snapshot_hashes),
                     'input hash absent from verified snapshot assertion')
-            require(status not in {'pass', 'fail'} or sha is not None,
-                    'pass/fail requires an input hash')
-            if sha is not None:
-                require(status in {'pass', 'fail', 'policy-excluded', 'unverified', 'harness-error'},
-                        'input hash requires an execution status')
-                require(case['CoverageStatus'] == 'applicable' and
-                        target.startswith('NS') == case['Attributes'].get('RECOMMENDATION', 'XML1.0').startswith('NS'),
-                        'execution outside applicable recommendation family')
-            execution = 'not-run' if sha is None else {'pass': 'pass', 'fail': 'mismatch',
-                        'policy-excluded': 'policy-excluded'}.get(status, 'indeterminate')
-            require(case['ExecutionStatus'] == execution, 'execution/status/hash disagreement')
+            validate_case_status(case, target)
             indexed.append({'Id': case['Id'], 'Attributes': case['Attributes'],
                             'Citation': citation(case['Attributes'], target, productions),
                             'CuratedFixtureEvidence': curated(case, target, rules),
