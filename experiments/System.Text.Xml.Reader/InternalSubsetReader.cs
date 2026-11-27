@@ -84,7 +84,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
         foreach (var reference in _entityValueReferences)
             if (_entities.TryGetValue((reference.Name, false), out var target) && target.IsUnparsed)
-                _input.Throw(ParserErrorCode.MalformedSubset,
+                _input.Throw(ParserErrorCode.UnparsedEntityInEntityValue,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
         if (!retainEntityValueReferences) _entityValueReferences.Clear();
         return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences);
