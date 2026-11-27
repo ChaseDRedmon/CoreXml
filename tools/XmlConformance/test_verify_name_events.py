@@ -1,0 +1,159 @@
+"""Finite report controls only; run separately at the authorized Python gate."""
+import copy
+import hashlib
+import importlib.util
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location('name_events', Path(__file__).with_name('verify-name-events.py'))
+v = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(v)
+
+
+class OptionalReportTests(unittest.TestCase):
+    def setUp(self):
+        self.events = [dict(Kind=k, Name='root', LocalName='root', Prefix='', Namespace='', Value='', Depth=0)
+                       for k in ('element', 'end')]
+        self.hash = hashlib.sha256(b'<root/>').hexdigest()
+        self.native = dict(Classification='matched', OutputSha256=self.hash, ReachedEof=True,
+                           ObservedEventCount=2, ObservedEvents=self.events, SuccessfulReads=1,
+                           Stage='compare', ExceptionType=None, Detail=None)
+        self.metadata = dict(Kind='element', LocalName='root', NamespaceUri='', Classification='accepted',
+                             ExceptionType=None, Detail=None)
+        scalar_wire = '<root>scalar &lt;&amp;&gt; "quoted" \'apostrophe\' — Ω</root>'.encode('utf-8')
+        member_wire = b'<probe>' + scalar_wire + b'</probe>'
+        self.scalar = dict(Classification='matched', Stage='complete', WireLength=len(scalar_wire),
+                           WireSha256=hashlib.sha256(scalar_wire).hexdigest(), WireReachedEof=True, ValueMatched=True,
+                           WireClassification='matched', DeserializeClassification='matched',
+                           ExceptionType=None, Detail=None)
+        self.member = dict(self.scalar, WireLength=len(member_wire), WireSha256=hashlib.sha256(member_wire).hexdigest())
+        self.root = dict(InputLocalName='root', InputNamespaceUri='', ObservedLocalName='root',
+                         ObservedNamespaceUri='', Classification='accepted', ExceptionType=None, Detail=None)
+        self.shipping = dict(Classification='matched', OutputSha256=self.hash, BytesWritten=7,
+                             WrittenCount=7, CandidateReachedEof=True, CandidateEventCount=2,
+                             Stage='candidate-compare', ExceptionType=None, Detail=None,
+                             ProductionOutputReread=self.native)
+        self.stream = dict(Classification='matched', Stage='compare-bytes', BytesWritten=7,
+                           CompletedWriteBytes=7, ActualLength=7, OutputSha256=self.hash,
+                           WrittenEventCount=2, SourceEventCount=2, Completed=True, Flushed=True,
+                           ExactBytesEqual=True, ExceptionType=None, Detail=None)
+
+    def row(self, schema):
+        fields = dict(MetadataPaths=[self.metadata], RootMetadata=self.root, ScalarRoundtrip=self.scalar,
+                      MemberRoundtrip=[dict(Kind='element', LocalName='root', NamespaceUri='', Roundtrip=self.member)],
+                      ProductionOutputReread=self.native, ProductionOutputTextReader=self.native,
+                      Utf8WriterRoundtrip=self.shipping, StreamWriterRoundtrip=self.stream)
+        paths = {}
+        for route in ('ProductionReader', 'DomViaProductionReader', 'DomViaCandidateReader'):
+            paths[route] = dict(Classification='accepted', ReaderEOF=True,
+                Root=dict(Name='root', LocalName='root', Prefix='', NamespaceUri=''),
+                PolicyReason=None, Exception=None,
+                Stage='read-production-reader' if route == 'ProductionReader' else 'read-after-root-subtree')
+        if schema == 'name-event-roundtrip-v3':
+            for route in ('LinqViaProductionReader', 'LinqViaCandidateReader'):
+                paths[route] = dict(paths['DomViaProductionReader'],
+                                   Root=dict(Name=None, LocalName='root', Prefix=None, NamespaceUri=''))
+        if schema == 'name-event-roundtrip-v4':
+            paths['ProductionTextReader'] = copy.deepcopy(paths['ProductionReader'])
+        fields['DependencyPaths'] = paths
+        return copy.deepcopy(dict(OutputSha256=self.hash, **{key: fields[key] for key in v.SCHEMAS[schema]}))
+
+    def check(self, row, schema):
+        v.verify_optional(row, schema, self.events, 'control')
+
+    def test_every_actual_schema_and_exact_optional_fields(self):
+        for schema in v.SCHEMAS:
+            with self.subTest(schema=schema):
+                row = self.row(schema)
+                self.check(row, schema)
+                for key in v.SCHEMAS[schema]:
+                    changed = copy.deepcopy(row)
+                    del changed[key]
+                    with self.assertRaises(ValueError):
+                        self.check(changed, schema)
+                row['StreamWriterRoundtrip' if 'StreamWriterRoundtrip' not in row else 'RootMetadata'] = None
+                with self.assertRaises(ValueError):
+                    self.check(row, schema)
+
+    def test_root_and_ordered_member_identity(self):
+        for field, key, wrong in (('RootMetadata', 'ObservedNamespaceUri', 'other'),
+                                  ('RootMetadata', 'InputLocalName', 'other'),
+                                  ('MetadataPaths', 'LocalName', 'other')):
+            schema = 'name-event-roundtrip-metadata-v2'
+            row = self.row(schema)
+            target = row[field][0] if field == 'MetadataPaths' else row[field]
+            target[key] = wrong
+            with self.assertRaises(ValueError):
+                self.check(row, schema)
+        row = self.row(schema)
+        row['MetadataPaths'] *= 2
+        with self.assertRaises(ValueError):
+            self.check(row, schema)
+
+    def test_constructor_rejection_is_not_postconstruction_failure(self):
+        for member in (False, True):
+            rejection = dict(self.scalar, Classification='argument-exception-rejection',
+                Stage='construct-member' if member else 'construct-metadata', WireLength=None,
+                WireSha256=None, WireReachedEof=False, ValueMatched=False,
+                WireClassification='not-reached', DeserializeClassification='not-reached',
+                ExceptionType='System.ArgumentException', Detail='constructor observation')
+            v.scalar(rejection, member, 'control')
+            for key, wrong in (('Stage', 'serialize'), ('WireLength', 10),
+                               ('ExceptionType', 'System.ArgumentNullException'), ('ValueMatched', True)):
+                with self.assertRaises(ValueError):
+                    v.scalar(dict(rejection, **{key: wrong}), member, 'control')
+
+    def test_native_rejection_remains_observational_and_partial(self):
+        pi = dict(self.events[0], Kind='PI', Name='p', LocalName='p', Value='data')
+        events = [pi, *self.events]
+        wire = v.shipping_wire(events)
+        digest = hashlib.sha256(wire).hexdigest()
+        rejection = dict(self.native, Classification='xml-exception-rejection', ReachedEof=False,
+                         OutputSha256=digest, ObservedEventCount=1, ObservedEvents=[pi],
+                         SuccessfulReads=1, Stage='read', ExceptionType='System.Xml.XmlException',
+                         Detail='native observation')
+        v.production(rejection, events, digest, 'control', wire)
+        v.production(dict(rejection, Stage='capture', SuccessfulReads=2), events, digest, 'control', wire)
+        v.production(dict(rejection, Stage='create-reader', SuccessfulReads=0, ObservedEvents=[],
+                          ObservedEventCount=0), events, digest, 'control', wire)
+        for key, wrong in (('Stage', 'decode-utf8'), ('Classification', 'harness-error'),
+                           ('ReachedEof', True), ('OutputSha256', 'b' * 64), ('ObservedEventCount', 2),
+                           ('SuccessfulReads', 2), ('Stage', 'create-reader'), ('Stage', 'capture')):
+            with self.assertRaises(ValueError):
+                v.production(dict(rejection, **{key: wrong}), events, digest, 'control', wire)
+        # Empty elements append both start/end events in one capture.
+        with self.assertRaisesRegex(ValueError, 'split a capture'):
+            v.production(dict(rejection, ObservedEvents=events[:2], ObservedEventCount=2,
+                              SuccessfulReads=2), events, digest, 'control', wire)
+
+    def test_dependency_route_root_eof_and_paired_classification(self):
+        schema = 'name-event-roundtrip-v4'
+        for key, wrong in (('ReaderEOF', False), ('Root', None), ('Classification', 'harness-error')):
+            row = self.row(schema)
+            row['DependencyPaths']['ProductionTextReader'][key] = wrong
+            with self.assertRaises(ValueError):
+                self.check(row, schema)
+        schema = 'name-event-roundtrip-v3'
+        row = self.row(schema)
+        row['DependencyPaths']['LinqViaCandidateReader']['Root']['Name'] = 'root'
+        with self.assertRaises(ValueError):
+            self.check(row, schema)
+
+    def test_stream_completion_counts_and_baseline_are_all_mandatory(self):
+        schema = 'name-event-roundtrip-utf8-writer-v2'
+        for key, wrong in (('Classification', 'partial'), ('Flushed', False), ('Completed', False),
+                           ('BytesWritten', 6), ('CompletedWriteBytes', True), ('ActualLength', 8),
+                           ('SourceEventCount', 1), ('WrittenEventCount', 1),
+                           ('OutputSha256', 'b' * 64), ('ExactBytesEqual', False)):
+            row = self.row(schema)
+            row['StreamWriterRoundtrip'][key] = wrong
+            with self.assertRaises(ValueError):
+                self.check(row, schema)
+        row = self.row(schema)
+        row['Utf8WriterRoundtrip']['CandidateReachedEof'] = False
+        with self.assertRaises(ValueError):
+            self.check(row, schema)
+
+
+if __name__ == '__main__':
+    unittest.main()

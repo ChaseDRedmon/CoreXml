@@ -7,6 +7,7 @@ import base64
 import copy
 import importlib.util
 import os
+import re
 from unittest import mock
 from pathlib import Path
 import tempfile
@@ -29,12 +30,16 @@ class NamespaceOracleTests(unittest.TestCase):
             raise unittest.SkipTest('configured archive/corpus unavailable')
         cls.sources = v.originals(cls.archive, cls.corpus)
         cls.routes = v.ROUTES
-        cls.report = {'Mode': 'namespace-copy', 'Results': []}
+        cls.report = dict(Mode='namespace-copy', Schema='namespace-copy-v1',
+                          CatalogSha256=v.CATALOG_HASH, Results=[])
         for key, raw in cls.sources.items():
             # Independently selected finite root slice, not output from the producer.
-            wire = raw[raw.index(b'<foo') if b'<foo' in raw else raw.index(b'<a:foo'):].rstrip(b'\r\n')
+            start = re.search(rb'<(?:foo|a:foo|xml:foo|x)(?=[\s/>])', raw)
+            wire = raw[start.start():].rstrip(b'\r\n')
+            events = v.root_events(raw, document_type=v.DOCTYPES.get(key), named=True)
             cls.report['Results'].append(dict(Id=key, InputSha256=v.hashlib.sha256(raw).hexdigest(),
-                Routes=[dict(Route=r, OutputBase64=base64.b64encode(wire).decode(), Matched=True) for r in cls.routes]))
+                Routes=[dict(Route=r, OutputBase64=base64.b64encode(wire).decode(), Matched=True,
+                             SourceEvents=events, OutputEvents=events) for r in cls.routes]))
 
     def test_all_originals_and_three_routes(self):
         v.verify(self.report, self.sources)
@@ -78,12 +83,57 @@ class NamespaceOracleTests(unittest.TestCase):
         for number in v.PINS:
             path = root / v.relative(number)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(self.sources['rmt-ns10-' + number])
+            path.write_bytes(self.sources[v.identity(number)])
         v.originals(self.archive, root)
         path = root / v.relative('020')
         path.write_bytes(path.read_bytes() + b' ')
         with self.assertRaisesRegex(ValueError, 'original drift'):
             v.originals(self.archive, root)
+
+    def test_stream_and_token_reports(self):
+        report = copy.deepcopy(self.report)
+        kinds = dict(element='StartElement', end='EndElement', text='Text', attribute='Attribute')
+        for row in report['Results']:
+            for route in row['Routes']:
+                wire = base64.b64decode(route['OutputBase64'])
+                events = route['OutputEvents']
+                tokens = [dict(Kind='NamespaceDeclaration' if e['Namespace'] == 'http://www.w3.org/2000/xmlns/'
+                               else kinds[e['Kind']], Name=e['Name'], Value=e['Value'], NamespaceUri=e['Namespace'],
+                               HasExpandedName=None if e['Kind'] == 'text' else True) for e in events]
+                token = dict(Matched=True, Detail='control', EOF=True, Tokens=tokens,
+                             BytesProcessed=len(wire), CompletedReadBytes=len(wire), HasUtf8Preamble=False)
+                route['StreamOutput'] = dict(OutputBase64=route['OutputBase64'], Matched=True, Detail='control',
+                    OutputEvents=events, BytesWritten=len(wire), CompletedWriteBytes=len(wire),
+                    DestinationLength=len(wire), TokenReread=token, SyncTokenReread=copy.deepcopy(token))
+        v.verify(report, self.sources, True, True)
+        for field, wrong in (('EOF', False), ('Tokens', []), ('HasUtf8Preamble', True),
+                              ('BytesProcessed', 0), ('CompletedReadBytes', True), ('Matched', False)):
+            changed = copy.deepcopy(report)
+            changed['Results'][0]['Routes'][0]['StreamOutput']['SyncTokenReread'][field] = wrong
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                v.verify(changed, self.sources, True, True)
+        for field, wrong in (('BytesWritten', 0), ('CompletedWriteBytes', True),
+                              ('DestinationLength', 4097), ('OutputEvents', []), ('Matched', False)):
+            changed = copy.deepcopy(report)
+            changed['Results'][0]['Routes'][0]['StreamOutput'][field] = wrong
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                v.verify(changed, self.sources, True, True)
+        with self.assertRaisesRegex(ValueError, 'requested sync'):
+            v.verify(report, self.sources, True, False)
+
+    def test_optional_stream_records_required_and_legacy_omission(self):
+        with self.assertRaisesRegex(ValueError, 'requested stream'):
+            v.verify(self.report, self.sources, stream_output=True)
+        report = copy.deepcopy(self.report)
+        report['Results'][0]['Routes'][0]['StreamOutput'] = None
+        with self.assertRaisesRegex(ValueError, 'requested stream'):
+            v.verify(report, self.sources)
+
+    def test_report_events_cannot_replace_independent_oracle(self):
+        report = copy.deepcopy(self.report)
+        report['Results'][0]['Routes'][0]['SourceEvents'] = []
+        with self.assertRaisesRegex(ValueError, 'named events'):
+            v.verify(report, self.sources)
 
     def test_route_names_are_pinned(self):
         self.assertEqual(v.ROUTES, ('stream', 'nonseekable-short-read', 'text-reader-strict-utf8'))
@@ -132,6 +182,18 @@ class ReportBoundaryTests(unittest.TestCase):
                     mock.patch('sys.stderr'), self.assertRaises(SystemExit) as error:
                 v.main()
             self.assertEqual(error.exception.code, 2)
+
+    def test_optional_flag_refusals_before_input(self):
+        for flags in (['--sync-token-reread'], ['--stream-output', '--stream-output'],
+                      ['--sync-token-reread', '--stream-output'],
+                      ['--stream-output', '--sync-token-reread', '--sync-token-reread']):
+            with mock.patch.object(v.sys, 'argv', ['verifier', 'report.json', '--archive', 'archive.zip',
+                                                 '--corpus', 'corpus', *flags]), \
+                    mock.patch.object(v, 'read_report') as read, mock.patch('sys.stderr'), \
+                    self.assertRaises(SystemExit) as error:
+                v.main()
+            self.assertEqual(error.exception.code, 2)
+            read.assert_not_called()
 
     def test_report_read(self):
         path = mock.Mock()
