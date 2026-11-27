@@ -29,7 +29,8 @@ internal enum ParserErrorCode
     // Completed PEReference with no prior binding; not by itself syntax or validity evidence.
     MissingPriorParameterEntityBinding,
     SystemIdentifierFragment,
-    ExternalParsedEntityInAttributeValue
+    ExternalParsedEntityInAttributeValue,
+    UnparsedEntityReference
 }
 
 // Throw-site evidence for the two proven content boundary paths only.

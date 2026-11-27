@@ -304,6 +304,25 @@ contains `%paaa;` at byte offset 158, before its declaration. Its comment calls
 this a WFC, but the catalog uses `TYPE="error"`. The source ordering does not
 change the catalog selection or establish an execution or standalone verdict.
 
+### Known unparsed general-entity references (source only)
+
+After a complete named general reference resolves to the effective first binding,
+`ReadValueReference` reports `UnparsedEntityReference` for a known unparsed target
+in content, instance attribute values or attribute defaults, including references
+within internal general replacements. It throws at the saved opening ampersand
+location and faults the input, before the external-parsed attribute guard or
+`PushEntity`. The low-level `PushEntity` unparsed defense remains unchanged.
+Existing XML 1.1 policy gates, unresolved-reference uncertainty, first-binding and
+standalone handling retain their ordering and behavior. Raw EntityValue references
+still bypass expansion; their distinct §4.4.9 `UnparsedEntityInEntityValue` check
+is not attributed to this WFC.
+
+After existing profile and uncertainty gates, the decoded edition matrix attributes
+only `UnparsedEntityReference` to XML §4.1 **WFC: Parsed Entity** (`#textent`).
+External-resource refusal and bypassed references receive no blanket attribution.
+This adds no resolver access, selection changes, validity checking or execution
+evidence; SDK and test gates remain unrun for this source-only change.
+
 ### External parsed general entities in attribute values (source only)
 
 After a complete named reference and effective general-entity binding resolution,
