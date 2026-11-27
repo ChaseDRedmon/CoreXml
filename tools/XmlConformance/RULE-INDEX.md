@@ -2902,6 +2902,51 @@ historical-output comparison or execution credit is claimed. Existing pins,
 observations and old oracles remain unchanged; review and gates belong to
 the coordinator.
 
+### XMLTEST not-wf-sa-081–084: original forbidden references (static only)
+
+Four `CURATED_NAMED` pins use the original members under
+`xmlconf/xmltest/not-wf/sa/` in the primary shared ZIP (1574648 bytes,
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Directly inspected `xmlconf/xmltest/xmltest.xml`: 80073 bytes, SHA-256
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+The dated REC `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+rehashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+
+Complete effective attributes are TYPE=not-wf, ID=not-wf-sa-{suffix},
+URI=not-wf/sa/{suffix}.xml, ENTITIES and SECTIONS below, plus catalog-DTD
+defaults RECOMMENDATION=XML1.0 and NAMESPACE=yes. ENTITIES is explicit:
+**general for 081/082, none for 083/084**, not inferred from declarations.
+VERSION, EDITION, OUTPUT and OUTPUT3 are absent. Each pin has
+`RequiredCompanions=[]`; absent OUTPUT means null historical output, not
+an empty output file. No SYSTEM `nul` fetch is needed or authorized.
+
+| Suffix | ENTITIES | SECTIONS | Bytes | Input SHA-256 | WFC links |
+|---|---|---|---:|---|---|
+| 081 | general | 3.1 | 68 | `21c36d3b7ad30dfe6ecd1fb32af0a4b3994e6c28b3545a0633fa10ef144f4f34` | NoExternalRefs |
+| 082 | general | 3.1 | 116 | `c38676feb8bbe85fc3e24cb06de77492865a89c4c44180f345336ae88e0b6a0b` | NoExternalRefs |
+| 083 | none | 4.2.2 [76] | 71 | `abd478cdf9f020caa49f4231bb6a11cd654cd66a2b87bda4022416cc71712051` | textent |
+| 084 | none | 4.1 | 124 | `8af4abf2c8ef8dd803eb47a6861596955d72d91a710216f1ec371174259718df` | textent; NoExternalRefs |
+
+081 declares parsed external e and references it in explicit a="&e;";
+082 references the same parsed external declaration in a CDATA default,
+with a omitted on doc. Both violate REC §3.1
+[No External Entity References](https://www.w3.org/TR/2008/REC-xml-20081126/#NoExternalRefs).
+083/084 instead declare unparsed e with `SYSTEM "nul" NDATA n`.
+083's content reference and 084's CDATA default reference violate §4.1
+[Parsed Entity](https://www.w3.org/TR/2008/REC-xml-20081126/#textent).
+084 simultaneously violates NoExternalRefs: an unparsed external entity is
+still external, and its reference is in an attribute default. 083 has no
+attribute reference and earns no NoExternalRefs link. Undeclared notation n
+is separately §4.2.2 VC Notation Declared (`not-declared`), not necessary
+for either Parsed Entity WFC; the catalog's 083 rationale does not replace
+the actual content evidence. No isolated-error or diagnostic-order prediction
+is made.
+
+Legacy eligibility and all observations remain unchanged, including 081's
+policy exclusion. Static source relevance adds no execution, retrieval,
+validation, diagnostic or output-comparison credit. No SDK, tests, harness
+or target-module import was run; coordinator review and gates remain separate.
+
 ### Third-edition errata E05/E06/E12: original defaults and content
 
 Twelve additional `CURATED_NAMED` pins bind XML10-ed5 relevance to original
