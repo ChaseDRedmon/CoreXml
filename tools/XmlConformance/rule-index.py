@@ -611,6 +611,34 @@ CURATED_NAMED = {
 }
 
 
+# Raw section 1 is not an exact citation: compare normalized namespace names
+# under NS10-ed3 §2.3 before applying §6.3 Attributes Unique.
+for suffix, category, sha, expectation, rationale in (
+    ('007', 'valid', 'f3541e84b6a28dc9f22ab5fbe784699f37b55e16789893017011078db357deb6', 'constraint-satisfied',
+     'The namespace names http://example.org/wine, http://Example.org/wine and http://example.org/Wine differ by exact codepoints. Case folding, including host case folding, is not namespace comparison; the three attr expanded names are distinct.'),
+    ('008', 'valid', '4735825bcc0f7f6b3d831324ec1fd13770aafdc691b50763852bd98c9e61e1d8', 'constraint-satisfied',
+     'The namespace names http://example.org/~wilbur, http://example.org/%7ewilbur and http://example.org/%7Ewilbur differ by exact codepoints. Neither percent decoding nor percent-escape case normalization is permitted; the three attr expanded names are distinct.'),
+    ('009', 'not-wf', 'f502fb7c36fe61a0cdc67bb98efe6962d92eb6b5e94202a627a621db88f6f70c', 'constraint-violated',
+     'Both namespace declarations literally contain http://example.org/~wilbur, so a:attr and b:attr have the same expanded name {http://example.org/~wilbur}attr.'),
+    ('010', 'not-wf', 'fe52417b26d98d7741f9b8c6a2d1077303096deb852180dcbedf3587591f9974', 'constraint-violated',
+     'XML §3.3.3 replaces the numeric character reference &#x7E; with ~ in xmlns:b. Both normalized namespace names are http://example.org/~wilbur, so a:attr and b:attr duplicate one expanded name; this is not URI percent decoding.'),
+    ('011', 'not-wf', '5eb43e37937dc0569199c74b9556e7eed725b605dc0dac20e2f7b15366ca91d4', 'constraint-violated',
+     'XML §3.3.3 expands the internally declared general entity tilde to ~ in xmlns:b. Both normalized namespace names are http://example.org/~wilbur, so a:attr and b:attr duplicate one expanded name. No external resource is needed.'),
+    ('012', 'not-wf', '4dede8c9498eadf6d39dbec5f1afa489d5ef6df95b9a1bdc4d453bb99344671b', 'constraint-violated',
+     'The internal subset declares xmlns:b as non-CDATA NMTOKEN. XML §3.3.3 removes its leading and trailing spaces, making both namespace names urn:xyzzy; a:attr and b:attr duplicate {urn:xyzzy}attr. This normalization judgment is not a DTD validity verdict.'),
+):
+    case_id = f'rmt-ns10-{suffix}'
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'NS1.0', 'SECTIONS': '1',
+                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': category},
+        'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': 'NSC', 'Key': 'nsc-AttrsUnique',
+        'Expectation': expectation,
+        'Rationale': 'NS10-ed3 §2.3 compares namespace names after XML attribute-value normalization (§3.3.3); §6.3 applies Attributes Unique. ' + rationale
+    }
+
+
 # Historical section 5.3: attribute uniqueness is independent of DTD validity.
 for suffix, sha, rationale in (
     ('038', '79977d740500941275ced9bd9be883d1c31fbc972dfc2559d6b20b0f4259474e',
