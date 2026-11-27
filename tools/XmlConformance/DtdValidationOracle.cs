@@ -178,6 +178,11 @@ internal static class DtdValidationOracle
         "valid-sa-069", "valid",
         "XML 1.0 Fifth Edition section 4.7 [82] NotationDecl and [83] PublicID (https://www.w3.org/TR/2008/REC-xml-20081126/#Notations)",
         new DtdFilePin("xmlconf/xmltest/valid/sa/069.xml",
-            "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2", 93), [])
+            "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2", 93), []),
+        new DtdCasePin(
+            "rmt-e2e-24", "valid",
+            "XML 1.0 Fifth Edition section 2.4, [14] CharData (https://www.w3.org/TR/2008/REC-xml-20081126/#syntax); Second Edition erratum E24",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E24.xml",
+                "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174", 96), [])
     });
 }
