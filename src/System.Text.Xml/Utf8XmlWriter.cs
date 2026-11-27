@@ -130,7 +130,7 @@ public sealed class Utf8XmlWriter
             ValidateCharacters(value);
             if (_attributes.Count == _maxAttributes)
                 throw new InvalidOperationException("Attribute quota exceeded.");
-            if (_attributes.Contains(name))
+            if (!_attributes.Add(name))
                 throw new ArgumentException("Duplicate attribute name.", nameof(name));
             if (_namespaceScope is not null)
             {
@@ -146,7 +146,6 @@ public sealed class Utf8XmlWriter
                 WriteEscaped(value, attribute: true);
                 Write("\"");
             }
-            _attributes.Add(name);
         }
         catch { _faulted = true; throw; }
     }
