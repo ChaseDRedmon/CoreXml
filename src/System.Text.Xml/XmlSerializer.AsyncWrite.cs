@@ -92,7 +92,7 @@ public static partial class XmlSerializer
                         continue;
                     }
                     await WriteAsyncAttribute(writer, null, p.Name, p.NamespaceUri,
-                        Scalar.FormatAttribute(member, p.PropertyType), token).ConfigureAwait(false);
+                        Scalar.FormatDeclared(member, p.PropertyType), token).ConfigureAwait(false);
                 }
                 bool layout = options.WriteIndented && info.TextIndex < 0;
                 bool wroteChild = false;
@@ -109,7 +109,7 @@ public static partial class XmlSerializer
                     {
                         if (member is not null)
                         {
-                            string text = Scalar.Format(member, p.PropertyType);
+                            string text = Scalar.FormatDeclared(member, p.PropertyType);
                             if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
                                 throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                             await writer.WriteStringAsync(text).ConfigureAwait(false);
@@ -132,9 +132,7 @@ public static partial class XmlSerializer
                     }
                     else
                     {
-                        var actual = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
-                        if (!actual.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-                        await writer.WriteStringAsync(Scalar.Format(member, p.PropertyType)).ConfigureAwait(false);
+                        await writer.WriteStringAsync(Scalar.FormatDeclared(member, p.PropertyType)).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                     }
                     await writer.WriteEndElementAsync().ConfigureAwait(false);
