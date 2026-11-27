@@ -706,6 +706,130 @@ This is static byte inspection, not a canonical-output comparison run.
 No SDK, tests, harness or parser execution was performed. Independent review
 and coordinator verification remain pending.
 
+### IBM P57/P58/P59: enumerated types, original bytes only
+
+Exactly 23 cataloged originals are pinned: 15 not-wf, three invalid and five
+valid. The shared primary ZIP SHA-256 is
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`;
+the supplied dated REC xml.html SHA-256 is
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+No companion, resolver or retrieval behavior is added.
+
+Complete explicit catalog attributes are preserved by the data-driven builder:
+URI is the member path below, TYPE its first component, ID is
+`ibm-{TYPE}-P{production}-{stem}.xml`, ENTITIES is `none`, SECTIONS is
+`3.3.1`. Catalog is `xmlconf/ibm/ibm_oasis_{TYPE}.xml`.
+Only invalid/valid entries explicitly have OUTPUT, equal to
+`{TYPE}/P{production}/out/{stem}.xml`; all 15 not-wf entries omit it.
+Section citations remain section-only; these curated links do not rewrite them.
+
+All member paths below are relative to `xmlconf/ibm/`.
+
+| Original XML member | Bytes | SHA-256 |
+| --- | ---: | --- |
+| not-wf/P57/ibm57n01.xml | 224 | `a6721cd0b7c8e70724837c9d236e1ae9697f06320c7cff23b46fca6c6821f7cd` |
+| not-wf/P58/ibm58n01.xml | 300 | `87c20d95395eaf1dd24f74eade5ec4c6c822608542c2d61408235043a52f0b54` |
+| not-wf/P58/ibm58n02.xml | 298 | `833b13dc002b5c82429cb20c86fdd63e7c0eed96adc31546fffad25d1d3b5779` |
+| not-wf/P58/ibm58n03.xml | 298 | `e61e4cf246dd8ae308d6c6c83730ee95afbbbb454ac400ff1933048580d79d45` |
+| not-wf/P58/ibm58n04.xml | 306 | `ab851eadfac45941e3444b4e058085a45b5e0b304a46b066e8defb64b6638a50` |
+| not-wf/P58/ibm58n05.xml | 294 | `addf93fd49f139cb2d913a935e9a7427ed287a7e420c8afd0d5bfc0dcac57bab` |
+| not-wf/P58/ibm58n06.xml | 392 | `027125a2fc69ee42c0f38c10cdbba84ac4786f311f6cb67875bb0461f7b242be` |
+| not-wf/P58/ibm58n07.xml | 299 | `c284375b01607f1d1b58248cb53cdf9fecf4aa30c24d012aaed23e7f94b94a60` |
+| not-wf/P58/ibm58n08.xml | 309 | `dc737932b039871c9fa54d06577497106f1c560e20a84d8614facc862d922568` |
+| not-wf/P59/ibm59n01.xml | 264 | `eecfa7e7c2251b8c28f911a6c61ba2eb3b121a5641c9c88b4a8ef274d1320bec` |
+| not-wf/P59/ibm59n02.xml | 269 | `0e21c19bf386e79a02588c0de6b64b764b9b481c4e254f6f0f2ee4658fa351d8` |
+| not-wf/P59/ibm59n03.xml | 300 | `aeff664bd082bdecb42940032eeb0fefa944123bc2490216d51052fa06bed029` |
+| not-wf/P59/ibm59n04.xml | 287 | `1cb5d12549c90339a01aafa91c4e2e1ec3143dc41b01d77cc7f999b8a7166c4d` |
+| not-wf/P59/ibm59n05.xml | 271 | `24ac0a2c7ad0de39273338a5445d9d67ed2194178aa8b5cd651e51c56cea9acd` |
+| not-wf/P59/ibm59n06.xml | 269 | `780fd6fad177d276e0086077e22aaa262526bcfdf6d3d471dcb9038ea268d143` |
+| invalid/P58/ibm58i01.xml | 560 | `0c8573d3eb53d4f55a70744ed0dc96a94776d7898b807c52afc67931be2b615d` |
+| invalid/P58/ibm58i02.xml | 547 | `33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00` |
+| invalid/P59/ibm59i01.xml | 394 | `5ec1c803b02a7500bde0aa6a0e17835ba389f0d515b0758efd951d848ccb3e5f` |
+| valid/P57/ibm57v01.xml | 370 | `10cbdab9916cda152db7e788a0306dbd31c792f01b096102f4ca546c996146eb` |
+| valid/P58/ibm58v01.xml | 618 | `6f7a5228dea3db4001039d77905d34683a16cc9886ccb6ec00776920fc7aa6fa` |
+| valid/P58/ibm58v02.xml | 548 | `3872de709aee34c8e5c8225128ec83a2a56a46bd25408b9fd55cbade9d035f14` |
+| valid/P59/ibm59v01.xml | 476 | `97c94faeda93a5c01b248c138fd631e783a21fe6c0a3b139c78761b119e71bf3` |
+| valid/P59/ibm59v02.xml | 385 | `35366668a5f2d18b28fe1863ed19e829d4c8bb77a5649369b0c10dae89cec691` |
+
+Local source judgments (not diagnostic attribution):
+
+- **P57n01**: NMTOKEN is a complete legal TokenizedType [56] and AttType [54]. The next (a|b) occupies DefaultDecl [60], not a second type: it violates [60] and AttDef [53]. NMTOKEN (a|b) is not EnumeratedType [57]. Independently root is EMPTY but contains text; the syntax failure precedes that validity issue.
+- **P58n01**: Lowercase notation is not the exact NOTATION keyword; the unused one declaration violates [58].
+- **P58n02**: NOTATION this) lacks the required opening parenthesis.
+- **P58n03**: NOTATION () lacks the required Name.
+- **P58n04**: NOTATION (this lacks the closing parenthesis before #IMPLIED.
+- **P58n05**: (this) is a legal Enumeration [59], hence EnumeratedType [57] and AttType [54]. NOTATION then appears in the DefaultDecl slot and violates [60]/[53]; this is not a corrupt enumeration. The whole reordered (this) NOTATION is not NotationType [58].
+- **P58n06**: NOTATION (this,that) uses comma instead of pipe. three is unused and undeclared as an element; neither fact repairs the declaration syntax.
+- **P58n07**: NOTATION(this) lacks mandatory S after NOTATION; three is unused.
+- **P58n08**: NOTATION ("this") has quotes where Name is required; three is unused.
+- **P59n01**: () lacks the mandatory first Nmtoken; pipe and further tokens are optional, not mandatory.
+- **P59n02**: (enum lacks the closing parenthesis.
+- **P59n03**: (enum,two) uses comma instead of pipe.
+- **P59n04**: ("enum") quotes a token where bare Nmtoken is required.
+- **P59n05**: enum) lacks opening parenthesis, just like n06. Catalog prose claims missing white space, but the archived declaration and instance comment show missing opening parenthesis. Distinct full XML bytes and IDs are retained.
+- **P59n06**: enum) lacks opening parenthesis, just like n05; full XML hash differs because the instance prose differs.
+- **P58i01**: NOTATION (base64|uuencode) satisfies [58]. Selected raw is declared as a notation but is NOT listed; Notation Attributes is violated by membership, not missing declaration. blob is non-EMPTY; no default or resource retrieval is involved.
+- **P58i02**: NOTATION (base64|uuencode|raw|ascii) satisfies [58]. Selected raw IS listed, but raw AND unselected ascii lack notation declarations. Notation Attributes is violated independently of selection; declaring only raw would leave ascii erroneous. No repaired input substitutes for these original bytes.
+- **P59i01**: (one|two) satisfies [59]; explicit ONE matches neither case-sensitive Nmtoken, violating Enumeration. Element declarations named one/two are irrelevant to token membership.
+- **P57v01**: a att (a|b) and b att NOTATION (a|b) witness both [57] alternatives, [59] and [58]. a and b notation names are declared; both elements are ANY, not EMPTY. Actual <a/><b/> omit both #IMPLIED attributes: no selected enumeration or notation value and no default insertion are witnessed. Separate notation/element namespaces allow the shared names; no ancillary validity violation is established by this source inspection.
+- **P58v01**: Five declarations witness singleton/multiple notation names and optional S. this/that are declared, each element is ANY and has one NOTATION attribute, with distinct alternatives. None of one through five is instantiated: declaration-only, no selected value witness.
+- **P58v02**: blob uses explicit base64, listed in (base64|uuencode|raw); all three are declared notations. blob is #PCDATA, not EMPTY, and has only one NOTATION attribute; alternatives are distinct. No default insertion or system-identifier retrieval is witnessed.
+- **P59v01**: Six lexical enumeration patterns are legal; repeated two attr declarations do not combine into one list: XML uses the first binding (enum). The later declarations are ignored for binding. No one/two instance appears, hence no value-membership or default-insertion witness.
+- **P59v02**: num value is explicitly one, a listed Nmtoken in (one|two). This witnesses Enumeration membership, not a reference to the separately declared element one.
+
+The dated REC §3.3.1 distinguishes
+[[57] EnumeratedType](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-EnumeratedType),
+[[58] NotationType](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-NotationType) and
+[[59] Enumeration](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-Enumeration).
+P57n01 and P58n05 separately link their satisfied local types and violated
+[[60] DefaultDecl](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-DefaultDecl)/
+[[53] AttDef](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-AttDef).
+The attempted production named by the catalog is not a substitute for the first
+failing grammar slot. Other negative declarations are unused too; unused
+declarations still must have legal syntax.
+
+[Notation Attributes](https://www.w3.org/TR/2008/REC-xml-20081126/#notatn),
+[Enumeration](https://www.w3.org/TR/2008/REC-xml-20081126/#enum),
+[One Notation Per Element Type](https://www.w3.org/TR/2008/REC-xml-20081126/#OneNotationPer),
+[No Notation on Empty Element](https://www.w3.org/TR/2008/REC-xml-20081126/#NoNotationEmpty)
+and [No Duplicate Tokens](https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens)
+are validation-only VCs, not mandatory nonvalidating rejection requirements.
+The existing link emitter retains its VC validation-only flag.
+Declaration-level satisfaction is not evidence that an absent instance attribute
+selected a value. In P59v01, repeated declarations are governed by §3.3's
+first-binding rule, not the within-one-list No Duplicate Tokens constraint.
+
+Historical validation evidence remains independent and unchanged, including
+independent errors and repaired-input observations. A validator rejecting P58i02
+for undeclared raw need not report undeclared ascii too; that does not erase the
+second source error. Repairing only the selected name cannot establish original
+validity. Neither repaired witnesses, these curated source judgments, nor
+historical OUTPUT identities replace any original validation oracle or broaden
+its scope.
+
+All eight explicitly named OUTPUT members were inspected directly in the ZIP:
+
+| Historical OUTPUT member | Bytes | SHA-256 |
+| --- | ---: | --- |
+| invalid/P58/out/ibm58i01.xml | 357 | `8e20bbd462ce5d5a334fb86454cf49a9e503c7c423861b50e9813afaa92a3df0` |
+| invalid/P58/out/ibm58i02.xml | 336 | `a768d4359901337485c372757e79cd9c70f4b23224d50bcb88f41c5cff5ebbff` |
+| invalid/P59/out/ibm59i01.xml | 180 | `2b01e8bc23b36bac44608b9aa85a3d1aa850dd797655f401a566f4908d4c1f08` |
+| valid/P57/out/ibm57v01.xml | 162 | `379b36000bd142e033e7a3ce95f112b1f45f43622e18ef7cf1019e88ec33d1d2` |
+| valid/P58/out/ibm58v01.xml | 166 | `39b8d11045be4ab67d81256c22977f2d8d66771c085fe29bfc2a25367dac3af8` |
+| valid/P58/out/ibm58v02.xml | 357 | `df8e23c26f802d8703b6f61f6e884aea53ebf67390ba671e9a898ecedd74dbb9` |
+| valid/P59/out/ibm59v01.xml | 46 | `b21d402e66d6796908a152bf4a9b639bb10988077052e3ed5b74b78601b24378` |
+| valid/P59/out/ibm59v02.xml | 171 | `5fd152c8bed75594d6c76cb06a557d15a57b18721980c0432b313cb7e2b44283` |
+
+P57v01 OUTPUT retains the notation declarations and empty a/b instances without
+att; P58v01 retains notation declarations but no one–five instances.
+P58i01/i02 OUTPUT preserves explicit raw (even though invalid); P58v02 preserves
+base64. P59i01 preserves ONE, v02 preserves one, and v01 has no typed instances.
+These are historical source identities, not successful validation or a canonical
+comparison. No new OUTPUT emission scope is added: the existing opt-in
+required-companion output mechanism is unchanged and these rows have no
+RequiredCompanions. No SDK, tests, harness or parser execution was performed;
+independent review and coordinator verification remain pending.
+
 ## Named-constraint adjudication (original bytes, not diagnostics)
 
 The additional finite `CURATED_NAMED` pins retain original catalog attributes,
