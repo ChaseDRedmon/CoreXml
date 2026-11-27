@@ -81,6 +81,55 @@ rows never become passing or mismatching solely through selection. Existing
 harness errors, not parser mismatches. No catalog IDs or attributes are rewritten;
 the existing 309 unresolved attributions remain unresolved without new evidence.
 
+## Offline production transport comparison
+
+`tools/XmlConformance/compare-production-transports.py` compares an ordinary
+production edition-matrix report with the corresponding
+`--production-short-read` report (nonseekable original bytes, at most three bytes
+per read). Invoke with explicit local files and a **new** output path:
+
+```sh
+python3 -I tools/XmlConformance/compare-production-transports.py \
+  --ordinary ordinary.json --short-read short-read.json --output comparison.json
+```
+
+This is a bounded offline comparator, not a runner or full matrix validator.
+It uses the fixed sibling `rule-index.py` pins, duplicate-key rejecting JSON
+loader, regular-file/no-final-symlink bounded reads and compact encoder. It never
+opens paths or URIs supplied inside reports, downloads data or loads report-selected
+code. Stable trusted local directories and the trusted sibling module are required;
+this is not a race-proof sandbox. Each input is limited to 128 MiB and encoded
+output to 32 MiB. Existing output is never overwritten.
+
+The supported pair requires production XML10-ed5/NS10-ed3 nonvalidating,
+namespace-aware, internal-DTD-only semantics, pinned archive/manifest assertions,
+matching overlay, consumed-member inventory, runtime and observed component
+identities, selection and limits. Inventory-only runs, historical adjudication,
+baseline transition ledgers, decoded/token engines and supplementary probes are
+not supported. All twelve ordered profile rows and each row's 2,585 ordered
+IDs/full effective attributes must match the pinned catalog fingerprint. Ordinals,
+input hashes and profile identities must agree. Actual execution must be
+nonempty, selected, confined to the supported pair and consistent with statuses,
+execution counts, work reservation and acceptance summaries.
+
+Differences retain the original `Status`, `ExecutionStatus`, `CoverageStatus`,
+`CoverageReason` and `Reason`, ordered by profile then case ordinal and keyed by
+profile plus case ID. Compact status counts retain preexisting failures and harness
+errors; equal failing observations do not become successful ones. Exit **0** means
+agreement only, **1** means differing outcomes with a new comparison report, and
+**2** means invalid/uncomparable inputs (no comparison output). Output creation or
+write failures also return 2; a filesystem write failure can leave a partial new
+file, which is not valid evidence. Unknown CLI flags are rejected.
+
+Provenance verification flags are report assertions, not independently reverified
+archive contents. The comparator does not authenticate source revision, build
+custody or loaded images: component hashes describe observed on-disk files only.
+It does not reproduce classification, parser execution, all diagnostic checks or
+canonical/validity oracles. Agreement, including agreement on failures, is neither
+a pass threshold nor conformance, certification or milestone closure evidence.
+Source authorship is not execution/readiness approval; independent review and the
+coordinator-authorized verification gate remain required.
+
 ## Pinned catalog authority
 
 Inspected local inputs:
