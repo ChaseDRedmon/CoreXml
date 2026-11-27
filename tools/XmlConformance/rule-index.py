@@ -1021,6 +1021,54 @@ for suffix, category, sha, expectation, rationale in (
     }
 
 
+# Remaining original not-sa catalog entries; TYPE is not inferred from the ID.
+for suffix, category, sections, sha, size, companion_sha, kind, key, expectation, rationale, additional in (
+    ('002', 'not-wf', '2.6 [17]',
+     'fdb66d0e7c565da0482247fa717299f8e90032fb35c01c7e5d5d3c80e199b7dd', None, None,
+     'production', '17', 'production-violated',
+     'Internal PE e is lexically declared before use; its literal is legal EntityValue. On expansion between declarations, <?xml ...?> has reserved PITarget xml, violating [17]. It is not an initial TextDecl and there is no external companion.', []),
+    ('005', 'error', '4.1',
+     'd7d9a7f712d012c5e5fe73e00e9471f3c658801618e0445713043c9debe538b5', 31,
+     '352b71e6b5af77592424ff2828f232dec44bcd31c680a4bf80484bf79ceb52aa',
+     'VC', 'vc-entdeclared', 'constraint-violated',
+     'External subset references undeclared PE e; with no standalone declaration this violates VC Entity Declared, not a mandatory well-formedness constraint. Preserve TYPE=error and the actual row disposition; nonvalidating observations do not prove validity.',
+     [{'Kind': 'production', 'Key': '69', 'Expectation': 'production-satisfied',
+       'Rationale': 'The literal %e; is lexically well-formed PEReference; declaration lookup is the separate validation-only VC.'}]),
+    ('007', 'not-wf', '4.3.2 [79]',
+     '8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511', 47,
+     '203ae5ceb7512616d3cc440d6d19f6c541a3d863f329955530d536305659cfe8',
+     'WFC', 'ExtSubset', 'constraint-violated',
+     'The SYSTEM resource is the external subset, not an external general parsed entity. Its nested DOCTYPE cannot match extSubset [30]/extSubsetDecl [31], violating WFC External Subset. Raw [79] is retained as historical citation data.',
+     [{'Kind': 'production', 'Key': key, 'Expectation': 'production-violated',
+       'Rationale': 'Nested DOCTYPE is not a permitted external-subset declaration; raw [79] does not identify this grammar.'} for key in ('30', '31')]),
+    ('008', 'not-wf', '4.1 [69]',
+     '0a50276e3dbe8463df8e057685a7380dadf192e06bd2d6b273693c559772908f', 40,
+     '985359d0915b44c55350887280f687f0486eccdb207ad062fa7c1f645fd2f9ce',
+     'production', '9', 'production-violated',
+     'The bare % in double-quoted EntityValue "100%" is excluded by [9] and is not a PEReference matching [69]. Raw [69] remains untouched; this is an EntityValue syntax violation.', []),
+    ('009', 'not-wf', '2.8',
+     '1988a52dbd0fde9911fd29f452cd84fa3946c24428de5936b23e535ba6db1c8a', 53,
+     'a02ebed63d6eac9f7ac391fa6e9ab00c17b62930c7eedf2e36a485781b707331',
+     'WFC', 'PE-between-Decls', 'constraint-violated',
+     'Internal PE e is referenced between declarations in the external subset. Its replacement <!-- (with inclusion padding) is not a complete extSubsetDecl [31]; the following physical --> lies outside the replacement. WFC PE Between Declarations requires the replacement itself to match extSubsetDecl, not a substituted VC.',
+     [{'Kind': 'production', 'Key': '31', 'Expectation': 'production-violated',
+       'Rationale': 'The PE replacement contains only a comment opener, not a complete markup declaration matching extSubsetDecl.'}]),
+):
+    case_id = f'not-wf-not-sa-{suffix}'
+    pins = CURATED_PRODUCTIONS if kind == 'production' else CURATED_NAMED
+    pins[case_id] = {
+        'Member': f'xmlconf/xmltest/not-wf/not-sa/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': category, 'ENTITIES': 'both', 'ID': case_id,
+                              'URI': f'not-wf/not-sa/{suffix}.xml', 'SECTIONS': sections},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': kind, 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale,
+        'AdditionalRules': additional,
+        **({'RequiredCompanions': [{'Member': f'xmlconf/xmltest/not-wf/not-sa/{suffix}.ent',
+                                   'Bytes': size, 'Sha256': companion_sha}]} if size is not None else {})
+    }
+
+
 # NS10-ed3 section 3 xmlReserved; raw 2/NE05 are not exact rule citations.
 # Keep the original 029 pin unchanged. 034 is a processor obligation, not
 # blanket author compliance or an observed acceptance result.
