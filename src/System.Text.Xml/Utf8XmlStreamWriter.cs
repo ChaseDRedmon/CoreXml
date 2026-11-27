@@ -148,10 +148,11 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.Complete: _writer.Complete(); break;
                     case Operation.BinHex: _writer.BinHex(binary.Span); break;
                     case Operation.Base64Value: _writer.Base64Value(binary.Span); break;
-                    case Operation.TextUtf8: _writer.TextUtf8(binary.Span); break;
+                    case Operation.TextUtf8:
                     case Operation.AttributeUtf8:
                         if (binary.Length > _stage.Capacity) throw new InvalidOperationException("Operation staging budget exceeded.");
-                        _writer.AttributeUtf8(first!, binary.Span);
+                        if (operation == Operation.TextUtf8) _writer.TextUtf8(binary.Span);
+                        else _writer.AttributeUtf8(first!, binary.Span);
                         break;
                     case Operation.Flush:
                         await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);

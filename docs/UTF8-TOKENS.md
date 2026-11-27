@@ -189,8 +189,12 @@ passes the memory's span to the synchronous `Utf8XmlWriter.TextUtf8` stage only
 inside the guarded operation, after lease/state/cancellation checks. For custom
 memory managers, `GetSpan` is therefore invoked under that guard. Keep the memory
 stable and disjoint from destination buffers until the returned operation settles.
-Validation or stage-capacity failure sends no bytes for that operation. The private
-stage bytes counted by `BytesWritten` are distinct from successfully acknowledged
+For both `TextUtf8Async` and `AttributeUtf8Async`, an input longer than the staging
+budget faults the writer before `GetSpan`, UTF-8 validation, or element-state checks.
+Escaping never shortens valid UTF-8. An input exactly as long as the budget can still
+overflow it after escaping or adding pending markup. Neither validation nor staging
+failures send bytes to the destination for that operation.
+The private stage bytes counted by `BytesWritten` are distinct from successfully acknowledged
 writes counted by `CompletedWriteBytes`; a failed transport may have accepted an
 unknown prefix. This async entry point reuses the synchronous UTF-8 text implementation;
 it is not a second encoder implementation and makes no performance claim.
