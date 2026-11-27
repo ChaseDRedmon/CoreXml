@@ -331,7 +331,7 @@ internal sealed partial class CandidateXmlReader
             if (!expandedNames.Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
             if (uri == XmlUri && attribute.LocalName == "lang") lang = attribute.Value;
             if (uri == XmlUri && attribute.LocalName == "space")
-                space = attribute.Value.Trim(' ', '\t', '\r', '\n') switch
+                space = attribute.Value.AsSpan().Trim(" \t\r\n") switch
                 {
                     "default" => XmlSpace.Default, "preserve" => XmlSpace.Preserve,
                     _ => throw Failure("xml:space requires 'default' or 'preserve'.")
