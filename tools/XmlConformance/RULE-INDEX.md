@@ -424,6 +424,55 @@ DTD validity verdict. Original 035–037 pins, raw citations, observations, sche
 hash/metadata guards and per-link semantics are unchanged. No parser execution,
 report verification or readiness approval is claimed.
 
+### Default declaration names and namespace values: originals 001–006
+
+The six links target only NS10-ed3 §3 [3]
+[DefaultAttName](https://www.w3.org/TR/2009/REC-xml-names-20091208/#NT-DefaultAttName),
+`production-satisfied`: each lexical attribute name is exactly `xmlns`.
+This production says nothing about the attribute value or processor outcome.
+
+Authentication read the primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+directly (1,574,648 bytes; SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Original catalog `xmlconf/eduni/namespaces/1.0/rmt-ns10.xml` has SHA-256
+`c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e`.
+Each TEST has exactly five explicit attributes: `RECOMMENDATION="NS1.0"`,
+`SECTIONS="2"`, `URI="{suffix}.xml"`, `ID="rmt-ns10-{suffix}"`, and
+TYPE as below. These are pinned unchanged beside the individual hashes.
+Members are `xmlconf/eduni/namespaces/1.0/{suffix}.xml`.
+
+| Suffix | Bytes | Original member SHA-256 | Raw TYPE | Literal namespace value and separate judgment |
+| --- | --- | --- | --- | --- |
+| 001 | 196 | `c82dbe9e3b0c14d9da9c25184728788f57ef17277f0546ecd89106c1931a660f` | valid | `http://example.org/namespace`: absolute HTTP URI reference. |
+| 002 | 234 | `7903ce7786c42f79f60e928b3209e108c0437aee925ea9087b649fffa83920a7` | valid | `zarquon://example.org/namespace`: absolute URI-reference syntax with a fictitious/unregistered scheme; syntax is not scheme registration or retrieval. |
+| 003 | 219 | `3b21fb5fd926db91838d77b991f611acf5d625118168b982cf22cf24badb9ff8` | valid | `http://example.org/namespace#apples`: absolute URI reference with a fragment, not prohibited by §2.2. |
+| 004 | 187 | `6cc982131ac3ce84997b5359ad5410bb4f6cf820941f148aba93a84acba8ddcb` | error | `namespaces/zaphod`: relative-path URI reference, deprecated, not prohibited. |
+| 005 | 195 | `88b32168a25d64933cde5d0e8e30f01ab1e5c6795f99637506063bdc5cee6a72` | error | `#beeblebrox`: fragment-only same-document relative URI reference, deprecated, not prohibited. |
+| 006 | 217 | `2bfb967623cb35d22aa796498824d321d03178315fb1f9f9b253a9f0d73017ec` | error | `http://example.org/rosé`: original `encoding="iso-8859-1"` makes raw byte E9 U+00E9. This IRI spelling is not an RFC3986 URI reference; no percent-encoding repair is applied. |
+
+The dated source `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/ns.html`
+was rehashed as `b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8`,
+matching the NS10-ed3 pin. [§2.1](https://www.w3.org/TR/2009/REC-xml-names-20091208/#concepts)
+defines namespace identification by an RFC3986 URI reference;
+[§2.2](https://www.w3.org/TR/2009/REC-xml-names-20091208/#iri-use)
+deprecates relative references, including same-document ones, rather than
+prohibiting them. §3 separately requires the normalized declaration value to
+be a URI reference or empty string; lexical [3] satisfaction does not establish
+that requirement for 006. §3 also says direct schema retrieval is not a goal.
+[§7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)
+addresses document conformance. The processor exception in the authenticated
+Third Edition is actually in
+[§8](https://www.w3.org/TR/2009/REC-xml-names-20091208/#ProcessorConformance),
+not §7: checking namespace names for URI-reference syntax is **NOT REQUIRED**.
+Thus even 006 supplies no forced fatal-error or acceptance expectation.
+
+These value judgments are prose, not fabricated registry rules, URI observations,
+or execution credit. Raw section-only citations, catalog valid/error categories,
+optional matrix, old oracles, observations and archive-binding behavior remain
+unchanged. No SDK, tests, harness or parser execution was performed; this is
+source authorship only, pending independent review and coordinator verification.
+
 ### Namespace comparison: originals 007–012
 
 Six additional original members link only to NS10-ed3 §6.3
