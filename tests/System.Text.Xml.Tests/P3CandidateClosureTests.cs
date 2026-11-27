@@ -20,7 +20,8 @@ public sealed class P3CandidateClosureTests
         {
             using var reader = Open("<r xmlns='urn:default' xmlns:p='urn:p' xmlns:Ϳ='urn:unicode' xmlns:𐀀='urn:supplementary'><v>" + value + "</v><after/></r>", buffer);
             Assert.True(reader.Read()); Assert.True(reader.Read());
-            Assert.Equal(new XmlQualifiedName(local, ns), reader.ReadElementContentAs(typeof(XmlQualifiedName), null));
+            // Exercise the no-explicit-resolver path despite XmlReader's nonnullable annotation.
+            Assert.Equal(new XmlQualifiedName(local, ns), reader.ReadElementContentAs(typeof(XmlQualifiedName), null!));
             Assert.Equal("after", reader.LocalName);
             Assert.Equal(XmlNodeType.Element, reader.NodeType);
         }
