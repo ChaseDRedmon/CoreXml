@@ -94,6 +94,7 @@ public sealed partial class Utf8XmlReader
     /// Concurrent access, including observation during Feed, is unsupported.
     /// </summary>
     public long BytesProcessed => bytes;
+    internal long RemainingDocumentBytes => limits.MaxDocumentBytes - bytes;
 
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
         : this(limits, namespaceAware, lexicalMode, false) { }
