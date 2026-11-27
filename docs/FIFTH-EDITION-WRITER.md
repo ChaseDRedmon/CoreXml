@@ -237,7 +237,11 @@ start tag: attributes, prolog, outside-root and completed-document writes reject
 Each call validates one complete token; this is not a streaming numeric parser.
 
 Accepted tokens go through the existing escaped Core `Text` path, never raw
-output. `WriteRaw(char[], int, int)` remains unsupported even for valid tokens.
+output. With the same opt-in, `WriteRaw(char[], index, count)` accepts one complete
+token in the specified slice. It checks context, range and the 64-character cap
+before copying; validation and output use that same immutable copy. Characters
+outside the slice are ignored. This overload does not enable arbitrary raw XML,
+and the framework string-overload results are not execution evidence for it.
 Terminal errors, completed-document fences, sink reentry protection, primary
 exception propagation and UTF-8 byte quotas remain unchanged. Existing literal
 model/native oracles are preserved; the three positive model cases select both
