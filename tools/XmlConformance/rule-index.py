@@ -180,6 +180,42 @@ for category, suffix, key, sha, rationale, companion in (
            if companion else {})
     }
 
+# External general parsed entities: [78] applies to companions, not document entities.
+for suffix, sections, sha, size, companion_sha, rationale in (
+    ('001', '2.11', '4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f', 6,
+     '88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142',
+     '001.ent is Data followed by CRLF; independently, section 2.11 makes that pair one LF.'),
+    ('002', '2.11', 'a21bb4efbbb6f1020846ecf7da734576f465a32f497fbd7680dd1c147465c564', 4,
+     'cec3a9b89b2e391393d0f68e4bc12a9fa6cf358b3cdf79496dc442d52b8dd528',
+     '002.ent is exactly four bytes Data with NO CR or LF, despite catalog prose claiming a carriage return; section 2.11 has no line break to normalize in this companion.'),
+    ('004', '2.11', '08e2d2ba237a5985b49dcb2ab9453329c678c492cd7cddba8218f3c6d988c7a3', 5,
+     '33b856bd5d62470e1ac0ff19b94de1d1e0e6890e7fdd6b710fe4ac8002db19dc',
+     '004.ent is Data followed by a final CR without LF; independently, section 2.11 makes that CR one LF.'),
+    ('006', '2.11 3.2.1 3.2.2 4.2.2 [48] [51] [75]', 'd2087725919a792b82da03a9654df30867b9eef0f92cc2aef3d0baaa83e98bc7', 29,
+     'dc562259324eb46655ddb2c4ee8ef7ae13cd6ee897f613a238c69e86c3ab2074',
+     '006.ent contains Data, two complete <e/> tags and More data, with four CRLF pairs including the final pair. Its embedded markup is content, not plain character data only. Independently, section 2.11 makes each pair one LF. Raw [48]/[51]/[75] are retained, not authenticated as the actual companion grammar; the document declares mixed content (#PCDATA|e)*, not children/choice.'),
+    ('009', '2.11', '63e417df35ef9048f151959e1ecc9853c919793a355c3271a4c6e2c3eccb6833', 1,
+     '9d1e0e2d9459d06523ad13e28a4093c2316baafe7aec5b25f30eba2e113599c4',
+     '009.ent consists solely of one CR byte; independently, section 2.11 makes it one LF.'),
+    ('011', '2.11 4.2.2 [75]', 'b0a9b635d65106b859546ca951ec72436f38d5161c56baf2a8c14ac376395bf5', 7,
+     '1038889577ed3cafab85d810185fa404f7fd6726d96da8157376eef69a982a6b',
+     'The document declares e with PUBLIC "a not very interesting file" and the required system literal "011.ent". The companion is xyzzy followed by final CRLF; independently, section 2.11 makes that pair one LF. Raw [75] concerns ExternalID in the declaration, not the companion extParsedEnt grammar.'),
+):
+    case_id = f'valid-ext-sa-{suffix}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/xmltest/valid/ext-sa/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'valid', 'ENTITIES': 'both', 'ID': case_id,
+                              'URI': f'valid/ext-sa/{suffix}.xml', 'SECTIONS': sections,
+                              'OUTPUT': f'valid/ext-sa/out/{suffix}.xml'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '78',
+        'Expectation': 'production-satisfied',
+        'RequiredCompanions': [{'Member': f'xmlconf/xmltest/valid/ext-sa/{suffix}.ent',
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'Rationale': 'The required companion bytes satisfy [78] extParsedEnt = TextDecl? content, with no TextDecl. This judgment applies to the external parsed GENERAL entity, not the document entity. ' + rationale +
+                     ' Production satisfaction is separate from EOL normalization and section 4.4.3 inclusion: validating processors must include replacement text; nonvalidating processors may omit this external general entity but must inform the application if recognized and unread. These are not the prior parameter-entity cases. Static companion verification and historical catalog OUTPUT do not prove retrieval or execution and grant no external I/O permission.'
+    }
+
 # Original XML EOL witnesses: lexical links only; normalization is separate prose.
 for suffix, sections, sha, key, rationale in (
     ('068', '2.11, 4.5', '70554ede2f457750980a032908c348ef1dec605a15edb76ba3c4d8a673be2566', '66',

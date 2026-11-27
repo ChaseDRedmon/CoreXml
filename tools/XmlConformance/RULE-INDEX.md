@@ -752,6 +752,84 @@ original-ZIP check independently reads member bytes and catalog TEST tags;
 it skips explicitly if that supplied archive is absent. No parser, validator,
 SDK or network execution is part of these Python checks.
 
+### External parsed general entities: valid-ext-sa-001/002/004/006/009/011
+
+Reviewed directly in the same pinned shared `original.zip` and original
+`xmlconf/xmltest/xmltest.xml` catalog identified below. Each TEST has exactly
+six explicit attributes: TYPE=`valid`, ENTITIES=`both`, ID=`valid-ext-sa-{suffix}`,
+URI=`valid/ext-sa/{suffix}.xml`, OUTPUT=`valid/ext-sa/out/{suffix}.xml`, and
+SECTIONS as recorded here. All six attributes and the document input hashes
+are pinned in `CURATED_PRODUCTIONS`; raw SECTIONS is never rewritten.
+
+| Suffix | Raw SECTIONS | Document bytes | Document SHA-256 |
+| --- | --- | --- | --- |
+| 001 | `2.11` | 93 | `4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f` |
+| 002 | `2.11` | 93 | `a21bb4efbbb6f1020846ecf7da734576f465a32f497fbd7680dd1c147465c564` |
+| 004 | `2.11` | 93 | `08e2d2ba237a5985b49dcb2ab9453329c678c492cd7cddba8218f3c6d988c7a3` |
+| 006 | `2.11 3.2.1 3.2.2 4.2.2 [48] [51] [75]` | 116 | `d2087725919a792b82da03a9654df30867b9eef0f92cc2aef3d0baaa83e98bc7` |
+| 009 | `2.11` | 93 | `63e417df35ef9048f151959e1ecc9853c919793a355c3271a4c6e2c3eccb6833` |
+| 011 | `2.11 4.2.2 [75]` | 123 | `b0a9b635d65106b859546ca951ec72436f38d5161c56baf2a8c14ac376395bf5` |
+
+Each adds one authenticated XML10-ed5 **[78] extParsedEnt**, expectation
+`production-satisfied`. In the dated XML REC snapshot cited above, §4.3.2
+specifies `TextDecl? content` for external general parsed entities. The link
+is about the **companion**, not [1] document grammar for the `.xml` member.
+None of these companions has a TextDecl. Exact `RequiredCompanions` pins use
+members `xmlconf/xmltest/valid/ext-sa/{suffix}.ent`:
+
+| Suffix | Bytes | SHA-256 | Complete companion bytes (Python notation) |
+| --- | --- | --- | --- |
+| 001 | 6 | `88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142` | `b'Data\r\n'` |
+| 002 | 4 | `cec3a9b89b2e391393d0f68e4bc12a9fa6cf358b3cdf79496dc442d52b8dd528` | `b'Data'` |
+| 004 | 5 | `33b856bd5d62470e1ac0ff19b94de1d1e0e6890e7fdd6b710fe4ac8002db19dc` | `b'Data\r'` |
+| 006 | 29 | `dc562259324eb46655ddb2c4ee8ef7ae13cd6ee897f613a238c69e86c3ab2074` | `b'Data\r\n<e/>\r\nMore data\r\n<e/>\r\n'` |
+| 009 | 1 | `9d1e0e2d9459d06523ad13e28a4093c2316baafe7aec5b25f30eba2e113599c4` | `b'\r'` |
+| 011 | 7 | `1038889577ed3cafab85d810185fa404f7fd6726d96da8157376eef69a982a6b` | `b'xyzzy\r\n'` |
+
+Independently of [78], **§2.11** requires physical CRLF and lone CR to become
+LF before parsing: 001 has one CRLF; 004 has final lone CR; 009 is only CR;
+006 has four CRLF pairs and embedded, complete `<e/>` markup. **002 is exactly
+four bytes `Data`, NO CR/LF**, despite its catalog prose describing CR/CRLF;
+there is no companion EOL normalization witness in those bytes. Document
+CRLF cannot substitute for missing companion EOL. In 011 the declaration is
+`<!ENTITY e PUBLIC "a not very interesting file" "011.ent">`: PUBLIC includes
+the required system literal, and the companion ends in CRLF.
+
+Raw [48]/[51]/[75] remain historical catalog citations, not authenticated
+companion grammar. The document in 006 declares `(#PCDATA|e)*`, which matches
+[51] Mixed. Its `|` is not [49] choice, and this declaration does not exercise
+[48] cp. [75] describes ExternalID, including 011's PUBLIC form. No extra curated links are inferred from them.
+Section-only raw entries stay section-only; no raw citation becomes [78].
+
+These are external parsed **GENERAL** entities referenced as `&e;` in content,
+not the earlier external subset/parameter-entity first-binding cases. Under
+**§4.4.3**, a validating processor must include replacement text; a
+nonvalidating processor may omit the external entity, but must inform the
+application when it recognizes but does not read it. Grammar satisfaction
+needs no `RequiresValidation` flag and proves neither inclusion nor validation.
+`RequiredCompanions` uses the existing optional archive static-verification
+mechanism, including null/not-run inputs; it does not extend snapshot gates,
+prove actual retrieval or grant external I/O permission.
+
+These are the exact **catalog OUTPUT** members, not OUTPUT3, observations or
+newly generated oracles. Members are
+`xmlconf/xmltest/valid/ext-sa/out/{suffix}.xml`; none has a trailing newline.
+
+| Suffix | Bytes | SHA-256 | Complete historical OUTPUT bytes |
+| --- | --- | --- | --- |
+| 001 | 20 | `592375cafd0333dce30d2590ac50ec5c0c5706ae3faff51449e35d0e0488617c` | `b'<doc>Data&#10;</doc>'` |
+| 002 | 15 | `bedeeeb6b577f8838729c715400b3940f492f8f272a0e75fd1e92dbccde1f470` | `b'<doc>Data</doc>'` |
+| 004 | 20 | `592375cafd0333dce30d2590ac50ec5c0c5706ae3faff51449e35d0e0488617c` | `b'<doc>Data&#10;</doc>'` |
+| 006 | 58 | `b2f555fda18c0e0680a1fb26e9d89f096ca06cc0d0dfef8e58a8cbedb8da1ff7` | `b'<doc>Data&#10;<e></e>&#10;More data&#10;<e></e>&#10;</doc>'` |
+| 009 | 16 | `be6c4d7029fa008a06a57af1a356a92dadd759741a34b98b88755f2075163e67` | `b'<doc>&#10;</doc>'` |
+| 011 | 21 | `3776ea00c923fb8ead6f3aa7a149be98f4fee3a58e489b10206d69bb3ccd59a2` | `b'<doc>xyzzy&#10;</doc>'` |
+
+Reference spellings and expanded empty-element tags above are historical
+serialized expectations, not literal text values or parser results. Existing
+oracles, observations, schema and snapshot routing remain unchanged. No SDK,
+tests, harness or parser execution was performed; independent review and
+coordinator verification remain separate gates.
+
 ### Physical EOL and character references: originals valid-sa-068/108/116
 
 Read directly from the primary shared archive
