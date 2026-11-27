@@ -195,7 +195,28 @@ comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Te
 Lexical support is not byte-preserving roundtrip or canonicalization. Writer lexical
 comment, PI and CDATA literals reject CR rather than silently normalize it; comments reject `--` and a trailing
 hyphen, PIs reject reserved `xml` targets and `?>`, and single-section `CData` rejects `]]>`.
-Declarations must be first; `Complete` does not implicitly close open elements.
+Declarations must be the first grammar operation, after any explicit UTF-8 preamble;
+`Complete` does not implicitly close open elements.
+
+`Utf8XmlWriter.Utf8Preamble()` and
+`Utf8XmlStreamWriter.Utf8PreambleAsync(CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and emit exactly the three physical UTF-8 BOM bytes
+`EF BB BF` through the existing strict UTF-8, document-quota and sink path. They
+are allowed only before any grammar operation and while `BytesWritten` is zero:
+a staged namespace start tag already disallows them, even before it emits bytes.
+Success does not start the grammar, so either declaration API, a root element or
+legal document Misc may follow. A repeated or late preamble or a lexical-mode
+error is terminal. Reentry and terminal-state guards retain declaration-style
+precedence and do not poison an active callback owner.
+
+The async form uses the existing lease, cancellation fences, bounded staging and
+awaited transport settlement. The three bytes count toward document and staging
+budgets; a staging failure sends no bytes from that operation. Borrowed sinks and
+streams remain open, with no implicit flush. A successful flush alone does not
+consume preamble or declaration eligibility; a flush after the preamble does not
+permit another preamble. Initial means the beginning of this writer's output,
+not `Stream.Position == 0`: no position query, seek or stream reset is performed.
+This is an explicit physical preamble, not text output or an unchecked raw-byte API.
 
 Writer `void DocumentWhitespace(string value)` and stream writer
 `ValueTask DocumentWhitespaceAsync(string value, CancellationToken cancellationToken = default)`
@@ -297,8 +318,9 @@ text escaping or serializer/backend routing changes.
 and `Utf8XmlStreamWriter.Xml10DeclarationAsync(string version, bool includeEncoding,
 bool? standalone, CancellationToken cancellationToken = default)` explicitly write
 XML 1.0 Fifth Edition [26] VersionNum spelling. They require lexical mode and the
-first operation, just like the existing declaration methods. After reentry/terminal,
-lexical-mode and first-operation checks, null throws `ArgumentNullException` and
+first grammar operation (after any explicit UTF-8 preamble), just like the existing
+declaration methods. After reentry/terminal, lexical-mode and first-grammar-operation
+checks, null throws `ArgumentNullException` and
 anything other than `1.[0-9]+` throws `ArgumentException`, before any sink callback.
 Only ASCII digits are accepted; no trimming, numeric parsing or raw markup is used.
 The exact version text is retained, including leading/trailing zeroes and literal
@@ -416,7 +438,9 @@ check; its additional aliases and separate wide-signature checks are unchanged. 
 source contract update, not a fresh execution result. Historical results for the
 previous eight canonical names do not verify the seven added names (`ASCII`,
 `ISO_8859-1`, `latin1`, `l1`, `IBM819`, `CP819`, `csISOLatin1`) or this candidate.
-Output is strict BOMless UTF-8.
+Token writer output is strict UTF-8 and remains BOMless by default. Only the explicit
+lexical-mode preamble methods above emit an initial BOM; ordinary text U+FEFF remains
+content, not a request for a preamble. Serializer and other backend defaults are unchanged.
 DTD and external entities remain prohibited in every switch combination: no resolver,
 network/file fetching or parser retry. There is no unchecked raw-output bypass.
 

@@ -308,12 +308,26 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>Writes an initial physical UTF-8 BOM; requires lexical mode and no prior grammar operation or output.</summary>
+    public void Utf8Preamble()
+    {
+        EnsureActive(declaration: true);
+        try
+        {
+            EnsureLexicalMode();
+            if (_operationStarted || _bytesWritten != 0)
+                throw new InvalidOperationException("The UTF-8 preamble must precede all grammar operations and output.");
+            Write("\uFEFF");
+        }
+        catch { _faulted = true; throw; }
+    }
+
     public void XmlDeclaration(bool includeEncoding, bool? standalone) =>
         WriteDeclaration("1.0", includeEncoding, standalone);
 
     /// <summary>
     /// Writes an XML 1.0 Fifth Edition declaration with the exact VersionNum spelling
-    /// 1.[0-9]+. Requires lexical mode and the first operation; does not enable XML 1.1.
+    /// 1.[0-9]+. Requires lexical mode and the first grammar operation (after any preamble); does not enable XML 1.1.
     /// </summary>
     public void Xml10Declaration(string version, bool includeEncoding, bool? standalone) =>
         WriteDeclaration(version, includeEncoding, standalone);
