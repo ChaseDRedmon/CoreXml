@@ -1719,6 +1719,59 @@ No parser, SDK, tests, harness, first-binding or readiness credit is claimed.
 All old records, raw citations and oracles remain unchanged; independent
 review and coordinator verification are separate gates.
 
+### IBM P47/P48 originals: children and content particles
+
+Exactly 14 original members are curated: P47 n01–06/v01 and P48 n01–07.
+The builder pins each SHA-256 and every explicit TEST attribute:
+URI=`{TYPE}/P{p}/ibm{p}{suffix}.xml`,
+ID=`ibm-{TYPE}-P{p}-ibm{p}{suffix}.xml`, TYPE=`not-wf` for n
+and `valid` for v, ENTITIES=`none`, SECTIONS=`3.2.1`.
+Catalogs are `xmlconf/ibm/ibm_oasis_{TYPE}.xml`, with the same
+not-wf/valid hashes documented above. Raw section-only metadata remains raw;
+the production links below are separate curated XML10-ed5 judgments.
+
+| Original (under xmlconf/ibm) | Bytes | SHA-256 | Lexical scope |
+| --- | --- | --- | --- |
+| not-wf/P47/ibm47n01.xml | 165 | `65995314b5f053a275e6137a249e288775ad4940d51527bc585483fa15990791` | Bare + lacks the required choice or seq before the optional occurrence suffix. |
+| not-wf/P47/ibm47n02.xml | 165 | `bb296f62a61457d53240c9d76f1fe54370e219128d5567f7003b01915921967f` | Bare * lacks the required choice or seq before the optional occurrence suffix. |
+| not-wf/P47/ibm47n03.xml | 165 | `1a11b985cc1923992a2986a65f2c855df8de0aa1a0392269036535025e27a7c5` | Bare ? lacks the required choice or seq before the optional occurrence suffix. |
+| not-wf/P47/ibm47n04.xml | 188 | `fcc63cf079d3875c3a78da7a535f290fbcc054e7591173c3d6dc97755a30e731` | In *(a,a), * precedes rather than follows the sequence; no initial choice or seq matches. |
+| not-wf/P47/ibm47n05.xml | 202 | `c7473fe56df35b665459e204dfcc12e9146e61cb813f6e09c0dc6c8d9d3f00d8` | In +(a\|a), + precedes rather than follows the choice. This lexical failure does not require a determinism judgment about the later group. |
+| not-wf/P47/ibm47n06.xml | 187 | `21a45e113990dffe1537e63d26b1fc7d599906ef1383e833a873cfbcb08d9319` | In (a,a)^, (a,a) is a legal [50] seq, with two legal Name particles; ^ is an illegal suffix, not a malformed particle inside that group. |
+| not-wf/P48/ibm48n01.xml | 194 | `1ef74f473fb2a68c8458c7a6a29e0491caed12fdaa3ebc6a7dd4616782c5d6b9` | In ((a,a)\|+), the second choice branch is bare + without Name, choice or seq; the preceding (a,a) is a legal sequence particle. |
+| not-wf/P48/ibm48n02.xml | 184 | `dc590d41a36f6fd5db8e6a91c9fbd63f6ea6bab8cdf7a6ff2d45bff7e3d1ed01` | In (*), the sole sequence particle is bare *, lacking Name, choice or seq. |
+| not-wf/P48/ibm48n03.xml | 192 | `3ca557103473d059d50ee5880f2b012a9311bc4a14f696638434fe95215f446f` | In (?\|(a,a)\|a), the first choice branch is bare ?, lacking Name, choice or seq. |
+| not-wf/P48/ibm48n04.xml | 182 | `4fc82e53e671e76420e0f568fd00fa0a08695d842b00a79c77ac77ca519ce170` | In (+(a,a)\|a), + wrongly precedes the first branch sequence instead of following it. |
+| not-wf/P48/ibm48n05.xml | 200 | `a23335632c18271b6e3430c660fa5e94f2711c105a5de87dea5cffbd477b97a9` | In (*(a\|b),a), * wrongly precedes the first sequence particle choice instead of following it. |
+| not-wf/P48/ibm48n06.xml | 181 | `c053783bf1226890bcbe4bd3071daae12fa13add901513f638059340922b2c65` | In (a, ?a), ? wrongly precedes the second sequence particle Name a instead of following it. |
+| not-wf/P48/ibm48n07.xml | 184 | `aff055d564a25e79025b52221bf7f05eb6ea6266eda8dd2c04c991020e9f343a` | In ( a^ \| a ), a itself is a legal Name and a complete [48] cp with no suffix. The attempted a^ branch cannot be consumed as a particle: ^ is neither a Name character nor a permitted occurrence suffix, and is illegal at the surrounding [49] group boundary before \|. This does not assert that the legal prefix a violates [48]. |
+| valid/P47/ibm47v01.xml | 827 | `14695cccd92e8782a0565c9ac176c9e31209ceca90609878659478eabc38d205` | The child0 through child8 declarations, including child5_1, lexically exercise [47] children, [48] cp, [49] choice and [50] seq. child0 (a) is a singleton seq, not a choice. child1 (a\|b\|c) is choice. child2 (a,b,b?,a*,c,c,a,a,b+,c) scopes ?, * and + to individual Names. child3 (a+\|b)? scopes + to a and ? to the outer choice. child4 (a,(b\|c)+,(a\|d)?,(e\|f)*)? scopes suffixes to nested choices and ? to the outer seq. child5 ((a,b)\|c?\|((d\|e),b,c))* has an outer repeated choice, optional Name c and a nested choice inside a seq. child5_1 ((a,b)*\|(c,b)?\|(d,a)+\|((e\|f),b,c))* separately scopes *, ? and + to sequence particles inside an outer * choice. child6 (a,b,c)* repeats the whole seq. child7 ((a,b)\|c*\|((d\|e),b,c))+ scopes * to c and + to the outer choice. child8 (a,(b\|c),(a\|b),b)+ repeats the outer seq with nested choices. Actual instance content is root containing a and b; b contains c and character data. None of the child declarations, nor d/e/f, is instantiated. These are lexical examples, not a claim that all declared models are deterministic or validated. |
+
+The sole explicit OUTPUT is `valid/P47/out/ibm47v01.xml` (75 bytes,
+SHA-256 `454bea2a8c2cd4202174e0ca79d123cdecb1ac8403be11f825b32f3ef544f54b`).
+Its historical root/a/b/c tree expands empty tags and represents newlines as
+character references; it contains no child0–8 instances. Reading this output
+does not compare parser output or establish validity.
+
+Sources: the shared absolute archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+(SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`)
+and the supplied REC snapshot
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+(hash documented above). [47] requires choice or seq before an optional
+occurrence suffix; [48] also permits Name. [49] requires at least two
+pipe-separated particles; [50] permits a singleton sequence.
+P47 n06's legal (a,a) group is not an invalid cp. P48 n07's legal a prefix
+does not make the attempted a^ branch consumable: the caret fails at the
+surrounding group boundary. No imaginary missing particles or independent
+ambiguity/validity constraints are inferred from these malformed declarations.
+
+All negative aElement declarations are unused by their root text instances;
+being unused does not exempt declaration syntax. v01's child declarations
+are likewise unused and support lexical production links only, not actual
+instance exercises of those models, determinism or validation. No new WFC,
+VC, SDK, tests, harness, execution, readiness or conformance credit is claimed.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
