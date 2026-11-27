@@ -169,6 +169,34 @@ public sealed class XmlSchemaProjectionTests
         }
     }
 
+    [Theory]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(bool))]
+    public async Task Null_from_declared_value_getters_matches_optional_attribute_and_legacy_element_omission(Type type)
+    {
+        var info = Info(Property("attribute", type, null, XmlMemberKind.Attribute),
+            Property("element", type, null));
+        var options = new XmlSerializerOptions { IgnoreNullValues = true };
+        var schemas = Compile(info, options);
+        Assert.Equal("<record />", Serializer.Serialize(new ProjectionModel(), options, info));
+        await AssertOutputs(schemas, info, options, new());
+        Assert.True(Valid(schemas, "<record/>"));
+        Assert.False(Valid(schemas, $"<record><element{Nil}/></record>"));
+
+        // Without legacy omission the value-typed element is still required and non-nillable.
+        var strictSchemas = Compile(info, new XmlSerializerOptions());
+        Assert.False(Valid(strictSchemas, "<record/>"));
+        Assert.False(Valid(strictSchemas, $"<record><element{Nil}/></record>"));
+        var required = Info(Property("attribute", type, null, XmlMemberKind.Attribute, required: true));
+        var requiredOptions = new XmlSerializerOptions { IgnoreNullValues = true };
+        var requiredSchemas = Compile(required, requiredOptions);
+        Assert.False(Valid(requiredSchemas, "<record/>"));
+        Assert.Throws<XmlException>(() => Serializer.Serialize(new ProjectionModel(), requiredOptions, required));
+        using var stream = new MemoryStream();
+        await Assert.ThrowsAsync<XmlException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), requiredOptions, required));
+        Assert.True(stream.CanWrite);
+    }
+
     [Fact]
     public void Export_never_executes_factories_accessors_predicates_hooks_resolvers_or_converter_factories()
     {
