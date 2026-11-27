@@ -340,13 +340,19 @@ public sealed class Utf8XmlWriter
             throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
     }
 
-    public void EndElement()
+    public void EndElement() => EndElement(full: false);
+
+    /// <summary>Closes the current element with an explicit end tag, even when empty.</summary>
+    public void FullEndElement() => EndElement(full: true);
+
+    private void EndElement(bool full)
     {
         EnsureActive();
         try
         {
             if (_elements.Count == 0)
                 throw new InvalidOperationException("There is no element to close.");
+            if (full) CloseStart();
             if (_startOpen)
             {
                 CommitStart();

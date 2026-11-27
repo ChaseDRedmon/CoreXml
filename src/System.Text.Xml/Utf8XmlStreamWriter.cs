@@ -72,6 +72,9 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Declaration, null, null, includeEncoding, standalone, cancellationToken);
     public ValueTask EndElementAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.End, null, null, false, null, cancellationToken);
+    /// <summary>Closes the current element with an explicit end tag as one staged operation, even when empty.</summary>
+    public ValueTask FullEndElementAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.FullEnd, null, null, false, null, cancellationToken);
     public ValueTask CompleteAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Complete, null, null, false, null, cancellationToken);
     public ValueTask FlushAsync(CancellationToken cancellationToken = default) =>
@@ -108,6 +111,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.CDataSections: _writer.CDataSections(first!); break;
                     case Operation.Declaration: _writer.XmlDeclaration(includeEncoding, standalone); break;
                     case Operation.End: _writer.EndElement(); break;
+                    case Operation.FullEnd: _writer.FullEndElement(); break;
                     case Operation.Complete: _writer.Complete(); break;
                     case Operation.Flush:
                         await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -130,7 +134,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
