@@ -58,6 +58,9 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Attribute, name, value, false, null, cancellationToken);
     public ValueTask TextAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Text, value, null, false, null, cancellationToken);
+    /// <summary>Writes a selected UTF-16 range as one bounded staged text operation.</summary>
+    public ValueTask TextAsync(string value, int index, int count, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.TextRange, value, null, false, null, cancellationToken, index: index, count: count);
     public ValueTask CharacterReferenceAsync(int scalar, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.CharacterReference, null, null, false, null, cancellationToken, scalar);
     public ValueTask PredefinedEntityReferenceAsync(string name, CancellationToken cancellationToken = default) =>
@@ -95,7 +98,8 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Flush, null, null, false, null, cancellationToken);
 
     private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
-        bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0)
+        bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0,
+        int index = 0, int count = 0)
     {
         // Exclusion takes precedence over fault/completion/cancellation; a rejected caller
         // cannot mutate the owner, reset its stage, or release its lease.
@@ -116,6 +120,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.Start: _writer.StartElement(first!); break;
                     case Operation.Attribute: _writer.Attribute(first!, second!); break;
                     case Operation.Text: _writer.Text(first!); break;
+                    case Operation.TextRange: _writer.Text(first!, index, count); break;
                     case Operation.CharacterReference: _writer.CharacterReference(scalar); break;
                     case Operation.PredefinedEntityReference: _writer.PredefinedEntityReference(first!); break;
                     case Operation.DocumentWhitespace: _writer.DocumentWhitespace(first!); break;
@@ -151,7 +156,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.

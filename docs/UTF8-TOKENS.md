@@ -77,6 +77,20 @@ existing case/oracle inputs. Native interop, serializer, generated contracts and
 `XmlConverter` remain unchanged. Package-only consumption, not a project reference
 back into experiments, must eventually prove the public boundary.
 
+## Selected text ranges
+
+`Utf8XmlWriter.Text(string value, int index, int count)` and
+`Utf8XmlStreamWriter.TextAsync(string value, int index, int count,
+CancellationToken cancellationToken = default)` select UTF-16 code units without
+creating a substring. Only the selected range is XML-character validated; splitting
+a surrogate pair rejects before closing the pending start tag. Invalid characters
+outside the range are ignored. Negative index/count or an overrun throws
+`ArgumentOutOfRangeException` (index checked first), after the usual active,
+element-state and null checks. An empty range behaves like `Text("")`.
+The stream overload uses the normal bounded staging, exclusion, cancellation and
+transport path; quotas, terminal failures and borrowed ownership are unchanged.
+Attribute and namespace staging are unchanged.
+
 ## Matching token expanded names
 
 `Token.HasExpandedName(ReadOnlySpan<char> localName, ReadOnlySpan<char> namespaceUri)`
