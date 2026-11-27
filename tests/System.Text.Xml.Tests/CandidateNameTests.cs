@@ -136,10 +136,14 @@ public sealed class CandidateNameTests
     [Fact]
     public void Colons_in_entity_notation_and_PI_names_are_still_namespace_malformed()
     {
-        foreach (string document in new[] { "<!DOCTYPE r [<!ENTITY p:n 'x'>]><r/>",
-            "<!DOCTYPE r [<!ENTITY % p:n 'x'>]><r/>", "<!DOCTYPE r [<!NOTATION p:n SYSTEM 'inert'>]><r/>",
-            "<!DOCTYPE r [<!ATTLIST r a NOTATION (p:n) #IMPLIED>]><r/>", "<?p:n data?><r/>", "<r>&p:n;</r>" })
-            Reject(document, 1);
+        foreach (var (document, code) in new[] {
+            ("<!DOCTYPE r [<!ENTITY p:n 'x'>]><r/>", ParserErrorCode.ColonInDtdDeclarationName),
+            ("<!DOCTYPE r [<!ENTITY % p:n 'x'>]><r/>", ParserErrorCode.ColonInDtdDeclarationName),
+            ("<!DOCTYPE r [<!NOTATION p:n SYSTEM 'inert'>]><r/>", ParserErrorCode.ColonInDtdDeclarationName),
+            ("<!DOCTYPE r [<!ATTLIST r a NOTATION (p:n) #IMPLIED>]><r/>", ParserErrorCode.ColonInNotationAttributeMember),
+            ("<?p:n data?><r/>", ParserErrorCode.ColonInProcessingInstructionTarget),
+            ("<r>&p:n;</r>", ParserErrorCode.ColonInGeneralEntityReference) })
+            Reject(document, 1, code);
     }
 
     [Fact]
@@ -230,12 +234,13 @@ public sealed class CandidateNameTests
         return false;
     }
     private static string CodePoint(int scalar) => scalar <= 0xFFFF ? new string((char)scalar, 1) : char.ConvertFromUtf32(scalar);
-    private static void Reject(string document, int buffer)
+    private static void Reject(string document, int buffer, ParserErrorCode? expected = null)
     {
         using var source = new RecordingReader(document);
         using var reader = new CandidateXmlReader(source, true, bufferSize: buffer);
         var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-        Assert.True(error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument);
+        if (expected is { } code) Assert.Equal(code, error.Code);
+        else Assert.True(error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument);
         Assert.Equal(ReadState.Error, reader.ReadState);
         Assert.Equal(0, reader.Input.EntityDepth);
         int calls = source.Requests.Count;

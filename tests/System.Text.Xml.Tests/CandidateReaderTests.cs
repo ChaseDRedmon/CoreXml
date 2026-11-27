@@ -285,10 +285,10 @@ public sealed class CandidateReaderTests
     }
 
     [Theory]
-    [InlineData("%missing;", "MalformedSubset")]
+    [InlineData("%missing;", "MissingPriorParameterEntityBinding")]
     [InlineData("<!ENTITY 1bad 'x'>", "MalformedSubset")]
-    [InlineData("<!ENTITY a:b 'x'>", "MalformedSubset")]
-    [InlineData("<!ENTITY :a 'x'>", "MalformedSubset")]
+    [InlineData("<!ENTITY a:b 'x'>", "ColonInDtdDeclarationName")]
+    [InlineData("<!ENTITY :a 'x'>", "ColonInDtdDeclarationName")]
     [InlineData("<!ENTITY %n 'x'>", "MalformedSubset")]
     [InlineData("<!ENTITY n '%p;'>", "MalformedSubset")]
     [InlineData("<!ENTITY % p 'text'><!ENTITY n '%p;'>", "MalformedSubset")]
@@ -297,7 +297,7 @@ public sealed class CandidateReaderTests
     [InlineData("<!--a--->", "MalformedSubset")]
     [InlineData("<?xml?>", "MalformedSubset")]
     [InlineData("<?XmL ?>", "MalformedSubset")]
-    [InlineData("<?p:data?>", "MalformedSubset")]
+    [InlineData("<?p:data?>", "ColonInProcessingInstructionTarget")]
     [InlineData("<?1bad?>", "MalformedSubset")]
     [InlineData("<?pi/data?>", "MalformedSubset")]
     [InlineData("<?pi?x?>", "MalformedSubset")]
@@ -494,7 +494,7 @@ public sealed class CandidateReaderTests
     {
         using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">");
         using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Equal(ParserErrorCode.MalformedSubset,
+        Assert.Equal(literal == "&a:b;" ? ParserErrorCode.ColonInGeneralEntityReference : ParserErrorCode.MalformedSubset,
             Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code);
         AssertFaulted(input, source);
     }

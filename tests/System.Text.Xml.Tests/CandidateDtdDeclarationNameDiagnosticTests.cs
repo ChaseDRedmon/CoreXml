@@ -24,7 +24,7 @@ public sealed class CandidateDtdDeclarationNameDiagnosticTests
                 ? new CandidateXmlReader(stream, allowDtd: true, bufferSize: buffer)
                 : new CandidateXmlReader(text, allowDtd: true, bufferSize: buffer);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+            Assert.Equal(ParserErrorCode.ColonInDtdDeclarationName, error.Code);
             Assert.Contains("DTD entity and notation declaration names must not contain a colon.", error.Message);
             Assert.Equal(ReadState.Error, reader.ReadState);
             Assert.False(reader.Read());
