@@ -821,6 +821,103 @@ for production, suffix, sha, rationale, additional in (
     }
 
 
+
+# Original P57/P58/P59: local grammar is not the first failing AttDef slot.
+# Catalog categories and OUTPUT presence are source data, not inferred verdicts.
+ENUMERATED_FIXTURES = (
+    ("57", "n01", "not-wf", "a6721cd0b7c8e70724837c9d236e1ae9697f06320c7cff23b46fca6c6821f7cd",
+     "NMTOKEN is a complete legal TokenizedType [56] and AttType [54]. The next (a|b) occupies DefaultDecl [60], not a second type: it violates [60] and AttDef [53]. NMTOKEN (a|b) is not EnumeratedType [57]. Independently root is EMPTY but contains text; the syntax failure precedes that validity issue.",
+     [["production","56",True],["production","54",True],["production","60",False],["production","53",False]]),
+    ("58", "n01", "not-wf", "87c20d95395eaf1dd24f74eade5ec4c6c822608542c2d61408235043a52f0b54",
+     "Lowercase notation is not the exact NOTATION keyword; the unused one declaration violates [58].",
+     []),
+    ("58", "n02", "not-wf", "833b13dc002b5c82429cb20c86fdd63e7c0eed96adc31546fffad25d1d3b5779",
+     "NOTATION this) lacks the required opening parenthesis.",
+     []),
+    ("58", "n03", "not-wf", "e61e4cf246dd8ae308d6c6c83730ee95afbbbb454ac400ff1933048580d79d45",
+     "NOTATION () lacks the required Name.",
+     []),
+    ("58", "n04", "not-wf", "ab851eadfac45941e3444b4e058085a45b5e0b304a46b066e8defb64b6638a50",
+     "NOTATION (this lacks the closing parenthesis before #IMPLIED.",
+     []),
+    ("58", "n05", "not-wf", "addf93fd49f139cb2d913a935e9a7427ed287a7e420c8afd0d5bfc0dcac57bab",
+     "(this) is a legal Enumeration [59], hence EnumeratedType [57] and AttType [54]. NOTATION then appears in the DefaultDecl slot and violates [60]/[53]; this is not a corrupt enumeration. The whole reordered (this) NOTATION is not NotationType [58].",
+     [["production","59",True],["production","57",True],["production","54",True],["production","60",False],["production","53",False]]),
+    ("58", "n06", "not-wf", "027125a2fc69ee42c0f38c10cdbba84ac4786f311f6cb67875bb0461f7b242be",
+     "NOTATION (this,that) uses comma instead of pipe. three is unused and undeclared as an element; neither fact repairs the declaration syntax.",
+     []),
+    ("58", "n07", "not-wf", "c284375b01607f1d1b58248cb53cdf9fecf4aa30c24d012aaed23e7f94b94a60",
+     "NOTATION(this) lacks mandatory S after NOTATION; three is unused.",
+     []),
+    ("58", "n08", "not-wf", "dc737932b039871c9fa54d06577497106f1c560e20a84d8614facc862d922568",
+     "NOTATION (\"this\") has quotes where Name is required; three is unused.",
+     []),
+    ("59", "n01", "not-wf", "eecfa7e7c2251b8c28f911a6c61ba2eb3b121a5641c9c88b4a8ef274d1320bec",
+     "() lacks the mandatory first Nmtoken; pipe and further tokens are optional, not mandatory.",
+     []),
+    ("59", "n02", "not-wf", "0e21c19bf386e79a02588c0de6b64b764b9b481c4e254f6f0f2ee4658fa351d8",
+     "(enum lacks the closing parenthesis.",
+     []),
+    ("59", "n03", "not-wf", "aeff664bd082bdecb42940032eeb0fefa944123bc2490216d51052fa06bed029",
+     "(enum,two) uses comma instead of pipe.",
+     []),
+    ("59", "n04", "not-wf", "1cb5d12549c90339a01aafa91c4e2e1ec3143dc41b01d77cc7f999b8a7166c4d",
+     "(\"enum\") quotes a token where bare Nmtoken is required.",
+     []),
+    ("59", "n05", "not-wf", "24ac0a2c7ad0de39273338a5445d9d67ed2194178aa8b5cd651e51c56cea9acd",
+     "enum) lacks opening parenthesis, just like n06. Catalog prose claims missing white space, but the archived declaration and instance comment show missing opening parenthesis. Distinct full XML bytes and IDs are retained.",
+     []),
+    ("59", "n06", "not-wf", "780fd6fad177d276e0086077e22aaa262526bcfdf6d3d471dcb9038ea268d143",
+     "enum) lacks opening parenthesis, just like n05; full XML hash differs because the instance prose differs.",
+     []),
+    ("58", "i01", "invalid", "0c8573d3eb53d4f55a70744ed0dc96a94776d7898b807c52afc67931be2b615d",
+     "NOTATION (base64|uuencode) satisfies [58]. Selected raw is declared as a notation but is NOT listed; Notation Attributes is violated by membership, not missing declaration. blob is non-EMPTY; no default or resource retrieval is involved.",
+     [["VC","notatn",False]]),
+    ("58", "i02", "invalid", "33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00",
+     "NOTATION (base64|uuencode|raw|ascii) satisfies [58]. Selected raw IS listed, but raw AND unselected ascii lack notation declarations. Notation Attributes is violated independently of selection; declaring only raw would leave ascii erroneous. No repaired input substitutes for these original bytes.",
+     [["VC","notatn",False]]),
+    ("59", "i01", "invalid", "5ec1c803b02a7500bde0aa6a0e17835ba389f0d515b0758efd951d848ccb3e5f",
+     "(one|two) satisfies [59]; explicit ONE matches neither case-sensitive Nmtoken, violating Enumeration. Element declarations named one/two are irrelevant to token membership.",
+     [["VC","enum",False]]),
+    ("57", "v01", "valid", "10cbdab9916cda152db7e788a0306dbd31c792f01b096102f4ca546c996146eb",
+     "a att (a|b) and b att NOTATION (a|b) witness both [57] alternatives, [59] and [58]. a and b notation names are declared; both elements are ANY, not EMPTY. Actual <a/><b/> omit both #IMPLIED attributes: no selected enumeration or notation value and no default insertion are witnessed. Separate notation/element namespaces allow the shared names; no ancillary validity violation is established by this source inspection.",
+     [["production","58",True],["production","59",True]]),
+    ("58", "v01", "valid", "6f7a5228dea3db4001039d77905d34683a16cc9886ccb6ec00776920fc7aa6fa",
+     "Five declarations witness singleton/multiple notation names and optional S. this/that are declared, each element is ANY and has one NOTATION attribute, with distinct alternatives. None of one through five is instantiated: declaration-only, no selected value witness.",
+     [["VC","notatn",True],["VC","OneNotationPer",True],["VC","NoNotationEmpty",True],["VC","NoDuplicateTokens",True]]),
+    ("58", "v02", "valid", "3872de709aee34c8e5c8225128ec83a2a56a46bd25408b9fd55cbade9d035f14",
+     "blob uses explicit base64, listed in (base64|uuencode|raw); all three are declared notations. blob is #PCDATA, not EMPTY, and has only one NOTATION attribute; alternatives are distinct. No default insertion or system-identifier retrieval is witnessed.",
+     [["VC","notatn",True],["VC","OneNotationPer",True],["VC","NoNotationEmpty",True],["VC","NoDuplicateTokens",True]]),
+    ("59", "v01", "valid", "97c94faeda93a5c01b248c138fd631e783a21fe6c0a3b139c78761b119e71bf3",
+     "Six lexical enumeration patterns are legal; repeated two attr declarations do not combine into one list: XML uses the first binding (enum). The later declarations are ignored for binding. No one/two instance appears, hence no value-membership or default-insertion witness.",
+     []),
+    ("59", "v02", "valid", "35366668a5f2d18b28fe1863ed19e829d4c8bb77a5649369b0c10dae89cec691",
+     "num value is explicitly one, a listed Nmtoken in (one|two). This witnesses Enumeration membership, not a reference to the separately declared element one.",
+     [["VC","enum",True]]),
+)
+for production, suffix, category, sha, rationale, additional in ENUMERATED_FIXTURES:
+    stem = f'ibm{production}{suffix}'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    attrs = {'URI': f'{category}/P{production}/{stem}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '3.3.1'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P{production}/out/{stem}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-violated' if category == 'not-wf' else 'production-satisfied',
+        'Rationale': rationale + ' Static original-byte relevance only; no execution or whole-document validity verdict.',
+        'AdditionalRules': [
+            {'Kind': kind, 'Key': key,
+             'Expectation': ('production-' if kind == 'production' else 'constraint-') +
+                            ('satisfied' if satisfied else 'violated'),
+             'Rationale': rationale + (' Validation-only VC, not mandatory nonvalidating rejection.'
+                                      if kind == 'VC' else ' Local production judgment, not a parser diagnostic.')}
+            for kind, key, satisfied in additional]
+    }
+
 # Original P51: expanded Mixed syntax is separate from validation-only VCs.
 for suffix, sha, rationale in (
     ('n01', 'deca7aefd3dc593ee2be8beb68b1f6a22332a44e3ab873279e1a2d222c5dfff2', '(#pcdata)* has the wrong-case keyword; #PCDATA is exact.'),
