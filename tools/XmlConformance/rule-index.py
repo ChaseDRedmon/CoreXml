@@ -1804,6 +1804,60 @@ for production, suffix, sha, rationale in (
                             for key, exp in links]
     }
 
+
+# Original IBM P19-P22: 21 cataloged cases; local syntax is not prolog placement.
+for production, suffix, sha, judgment, rationale, links in (
+    ("19","n01","2e049371f1b44085fac79b098c716dab87b3cb5218bd4897cdc124b20b5fffc1","violated","Lowercase <![cdata[ is not exact CDStart.",[]),
+    ("19","n02","eaa5194dd9dc2d479813df6f06bc0dc38abbf0ea24b926b04bf8879aa73c8530","violated","<![[CDATA[ has an extra [ and is not CDStart.",[]),
+    ("19","n03","f45971efc5d0862c883cb774e7a8956ed29dcf2c93cf0560493787c41949ae44","violated","<?[CDATA[ is not CDStart; after <?, [ cannot begin a Name, so PITarget and PI also fail.",[["17","violated"],["16","violated"]]),
+    ("20","n01","e5abadf3a672cd61a0a07e082a710b4e964058965d2673ffbf2decde83ee260e","satisfied","The first ]]> closes a locally complete section. Its actual [20] CData is the legal text '<testing>This is ', not the entire intended sample. The remainder is outside CDATA; this is not a forbidden terminator consumed within the actual body.",[["18","satisfied"],["19","satisfied"],["21","satisfied"]]),
+    ("21","n01","44f6c84accfd2206f91bd0433290d41f7f6a57bfbb7cfe262f27d613994022a5","violated","The attempted ]> lacks one ]; the opener <![[CDATA[ also fails [19], so no actual section begins.",[["19","violated"]]),
+    ("21","n02","973eb407efcee7161dcbd637e5c21e6e51fd84bbf26941b0f9eb2a7ac3227ba6","satisfied","The ]]]> suffix contains the exact legal closing substring ]]> preceded by ]. The lowercase <![cdata[ opener fails [19], so this is a local delimiter match, not an actual section or a malformed CDEnd.",[["19","violated"]]),
+    ("21","n03","f9ee1f610568942b90d7b323ac0f8b59883347d54fb64dad0f387ad155da176c","violated","The exact CDStart is followed by ])>, not CDEnd; no ]]> occurs through EOF. Apparent student markup remains text in the unterminated section.",[["19","satisfied"],["18","violated"]]),
+    ("22","n01","0b7c9fda1d0fe502547e87236269c34dddc198df7f78a458b157bd31046c4576","violated","The doctype precedes the XMLDecl; the explanatory comment follows the root, not the prolog.",[["23","satisfied"]]),
+    ("22","n02","06110d2d5e9e0f57372f5b3f2162876ef177f50d782a7583cdcaf34973e11eef","violated","A comment and CRLF precede XMLDecl, then doctype follows.",[["23","satisfied"]]),
+    ("22","n03","200c3e75c69682a8734cea4a68c518f774bca9e478e697604f3e2bb32b5aba15","violated","Comment, doctype, comment, then XMLDecl is the actual order, with intervening CRLF.",[["23","satisfied"]]),
+    ("19","v01","87943030b00d72320daed495b433af2e151719fcc4539c8e046de028f42382fc","satisfied","Inside student, <![CDATA[This is a test]]> has exact CDStart, legal body and CDEnd.",[["18","satisfied"]]),
+    ("20","v01","b4c4854b6f106336e2c0bf238c5e51986c8b592f5d676c0d0b06b975e2af1d3b","satisfied","Inside student, <![CDATA[]]> has empty CData, permitted by Char*.",[["18","satisfied"]]),
+    ("20","v02","6cab2305b6e85a51fb9ba3c98576d88c9620268d77154d1ac294ca18d3acc777","satisfied","Inside student, <testing>This is a test</testing> is legal CDATA body text, not child markup; it contains no ]]>.",[["18","satisfied"]]),
+    ("21","v01","2421198426bd92c456d6001ecaa98843946579b9801d821ac8dabc1346f2dc23","satisfied","Inside student, <![CDATA[This is a test]]> ends with exact CDEnd.",[["18","satisfied"]]),
+    ("22","v01","ec5c51c481e95f778a4e2ff37736335d4959b6e6a326846f340d6d74d12a3b45","satisfied","XMLDecl, CRLF, doctype, CRLF; no comments.",[]),
+    ("22","v02","f6f036fd8b997f44a3ef64f684fa1c19aa7addeb1873f21f3f18c0346fff5d56","satisfied","Doctype then CRLF; no XMLDecl or comments.",[]),
+    ("22","v03","c6cdf0b4152de793e721eabff3188befad32ebd33506fd0674a72a2793044f2a","satisfied","Doctype then comment, separated and followed by CRLF; no XMLDecl.",[]),
+    ("22","v04","b88fd8b2972fa7b2ffa84fca48751a5c1e7f59426fea53822c67f8f5ccf050be","satisfied","Comment then doctype, separated and followed by CRLF; no XMLDecl.",[]),
+    ("22","v05","f2445a01159c37f31eaeafde31802d41f6d209b930526cb82f60992cf4d8975a","satisfied","XMLDecl, comment, doctype, with separating and final CRLF.",[]),
+    ("22","v06","37add7f08397d7f1e680ec8e039bbc031565e07b1e5da18abed4da5c8204d364","satisfied","XMLDecl, doctype, comment, with separating and final CRLF.",[]),
+    ("22","v07","25f5fa3435daa3fe3a30574ca72ecf5bc5ded0641a793c90c7d242bef07c4480","satisfied","XMLDecl, comment, doctype, comment, with separating and final CRLF.",[]),
+):
+    category = 'valid' if suffix.startswith('v') else 'not-wf'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id, 'ENTITIES': 'none',
+             'SECTIONS': '2.8' if production == '22' else '2.7'}
+    if category == 'valid':
+        attrs['OUTPUT'] = f'valid/P{production}/out/ibm{production}{suffix}.xml'
+    if category == 'valid' and production == '22':
+        rationale += ' The separating CRLF is whitespace Misc, including in originals with no comment.'
+        links = [('27', 'satisfied')]
+    if category == 'not-wf' and production != '22':
+        rationale += ' The attempted CDATA construct is after the doctype and before student, outside element content; even a locally complete CDSect is not Misc allowed by [22].'
+        links = links + [['22', 'violated']]
+    if category == 'not-wf' and production == '22':
+        rationale += ' XMLDecl is lexically well spelled under [23], but misplaced: [22] permits it only initially, not after Misc or doctype. It is not Misc or an ordinary PI.'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-' + judgment,
+        # All subsets are internal; no external identifiers or entity references.
+        'RequiredCompanions': [],
+        'Rationale': rationale + ' Static original-byte review only; catalog outcome retained. No parser, validator, output-comparison, runtime or diagnostic-priority credit.',
+        'AdditionalRules': [{'Kind': 'production', 'Key': key,
+                             'Expectation': 'production-' + exp, 'Rationale': rationale}
+                            for key, exp in links]
+    }
+
 # P41 originals: lexical Attribute syntax is distinct from WFC/VC semantics.
 for suffix, category, sha, rationale, judgments in (
     ('n01', 'not-wf', '36adbe45e0d72f4bee1bda0ee04ce9fac7c513d47c9324dabdf650928afcc9ce',
