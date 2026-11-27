@@ -363,8 +363,10 @@ detail, expected TYPE, current status/reason, execution and coverage disposition
 original coverage adjudication (where present), and current input hash.
 
 Current categories distinguish pass, mismatch, policy-excluded, indeterminate,
-harness-error, matrix-excluded and not-executed. Only a current input hash marks
-an attempted current observation. No matching statuses are labeled agreement;
+harness-error, matrix-excluded and not-executed. A harness error before input
+hashing has execution status `not-run`; one after hashing has execution status
+`indeterminate`. Both belong to the `harness-error` histogram bucket, but only
+the hashed observation counts as attempted. No matching statuses are labeled agreement;
 in particular matrix exclusions, optionality, unresolved metadata, selection
 skips and inventory-only cases never become agreement or passes. Entry reasons
 retain the concrete parser, coverage or nonexecution explanation. A sorted
