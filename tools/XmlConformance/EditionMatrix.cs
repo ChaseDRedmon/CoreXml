@@ -672,6 +672,9 @@ internal static class EditionMatrix
                 return (kind is "valid" or "invalid" ? "fail" : "pass",
                     Evidence("Namespace-aware EntityRef Name NCName constraint ([68], Namespaces §7): "
                         + e.Code + ": " + e.Message));
+            if (e.Code == ParserErrorCode.ExternalParsedEntityInAttributeValue)
+                return (kind is "valid" or "invalid" ? "fail" : "pass",
+                    Evidence("No External Entity References WFC (§3.1, NoExternalRefs): " + e.Code + ": " + e.Message));
             // Only positively identified syntax failures can adjudicate negative cases.
             // New/unknown codes fail closed rather than silently becoming syntax evidence.
             bool syntax = e.Code is ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset

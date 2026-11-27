@@ -230,6 +230,11 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     _input.Fault();
                     throw failure;
                 }
+                // XML §3.1 WFC No External Entity References; preserve unparsed-target precedence.
+                if (entity.IsExternal && !entity.IsUnparsed &&
+                    context is EntityReferenceContext.AttributeValue or EntityReferenceContext.AttributeDefault)
+                    _input.Throw(ParserErrorCode.ExternalParsedEntityInAttributeValue,
+                        $"Attribute values cannot reference external parsed entity '{name}'.", location);
                 _input.PushEntity(entity, _xml11TextEntities ? this : null);
             }
             return null;
