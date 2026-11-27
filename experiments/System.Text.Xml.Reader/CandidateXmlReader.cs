@@ -27,6 +27,7 @@ internal sealed partial class CandidateXmlReader
     private readonly ParserInput _input;
     private readonly XmlStreamTextReader? _streamInput;
     private readonly InternalSubsetReader _lexer;
+    private readonly Action<string, SourceLocation> _publishComment;
     private readonly XmlNameTable _nameTable = new NameTable();
     private XmlNamespaceManager _namespaces;
     private readonly Stack<ElementFrame> _elements = new();
@@ -74,8 +75,9 @@ internal sealed partial class CandidateXmlReader
         _xml11TextEntities = xml11TextEntities;
         _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
+        _publishComment = PublishComment;
         _lexer = new InternalSubsetReader(_input,
-            (value, location) => { if (!_inSubset) _node = ValueNode(XmlNodeType.Comment, value, location); },
+            onComment: null,
             (target, value, location) =>
             {
                 if (_inSubset) InternalSubsetProcessingInstruction?.Invoke(target, value);
@@ -84,6 +86,9 @@ internal sealed partial class CandidateXmlReader
             },
             contentModelDepthLimit, xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities);
     }
+
+    private void PublishComment(string value, SourceLocation location) =>
+        _node = ValueNode(XmlNodeType.Comment, value, location);
 
     // Opt-in canonical capture only; subset PIs are not XmlReader nodes.
     internal Action<string, string>? InternalSubsetProcessingInstruction { get; set; }
@@ -145,7 +150,7 @@ internal sealed partial class CandidateXmlReader
                         case '?': ReadInstruction(origin); break;
                         case '!':
                             _input.Read();
-                            if (_input.Peek() == '-') _lexer.ReadComment(origin);
+                            if (_input.Peek() == '-') _lexer.ReadComment(origin, _publishComment);
                             else if (_input.Peek() == '[') ReadCData(origin);
                             else ReadDoctype(origin);
                             break;

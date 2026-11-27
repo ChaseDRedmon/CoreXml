@@ -140,6 +140,14 @@ References in their data remain literal. Subset comments never become document n
 are likewise suppressed as nodes and reach only the opt-in InternalSubsetProcessingInstruction callback.
 The DTD-free profile is unchanged. No resolver or additional resource access is enabled.
 
+Comment capture is observer-dependent: `ReadComment(origin, observer)` creates its value builder
+and string only when an observer is supplied, and delivers it through `ParserInput.InvokeCallback`.
+Subset parsing retains the optional comment observer API; `CandidateXmlReader` supplies none for
+subset comments and uses a cached publication callback for document comments. The nullable character
+sink still consumes both supplementary UTF-16 units and performs the same validation, quota and EOL
+processing. Raw `DocumentType.Value` capture and PI paths are unchanged. This source-only change has
+not been SDK/build/test verified and makes no global allocation or performance claim.
+
 Dispatch rejects other declaration kinds before reading their bodies;
 conditional sections are rejected before their readers/callbacks, parameter references before
 name lookup/expansion, and model groups/mixed content before entering their parsers. Malformed

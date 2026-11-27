@@ -8,11 +8,11 @@ namespace System.Text.Xml.Experimental.Reader;
 // XML 1.0 [15]–[17]; lexical behavior follows the pinned DtdParser provenance above.
 internal sealed partial class InternalSubsetReader
 {
-    internal void ReadComment(SourceLocation origin)
+    internal void ReadComment(SourceLocation origin, Action<string, SourceLocation>? observer)
     {
         Expect('-');
         Expect('-');
-        var value = new StringBuilder();
+        var value = observer is null ? null : new StringBuilder();
         while (true)
         {
             int ch = _input.Peek();
@@ -24,11 +24,11 @@ internal sealed partial class InternalSubsetReader
                 {
                     _input.Read();
                     Expect('>');
-                    if (_onComment is not null)
-                        _input.InvokeCallback(() => _onComment(value.ToString(), origin));
+                    if (observer is not null)
+                        _input.InvokeCallback(() => observer(value!.ToString(), origin));
                     return;
                 }
-                value.Append('-');
+                value?.Append('-');
                 continue;
             }
             ReadXmlCharacter(value);

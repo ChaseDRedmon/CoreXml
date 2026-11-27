@@ -116,7 +116,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
         Expect('!');
         if (_xml11ElementDeclarations && _input.Peek() == '[') RejectElementOnlyProfile();
-        if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
+        if (_input.Peek() == '-') { ReadComment(markupOrigin, _onComment); return; }
         if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = ReadName();
         if (_xml11ElementDeclarations && keyword != "ELEMENT" && !(_xml11SimpleAttributes && keyword == "ATTLIST") && !(_xml11TextEntities && keyword == "ENTITY"))
@@ -275,24 +275,25 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         _input.Throw(ParserErrorCode.MalformedSubset, $"Invalid declaration of predefined entity '{name}'.");
     }
 
-    internal void ReadXmlCharacter(System.Text.StringBuilder value)
+    internal void ReadXmlCharacter(System.Text.StringBuilder? value)
     {
         int ch = _input.Read();
         if (ch < 0) Truncated("Truncated XML token.");
         if (ch == '\r' && !_input.EolNormalized)
         {
             if (_input.Peek() == '\n') _input.Read();
-            value.Append('\n');
+            value?.Append('\n');
         }
         else if (char.IsHighSurrogate((char)ch))
         {
             int low = _input.Peek();
             if (low < 0) Truncated("Truncated XML surrogate pair.");
             if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML surrogate pair.");
-            value.Append((char)ch).Append((char)_input.Read());
+            int consumedLow = _input.Read();
+            value?.Append((char)ch).Append((char)consumedLow);
         }
         else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch) ||
-            (_xml11TextEntities && _input.InValidatedXml11TextEntity))) value.Append((char)ch);
+            (_xml11TextEntities && _input.InValidatedXml11TextEntity))) value?.Append((char)ch);
         else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character.");
     }
 
