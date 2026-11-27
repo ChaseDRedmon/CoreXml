@@ -310,7 +310,7 @@ catalog and test-oracle review, not inference from numeric citations.
 
 XML10-ed5 **production [26] VersionNum** has one additional curated witness,
 `x-rmt-008b`. Its `CURATED_PRODUCTIONS` entry uses the same catalog, byte-hash and kind/key checks as the named constraints.
-Directly read `/var/tmp/stx-p3-corpuszip01/original.zip`: 1,574,648 bytes,
+Directly read the shared `/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`: 1,574,648 bytes,
 SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
 Member `xmlconf/eduni/errata-4e/008.xml` is 110 bytes, SHA-256
 `47edc0a393831164e8d8003cb2581903dfd86f7d6639e4dd19a9b25fce013fbf`,
@@ -327,8 +327,39 @@ were rehashed and [26] reads `VersionNum ::= '1.' [0-9]+`; `1.7` satisfies
 that production. This is not a named WFC/VC, a validity assertion, or an
 isolated whole-document oracle.
 
-The new flat evidence entry uses `Kind=production`, `Key=26`,
+The primary flat evidence entry retains `Kind=production`, `Key=26`,
 `Expectation=production-satisfied` and omits `RequiresValidation` entirely.
+Additive `AdditionalRules` link satisfied local [23] XMLDecl, [24] VersionInfo
+and [28] doctypedecl syntax on the **actual original**, not a DTD-free variant.
+The declaration has VersionInfo with S, literal version, Eq and matching quotes;
+EncodingDecl and SDDecl are absent. The DOCTYPE has Name foo, no ExternalID,
+and a legal internal subset declaring foo ANY. These are local grammar claims,
+not whole-document validity or parser diagnostic attribution.
+
+Explicit `RequiredCompanions=[]` admits this pin to the existing optional
+`--archive` static source verification, including null/not-run inputs; the
+original needs no external member. With `--fixture-outputs`, it emits
+`HistoricalOutput=null`: the original TEST omits OUTPUT. Absence of a historical
+output oracle is not absence of actual parser behavior, an empty output, or a
+successful output comparison. The ROOT catalog DTD (`xmlconf/testcases.dtd`)
+defaults ENTITIES to none, NAMESPACE to yes and RECOMMENDATION to XML1.0;
+explicit RECOMMENDATION XML1.0-errata4e wins. OUTPUT is #IMPLIED, not defaulted.
+The pin preserves literal TEST attributes rather than adding effective defaults.
+
+The shared ZIP and `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+were rehashed for this extension against their existing pins. Inspection of the
+same catalog's version-related descriptions and §2.8/§4.3.4 entries found only
+the 008/008b same-member pair, not another directly applicable unpinned ed5
+VersionNum original pair. Name-character edition cases are not VersionNum pins.
+
+Native System.Xml rejection of version 1.7 is a backend limitation, not an ed5
+syntax violation or a pass. Token-reader default/exact-version rejection is
+policy; its opt-in admits VersionNum but the original's DTD remains unsupported.
+Neither rejection nor a DTD-free token witness earns original-corpus credit.
+The existing decoded candidate original-fixture control is separate from token
+policy and native behavior; source expectations are not execution evidence.
+No input is rewritten to version 1.0, no earlier-edition error selection is
+linked as an ed5 pass, and no observations or old oracles are changed.
 Existing named-constraint output is unchanged. All metadata/hash/kind-key
 checks apply, including null-input relevance without execution credit.
 Raw `SECTIONS="2.8 4.3.4"` remains section-only, with no [26] citation and
