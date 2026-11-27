@@ -44,6 +44,30 @@ internal static class DiagnosticOracle
 
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
+        // Original primary ZIP and xmltest.xml pins above; CRLF retained.
+        // Effective SECTIONS=2.4 [14], TYPE=not-wf, ENTITIES=none;
+        // defaults NAMESPACE=yes, RECOMMENDATION=XML1.0; no VERSION/EDITION.
+        new DiagnosticCase(
+            "not-wf-sa-025", "xmltest/not-wf/sa/025.xml",
+            "4be90368f0a9acfb3b102c65ba0ea99852a6ad2a0c30769b005e42a4cc2893e4", 16,
+            "7ecc2b634ca1b6e16b88ebc97b1abe6fd21a4c823c0e771ed346479302f46480",
+            "XML 1.0 section 2.4 [14] CharData (https://www.w3.org/TR/2008/REC-xml-20081126/#NT-CharData)",
+            "raw-cdata-close-in-character-data", 5, 3,
+            "Original character data contains raw ]]>. The span pins the final two brackets and greater-than sign, not any preceding bracket or parser cursor. Candidate corroboration requires MalformedDocument and its owned character-data guard; generic native rejection is not credited. The separate shipping UTF8 span observation cannot replace native corroboration."),
+        new DiagnosticCase(
+            "not-wf-sa-026", "xmltest/not-wf/sa/026.xml",
+            "9db3402d9d62b52f23f83c5c87267fe965567471f00620901e5530210b6450b6", 17,
+            "144874ec5061bc96cfd5fdd9279d9371d50c281a16efc56a72968518d384689c",
+            "XML 1.0 section 2.4 [14] CharData (https://www.w3.org/TR/2008/REC-xml-20081126/#NT-CharData)",
+            "raw-cdata-close-in-character-data", 6, 3,
+            "Original character data contains raw ]]>. The span pins the final two brackets and greater-than sign, not any preceding bracket or parser cursor. Candidate corroboration requires MalformedDocument and its owned character-data guard; generic native rejection is not credited. The separate shipping UTF8 span observation cannot replace native corroboration."),
+        new DiagnosticCase(
+            "not-wf-sa-029", "xmltest/not-wf/sa/029.xml",
+            "20a1018ff90a2b9752b392bff19cf341516cee34836e7d85bc5c50bb52b3d5af", 23,
+            "c92862ab752cf37cb3b531007f4acd12fd3e567e9ccab4fd80abffff0b24a180",
+            "XML 1.0 section 2.4 [14] CharData (https://www.w3.org/TR/2008/REC-xml-20081126/#NT-CharData)",
+            "raw-cdata-close-in-character-data", 9, 3,
+            "Original character data contains raw ]]>. The span pins the final two brackets and greater-than sign, not any preceding bracket or parser cursor. Candidate corroboration requires MalformedDocument and its owned character-data guard; generic native rejection is not credited. The separate shipping UTF8 span observation cannot replace native corroboration."),
         // Original archive/catalog pins are shared with E61 below; no decoded control.
         new DiagnosticCase(
             "rmt-e2e-27", "eduni/errata-2e/E27.xml",
