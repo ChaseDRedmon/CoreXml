@@ -35,7 +35,7 @@ public sealed class DtdStandaloneEntityValueTests
             Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
-            Assert.Equal(Position(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
+            Assert.Equal(Position(xml, "<!ENTITY % defs"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
             Assert.Equal(target.Length, reader.Input.Budget.EntityCharacters); // Only the PE, never its general target or unused owner.
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             if (bytes && chunk > 1) Assert.Contains(stream.Sizes, size => size > 1);
