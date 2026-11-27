@@ -541,6 +541,76 @@ validity, or a parser pass. No retrieval or companion is required for this
 lexical judgment, including v03/v04; no external-subset validation is claimed.
 Runtime and report verification remain pending.
 
+### IBM P54/P55: AttType and exact StringType
+
+Nine additional XML10-ed5 pins were read directly from the shared primary
+`corpus/w3c-20130923/original.zip` (SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+The supplied dated `xml.html` was rehashed to
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Its §3.3.1 [54] AttType chooses StringType, TokenizedType or EnumeratedType;
+[55] StringType is exactly the case-sensitive literal `CDATA`.
+
+| Original member under `xmlconf/ibm/` | Bytes | SHA-256 |
+| --- | --- | --- |
+| not-wf/P54/ibm54n01.xml | 217 | `9b38e4726dc336835316aec5a0f1dc0d324870baa6137b8a081f1789959d77f1` |
+| not-wf/P54/ibm54n02.xml | 249 | `70fb852eda97a9e4401efa67848cfbf88b638853cb16211037b051399bd2dfbc` |
+| valid/P54/ibm54v01.xml | 1857 | `dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370` |
+| valid/P54/ibm54v02.xml | 368 | `cd31b75ac43ed938d93f8aa4ee85b6531663c192a91c0280e51fabaf9922c92f` |
+| valid/P54/ibm54v03.xml | 220 | `25e4290f9767e52f3c18d04a59073a945bca7fb879fda5c2be58b88c983070f6` |
+| not-wf/P55/ibm55n01.xml | 248 | `5b1eab0e52885db5e475184d76a40ffe675e675fa52237f5dce61430ec8ec8bd` |
+| not-wf/P55/ibm55n02.xml | 235 | `7ba25ba4da1c3cd5839937181360916c22fba64c59bf46f0f2de3532f54fcd21` |
+| not-wf/P55/ibm55n03.xml | 251 | `81bca19ba482a2bc2d139f6f43a4e80c202d2323d31ef708d54b0fb11242a3e0` |
+| valid/P55/ibm55v01.xml | 254 | `11a182287d068fc8fec405244bc32be9cb951405eff07ec2baa2e82798e86b12` |
+
+Exact explicit catalog TEST attributes are pinned in source. Each has
+`URI` equal to the table path, `TYPE` equal to its first component,
+`ID="ibm-{TYPE}-P{production}-{stem}.xml"`, `ENTITIES="none"`, and
+`SECTIONS="3.3.1"`. Catalogs are `xmlconf/ibm/ibm_oasis_{TYPE}.xml`.
+Only P54 v02/v03 and P55 v01 have explicit
+`OUTPUT="valid/P{production}/out/{stem}.xml"`; P54 v01 has **no OUTPUT
+attribute**, despite an existing archived out member. No companions are added.
+
+P54 n01's unused declaration has `BOGUSATTR`; n02 has bare `PCDATA`,
+not an AttType. `#PCDATA` belongs to Mixed element content; it is not an
+attribute type either. P55 n01/n02/n03 use `cdata`, `#CDATA`, `CData`:
+all violate [55] even though their a declarations are unused. `#CDATA`
+is neither `CDATA` nor `#PCDATA`. P55 v01 declares CDATA and supplies `Hello`.
+
+P54 v01 declares CDATA, all seven [56] tokenized types (ID, IDREF, IDREFS,
+ENTITY, ENTITIES, NMTOKEN, NMTOKENS), [59] `(good|bad)`, and one [58]
+NOTATION attribute with the single alternative `UTF-8`. Both [57]
+alternatives are witnessed. The ENTITY/ENTITIES values are unparsed entity
+**names** `xmltech` and `IBMlogo`; their system identifiers are not retrieved.
+The two notation declarations gif and UTF-8 do not mean two NOTATION
+attributes or alternatives. jattr2=`good` and jattr3=`fixed` are explicit
+instance attributes; implied jattr4 is absent. No default insertion is shown.
+
+P54 v02 instantiates x's CDATA with `Madhu` and y's NMTOKENS with the
+single digit-leading token `1.a.name.token.but.not.a.name`: legal Nmtoken,
+not Name. z's [57]/[59] `(x|y)` declaration is unused. Additional links are
+[55]/[56]/[57]/[59], not [58]. P54 v03 witnesses [55] with `hello world`.
+These scoped declaration links are not attribute-value VC judgments or full
+conformance credit. Earlier independent P54 validation report evidence remains
+independent and unchanged; neither these source links nor historical outputs
+replace it. A derived Third Form is not the original historical OUTPUT oracle.
+
+All four historical valid out members actually exist and their attributes
+match the originals: v01 retains all explicit attributes above and omits
+jattr4 (also retaining a notation-only DOCTYPE); v02 retains x/y attr values,
+v03 retains `att="hello world"`, and P55 v01 retains `att="Hello"`.
+This is static byte inspection, not a canonical-output comparison run.
+
+| Historical out member under `xmlconf/ibm/valid/` | Bytes | SHA-256 |
+| --- | --- | --- |
+| P54/out/ibm54v01.xml | 660 | `1ebe45f5fb5036e72f31ae46d67ca23b4d60c2a4de6b2bfad2b1a8354584a004` |
+| P54/out/ibm54v02.xml | 92 | `0e37fa1284be2a50873fe3e36c56857e8eb788aee01292730d95e4c95cbe4bb6` |
+| P54/out/ibm54v03.xml | 61 | `610af6ce31e24b3b099bf962d267fb8abc05c0e36d025eb8a9178117c5cb6a08` |
+| P55/out/ibm55v01.xml | 93 | `41c2fb60788482a05f279d23da173e6120679e20a7da09791af9a8b4fa79220c` |
+
+No SDK, tests, harness or parser execution was performed. Independent review
+and coordinator verification remain pending.
+
 ## Named-constraint adjudication (original bytes, not diagnostics)
 
 The additional finite `CURATED_NAMED` pins retain original catalog attributes,
