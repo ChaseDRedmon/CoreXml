@@ -1004,6 +1004,25 @@ production requires `Duplicate expanded XML attribute name.`. Lexical duplicates
 invalid namespace declarations, native generic rejection and resource refusal do
 not corroborate this category.
 
+The additional original `rmt-ns10-042` targets `colon-in-pi-target`.
+Its primary ZIP member `xmlconf/eduni/namespaces/1.0/042.xml` is 69 bytes,
+SHA-256 `2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2`;
+raw span 51/1 is the colon in `<?a:b bogus?>`. The shared primary archive
+and `rmt-ns10.xml` hashes above were authenticated directly. Effective attributes
+are ENTITIES=none, ID=rmt-ns10-042, NAMESPACE=yes, RECOMMENDATION=NS1.0,
+SECTIONS=NE08, TYPE=not-wf, URI=042.xml (no VERSION/EDITION); their canonical
+hash is `c8d9e6db27fd4ff120b9d65dcbc57eb1015bec4c37d55a069618b8297794ac9d`.
+Namespaces 1.0 Third [4] NCName and §7 require PI targets to be NCNames;
+this is not malformed XML-alone Name syntax. Only candidate structured code
+`ColonInProcessingInstructionTarget` corroborates this category. The PI-only
+lexer guard preserves the unconsumed colon location in document and subset paths,
+including `xml:foo` before XML declaration dispatch. Ordinary names, PI data and
+reserved `xml` handling are unchanged. Matrix classification applies only to its
+existing paired namespace-aware processing profile and preserves earlier gates.
+Generic native rejection remains unclassified: selecting 042 can therefore return
+exit 1 despite candidate corroboration. No native attribution, new success
+threshold, SDK execution or behavioral verification is claimed here.
+
 Only 012 adds optional `Observation.PublishedElements` with `Count`, `LastName`,
 `RootNamespaceA`, `RootNamespaceB` (omitted, not null, on the previous six).
 Count includes only Element nodes successfully returned by Read, LastName is the

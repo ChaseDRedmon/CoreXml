@@ -317,6 +317,8 @@ internal static class SelectedDiagnostics
                 if (failure.Code == ParserErrorCode.InvalidEncoding
                     && HasGuardMessage(e, "XML encoding declaration contradicts the byte-order mark or signature."))
                     category = "encoding-bom-conflict";
+                if (failure.Code == ParserErrorCode.ColonInProcessingInstructionTarget)
+                    category = "colon-in-pi-target";
                 if (failure.Code == ParserErrorCode.MalformedSubset
                     && HasGuardMessage(e, "DTD entity and notation declaration names must not contain a colon."))
                     category = "colon-in-dtd-declaration-name";
@@ -504,6 +506,7 @@ internal static class SelectedDiagnostics
         "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
         "rmt-ns10-043" or "rmt-ns10-044" => "colon-in-dtd-declaration-name",
         "rmt-ns10-012" => "duplicate-expanded-attribute",
+        "rmt-ns10-042" => "colon-in-pi-target",
         "hst-lhs-007" or "hst-lhs-008" => "encoding-bom-conflict",
         "rmt-e2e-61" => "encoding-declaration-byte-mismatch",
         "rmt-e2e-27" => "malformed-utf8",

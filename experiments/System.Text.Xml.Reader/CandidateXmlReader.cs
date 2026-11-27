@@ -486,7 +486,7 @@ internal sealed partial class CandidateXmlReader
     private void ReadInstruction(SourceLocation origin)
     {
         _input.Read();
-        string target = _lexer.ReadName();
+        string target = _lexer.ReadProcessingInstructionTarget();
         if (target == "xml" && _atStart) { ReadDeclaration(origin); return; }
         if (_atStart) _streamInput?.CompleteEncoding(null);
         _lexer.ReadProcessingInstruction(origin, _publishProcessingInstruction, target);

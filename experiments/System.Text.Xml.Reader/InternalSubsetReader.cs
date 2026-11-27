@@ -326,7 +326,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
     internal string ReadName() => ReadNameToken(false);
 
-    private string ReadNameToken(bool nmtoken, bool declarationName = false)
+    internal string ReadProcessingInstructionTarget() => ReadNameToken(false, processingInstructionTarget: true);
+
+    private string ReadNameToken(bool nmtoken, bool declarationName = false, bool processingInstructionTarget = false)
     {
         var name = new System.Text.StringBuilder();
         while (true)
@@ -338,6 +340,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (name.Length == 0) Truncated("Truncated XML name.");
                 return name.ToString();
             }
+            if (processingInstructionTarget && scalar == ':')
+                _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
+                    "Processing-instruction targets must not contain a colon.");
             if (declarationName && scalar == ':')
                 _input.Throw(ParserErrorCode.MalformedSubset,
                     "DTD entity and notation declaration names must not contain a colon.");
