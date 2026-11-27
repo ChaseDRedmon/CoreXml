@@ -24,7 +24,9 @@ internal static class NamespaceCopy
         new("022", 184, "eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003"),
         new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe"),
         new("027", 118, "37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4"),
-        new("040", 290, "051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5")
+        new("040", 290, "051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5"),
+        new("028", 156, "7ab821f1f5505bb4b177ce3185b4eadb54255f8ca66a0bbba3869c4eaeb42814"),
+        new("034", 140, "f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719")
     ];
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
         string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
@@ -65,7 +67,7 @@ internal static class NamespaceCopy
                 Mode = "namespace-copy", Schema = "namespace-copy-v1",
                 CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
                 Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
-                Limitations = "Six pinned DTD-free originals; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
+                Limitations = "Eight pinned DTD-free originals; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
                 Results = results
             };
             using var bounded = new MatrixSnapshot.BoundedReport();
@@ -167,6 +169,20 @@ internal static class NamespaceCopy
         void Declaration(int depth, string value, string d, string? binding)
             => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
                 id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
+        if (id == "028")
+        {
+            Add("element", "foo", "foo", "", "", "", 0, "", null);
+            Add("attribute", "xmlns:xml", "xml", "xmlns", Xmlns, Xml, 1, "", null);
+            Add("end", "foo", "foo", "", "", "", 0, "", null);
+            return events.ToArray();
+        }
+        if (id == "034")
+        {
+            Add("element", "foo", "foo", "", "", "", 0, "", null);
+            Add("attribute", "xmlns:xml2", "xml2", "xmlns", Xmlns, Ns, 1, "", null);
+            Add("end", "foo", "foo", "", "", "", 0, "", null);
+            return events.ToArray();
+        }
         if (id == "040")
         {
             const string uri = "http://example.org/~wilbur";
