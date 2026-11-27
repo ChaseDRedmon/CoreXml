@@ -190,6 +190,15 @@ without consuming input; Error state and the retained failure use the existing
 reader failure mechanism. The old declaration diagnostic identity is unchanged,
 including for NS10 negatives rmt-ns10-043/044.
 
+XML 1.0 Fifth Edition [§4.6](https://www.w3.org/TR/2008/REC-xml-20081126/#sec-predefined-ent)
+requires declarations of `lt`, `gt`, `amp`, `apos` and `quot` to be internal. In a
+fully recognized subset, an external SYSTEM or PUBLIC declaration of one of those
+exact general entity names (with or without NDATA) yields `Predefined general
+entities must be internal.` after all three colon diagnostics. This includes an
+ignored duplicate declaration; it does not inspect internal replacement texts or
+resolve any identifier. The verdict uses the same DocumentType location and is
+not evidence that native parsing reaches this guard for every such declaration.
+
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
 over 65,536 UTF-16 code units declines the **entire** check: no partial verdict,
