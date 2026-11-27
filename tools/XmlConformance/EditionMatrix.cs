@@ -632,6 +632,9 @@ internal static class EditionMatrix
                     Evidence("Entity Declared WFC (§4.1): " + e.Code + ": " + e.Message));
             if (unresolved || e.UnresolvedReference is not null)
                 return ("unverified", Evidence("Unresolved entity reference; no normative syntax verdict. " + e.Code + ": " + e.Message));
+            if (e.Code == ParserErrorCode.MissingPriorParameterEntityBinding)
+                return ("unverified", Evidence("XML 1.0 Fifth Edition [69] PEReference references VC Entity Declared; "
+                    + "missing prior binding alone gives no normative syntax or validity verdict. " + e.Code + ": " + e.Message));
             if (e.Code == ParserErrorCode.UnparsedEntityInEntityValue)
                 return ("unverified", Evidence("XML §4.4.9 entity-value constraint; not malformed subset syntax evidence. " + e.Code + ": " + e.Message));
             if (e.Code == ParserErrorCode.InvalidXmlSpace)

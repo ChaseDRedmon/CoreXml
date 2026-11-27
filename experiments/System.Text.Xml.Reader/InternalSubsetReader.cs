@@ -318,7 +318,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         var name = ReadName();
         if (_input.Peek() < 0) Truncated("Truncated parameter entity reference.");
         Expect(';');
-        if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MalformedSubset, $"Undefined parameter entity '{name}'.");
+        if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MissingPriorParameterEntityBinding, $"Undefined parameter entity '{name}'.");
         _input.PushEntity(entity);
         _hasParameterEntityReferences = true;
     }
