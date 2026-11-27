@@ -20,7 +20,8 @@ internal enum ParserErrorCode
     InvalidXmlSpace,
     UnparsedEntityInEntityValue,
     // Namespace NCName constraint on PI targets, not XML-alone malformed syntax.
-    ColonInProcessingInstructionTarget
+    ColonInProcessingInstructionTarget,
+    ColonInDtdDeclarationName
 }
 
 // Throw-site evidence for the two proven content boundary paths only.

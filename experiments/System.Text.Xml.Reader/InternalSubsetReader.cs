@@ -344,7 +344,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
                     "Processing-instruction targets must not contain a colon.");
             if (declarationName && scalar == ':')
-                _input.Throw(ParserErrorCode.MalformedSubset,
+                _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,
                     "DTD entity and notation declaration names must not contain a colon.");
             int high = -1;
             if (scalar is >= 0xD800 and <= 0xDBFF)
