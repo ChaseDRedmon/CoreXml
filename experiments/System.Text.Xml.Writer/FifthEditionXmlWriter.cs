@@ -572,16 +572,28 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _startOpen = false;
         _state = WriteState.Content;
     });
-    public override void WriteRaw(string data) => Run(() =>
+    private const int MaxScalarTokenLength = 64;
+
+    private void RequireScalarTextContext()
     {
         if (!_scalarRawText)
             throw new NotSupportedException("Scalar raw text is not enabled.");
         NoAttribute();
         if (_depth == 0)
             throw new InvalidOperationException("Scalar raw text requires an active element.");
-        if (data is null || data.Length == 0 || data.Length > 64 || !IsScalarToken(data))
+    }
+
+    private void WriteScalarToken(string data)
+    {
+        if (data is null || data.Length == 0 || data.Length > MaxScalarTokenLength || !IsScalarToken(data))
             throw new ArgumentException("A bounded ASCII boolean or decimal token is required.", nameof(data));
         Text(data); // Validated, escaped Core text only; never raw XML.
+    }
+
+    public override void WriteRaw(string data) => Run(() =>
+    {
+        RequireScalarTextContext();
+        WriteScalarToken(data);
     });
 
     private static bool IsScalarToken(string data)
@@ -597,7 +609,16 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         while (i < data.Length && data[i] is >= '0' and <= '9') i++;
         return i > start && i == data.Length;
     }
-    public override void WriteRaw(char[] buffer, int index, int count) => Unsupported();
+    public override void WriteRaw(char[] buffer, int index, int count) => Run(() =>
+    {
+        RequireScalarTextContext();
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(index));
+        if (count > MaxScalarTokenLength) throw new ArgumentOutOfRangeException(nameof(count));
+        WriteScalarToken(new string(buffer, index, count));
+    });
     public override void WriteBase64(byte[] buffer, int index, int count) => Run(() =>
     {
         if (!_base64Content)
