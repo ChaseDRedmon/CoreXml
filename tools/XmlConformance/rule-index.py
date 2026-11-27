@@ -233,6 +233,44 @@ CURATED_PRODUCTIONS['ibm-not-wf-P40-ibm40n05.xml']['AdditionalRules'] = [{
 }]
 
 
+# Original P43 content: declaration syntax does not authorize placement in content.
+for suffix, category, sha, rationale, lexical in (
+    ('n01', 'not-wf', 'db1e3853a32e44a685266b48c105a47ede8fa35aec305a3adc04abe9fc9d2687',
+     'Inside root, <!NOTATION nota1 SYSTEM "bogus.not"> cannot match any [43] alternative. The system literal is not a resource to retrieve.',
+     (('82', 'NotationDecl'),)),
+    ('n02', 'not-wf', '4fae79b65b4a830842f9cb88528311fba5d14294cdbb2e2bec686ac80d8b7bf2',
+     'Inside root, <!ELEMENT ele1 ANY> cannot match any [43] alternative.',
+     (('45', 'elementdecl'),)),
+    ('n04', 'not-wf', '9c5d0308b5d47003890e494b1d9a0b85aa62eabe0cfd62249e8e2e4eb7b48178',
+     'Inside root, <!ENTITY GE1 "This is an entity declaration"> cannot match any [43] alternative.',
+     (('70', 'EntityDecl'), ('71', 'GEDecl'))),
+    ('n05', 'not-wf', 'd3dddae38b0adbd00ddf892c8f752c268de8b3c9b5b515aed27e23c3e269dac4',
+     'Inside root, <!ATTLIST root attr1 ID #IMPLIED> cannot match any [43] alternative.',
+     (('52', 'AttlistDecl'),)),
+    ('v01', 'valid', '3e1d2a88752f770395184806412614a8048bb1ab1e8439de72aefa80c2b95a05',
+     'The original content matches [43]: root contains a and b; b contains CharData, a comment and c children. Literal %paaa; is CharData, not a PEReference in content, and needs no parameter entity declaration. Within c, <?PIcontent anyProcessingInstruction?> is PI and <!-- Comment content --> is Comment; &inContent; is an actual internal general entity Reference whose declared replacement text contains a b element, not escaped markup. Character Reference &#x41; yields A. The apparent HTML inside CDATA is text, not child elements. Historical OUTPUT retains the PI and expanded b child, omits comments, and escapes the CDATA markup. This is not an output-comparison or validity verdict.',
+     ()),
+):
+    case_id = f'ibm-{category}-P43-ibm43{suffix}.xml'
+    attrs = {'URI': f'{category}/P43/ibm43{suffix}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '3.1'}
+    if suffix == 'v01':
+        attrs['OUTPUT'] = 'valid/P43/out/ibm43v01.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '43',
+        'Expectation': 'production-satisfied' if suffix == 'v01' else 'production-violated',
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, validation or runtime credit.'
+    }
+    if lexical:
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+            'Rationale': rationale + f' Only that exact declaration-shaped snippet lexically matches [{key}] {name}. This does not authorize its location inside root, install a DTD declaration, or establish validity; [43] remains violated.'
+        } for key, name in lexical]
+
+
 # Original P44 empty-element tags: raw section 3.1 is not an exact rule citation.
 for suffix, category, sha, expectation, rationale in (
     ('n01', 'not-wf', '61fdd24bcb5f6e6d6cc2b723eae95b0167e72fe842013fcb5867d3fb77f13e48',
