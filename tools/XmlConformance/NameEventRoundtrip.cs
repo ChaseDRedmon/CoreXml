@@ -114,7 +114,7 @@ internal static class NameEventRoundtrip
         {
             // Independent observation pass, not events manufactured from writer calls.
             using (var input = new MemoryStream(bytes, false))
-            using (var reader = Reader(input))
+            using (var reader = Reader(input, allowDtd: true))
             {
                 reader.InternalSubsetProcessingInstruction = (name, value) =>
                 {
@@ -129,7 +129,7 @@ internal static class NameEventRoundtrip
                 maxAttributes: 256, maxDocumentBytes: 4 * FileLimit, namespaceAware: true,
                 documentOperations: true, explicitNamespaceDeclarations: true))
             using (var input = new MemoryStream(bytes, false))
-            using (var reader = Reader(input))
+            using (var reader = Reader(input, allowDtd: true))
             {
                 reader.InternalSubsetProcessingInstruction = writer.WriteProcessingInstruction;
                 bool current = reader.Read();
@@ -153,7 +153,7 @@ internal static class NameEventRoundtrip
             byte[] outputBytes = sink.WrittenSpan.ToArray();
             Require(outputBytes.Length <= 4 * FileLimit, "Output exceeds limit.");
             using (var output = new MemoryStream(outputBytes, false))
-            using (var reader = Reader(output))
+            using (var reader = Reader(output, allowDtd: false))
             {
                 while (reader.Read()) Capture(reader, emitted, null);
                 Require(reader.EOF, "Output did not reach EOF.");
@@ -171,7 +171,7 @@ internal static class NameEventRoundtrip
         }
     }
 
-    private static CandidateXmlReader Reader(Stream stream) => new(stream, allowDtd: true,
+    private static CandidateXmlReader Reader(Stream stream, bool allowDtd) => new(stream, allowDtd: allowDtd,
         documentLimit: FileLimit, entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32);
 
     private static void Capture(XmlReader reader, List<Event> events, List<Witness>? witnesses)
