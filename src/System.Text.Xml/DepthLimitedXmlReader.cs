@@ -280,18 +280,27 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             throw new XmlException("Unexpanded XML entity references cannot be consumed as complete values.", null, LineNumber, LinePosition);
     }
 
-    public override int AttributeCount => inner.AttributeCount;
-    public override string BaseURI => inner.BaseURI;
-    public override int Depth => inner.Depth;
+    private XmlReader NodeCursor
+    {
+        get
+        {
+            CheckNativeOperationPending();
+            return inner;
+        }
+    }
+
+    public override int AttributeCount => NodeCursor.AttributeCount;
+    public override string BaseURI => NodeCursor.BaseURI;
+    public override int Depth => NodeCursor.Depth;
     public override bool EOF => inner.EOF;
-    public override bool HasValue => inner.HasValue;
-    public override bool IsEmptyElement => inner.IsEmptyElement;
-    public override bool IsDefault => inner.IsDefault;
-    public override string LocalName => inner.LocalName;
-    public override string NamespaceURI => inner.NamespaceURI;
+    public override bool HasValue => NodeCursor.HasValue;
+    public override bool IsEmptyElement => NodeCursor.IsEmptyElement;
+    public override bool IsDefault => NodeCursor.IsDefault;
+    public override string LocalName => NodeCursor.LocalName;
+    public override string NamespaceURI => NodeCursor.NamespaceURI;
     public override XmlNameTable NameTable => inner.NameTable;
-    public override XmlNodeType NodeType => inner.NodeType;
-    public override string Prefix => inner.Prefix;
+    public override XmlNodeType NodeType => NodeCursor.NodeType;
+    public override string Prefix => NodeCursor.Prefix;
     public override ReadState ReadState => inner.ReadState == ReadState.Closed ? ReadState.Closed : _failure is not null ? ReadState.Error : inner.ReadState;
     public override string Value
     {
@@ -320,10 +329,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             }
         }
     }
-    public override string Name => inner.Name;
-    public override char QuoteChar => inner.QuoteChar;
-    public override string XmlLang => inner.XmlLang;
-    public override XmlSpace XmlSpace => inner.XmlSpace;
+    public override string Name => NodeCursor.Name;
+    public override char QuoteChar => NodeCursor.QuoteChar;
+    public override string XmlLang => NodeCursor.XmlLang;
+    public override XmlSpace XmlSpace => NodeCursor.XmlSpace;
     public override string? GetAttribute(string name)
     {
         CheckNativeOperationPending();

@@ -27,8 +27,11 @@ Nested `Read`, `ReadValueChunk` (even when chunking is unsupported), `Value`,
 attribute lookup/navigation, `ReadAttributeValue`, `ResolveEntity`, `Close`, and
 namespace queries (`LookupNamespace`, `LookupPrefix`, `GetNamespacesInScope`)
 reject before forwarding while a factory read, chunk or lazy `Value`
-materialization is pending. Rejection records the
-first exception with `ExceptionDispatchInfo`; swallowing that exception inside a
+materialization is pending. The same guard covers the current node’s type, name
+(`Name`, `LocalName`, `Prefix`, `NamespaceURI`), depth, attribute count, base URI,
+`HasValue`, `IsDefault`, `IsEmptyElement`, `QuoteChar`, `XmlLang` and `XmlSpace`.
+It does not guard `ReadState`, `EOF`, line information, the name table or capability
+queries. Rejection records the first exception with `ExceptionDispatchInfo`; swallowing that exception inside a
 borrowed input callback cannot make the outer call succeed. Later `Read` retains
 its terminal false result; supported chunk calls and native-factory `Value` calls
 rethrow the recorded failure. An inactive unsupported `ReadValueChunk` retains the
