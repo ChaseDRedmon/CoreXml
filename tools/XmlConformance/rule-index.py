@@ -810,6 +810,89 @@ for attrs, sha, size, companion_sha, links in (
     }
 
 
+# Original P70-P72: local declaration syntax, not document verdict or error priority.
+for production, stem, sha, expectation, rationale in (
+    ('70', 'ibm70n01', '01712cfa1659d818b9e04cedac458ef61977ab69c4146247c10dbc1bc24f5d8e',
+     'production-satisfied', 'The standalone snippets <!ENTITY aaa "aString"> and <!ENTITY % paaa "aString"> match GEDecl and PEDecl, hence EntityDecl. The intervening <root/> is illegal in intSubset, not a malformed GEDecl. The original path AND ID use P71 despite the ibm70 stem.'),
+    ('71', 'ibm71n01', '7d4f8836e7071069c86de86ccb7643b5c7e74382308bca5066659f0ec12756cc',
+     'production-violated', '<!ENTITYaaa "aString"> lacks S after the <!ENTITY keyword.'),
+    ('71', 'ibm71n02', '700cff38e078cce8653d2a668c840450cca4763abf2456d31a223635147f0f75',
+     'production-violated', '<!ENTITY aaa"aString"> lacks S between Name and EntityDef.'),
+    ('71', 'ibm71n03', 'a9561e80031bad22d8cdd3d41e572da528057d6f82317e301712c4bfba1db0da',
+     'production-violated', '<!ENTITY aaa> lacks required S and EntityDef after Name.'),
+    ('71', 'ibm71n04', 'd7aba606dedd995509280e44b1e9ca3442929c3025db893c024c4b3c62fc678d',
+     'production-violated', '<!ENTITY "aString"> has a quoted value where Name is required.'),
+    ('71', 'ibm71n05', '0574f3ad686f634ca6efa42f944cf25c80a90de7396191f872a9a1d4c2c49b65',
+     'production-violated', '<!ENTITY "aString" aaa> puts the value before Name; a quote cannot start Name.'),
+    ('71', 'ibm71n06', 'ae693c1358d833f8faf2d74e5c79a224a864e7e8feb66b91c5c530ebd68b2467',
+     'production-violated', '<!entity aaa "aString"> uses lowercase entity rather than the literal ENTITY keyword.'),
+    ('71', 'ibm71n07', '7603a5467d62cfa995e430e6bac238fb16b153f51acbf31d3a17609ba744c378',
+     'production-violated', '<!ENTITY aaa "aString" lacks the closing > before the internal subset ends.'),
+    ('71', 'ibm71n08', 'd5aa6505f03988c957dd47e56f5f95f733fb7c3f85fb621dd7afd0f213ff04c7',
+     'production-violated', '<ENTITY aaa "aString"> lacks ! in the required <!ENTITY opener.'),
+    ('72', 'ibm72n01', '207f6ceb4ee6401b599e071910d3f4473686c40a3d0857c33395da3d0ac3af79',
+     'production-violated', '<!ENTITY% paaa "<!-- comments -->"> lacks S before %.'),
+    ('72', 'ibm72n02', '8666312bba15702ff300d20bf912de9a37ebc10bdf57a4ac81600792c169ef0c',
+     'production-violated', '<!ENTITY % "<!-- comments -->"> lacks Name after % S.'),
+    ('72', 'ibm72n03', 'acd75e51ce88d290e60ec16410a5f3fb79bdf5a4eb33ebf147a6d3207376b9bd',
+     'production-violated', '<!ENTITY % paaa"<!-- comments -->"> lacks S between Name and PEDef.'),
+    ('72', 'ibm72n04', 'b1937b6d2edaf1e33d6897fd2270666510339be51250a0c7ed9ebe7146cf3ba0',
+     'production-violated', '<!ENTITY % paaa> lacks required S and PEDef after Name.'),
+    ('72', 'ibm72n05', 'e80988e7e96dd5d8c569b34d0253d1581bca77a18c07205a9bbde0513f6bbdef',
+     'production-violated', '<!ENTITY % "<!-- comments -->" paaa> puts the quoted value before Name.'),
+    ('72', 'ibm72n06', 'ce7579ae3f37f5d7f4562df7cdb7e57301c24b3856df337e30be0053fd9c56d7',
+     'production-violated', '<!ENTITY "<!-- comments -->" % paaa > puts the value before both % and Name; PEDecl requires % immediately after the first S.'),
+    ('72', 'ibm72n07', '157c4bb5b8a10d61238d103b8973202d0f6af92f97e0dc4d4fe86002d3ce6e9e',
+     'production-violated', '<!entity % paaa "<!-- comments -->"> uses lowercase entity instead of ENTITY.'),
+    ('72', 'ibm72n08', '27adb722799030dc21fd306f5794a9553eac25f40225f7ba22d2f7f046264da1',
+     'production-violated', '<!ENTITY % paaa "<!-- comments -->" lacks its closing > before the following %paaa;.'),
+    ('72', 'ibm72n09', '6746590810096391a4080bf2d8b95a98a57a5aef89d99dd5848454b71b22f201',
+     'production-violated', '<!ENTITY% paaa "<!-- comments -->" !> has TWO faults: missing S before %, and an extra ! between PEDef S? and >. The catalog comment mentions only the closing sequence.'),
+    ('70', 'ibm70v01', '128f423e14c8d73b7209c96f5693ce701e80610bfa9b184ac0a1d7fe1ddf18b6',
+     'production-satisfied', 'ge1 is an internal GE with EntityValue; ge2 is an unparsed external GE with SYSTEM "image.jpg" NDATA JPGformat. pe1 is an internal PE whose EntityValue contains an ATTLIST declaration; pe2 is an external PE with PUBLIC "-//w3c//any" "ibm70v01.ent". The sole required companion is a 17-byte comment. JPGformat is declared by a SYSTEM "JPGFormat" notation; these JPG identifiers are inert, not fetched resources. &ge1; is bypassed in the pe1 entity value, then recognized in the attribute default when %pe1; is included. The instance explicitly supplies att2="any". Its historical OUTPUT retains a DOCTYPE with the JPGformat notation and the explicit att2 value; it is not default-insertion evidence.'),
+):
+    category = 'valid' if stem.endswith('v01') else 'not-wf'
+    directory = '71' if stem == 'ibm70n01' else production
+    uri = f'{category}/P{directory}/{stem}.xml'
+    case_id = f'ibm-{category}-P{directory}-{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'parameter' if category == 'valid' else 'none', 'SECTIONS': '4.2'}
+    if category == 'valid':
+        attrs['OUTPUT'] = f'valid/P70/out/{stem}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production, 'Expectation': expectation,
+        'Rationale': rationale + ' Static original-byte relevance only; no parser verdict, diagnostic priority, validation, canonical-output or execution credit.'
+    }
+    if stem == 'ibm70n01':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [
+            {'Kind': 'production', 'Key': key, 'Expectation': exp,
+             'Rationale': reason + ' Local syntax only; no execution ordering or processor attribution.'}
+            for key, exp, reason in (
+                ('71', 'production-satisfied', 'The standalone <!ENTITY aaa "aString"> matches GEDecl.'),
+                ('72', 'production-satisfied', 'The standalone <!ENTITY % paaa "aString"> matches PEDecl.'),
+                ('28b', 'production-violated', 'The literal <root/> inside the internal subset is neither markupdecl nor DeclSep.'),
+            )]
+    elif category == 'valid':
+        CURATED_PRODUCTIONS[case_id]['RequiredCompanions'] = [{
+            'Member': 'xmlconf/ibm/valid/P70/ibm70v01.ent', 'Bytes': 17,
+            'Sha256': 'cb59c35a2782b13c505da766751f787557c36f47ae94a0dc9e0fec4870dcc9d0'
+        }]
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [
+            {'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+             'Rationale': reason + ' Static declaration relevance only, not retrieval, validation or execution.'}
+            for key, reason in (
+                ('71', 'ge1 and ge2 match GEDecl.'),
+                ('72', 'pe1 and pe2 match PEDecl.'),
+                ('73', 'ge1 witnesses EntityValue; ge2 witnesses ExternalID with NDataDecl. No external parsed GE without NDATA is present.'),
+                ('74', 'pe1 witnesses EntityValue and pe2 witnesses ExternalID.'),
+                ('75', 'ge2 uses SYSTEM; pe2 uses PUBLIC with both public and system literals.'),
+                ('76', 'ge2 has NDATA JPGformat, whose notation is declared.'),
+            )]
+
+
 # Original P54/P55: attribute declaration grammar, not value-validity credit.
 for production, suffix, sha, rationale, additional in (
     ('54', 'n01', '9b38e4726dc336835316aec5a0f1dc0d324870baa6137b8a081f1789959d77f1',
