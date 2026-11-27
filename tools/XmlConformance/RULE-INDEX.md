@@ -1181,6 +1181,51 @@ are preserved, including `TYPE="invalid"` and `SECTIONS="3.4 [62]"`.
 Nonvalidating processors may omit external subset processing. These are static
 source judgments only; no tests, SDK, harness or parser execution was performed.
 
+### IGNORE originals: IBM P63
+
+IBM P63 n01–07/v01–05 link only to XML10-ed5 §3.4
+[63] [ignoreSect](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-ignoreSect):
+`'<![' S? 'IGNORE' S? '[' ignoreSectContents* ']]>'`.
+The shared P62/P63 loop pins each original XML SHA-256, exact explicit TEST
+attributes and required DTD byte size/SHA-256; the prior 13 P62 records,
+including rationales, are unchanged. Members are
+`xmlconf/ibm/{TYPE}/P63/{stem}.{xml,dtd}`. TEST attributes are exactly
+`URI="{TYPE}/P63/{stem}.xml"`, `TYPE="not-wf"` for n01–07 or `"valid"`
+for v01–05, `ID="ibm-{TYPE}-P63-{stem}.xml"`, `ENTITIES="parameter"`,
+`SECTIONS="3.4"`, plus `OUTPUT="valid/P63/out/{stem}.xml"` only for v01–05.
+No defaulted or inferred attributes are added.
+
+| Case | Distinct byte-based [63] judgment |
+| --- | --- |
+| n01 | violated: lowercase `ignore`, not `IGNORE` |
+| n02 | violated: extra `[` in `<![[IGNORE[` |
+| n03 | violated: `<?[IGNORE[` is not the required section opener; no parser diagnostic inferred |
+| n04 | violated: `<![[` lacks `IGNORE` |
+| n05 | violated: CRLF and `]]>` follow `IGNORE`, with no inner `[` |
+| n06 | violated: declaration-shaped text precedes `[IGNORE`, not the required keyword/inner-bracket order |
+| n07 | violated: `<![IGNORE[` has no `]]>` through EOF; declaration-shaped and comment-looking text remain ignored through EOF |
+| v01 | satisfied: `<![IGNORE[`, neither optional space; CRLF-only body |
+| v02 | satisfied: `<![ IGNORE[`, space before keyword only; CRLF-only body |
+| v03 | satisfied: `<![IGNORE [`, space after keyword only; CRLF-only body |
+| v04 | satisfied: `<![IGNORE[`, neither optional space; declaration-shaped body |
+| v05 | satisfied: `<![ IGNORE [`, spaces on both sides; declaration-shaped body |
+
+IGNORE content is not parsed as XML declarations or comments. In v04/v05,
+`animal EMPTY` and `tiger EMPTY` are ignored text, not active declarations;
+the document internal subset's `animal ANY`, `tiger (#PCDATA)` and ATTLIST
+remain active (also present in v01–03). Grammar satisfaction is not a validity
+or processor-outcome judgment. Nonvalidating processors may omit the external
+subset; no retrieval, diagnostic, validation or execution credit is claimed.
+
+Authentication read the pinned primary ZIP directly (SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+Original catalogs `xmlconf/ibm/ibm_oasis_not-wf.xml` and `ibm_oasis_valid.xml`
+hash respectively to `86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e`
+and `821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`.
+The supplied dated REC `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+rehashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+No SDK, tests or harness ran; independent review and verification remain separate.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
