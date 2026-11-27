@@ -44,6 +44,14 @@ internal static class DiagnosticOracle
 
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
+        // Original archive/catalog pins are shared with E61 below; no decoded control.
+        new DiagnosticCase(
+            "rmt-e2e-27", "eduni/errata-2e/E27.xml",
+            "65a9c205013317498d5c20db00c7cd9df7a00fadc442fafa72d7206648a04edb", 56,
+            "6d755e8cba262df1fda4b1baa190839129b571f92bd55cd7e318ee936fd10d19",
+            "XML 1.0 section 4.3.3 (https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding)",
+            "malformed-utf8", 43, 6,
+            "Original E27 contains ED A0 80 ED B0 80: two surrogate-code-point triplets, not valid UTF-8 for a supplementary scalar and not replacement characters. Section 4.3.3 requires a fatal error for illegal byte sequences in the determined encoding. The raw source span is not a decoder or parser error offset. Only the experimental owned decoder guard with InvalidEncoding and an immediate DecoderFallbackException corroborates this category; native generic rejection remains unclassified."),
         // Authenticated from the primary original.zip (archive SHA256 below).
         // eduni/errata-2e/errata2e.xml SHA256:
         // e0b9d33d9e7785e905c26f07ebccfc0091d92453528730c25bd9aa58e3c762ee.
