@@ -270,6 +270,31 @@ syntax violation. Numeric references are not rescanned at decode time; normal pa
 of a subsequently used replacement is unchanged. Parameter-entity references use a
 separate path. This diagnostic adds no resolver access or execution evidence.
 
+### Missing prior parameter-entity binding (source only)
+
+Only a lookup miss after consuming the semicolon in the decoded candidate's
+`ExpandReference` reports `MissingPriorParameterEntityBinding`. Rejection, message
+and location are unchanged, as is the history of previously admitted PE references.
+No unresolved occurrence is retained and no permission, lookup, expansion or
+external-resource policy changes.
+
+XML 1.0 Fifth Edition [69] PEReference references **VC: Entity Declared**, not
+the **WFC: Entity Declared** attached to [68] EntityRef. The decoded nonvalidating
+edition matrix therefore reports this diagnostic as `unverified`, after the existing
+XML 1.1/profile and unresolved-reference gates. Missing prior binding alone gives
+neither a normative syntax pass nor a validity verdict; it does not distinguish a
+forward declaration from an absent one. This does not adjudicate independent
+standalone constraints or other grammar failures. Lexical colon/malformed-reference,
+placement, recursion and external-resource behavior, and the native reader, are
+unchanged.
+
+One original shows why the distinction matters: `ibm-not-wf-P69-ibm69n05.xml`
+(`xmlconf/ibm/not-wf/P69/ibm69n05.xml`, 259 bytes, SHA-256
+`784908e8a143541fa6271f3b6475b129d6669a05281c2c37009f1d9118246d0a`)
+contains `%paaa;` at byte offset 158, before its declaration. Its comment calls
+this a WFC, but the catalog uses `TYPE="error"`. The source ordering does not
+change the catalog selection or establish an execution or standalone verdict.
+
 ### Raw EntityRef Names in DTD literals (source only)
 
 [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)

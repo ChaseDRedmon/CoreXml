@@ -25,7 +25,9 @@ internal enum ParserErrorCode
     // Namespace NCName constraints at notation-use sites, not notation validity checks.
     ColonInNDataNotationName,
     ColonInNotationAttributeMember,
-    ColonInGeneralEntityReference
+    ColonInGeneralEntityReference,
+    // Completed PEReference with no prior binding; not by itself syntax or validity evidence.
+    MissingPriorParameterEntityBinding
 }
 
 // Throw-site evidence for the two proven content boundary paths only.
