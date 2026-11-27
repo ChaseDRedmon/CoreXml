@@ -2795,6 +2795,30 @@ for number, sha, key, rationale, references in (
     }
 
 
+# uri01: the fragment prohibition is prose, not an ExternalID syntax failure.
+CURATED_NAMED['uri01'] = {
+    'Member': 'xmlconf/sun/not-wf/uri01.xml',
+    'Catalog': 'xmlconf/sun/sun-error.xml',
+    'CatalogAttributes': {'URI': 'not-wf/uri01.xml', 'ID': 'uri01', 'TYPE': 'error',
+                          'SECTIONS': '4.2.2 [75]', 'ENTITIES': 'none',
+                          'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+    'Sha256': 'a697f85a643977285eba15cd4d886480f6d1709c2c2edc58484262bd2c7dfa36',
+    'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '75',
+    'Expectation': 'related-prose-error', 'RequiredCompanions': [],
+    'RecommendationLinks': ['https://www.w3.org/TR/2008/REC-xml-20081126/#' + anchor
+                            for anchor in ('NT-SystemLiteral', 'NT-ExternalID', 'dt-sysid', 'dt-error')],
+    'Rationale': 'The unused external parsed general entity foo has SYSTEM "foo#bar". '
+                 'The quoted literal has the spelling allowed by [11] SystemLiteral and '
+                 'SYSTEM plus whitespace plus that literal has the spelling of [75] ExternalID; '
+                 'the fragment prohibition is instead the section 4.2.2 prose error at dt-sysid. '
+                 'Under dt-error detection/reporting and recovery are MAY, not mandatory fatal rejection. '
+                 'The instance is only <root/> and never references foo. No retrieval or companion '
+                 'is inferred from foo#bar. Catalog TYPE=error is preserved; OUTPUT is absent, '
+                 'hence historical OUTPUT is null. Static original-byte relevance only; no syntax '
+                 'satisfaction or violation credit, validity, parser, output-comparison or execution verdict.'
+}
+
+
 # E15 originals: explicit catalog categories and independent Fifth Edition VC judgments.
 ELEMENTVALID_FIXTURES = (
     ('a', 'invalid', '809f059232c1a694b91da30c23ee993eedd87fb5bd4d824440db8bcbd3992452', 'constraint-violated',
