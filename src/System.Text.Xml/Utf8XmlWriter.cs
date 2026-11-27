@@ -352,7 +352,7 @@ public sealed class Utf8XmlWriter
         {
             if (_elements.Count == 0)
                 throw new InvalidOperationException("There is no element to close.");
-            if (full) CloseStart();
+            if (full) CloseStart(fullEnd: true);
             if (_startOpen)
             {
                 CommitStart();
@@ -393,20 +393,22 @@ public sealed class Utf8XmlWriter
         if (!declaration) _operationStarted = true;
     }
 
-    private void CloseStart()
+    private void CloseStart(bool fullEnd = false)
     {
         if (!_startOpen) return;
-        CommitStart();
+        CommitStart(fullEnd);
         Write(">");
         _startOpen = false;
         _attributes.Clear();
     }
 
-    private void CommitStart()
+    private void CommitStart(bool fullEnd = false)
     {
         if (_namespaceScope is null) return;
         // Push validates the entire tag before the first current-tag sink callback.
         _namespaceScope.Push(_elements[^1], _pendingAttributes);
+        // The pending reservation includes />. Replacing it with ></name> adds name bytes + 2.
+        if (fullEnd) ReservePendingBytes(2L + Utf8.GetByteCount(_elements[^1]));
         Write("<");
         Write(_elements[^1]);
         foreach (KeyValuePair<string, string> attribute in _pendingAttributes)
