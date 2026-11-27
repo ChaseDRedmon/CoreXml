@@ -753,6 +753,22 @@ bindings: it preserves explicit root declarations and synthesizes inherited bind
 need them. Drain and early-close traces match; no ReadSubtree override or parser workaround was added.
 Candidate-only Fifth Edition prefix samples do not establish native helper/DOM name compatibility.
 
+## Losing internal entity replacement output (source only)
+
+InternalSubsetReader determines first binding by (name, parameter kind) before reading an
+internal replacement value. Losing declarations without lexical postchecks use a null output
+builder: no replacement builder/string or EntityDefinition is materialized. Winners, losing
+predefined general declarations (XML §4.6), and every XML 1.1 text-profile declaration retain
+their text. The text-profile length/last-scalar checks remain inside the parse loop and its
+`]]>` check and predefined validation remain after the closing `>`; only winners add metadata.
+
+Discarding output does not skip input reads, percent rejection, surrogate/EOL handling or
+numeric syntax/range/XML-character validation. Each syntactically recognized named EntityValue
+reference still records its name and opening location, even on duplicates; numeric-produced
+ampersands are not rescanned. Other reference contexts, final-binding diagnostics, standalone
+and PE policy are unchanged. This source-only allocation change has no test/SDK execution or
+measured allocation evidence; coordinator verification and independent review remain due.
+
 ## Still outside this milestone
 
 Full nonvalidating DTD/PE policy, declaration validation/determinism/instance matching,
