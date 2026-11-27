@@ -411,7 +411,14 @@ Reader `Limits` defaults and units are:
 | MaxTokens | 1048576 | Published events |
 | MaxDocumentBytes | 67108864 | Physical input bytes, including BOM |
 
-All reader limits must be positive and are checked before bounded growth. Writer
+All reader limits must be positive and are checked before bounded growth. While a
+namespace-aware start tag is pending, its local staging check counts the element name,
+completed attributes, and the current attribute name and decoded value together. A
+value that exceeds this limit fails at the first excess scalar (at `;` for a reference),
+not at the closing quote. Cumulative output and resolved URI charges still apply at
+publication; no tokens from an incomplete namespace tag are returned.
+
+Writer
 limits are explicit: positive depth, name UTF-16 length and emitted UTF-8 document bytes
 (including escaping/markup); attribute count may be zero. Stream writer staging also
 caps the retained pending namespace tag. A pending tag plus the next operation can
