@@ -816,6 +816,39 @@ this case, no rewritten bytes, and no decoded acceptance claim. Archive inspecti
 and source review establish pins and intended classification only, not executed
 parser behavior, replacement-backend readiness or conformance certification.
 
+### Explicit E27 malformed UTF-8 diagnostic (source-only addition)
+
+Select only with `--case rmt-e2e-27` in the existing `--diagnostics` command;
+optional `--transport-parity` retains ordinary and 1/7-byte capped Stream observations.
+No default CI selection or decoded TextReader control is added.
+The original `eduni/errata-2e/E27.xml` is 56 bytes, SHA-256
+`65a9c205013317498d5c20db00c7cd9df7a00fadc442fafa72d7206648a04edb`;
+effective TEST attributes SHA-256 is
+`6d755e8cba262df1fda4b1baa190839129b571f92bd55cd7e318ee936fd10d19`.
+Archive and errata2e catalog pins are the same as E61 above. Before execution,
+the runner checks the six raw octets `ED A0 80 ED B0 80` at zero-based offset 43,
+length 6, in addition to the whole-file, effective-attribute and path pins.
+These surrogate-code-point triplets (CESU-style bytes) are not valid UTF-8 for
+a supplementary scalar and are not replacement characters. XML 1.0 Fifth
+[§4.3.3](https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding) requires a
+fatal error for illegal byte sequences in the determined encoding.
+
+Category `malformed-utf8` requires the experimental Stream route, structured
+`InvalidEncoding`, the owned message `Invalid or truncated XML byte sequence.`
+(with only the existing XML location suffix allowance), and an immediate exact
+`System.Text.DecoderFallbackException`. Code alone, generic rejection, unsupported
+encoding, policy/quota refusal or a nested-but-not-immediate decoder exception
+cannot corroborate it. The report adds optional `DiagnosticBasis` on that match
+and `ImmediateInnerExceptionType` for E27 exceptions; parity compares both fields.
+The actual message/code/type and parser-reported coordinates remain recorded.
+Neither those coordinates nor a decoder buffer index is asserted to identify
+byte 43: the six-byte span is independent source evidence, not parser location.
+Native rejection remains `rejection-unclassified` absent independently qualified
+provenance; no localized native message is promoted to category evidence.
+Consequently native generic rejection prevents overall exit 0 even if candidate
+corroboration and transport parity succeed. This addition claims no executed
+behavior, exact diagnostic byte offset, certification or backend readiness.
+
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
 and the separately owned `DiagnosticOracle`. The manifest digest, resolved relative

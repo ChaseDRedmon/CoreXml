@@ -19,7 +19,9 @@ internal static class SelectedDiagnostics
         int? Line, int? Column, string? SourceUri, long? EntityId,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublishedElements? PublishedElements = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsInGeneralEntityReplacement = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NativeResourceTextMatch = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NativeResourceTextMatch = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DiagnosticBasis = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImmediateInnerExceptionType = null);
 
     private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
         long ReadCalls, Observation Observation, bool MatchesBaseline);
@@ -144,6 +146,9 @@ internal static class SelectedDiagnostics
                     || pin.Offset != 30 || pin.SpanLength != 6
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("UTF-16"u8)))
                     throw new InvalidDataException("E61 ASCII prefix/declaration span mismatch.");
+                if (id == "rmt-e2e-27" && (pin.Offset != 43 || pin.SpanLength != 6
+                    || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual(new byte[] { 0xed, 0xa0, 0x80, 0xed, 0xb0, 0x80 })))
+                    throw new InvalidDataException("E27 raw surrogate-octet span mismatch.");
                 selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
             }
             var results = selected.Select(s => {
@@ -252,6 +257,7 @@ internal static class SelectedDiagnostics
         {
             var failure = e as ParserFailure;
             string? category = null;
+            string? diagnosticBasis = null;
             string outcome = "rejection-unclassified";
             if (failure is not null)
             {
@@ -267,6 +273,13 @@ internal static class SelectedDiagnostics
                     && HasGuardMessage(e, "End element does not match its start element/entity.")
                     && failure.IsInGeneralEntityReplacement == true && failure.Location.EntityId > 0)
                     category = "parsed-entity-content";
+                if (experimental && oracle.Id == "rmt-e2e-27" && failure.Code == ParserErrorCode.InvalidEncoding
+                    && HasGuardMessage(e, "Invalid or truncated XML byte sequence.")
+                    && e.InnerException?.GetType() == typeof(DecoderFallbackException))
+                {
+                    category = "malformed-utf8";
+                    diagnosticBasis = "experimental-owned-decoder: InvalidEncoding + Invalid or truncated XML byte sequence. + immediate System.Text.DecoderFallbackException";
+                }
                 if (oracle.Id == "rmt-e2e-61" && failure.Code == ParserErrorCode.InvalidEncoding
                     && HasGuardMessage(e, "Generic UTF-16 requires a matching byte-order mark."))
                     category = "encoding-declaration-byte-mismatch";
@@ -313,7 +326,9 @@ internal static class SelectedDiagnostics
                 !experimental && oracle.Id == "rmt-e2e-61" && e.GetType() == typeof(XmlException)
                     && e.LineNumber == 0 && e.LinePosition == 0
                     && e.Message == "There is no Unicode byte order mark. Cannot switch to Unicode."
-                    ? "Xml_MissingByteOrderMark" : null);
+                    ? "Xml_MissingByteOrderMark" : null,
+                diagnosticBasis,
+                oracle.Id == "rmt-e2e-27" ? e.InnerException?.GetType().FullName : null);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, e is NotSupportedException ? "policy-error" : "harness-error", null,
@@ -328,7 +343,9 @@ internal static class SelectedDiagnostics
             || baseline.SourceUri == actual.SourceUri && baseline.EntityId == actual.EntityId
                 && baseline.IsInGeneralEntityReplacement == actual.IsInGeneralEntityReplacement)
         && baseline.PublishedElements == actual.PublishedElements
-        && baseline.NativeResourceTextMatch == actual.NativeResourceTextMatch;
+        && baseline.NativeResourceTextMatch == actual.NativeResourceTextMatch
+        && baseline.DiagnosticBasis == actual.DiagnosticBasis
+        && baseline.ImmediateInnerExceptionType == actual.ImmediateInnerExceptionType;
 
     // XmlException appends runtime/localized location text; only the owned phrase is matched.
     private static bool HasGuardMessage(XmlException error, string phrase) =>
@@ -343,6 +360,7 @@ internal static class SelectedDiagnostics
         "rmt-ns10-012" => "duplicate-expanded-attribute",
         "hst-lhs-007" or "hst-lhs-008" => "encoding-bom-conflict",
         "rmt-e2e-61" => "encoding-declaration-byte-mismatch",
+        "rmt-e2e-27" => "malformed-utf8",
         _ => null };
 
     private static Uri Resolve(MatrixSnapshot snapshot, string manifest, IEnumerable<XElement> ancestors)
