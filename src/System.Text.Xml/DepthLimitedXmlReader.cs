@@ -339,9 +339,20 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         CheckNativeOperationPending();
         return inner.GetAttribute(i);
     }
-    public override string? LookupNamespace(string prefix) => inner.LookupNamespace(prefix);
-    private IXmlNamespaceResolver NamespaceResolver => inner as IXmlNamespaceResolver
-        ?? throw new NotSupportedException("The underlying reader does not expose namespace scope information.");
+    public override string? LookupNamespace(string prefix)
+    {
+        CheckNativeOperationPending();
+        return inner.LookupNamespace(prefix);
+    }
+    private IXmlNamespaceResolver NamespaceResolver
+    {
+        get
+        {
+            CheckNativeOperationPending();
+            return inner as IXmlNamespaceResolver
+                ?? throw new NotSupportedException("The underlying reader does not expose namespace scope information.");
+        }
+    }
     IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope) => NamespaceResolver.GetNamespacesInScope(scope);
     string? IXmlNamespaceResolver.LookupPrefix(string namespaceName) => NamespaceResolver.LookupPrefix(namespaceName);
     public override bool MoveToAttribute(string name)

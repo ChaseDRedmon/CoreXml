@@ -24,7 +24,8 @@ failed positions cannot expose a chunk. Independently of chunk eligibility, both
 native factories (including `AllowDtd=true`) hold the pending-operation guard for
 `Read` and lazy `Value` materialization. Injected readers do not enter that guard.
 Nested `Read`, `ReadValueChunk` (even when chunking is unsupported), `Value`,
-attribute lookup/navigation, `ReadAttributeValue`, `ResolveEntity` and `Close`
+attribute lookup/navigation, `ReadAttributeValue`, `ResolveEntity`, `Close`, and
+namespace queries (`LookupNamespace`, `LookupPrefix`, `GetNamespacesInScope`)
 reject before forwarding while a factory read, chunk or lazy `Value`
 materialization is pending. Rejection records the
 first exception with `ExceptionDispatchInfo`; swallowing that exception inside a
@@ -32,7 +33,7 @@ borrowed input callback cannot make the outer call succeed. Later `Read` retains
 its terminal false result; supported chunk calls and native-factory `Value` calls
 rethrow the recorded failure. An inactive unsupported `ReadValueChunk` retains the
 base unsupported behavior, including after failure.
-Nonpending attribute navigation and cleanup still forward, even after failure. This is
+Nonpending namespace queries, attribute navigation and cleanup still delegate to the inner reader, even after failure. This is
 not thread safety. A failing native call can have partially written the caller's
 buffer; buffer rollback is not promised.
 
