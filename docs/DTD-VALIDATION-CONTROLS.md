@@ -1,12 +1,47 @@
 # Finite DTD validation controls (#4)
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Twenty-two previously verified originals plus `valid-sa-069` and `rmt-e2e-24` in source; no vendored XML or parser-derived expected
+Twenty-two previously verified originals plus `valid-sa-069`, `rmt-e2e-24`,
+`rmt-e2e-2a` and `rmt-e2e-2b` in source; no vendored XML or parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
+
+## E2 duplicate enumeration and notation tokens (source only)
+
+Append `rmt-e2e-2a` then `rmt-e2e-2b` at ordinals 24 and 25; preserve
+all prior 24 checks. The authenticated `xmlconf/eduni/errata-2e/errata2e.xml`
+catalog declares TYPE `invalid`, SECTIONS `E2`, RECOMMENDATION
+`XML1.0-errata2e`, and respective URIs `E2a.xml` and `E2b.xml`.
+XML 1.0 Fifth Edition §3.3.1 [VC: No Duplicate Tokens](https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens)
+applies to [59] Enumeration (E2a) and [58] NotationType (E2b).
+
+| Form under `xmlconf/eduni/errata-2e/` | Bytes | SHA-256 |
+|---|---:|---|
+| original `E2a.xml` / syntax | 84 | `8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f` |
+| derived E2a repair | 80 | `8ac1c50298328a403e2c7457fbd18905682fcef7eb9bc657775e74b18c7d27ea` |
+| original `E2b.xml` / syntax | 137 | `91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552` |
+| derived E2b repair | 133 | `d8a0305709aefde0fafad1ebf4c107abf91d0da0f5a9370ae0b310fa0eadcf0f` |
+
+The sole repair replaces the unique `(one|one)` with `(one)` using the existing
+ordinal edit mechanism. All other bytes remain unchanged. Original, nonvalidating
+original and validating repair independently qualify exact input metadata, active
+bytes/hash/length, expected validity, one-file scope and empty dependencies
+before reader creation. Derived pins also check before repair invocation.
+Original validation must reach EOF with exactly one Error and no warnings;
+nonvalidating original and validating repair must reach clean EOF. All runs
+require zero resolver requests. E2b's `SYSTEM "file:///usr/bin/awk"` is an inert
+notation identifier, never permission to access that target. Third Form remains
+excluded and DefaultAttribute omitted. No extra form or generic promotion is added.
+
+Source-only byte checks used the primary shared
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+(1,574,648 bytes, SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+No SDK, tests, build or subject-reader execution was performed for this addition;
+no native diagnostic text, location or runtime outcome is claimed. Coordinator-owned
+verification and fresh independent review remain required.
 
 ## E24 greater-than references (source only)
 

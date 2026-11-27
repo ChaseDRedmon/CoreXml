@@ -53,6 +53,14 @@ internal static class DtdValidationComparison
         ("33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00", 547,
             "a10def18e01cc6ad62820f5d3727dd15b26d66e1f91890c1d850d55ec7f12be6", 613)
     ];
+    private const string DuplicateEnumerationCase = "rmt-e2e-2a", DuplicateNotationCase = "rmt-e2e-2b";
+    private static readonly (string Original, int Bytes, string Repaired, int RepairedBytes)[] DuplicateTokenPins =
+    [
+        ("8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f", 84,
+            "8ac1c50298328a403e2c7457fbd18905682fcef7eb9bc657775e74b18c7d27ea", 80),
+        ("91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552", 137,
+            "d8a0305709aefde0fafad1ebf4c107abf91d0da0f5a9370ae0b310fa0eadcf0f", 133)
+    ];
     private const string FixedCase = "ibm-invalid-P60-ibm60i02.xml";
     private static readonly (string Hash, int Bytes)[] FixedPins =
     [
@@ -191,6 +199,21 @@ internal static class DtdValidationComparison
             || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
     }
 
+    private static void QualifyDuplicateTokens(Fixture fixture, bool repaired, string expected)
+    {
+        if (fixture.Pin.Id is not (DuplicateEnumerationCase or DuplicateNotationCase)) return;
+        bool enumeration = fixture.Pin.Id == DuplicateEnumerationCase;
+        var pin = DuplicateTokenPins[enumeration ? 0 : 1];
+        string path = enumeration ? "xmlconf/eduni/errata-2e/E2a.xml" : "xmlconf/eduni/errata-2e/E2b.xml";
+        if (fixture.Pin.Input != new DtdFilePin(path, pin.Original, pin.Bytes)
+            || fixture.Pin.Expected != expected || fixture.Pin.Dependencies.Length != 0
+            || fixture.RepairedDependency || fixture.Files.Count != 1
+            || !fixture.Files.TryGetValue(path, out var content)
+            || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
+            || Hash(content) != (repaired ? pin.Repaired : pin.Original))
+            throw new InvalidDataException("No Duplicate Tokens control qualification failed.");
+    }
+
     private static XmlReaderSettings ReaderSettings(FixtureResolver resolver, bool validating) => new()
     {
         DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
@@ -209,6 +232,7 @@ internal static class DtdValidationComparison
         string stage = "reader-create", classification = "nonvalidating-syntax", detail = "";
         try
         {
+            QualifyDuplicateTokens(fixture, false, "invalid");
             var settings = ReaderSettings(resolver, false);
             settings.ValidationEventHandler += (_, e) =>
             {
@@ -271,6 +295,7 @@ internal static class DtdValidationComparison
         string classification = "schema-validity", stage = "reader-create", detail = "";
         try
         {
+            QualifyDuplicateTokens(fixture, validating && !runControls, runControls ? "invalid" : "valid");
             if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
             {
                 var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
@@ -397,6 +422,7 @@ internal static class DtdValidationComparison
         DerivedControls? controls = null;
         var repair = fixture.Pin.Id switch
         {
+            DuplicateEnumerationCase or DuplicateNotationCase => (Target: "(one|one)", Replacement: "(one)"),
             "o-p08fail1" => (Target: "att=\"\"", Replacement: "att=\"token\""),
             "id08" => (Target: "<root idref=\"d36d\">", Replacement: "<root id=\"d36d\" idref=\"d36d\">"),
             "id09" => (Target: "<root idrefs=\"d36 ee38\">", Replacement: "<root id=\"ee38\" idrefs=\"d36 ee38\">"),
@@ -431,6 +457,12 @@ internal static class DtdValidationComparison
                 var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
                 if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
                     throw new InvalidDataException("Derived Notation Attributes hash/length mismatch.");
+            }
+            if (fixture.Pin.Id is DuplicateEnumerationCase or DuplicateNotationCase)
+            {
+                var pin = DuplicateTokenPins[fixture.Pin.Id == DuplicateEnumerationCase ? 0 : 1];
+                if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
+                    throw new InvalidDataException("Derived No Duplicate Tokens hash/length mismatch.");
             }
             var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
             { [repairedMember] = repaired };
