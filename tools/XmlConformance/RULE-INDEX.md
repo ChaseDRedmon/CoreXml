@@ -255,6 +255,12 @@ one pin are rejected. All links share the same original-byte hash, catalog
 attributes and case identity; each has its own rationale. Output schema remains
 version 1, with separate flat evidence entries, not an AdditionalRules field.
 
+For `rmt-e2e-9a` and `rmt-e2e-9b`, `defattrvalid` applies to the unused default:
+`undeclared` satisfies the `Name` syntax, whereas `7` does not. `entname` applies
+to the explicit instance value `declared`, which names an unparsed entity in both
+originals. Both links require validation; neither is a parser observation or a
+reason to retrieve a system identifier. The raw catalog citation remains `E9`.
+
 For `rmt-e2e-2a` and `rmt-e2e-2b`, the catalog cites `E2`. The curated XML10-ed5
 links distinguish the violated `NoDuplicateTokens` validity constraint from the
 satisfied list grammar: [59] Enumeration accepts the two Nmtokens in E2a, and

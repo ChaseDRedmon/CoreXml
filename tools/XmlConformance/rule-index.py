@@ -672,6 +672,26 @@ for suffix, category, sha, expectation, rationale in ELEMENTVALID_FIXTURES:
     }
 
 
+for suffix, category, sha, expectation, rationale in (
+    ('a', 'valid', '9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3', 'constraint-satisfied',
+     'The unused ENTITY default undeclared is a Name. Section 3.3.2 does not require an unused default to denote a declared unparsed entity.'),
+    ('b', 'invalid', 'ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211', 'constraint-violated',
+     'The unused ENTITY default 7 is not a Name. An explicit instance attribute does not excuse the declaration syntax constraint.'),
+):
+    filename = f'E9{suffix}.xml'
+    case_id = f'rmt-e2e-9{suffix}'
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/eduni/errata-2e/' + filename,
+        'Catalog': 'xmlconf/eduni/errata-2e/errata2e.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'XML1.0-errata2e', 'SECTIONS': 'E9',
+                              'URI': filename, 'ID': case_id, 'TYPE': category},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'defattrvalid',
+        'Expectation': expectation, 'Rationale': rationale,
+        'AdditionalRules': [{'Kind': 'VC', 'Key': 'entname', 'Expectation': 'constraint-satisfied',
+                             'Rationale': 'The explicit foo attribute bar="declared" names the unparsed entity declared with NDATA gif; the default is not used.'}]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
