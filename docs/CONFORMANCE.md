@@ -666,6 +666,49 @@ cancellation, every possible split, performance, UTF8 token API, backend adoptio
 or certification evidence. In the six-case run, all 24 short-read observations matched their same-engine baselines. For 043 and 044 the production guard reported line 3, column 11 (the DocumentType event); the experimental parser reported line 5, columns 11 and 13 respectively (the offending colon). These are observations, not required diagnostic positions. The compiled CLI regression also exercises overlay selection, input drift and preservation of existing reports.
 Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
 
+### Opt-in original CharData cases: 025/026/029 (source only)
+
+Select explicitly with `--case not-wf-sa-025 --case not-wf-sa-026 --case not-wf-sa-029`.
+Existing cases and explicit CI lists are unchanged. XML 1.0 Fifth Edition
+§2.4 [14] forbids raw `]]>` in character data; a longer bracket run pins
+only its final two brackets and `>`, not the preceding bracket.
+
+Authenticated directly from the shared primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`:
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Catalog member `xmlconf/xmltest/xmltest.xml` SHA-256 is
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Members below are `xmlconf/xmltest/not-wf/sa/NNN.xml`, retaining CRLF.
+Explicit TEST attributes are TYPE=not-wf, ENTITIES=none,
+ID=not-wf-sa-NNN, URI=not-wf/sa/NNN.xml, SECTIONS=2.4 [14];
+DTD defaults add NAMESPACE=yes and RECOMMENDATION=XML1.0, with no VERSION/EDITION.
+
+| NNN | Bytes | Input SHA-256 | Effective attribute SHA-256 | Raw offset/length |
+|---|---|---|---|---|
+| 025 | 16 | `4be90368f0a9acfb3b102c65ba0ea99852a6ad2a0c30769b005e42a4cc2893e4` | `7ecc2b634ca1b6e16b88ebc97b1abe6fd21a4c823c0e771ed346479302f46480` | 5/3 |
+| 026 | 17 | `9db3402d9d62b52f23f83c5c87267fe965567471f00620901e5530210b6450b6` | `144874ec5061bc96cfd5fdd9279d9371d50c281a16efc56a72968518d384689c` | 6/3 |
+| 029 | 23 | `20a1018ff90a2b9752b392bff19cf341516cee34836e7d85bc5c50bb52b3d5af` | `c92862ab752cf37cb3b531007f4acd12fd3e567e9ccab4fd80abffff0b24a180` | 9/3 |
+
+The category `raw-cdata-close-in-character-data` requires candidate
+MalformedDocument plus the owned message `']]>' is forbidden in character data.`.
+Generic native System.Xml rejection remains unclassified and prevents exit 0;
+no localized/native generic message is granted normative credit.
+
+Only these three selected IDs automatically add the optional per-case `Utf8Span`
+record. It executes the actual shipping Utf8XmlReader with defaults, one unchanged
+byte span and one final Feed call. It records Engine, Outcome, actual exact
+ExceptionType/Message, Consumed and BytesProcessed. Corroboration requires exact
+ordinary System.FormatException (not a subclass), exact message
+`Raw ]]> is forbidden.`, and both counts equal to oracle offset + 3 (8/9/12).
+Unexpected success, policy/quota rejection, wrong exception/message or either
+wrong count fails. This record is additional evidence only: it cannot replace
+missing native corroboration. Existing `--transport-parity` still concerns only
+the two stream engines; no span transport parity is fabricated.
+
+Archive/attribute inspection is not parser execution. No SDK, tests, build,
+conformance acceptance or readiness is asserted; fresh independent source review
+and coordinator-authorized verification remain required.
+
 ### Opt-in tenth original: not-wf-sa-074 (source only)
 
 Select separately with `--case not-wf-sa-074`, optionally with

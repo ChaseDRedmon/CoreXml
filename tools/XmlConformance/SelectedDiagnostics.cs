@@ -26,13 +26,17 @@ internal static class SelectedDiagnostics
     private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
         long ReadCalls, Observation Observation, bool MatchesBaseline);
 
+    private sealed record Utf8SpanObservation(string Engine, string Outcome,
+        string? ExceptionType, string? Message, int Consumed, long BytesProcessed);
+
     private sealed record DecodedControl(string Engine, string? DeclaredEncoding, string? RootName,
         bool Eof, string Outcome);
 
     private sealed record CaseResult(DiagnosticCase Oracle, string InputPath, string InputSha256,
         Dictionary<string, string> Attributes, Observation[] Observations,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TransportObservation[]? TransportParity,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodedControl[]? DecodedControls = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodedControl[]? DecodedControls = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SpanObservation? Utf8Span = null);
 
     internal static int Run(string[] args)
     {
@@ -149,6 +153,9 @@ internal static class SelectedDiagnostics
                 if (id == "rmt-e2e-27" && (pin.Offset != 43 || pin.SpanLength != 6
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual(new byte[] { 0xed, 0xa0, 0x80, 0xed, 0xb0, 0x80 })))
                     throw new InvalidDataException("E27 raw surrogate-octet span mismatch.");
+                if (IsRawCharData(id) && (pin.Offset != (id == "not-wf-sa-025" ? 5 : id == "not-wf-sa-026" ? 6 : 9)
+                    || pin.SpanLength != 3 || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("]]>"u8)))
+                    throw new InvalidDataException("Raw character-data close span mismatch: " + id);
                 selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
             }
             var results = selected.Select(s => {
@@ -162,7 +169,8 @@ internal static class SelectedDiagnostics
                     })).ToArray() : null;
                 var controls = s.Oracle.Id is "hst-lhs-007" or "hst-lhs-008"
                     ? new[] { ObserveDecodedControl(s.Bytes, s.Oracle.Id, false), ObserveDecodedControl(s.Bytes, s.Oracle.Id, true) } : null;
-                return new CaseResult(s.Oracle, s.Path, Hash(s.Bytes), s.Attributes, baseline, transports, controls);
+                return new CaseResult(s.Oracle, s.Path, Hash(s.Bytes), s.Attributes, baseline, transports, controls,
+                    IsRawCharData(s.Oracle.Id) ? ObserveUtf8Span(s.Bytes, s.Oracle) : null);
             }).ToArray();
             using var buffer = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(buffer, new { Mode = "selected-original-diagnostics", Manifest = manifest,
@@ -178,7 +186,8 @@ internal static class SelectedDiagnostics
                 && (r.TransportParity is null || r.TransportParity.All(t => t.MatchesBaseline
                     && t.Observation.Outcome == "normative-rejection-corroborated"))
                 && (r.DecodedControls is null || r.DecodedControls.All(c => c.Outcome == "accepted-decoded-control"
-                    && c.DeclaredEncoding == ControlEncoding(r.Oracle.Id) && c.RootName == "x" && c.Eof))) ? 0 : 1;
+                    && c.DeclaredEncoding == ControlEncoding(r.Oracle.Id) && c.RootName == "x" && c.Eof))
+                && (!IsRawCharData(r.Oracle.Id) || r.Utf8Span?.Outcome == "normative-rejection-corroborated")) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
@@ -265,7 +274,10 @@ internal static class SelectedDiagnostics
                 // Require its owned guard phrase too; the code alone proves no category.
                 if (failure.Code == ParserErrorCode.MalformedDocument)
                 {
-                    if (HasGuardMessage(e, "Invalid XML version.")) category = "invalid-version-number";
+                    if (experimental && IsRawCharData(oracle.Id)
+                        && HasGuardMessage(e, "']]>' is forbidden in character data."))
+                        category = "raw-cdata-close-in-character-data";
+                    else if (HasGuardMessage(e, "Invalid XML version.")) category = "invalid-version-number";
                     else if (HasGuardMessage(e, "The xmlns prefix cannot name an element.")) category = "reserved-xmlns-element-prefix";
                     else if (HasGuardMessage(e, "Duplicate expanded attribute name.")) category = "duplicate-expanded-attribute";
                 }
@@ -352,7 +364,30 @@ internal static class SelectedDiagnostics
         error.Message.Equals(phrase, StringComparison.Ordinal)
         || error.Message.StartsWith(phrase + " ", StringComparison.Ordinal);
 
+    private static bool IsRawCharData(string id) =>
+        id is "not-wf-sa-025" or "not-wf-sa-026" or "not-wf-sa-029";
+
+    private static Utf8SpanObservation ObserveUtf8Span(byte[] bytes, DiagnosticCase oracle)
+    {
+        var reader = new Utf8XmlReader();
+        int consumed = 0;
+        try
+        {
+            reader.Feed(bytes.AsSpan(), finalBlock: true, out consumed);
+            return new("shipping-utf8-span", "unexpected-success", null, null, consumed, reader.BytesProcessed);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
+        {
+            bool matches = e.GetType() == typeof(FormatException)
+                && e.Message == "Raw ]]> is forbidden."
+                && consumed == oracle.Offset + 3 && reader.BytesProcessed == oracle.Offset + 3;
+            return new("shipping-utf8-span", matches ? "normative-rejection-corroborated" : "rejection-mismatch",
+                e.GetType().FullName, e.Message, consumed, reader.BytesProcessed);
+        }
+    }
+
     private static string? ExpectedCategory(string id) => id switch {
+        "not-wf-sa-025" or "not-wf-sa-026" or "not-wf-sa-029" => "raw-cdata-close-in-character-data",
         "not-wf-sa-074" => "parsed-entity-content",
         "not-wf-sa-102" or "o-p26fail1" or "o-p26fail2" => "invalid-version-number",
         "rmt-ns-e1.0-13c" => "reserved-xmlns-element-prefix",
