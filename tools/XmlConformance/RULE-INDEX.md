@@ -1226,6 +1226,49 @@ The supplied dated REC `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml
 rehashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
 No SDK, tests or harness ran; independent review and verification remain separate.
 
+### Ignored-content originals: IBM P64/P65
+
+Ten finite original pins cover P64 n01–03/v01–03 and P65 n01–02/v01–02,
+only for XML10-ed5 §3.4. They reuse `RequiredCompanions` and
+`AdditionalRules`; previous P62/P63 pins and all observations are unchanged.
+Each pins the XML SHA-256, required sibling DTD size/SHA-256 and exact
+explicit catalog attributes, not category-derived grammar polarity.
+Members are `xmlconf/ibm/{TYPE}/P{64|65}/{stem}.{xml,dtd}`;
+attributes are `URI="{TYPE}/P{64|65}/{stem}.xml"`, the exact `TYPE` and
+`ID="ibm-{TYPE}-P{64|65}-{stem}.xml"`, `ENTITIES="parameter"`,
+`SECTIONS="3.4"`, and only for the five positives
+`OUTPUT="valid/P{64|65}/out/{stem}.xml"`. Direct catalog inspection found
+no ENTITIES/OUTPUT exceptions among these ten. All five named output
+members exist; their literal animal text matches the original positive XML,
+including P65 v01's misleading “Empty string” wording. Outputs are catalog
+metadata, not execution observations or additional required companions.
+
+The supplied REC defines [64]
+[ignoreSectContents](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-ignoreSectContents)
+as `Ignore ('<![' ignoreSectContents ']]>' Ignore)*`; [65]
+[Ignore](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-Ignore)
+excludes the delimiter sequences, not markup-shaped text in general.
+Delimiters are counted even in quotes or comment-like ignored text.
+
+| Case | Local grammar versus subsequent context |
+| --- | --- |
+| 64n01 | [64] and outer [63] complete at the first `]]>`; `<?[` is ordinary ignored data. Following `end` violates [31] extSubsetDecl. |
+| 64n02 | Legal nested `<![` closes at the sole `]]>`; the outer [63] remains unclosed at EOF. No illegal-opener claim. |
+| 64n03 | [64] and [63] complete at the first `]]>`; following `end` violates [31]. |
+| 65n01 | Actual local [65] run and [64]/[63] complete at the first `]]>`; following ordinary `this is illegal` fails [31], not [65]. |
+| 65n02 | Two nested opens balance with two closes, leaving the outer section open. Final comment-like text is still ignored; quoted `<![` at zero-based byte 348 raises depth to 2 at EOF. [63] is violated; local [65] runs exclude delimiters, not blanket grammar failure. |
+| 64v01 | One nested pair in quoted prose; `<!ok` is not an opener. [64]/[63] satisfied. |
+| 64v02 | Two nested pairs, including quoted prose; [64]/[63] satisfied. |
+| 64v03 | Four nested pairs, including quoted prose; [64]/[63] satisfied. |
+| 65v01 | Actual [65] runs contain CRLF and nested declaration-shaped text, not empty strings; [64]/[63] satisfied. |
+| 65v02 | Actual [65] runs contain CRLF, prose and nested declaration-shaped text; [64]/[63] satisfied. |
+
+[31] [extSubsetDecl](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-extSubsetDecl)
+permits declarations, conditional sections and declaration separators, not
+ordinary trailing text. These are static companion-local judgments, not
+retrieval, validation or processor verdicts. Nonvalidating processors may omit
+the external subset. No tests, SDK or harness were run for this source change.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification

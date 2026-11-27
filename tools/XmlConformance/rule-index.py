@@ -343,6 +343,83 @@ for category, stem, sha, size, companion_sha, rationale in (
     }
 
 
+# IBM P64/P65: finite role-specific original pins, not category-derived polarity.
+for attrs, sha, size, companion_sha, links in (
+    ({"URI":"not-wf/P64/ibm64n01.xml","TYPE":"not-wf","ID":"ibm-not-wf-P64-ibm64n01.xml","ENTITIES":"parameter","SECTIONS":"3.4"}, "d852bd7166445c5a4d2fb581248c45dbd0aeaba487eae3f34b38c5bfe04d84ba", 201,
+     "8de8425bdc7b53fbf64f93774e87857ce0b44d732cd8d1783c8d4b4551f3f9ff", (
+         ("64", "production-satisfied", "The complete local [64] body ends at the first ]]>. The <?[ is ordinary ignored data, not an illegal nested opener."),
+         ("63", "production-satisfied", "The first ]]> completes the outer IGNORE section."),
+         ("31", "production-violated", "Following ordinary text end is outside the completed section and cannot match extSubsetDecl."),
+     )),
+    ({"URI":"not-wf/P64/ibm64n02.xml","TYPE":"not-wf","ID":"ibm-not-wf-P64-ibm64n02.xml","ENTITIES":"parameter","SECTIONS":"3.4"}, "46b3ff5015d8528e32042d74f334ca77d234d9d291c719eedf9551bde8c3e74d", 178,
+     "93fb48512fa2a497a49d221b5082a0944a6e28b232c52e8b423f32826f3b289c", (
+         ("64", "production-satisfied", "The inner <![ and ]]> form a complete nested pair in the local body; the opener is legal in ignored content."),
+         ("63", "production-violated", "The sole ]]> closes the inner pair, leaving the outer IGNORE section unclosed at EOF."),
+     )),
+    ({"URI":"not-wf/P64/ibm64n03.xml","TYPE":"not-wf","ID":"ibm-not-wf-P64-ibm64n03.xml","ENTITIES":"parameter","SECTIONS":"3.4"}, "2b9290953da1fb878a78160fa91b5d470ec3d76873ab7ef4ef6d5bb72537f9ac", 178,
+     "4877a397b2ccc80d90612e568182b1c4b7441a24b4099a9aae5adbddf0c1ff8e", (
+         ("64", "production-satisfied", "The local body has no nested opener and ends at the first ]]>, completing [64]."),
+         ("63", "production-satisfied", "The first ]]> closes the outer IGNORE section."),
+         ("31", "production-violated", "Following ordinary text end cannot match extSubsetDecl outside the completed section."),
+     )),
+    ({"URI":"not-wf/P65/ibm65n01.xml","TYPE":"not-wf","ID":"ibm-not-wf-P65-ibm65n01.xml","ENTITIES":"parameter","SECTIONS":"3.4"}, "d257bcc9d58ad77158cb38b117185bf34bac031b4bc510f86f1311b6d9cd0fc1", 319,
+     "fe5f3431f9d43c09020216b3c9652434b60121fc175f2780a41e39ee90e8379c", (
+         ("65", "production-satisfied", "The actual local ignored run contains CRLF and prose, excluding delimiters; the first ]]> terminates the run and closes the outer section, not an illegal character within Ignore."),
+         ("64", "production-satisfied", "The body before the first ]]> is a complete local ignoreSectContents."),
+         ("63", "production-satisfied", "The first ]]> completes the outer IGNORE section."),
+         ("31", "production-violated", "The following ordinary text this is illegal is outside IGNORE and cannot match extSubsetDecl."),
+     )),
+    ({"URI":"not-wf/P65/ibm65n02.xml","TYPE":"not-wf","ID":"ibm-not-wf-P65-ibm65n02.xml","ENTITIES":"parameter","SECTIONS":"3.4"}, "34d5e881701f16a05cc748ad7a0e7ff6511b9b492cb81dd7193935e49873939a", 355,
+     "cc5b2e9dca86a5a879c3de7ceba8de38012b6d496bca601dd5ca9f4376543c16", (
+         ("65", "production-satisfied", "Local Ignore runs exclude <![ and ]]>, which are handled as delimiters rather than a blanket Ignore grammar failure."),
+         ("63", "production-violated", "Two nested opens are balanced by two closes, leaving the outer section open. The final comment-like text is STILL ignored: its quoted <![ at zero-based byte 348 opens another nesting level. Depth is 2 at EOF, so the outer section lacks its closing delimiter."),
+     )),
+    ({"URI":"valid/P64/ibm64v01.xml","TYPE":"valid","ID":"ibm-valid-P64-ibm64v01.xml","ENTITIES":"parameter","SECTIONS":"3.4","OUTPUT":"valid/P64/out/ibm64v01.xml"}, "99963e91d5f1741627b4abf3d985e6a11309d11dcf07cf12e74ddeacb033982d", 234,
+     "7f714f527c023c957d59f6c429e9afe65599335cf0b3a1dca7ebe9df0bfe9fe7", (
+         ("64", "production-satisfied", "One nested pair occurs in the quoted prose '<![' and ']]>': quotes do not shield delimiters in IGNORE. The following <!ok is ordinary ignored data, not an opener."),
+         ("63", "production-satisfied", "After all nested pairs, the final ]]> closes the outer IGNORE section."),
+     )),
+    ({"URI":"valid/P64/ibm64v02.xml","TYPE":"valid","ID":"ibm-valid-P64-ibm64v02.xml","ENTITIES":"parameter","SECTIONS":"3.4","OUTPUT":"valid/P64/out/ibm64v02.xml"}, "c70f2df930d03053a6407eaee24786d211f9ecf8735bd58a0a95fde09b86e49b", 282,
+     "c0a10aa69dcbec6346d9f010737990126e896639584a15ae27ad36bdf8f9701a", (
+         ("64", "production-satisfied", "Two nested pairs are balanced: one in quoted prose and one around declaration-shaped ignored text. Quotes do not shield delimiters."),
+         ("63", "production-satisfied", "After all nested pairs, the final ]]> closes the outer IGNORE section."),
+     )),
+    ({"URI":"valid/P64/ibm64v03.xml","TYPE":"valid","ID":"ibm-valid-P64-ibm64v03.xml","ENTITIES":"parameter","SECTIONS":"3.4","OUTPUT":"valid/P64/out/ibm64v03.xml"}, "2448671bb147f059972be899d8f2ec37528be8b7caf50f398c975d376932e107", 386,
+     "a7542fa3a432f5872f3a5a30b42a53a435dac633c03344eac184b511931a456f", (
+         ("64", "production-satisfied", "Four nested pairs are balanced: one in quoted prose and three around declaration-shaped ignored text. Quotes do not shield delimiters."),
+         ("63", "production-satisfied", "After all nested pairs, the final ]]> closes the outer IGNORE section."),
+     )),
+    ({"URI":"valid/P65/ibm65v01.xml","TYPE":"valid","ID":"ibm-valid-P65-ibm65v01.xml","ENTITIES":"parameter","SECTIONS":"3.4","OUTPUT":"valid/P65/out/ibm65v01.xml"}, "74f1fb178f9d7aa295600b43013c5ce3ecfd4d62db8367c132fca6115010bbed", 171,
+     "e17bfef8223ca7a764c4c643078ea17040ea352d45f0213cc9249b84f2ff6d93", (
+         ("65", "production-satisfied", "Actual Ignore runs contain physical CRLF and, within the nested pair, <!ELEMENT animal EMPTY> shaped text. They are not empty strings despite the catalog description."),
+         ("64", "production-satisfied", "The nested delimiter pair is balanced and the surrounding ignored runs match [64]."),
+         ("63", "production-satisfied", "After all nested pairs, the final ]]> closes the outer IGNORE section."),
+     )),
+    ({"URI":"valid/P65/ibm65v02.xml","TYPE":"valid","ID":"ibm-valid-P65-ibm65v02.xml","ENTITIES":"parameter","SECTIONS":"3.4","OUTPUT":"valid/P65/out/ibm65v02.xml"}, "2ecc95b2ee57488e4c0f7890fbc0c13d7fac73fbf13a97ab1e244050fdb8d507", 231,
+     "ac91679bbdc126bc576c47d4fc24e4c7c2e83bc58400bc18a3ac71296e7dd28a", (
+         ("65", "production-satisfied", "Actual Ignore runs contain physical CRLF, prose before and after the nested pair, and declaration-shaped text inside it; they are not empty strings."),
+         ("64", "production-satisfied", "The nested delimiter pair is balanced and the surrounding ignored runs match [64]."),
+         ("63", "production-satisfied", "After all nested pairs, the final ]]> closes the outer IGNORE section."),
+     )),
+):
+    kind_key, expectation, rationale = links[0]
+    member = 'xmlconf/ibm/' + attrs['URI']
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': member,
+        'Catalog': f"xmlconf/ibm/ibm_oasis_{attrs['TYPE']}.xml",
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': kind_key,
+        'Expectation': expectation,
+        'Rationale': rationale + ' Static local grammar relevance only; no retrieval, validation or processor verdict. Nonvalidating processors may omit the external subset.',
+        'RequiredCompanions': [{'Member': member[:-3] + 'dtd',
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': key, 'Expectation': exp,
+             'Rationale': reason + ' Static companion relevance only, not an execution verdict.'}
+            for key, exp, reason in links[1:]]
+    }
+
+
 # External general parsed entities: [78] applies to companions, not document entities.
 for suffix, sections, sha, size, companion_sha, rationale in (
     ('001', '2.11', '4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f', 6,
