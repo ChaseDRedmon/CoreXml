@@ -248,6 +248,82 @@ for production, suffix, sha in (
     }
 
 
+# Cataloged XML10 P04/P05 only: historical P04 NameChar is Fifth [4a], not [4].
+# P05 n04/n05 are uncataloged ZIP members; there are no cataloged P06-P08 cases.
+for production, suffix, sha, sample in (
+    ('04', 'n01', 'efc4ccb960e13f0a5f9f862704c96de7aa461ea206f6b66dd86a4f787cd331de', '!'),
+    ('04', 'n02', 'bd935f95ea719c7eba17bbaf92a335f5e68de86cabff81ebe559bd00eb311bd5', '('),
+    ('04', 'n03', '1a73845961b7a0e7a16c16176dfdf4497176cd3341360cad43932c3e623e3741', ')'),
+    ('04', 'n04', '562e281b52ca5b6582296b21654fa430442ca17f633e1f6ab69401c1a7286daf', '+'),
+    ('04', 'n05', '9c1713f84a71398568491ed5cb0dfce0d77c760438c801cca1cda262414230da', ','),
+    ('04', 'n06', '16b5c191ab0d9219f44ea619306f885603dea4f634037c07291d8e32d7dec5b6', '/'),
+    ('04', 'n07', 'e30b275b272829ab6a72fcca55a06fd5b03c9af21e7089b029ad269399fba0bc', ';'),
+    ('04', 'n08', 'e8fab653bea480419e00fa0a8ba1b19e6057f88fd400943108926950df4fc9ef', '<'),
+    ('04', 'n09', '19054bf5d837ba7325d5b8222c799e15e613efb880117d0059a7c52cd8884650', '='),
+    ('04', 'n10', 'ec68b08240428960896dbdb890a556f6ddb59fba51a1f187baef06116a11743f', '?'),
+    ('04', 'n11', '147414132e23f9351dfd474f4a906cef4b32fbf20cab655d690b1ac2b5fcf96c', '['),
+    ('04', 'n12', '85eea00a5578f1d66901e4b7b4546892329d2771fd9545b4ce180c4619a692e6', '\\'),
+    ('04', 'n13', '606f18e81e3231f51d349c6df902198bea4341026a5301b507a2b66b50dd654a', ']'),
+    ('04', 'n14', 'fc354f87dfdee3b39486fdd7a10ffc88cb6696d956b448b7e5e9872dff6742ab', '^'),
+    ('04', 'n15', 'f220c69df40a8478cf5af90b20a65de6cd29b129df410a638a100424157eee87', '`'),
+    ('04', 'n16', '954165b9041d8095213859eabc1060a107ed5eb238d503b0d57f2f52b03f53fb', '{'),
+    ('04', 'n17', 'f63d89162ca8e8434d298e1c09a9a23b400c1ec489907dc4953b70b3b6194e9c', '|'),
+    ('04', 'n18', 'f95f7f3fd24cfd148d78cab8f588bcebc7313fae88847a7fec37272045fdfa4f', '}'),
+    ('05', 'n01', 'a4a06af57fb68b0c3d3ff589bc7b04d822d04ffe987289ab0788e963c138e0d6', '.'),
+    ('05', 'n02', 'fa698bb1bc2a4d0b24c130f6928fa44af0eccd6c23d1f6b1027103e7ff66f722', '-'),
+    ('05', 'n03', '2d9323b45a89b3110d3df140dcee0b6b58d0c045910cf287749bba120c6fee9d', '5'),
+):
+    uri = f'not-wf/P{production}/ibm{production}{suffix}.xml'
+    case_id = f'ibm-not-wf-P{production}-ibm{production}{suffix}.xml'
+    if production == '04':
+        rationale = (
+            f'The appended {sample!r} (U+{ord(sample):04X}) is excluded by Fifth [4a] NameChar; '
+            'the full IllegalNameChar-plus-sample spelling fails [5], but the prefix IllegalNameChar '
+            'is a legal [5] Name starting with [4] I. Historical P04 NameChar must not be read as Fifth [4] NameStartChar. '
+            'In <!ELEMENT the sample cannot replace required S before EMPTY. '
+        )
+        if sample == '[':
+            rationale += ('In <!DOCTYPE IllegalNameChar[ [, the first [ legally opens intSubset immediately '
+                          'after Name (S is optional); the second [ is not markupdecl or DeclSep under [28b]. '
+                          'In the empty-element tag [ cannot follow Name under [44]. ')
+        elif sample == '/':
+            rationale += ('In DOCTYPE / is not a permitted post-Name delimiter; in <IllegalNameChar//> '
+                          'the first / could start the /> close, but the next / is not >. ')
+        else:
+            rationale += (f'In DOCTYPE {sample!r} is not a permitted post-Name delimiter; '
+                          'in the empty-element tag it is neither S nor the start of />. ')
+        key = '4a'
+        related = [('5', 'production-violated'), ('28', 'production-violated'),
+                   ('45', 'production-violated'), ('44', 'production-violated')]
+        if sample == '[':
+            related.append(('28b', 'production-violated'))
+    else:
+        rationale = (
+            f'The initial {sample!r} (U+{ord(sample):04X}) satisfies [4a] NameChar but not [4] NameStartChar. '
+            'Thus the attempted Name fails [5] at its initial character in DOCTYPE, element declaration '
+            'and empty-element tag. All remaining characters are legal NameChars; the trailing dot or '
+            'hyphen in n01/n02 is legal as a continuation. These are legal [2] XML Char values, '
+            'not forbidden XML characters; [5] restricts Names rather than all XML text. '
+        )
+        key = '5'
+        related = [('4', 'production-violated'), ('4a', 'production-satisfied')]
+    rationale += ('Static original-byte syntax review against the pinned XML10-ed5 REC only; '
+                  'no error-priority, parser, validation or output-comparison verdict. '
+                  'Exact catalog attributes retained; no companion or OUTPUT inferred.')
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri, 'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': 'not-wf', 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': '2.3'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': 'production-violated', 'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': related_key, 'Expectation': expectation,
+             'Rationale': rationale}
+            for related_key, expectation in related
+        ]
+    }
+
+
 # Original IBM P85-89 positives: full UTF-8 PI targets, not comment range counts.
 # Every scalar was checked by position against the pinned Fifth Edition REC.
 for production, sha, length, nonascii, distinct, start_tail, char_only in (
