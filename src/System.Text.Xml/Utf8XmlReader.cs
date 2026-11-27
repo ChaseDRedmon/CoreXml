@@ -327,6 +327,9 @@ public sealed partial class Utf8XmlReader
                     if (c == '=') state = State.BeforeValue;
                     else if (Space(c)) state = State.BeforeEquals;
                     else Fail("Expected equals.");
+                    // AppendName already bounded this name together with the staged tag.
+                    // Keep it charged while the same buffer is reused for its value.
+                    if (namespaces != null) stagedCharacters += attributeName.Length;
                 }
                 break;
             case State.BeforeEquals:
@@ -343,9 +346,7 @@ public sealed partial class Utf8XmlReader
                     if (namespaces == null) Emit(events, TokenKind.Attribute, attributeName, value);
                     else
                     {
-                        if (attributeName.Length > limits.MaxOutputCharacters - stagedCharacters - value.Length)
-                            Quota("Staged tag limit.");
-                        stagedCharacters += attributeName.Length + value.Length;
+                        stagedCharacters += value.Length; // Append bounded every decoded unit.
                         stagedAttributes.Add(new(attributeName, value));
                     }
                     state = State.AfterValue;
