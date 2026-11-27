@@ -147,8 +147,8 @@ CURATED_PRODUCTIONS = {
     }
 }
 
-# NE08 is an erratum citation, not [4]. NS10-ed3 section 7 requires NCName
-# here independently of its validity-only ID/IDREF requirements.
+# NE08 is an erratum citation, not [4]. NS10-ed3 section 7 distinguishes
+# name contexts (042-044) from validity-only ID/IDREF tokens (045-046).
 for suffix, sha, rationale in (
     ('042', '2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2',
      'Section 7 requires PI targets to match [4] NCName. The original prolog PI target a:b contains a colon; this PI is not in a DTD subset.'),
@@ -156,14 +156,20 @@ for suffix, sha, rationale in (
      'Section 7 requires entity declaration names to match [4] NCName. The internal subset declares entity a:b; its colon violates NCName even though the entity is unused.'),
     ('044', '47555bc24bcb1b73f0c01d060614b4d994296ef9d225860ab8261748a7511ed2',
      'Section 7 requires notation declaration names to match [4] NCName. The internal subset declares NOTATION a:b, despite the misleading entity-name comment. SYSTEM "notation" is a literal, not evidence of retrieval.'),
+    ('045', '185ed22b1d5adaf1c1e1d9ed9198e6af78fae94180b8e42aba74d2b2662e65ce',
+     'Section 7 namespace validity requires the declared ID value to match [4] NCName. The value a:b is a legal XML Name but contains a colon; this is not a WFC claim.'),
+    ('046', 'b2747ef9b0b31a7402a275553b2d64e759057eea8ece882b90c7f2b941c5f92d',
+     'Section 7 namespace validity requires declared ID/IDREF values to match [4] NCName. The parent IDREF a:b points to the matching child ID a:b; both are legal XML Names but contain a colon. This is neither a WFC nor an undeclared-IDREF claim.'),
 ):
     case_id = f'rmt-ns10-{suffix}'
     CURATED_PRODUCTIONS[case_id] = {
         'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
         'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
         'CatalogAttributes': {'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08',
-                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': 'not-wf'},
+                              'URI': f'{suffix}.xml', 'ID': case_id,
+                              'TYPE': 'invalid' if suffix in ('045', '046') else 'not-wf'},
         'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': 'production', 'Key': '4',
+        **({'RequiresValidation': True} if suffix in ('045', '046') else {}),
         'Expectation': 'production-violated', 'Rationale': rationale
     }
 
@@ -733,8 +739,11 @@ def curated(case, target, rules):
                  'PinnedInputSha256': pin['Sha256'],
                  'InputHashMatched': case['InputSha256'] == pin['Sha256'],
                  **({'RequiresValidation': link['Kind'] == 'VC'}
-                    if link['Kind'] != 'production' else {}),
-                 'Claim': ('Reviewed fixture relevance only; not general rule conformance or an execution verdict.'
+                    if link['Kind'] != 'production' else
+                    {'RequiresValidation': True} if link.get('RequiresValidation') is True else {}),
+                 'Claim': ('Reviewed fixture relevance only; nonvalidating observations cannot prove namespace validity.'
+                           if link['Kind'] == 'production' and link.get('RequiresValidation') is True else
+                           'Reviewed fixture relevance only; not general rule conformance or an execution verdict.'
                            if link['Kind'] == 'production' else
                            'Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.')}
                 for link in links]
