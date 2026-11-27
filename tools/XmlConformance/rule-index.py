@@ -7136,7 +7136,10 @@ def bind_archive(matrix, path, *, fixture_outputs=False):
                                 'reviewed fixture OUTPUT join mismatch: ' + case['Id'])
                         fixture['HistoricalOutput'] = identity(expected) if expected is not None else None
                         if 'HistoricalOutput' in pin:
-                            require(fixture['HistoricalOutput'] == pin['HistoricalOutput'],
+                            pinned = pin['HistoricalOutput']
+                            require((pinned is None or (isinstance(pinned, dict) and
+                                    type(pinned.get('Bytes')) is int)) and
+                                    fixture['HistoricalOutput'] == pinned,
                                     'reviewed fixture OUTPUT identity mismatch: ' + case['Id'])
                     fixture_sources.append(fixture)
                 sha = case['InputSha256']
