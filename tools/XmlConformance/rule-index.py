@@ -147,6 +147,39 @@ CURATED_PRODUCTIONS = {
     }
 }
 
+
+# First-binding originals: grammar links do not encode section 3.3/4.2 semantics.
+for category, suffix, key, sha, rationale, companion in (
+    ('sa', '045', '52', '7cc456d94bed060c113c3cbbbf58576bcbcc059e9a499cddef1b4c758408d86d',
+     'Both declarations match [52] AttlistDecl. Separately, section 3.3 makes the first a1 default v1 binding, ignoring z1; OUTPUT has a1="v1". Raw SECTIONS already cites [52] exactly: this is curated corroboration, not new raw evidence.', None),
+    ('sa', '086', '71', 'f79c6f1553618062792b3f0f4e994cb47bae2c979e01c0160c37e1b91f010b85',
+     'Both internal general entity declarations match [71] GEDecl; the second quoted EntityValue "<foo>" is lexically legal. Separately, section 4.2 binds e to the first, empty replacement text, so the later unbalanced text is not expanded; OUTPUT is <doc></doc>.', None),
+    ('not-sa', '006', '52', '40f26147e91aefc1c3a08bec1c34826bb109e8371b1e6f0c38159446bb9d31eb',
+     'Internal and external declarations match [52] AttlistDecl. Section 2.8 considers the internal subset first, and section 3.3 binds each attribute on its first definition: a1=v1 beats external w1, while external a2=w2 remains; OUTPUT contains both. Raw [52] is already exact; curated corroboration adds no raw citation.', (66, 'd1f65cf046b0b16c192c8d03702c056d787f2bf4854fa244190cdb0403f718a4')),
+    ('not-sa', '010', '52', 'd479a3e196516eb848d71d86ee0cb7b33314f7c1781cc904f7cc6c27a5837ac7',
+     'Both declarations match [52] AttlistDecl. Section 3.3 gives internal a1=v1 priority over external v2; OUTPUT has v1. Raw [52] is already exact; this curated link corroborates it rather than adding raw evidence.', (56, 'fb16517ede1980858afdab438156b07761ef8c8438b6f7df5fb61d7804769f58')),
+    ('not-sa', '025', '72', 'a30de5e6829b9e8fb51936d14ac9150fb595585b1d67f95f57272f90f24b12d3',
+     'The external subset contains internal parameter entity declarations matching [72] PEDecl: e="x", then e="y", then v containing quoted %e;. These are not external PE declarations. Section 4.2 binds e to x first; expansion in v produces a quoted x default, and %v; supplies it to ATTLIST. OUTPUT has a1="x".', (112, 'af647d960a92aeb75906108eb856018852adce9c757682f554520f93e17af8ea')),
+    ('not-sa', '026', '52', '5fedfc15e93564892261da353347ed57bc608f029f9a2e0db401ca9260cc7417',
+     'The companion and local ATTLIST match [52] AttlistDecl. The internal subset declares external PE e, then references %e; BEFORE the local ATTLIST: companion a1=w1 is encountered first, so section 3.3 ignores local a1=x1 but keeps a2=x2. OUTPUT has w1 and x2; internal-subset location alone does not give the later declaration priority. Raw [52] is already exact; this is curated corroboration.', (30, 'c8d780d44b86d55f8e82023a00ddea5cbbbc96e9b4c56b45b6ac4a14af5f7a48')),
+):
+    case_id = f'valid-{category}-{suffix}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/xmltest/valid/{category}/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'valid', 'ENTITIES': 'none' if category == 'sa' else 'both',
+                              'ID': case_id, 'URI': f'valid/{category}/{suffix}.xml',
+                              'SECTIONS': '4.2' if key in {'71', '72'} else '3.3 [52]',
+                              'OUTPUT': f'valid/{category}/out/{suffix}.xml'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': 'production-satisfied',
+        'Rationale': rationale + ' This separates lexical satisfaction from first-binding semantics; it is not a parser execution verdict.' +
+                     (' Nonvalidating processors may omit external subset/PE processing; reviewed companion and OUTPUT bytes do not prove actual retrieval.' if companion else ''),
+        **({'RequiredCompanions': [{'Member': f'xmlconf/xmltest/valid/not-sa/{suffix}.ent',
+                                    'Bytes': companion[0], 'Sha256': companion[1]}]}
+           if companion else {})
+    }
+
 # Original XML EOL witnesses: lexical links only; normalization is separate prose.
 for suffix, sections, sha, key, rationale in (
     ('068', '2.11, 4.5', '70554ede2f457750980a032908c348ef1dec605a15edb76ba3c4d8a673be2566', '66',
@@ -976,7 +1009,7 @@ def bind_archive(matrix, path):
                             original['Attributes']['URI'] == '%03d.xml' % index,
                             'original overlay member drift')
                     name = 'xmlconf/eduni/misc/%03d.xml' % index
-                pin = CURATED_NAMED.get(case['Id'])
+                pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
                 if pin and pin['Profile'] == target and 'RequiredCompanions' in pin:
                     require(pin['Member'] == name,
                             'reviewed fixture catalog member mismatch: ' + case['Id'])
@@ -1007,7 +1040,7 @@ def bind_archive(matrix, path):
                      'Null inputs remain not-run. No execution or binary authentication.',
             'Profiles': bindings,
             'StaticFixtureSourceVerification': {
-                'Claim': 'Reviewed original XML and required external-subset bytes/hash/length only, '
+                'Claim': 'Reviewed original XML and required companion bytes/hash/length only, '
                          'including null inputs. This does not establish parser retrieval, snapshot membership '
                          'or execution. Only archive member names pinned in source are used for these checks.',
                 'Fixtures': fixture_sources}}

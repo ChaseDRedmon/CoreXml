@@ -68,7 +68,7 @@ rejected in this mode.
 non-null binding's profile, ordinal, ID, raw catalog path and actual member
 hash/length. This authenticates selected input identity, **not execution,
 loaded binaries, outcomes or conformance**. Other snapshot entries and null
-inputs are not independently byte-verified except the reviewed P32 sources below. All validation and serialization
+inputs are not independently byte-verified except the reviewed sources with `RequiredCompanions` below. All validation and serialization
 finish before the existing exclusive output creation. Without `--archive`,
 the legacy report shape and `build(matrix, registry)` interface are unchanged.
 Source authorship alone is not execution/readiness approval; new-mode runtime
@@ -165,6 +165,52 @@ Matrix observations remain untouched: no native acceptance or rejection is
 inferred from grammar relevance. The production-engine-only matrix guard
 is unchanged; this does not admit candidate/validation matrices.
 
+### First-binding originals: grammar versus declaration semantics
+
+Directly inspected catalog, XML, companion and OUTPUT bytes in the shared
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`.
+The six `CURATED_PRODUCTIONS` pins retain exact original catalog attributes and
+input SHA-256. All have TYPE=valid; sa has ENTITIES=none, not-sa has ENTITIES=both.
+Catalog SECTIONS is `3.3 [52]` for 045/006/010/026 and `4.2` for 086/025.
+Thus [52] is already exact raw evidence: these curated links corroborate it,
+not create another raw citation. [71]/[72] are curated lexical relevance only.
+
+| ID suffix | Grammar satisfied | Separate first-binding semantics and original OUTPUT |
+|---|---|---|
+| valid-sa-045 | [52] AttlistDecl, both declarations | §3.3: first a1=v1 wins over z1; `<doc a1="v1"></doc>` |
+| valid-sa-086 | [71] GEDecl, both declarations | §4.2: first e is empty; later quoted `<foo>` is a legal EntityValue but is never expanded; `<doc></doc>` |
+| valid-not-sa-006 | [52] AttlistDecl | Internal subset is processed before external subset: v1 beats w1, external a2=w2 survives; `<doc a1="v1" a2="w2"></doc>` |
+| valid-not-sa-010 | [52] AttlistDecl | Internal v1 beats external v2; `<doc a1="v1"></doc>` |
+| valid-not-sa-025 | [72] PEDecl | External subset declares **internal** PEs: e=x, e=y, then v with quoted %e;. First e wins under §4.2; expansion builds quoted x, and %v; supplies the ATTLIST default; `<doc a1="x"></doc>` |
+| valid-not-sa-026 | [52] AttlistDecl | Internal subset declares external PE e and expands %e; **before** the local ATTLIST. Companion a1=w1 is first; local a1=x1 loses, local a2=x2 survives; `<doc a1="w1" a2="x2"></doc>` |
+
+[52] is `AttlistDecl ::= '<!ATTLIST' S Name AttDef* S? '>'`, not
+[53] AttDef or an invented first-binding constraint. Production satisfaction
+alone establishes neither §3.3 attribute binding nor §4.2 entity binding.
+In particular, internal-subset location does not make 026's later local
+attribute declaration override a previously encountered PE declaration.
+
+The four required companions use the existing P32 Member/Bytes/Sha256 schema
+(all members below are under `xmlconf/xmltest/valid/not-sa/`):
+
+| Member | Bytes | SHA-256 |
+|---|---:|---|
+| 006.ent | 66 | `d1f65cf046b0b16c192c8d03702c056d787f2bf4854fa244190cdb0403f718a4` |
+| 010.ent | 56 | `fb16517ede1980858afdab438156b07761ef8c8438b6f7df5fb61d7804769f58` |
+| 025.ent | 112 | `af647d960a92aeb75906108eb856018852adce9c757682f554520f93e17af8ea` |
+| 026.ent | 30 | `c8d780d44b86d55f8e82023a00ddea5cbbbc96e9b4c56b45b6ac4a14af5f7a48` |
+
+Archive binding now checks companions on production pins as well as named
+pins, including with null observed input hashes. Existing input hash, null
+status, metadata and policy checks are unchanged. These source identities and
+static OUTPUT expectations are not actual retrieval evidence. Nonvalidating
+processors may omit external subset/parameter-entity processing (§5.1); an
+observed output, particularly 010's identical internal-only result, does not
+by itself prove retrieval. In 026, if a nonvalidating processor skips `%e;`,
+§5.1 bars processing the subsequent local attribute-list declaration: the
+original has no `standalone="yes"` declaration. Skipping the PE does not make
+`x1` the binding default. No resolver permission or execution credit is added.
+
 ### Namespace NE08: names and validity-only ID/IDREF tokens
 
 Five complete original members from the primary shared
@@ -216,7 +262,7 @@ and `ibm-invalid-P32-ibm32i04.xml`, link only to XML10-ed5 VC
 Raw catalog `SECTIONS="2.9"` remains section-only. Original XML, catalog
 attributes and required external-subset member/Bytes/Sha256 are pinned in
 `CURATED_NAMED`, derived directly from the authenticated original.zip.
-Only these new evidence rows emit `RequiredCompanions`.
+The four external first-binding fixtures also emit `RequiredCompanions`.
 
 The XML and DTD declarations, not instance comments, establish the relevance:
 i01 omits externally defaulted color; i03's external NMTOKEN declaration
