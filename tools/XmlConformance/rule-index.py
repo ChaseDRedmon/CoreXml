@@ -248,7 +248,7 @@ CURATED_PRODUCTIONS['valid-not-sa-030']['AdditionalRules'] = [{
     'Rationale': 'The separate literal <![INCLUDE[]]> has empty extSubsetDecl and satisfies [62]; the same companion also has a distinct empty [63] IGNORE section. Neither declares defaults. Static grammar relevance only, not retrieval or execution.'
 }]
 
-# IBM P62 originals: byte-reviewed external subsets, not catalog-description guesses.
+# IBM P62/P63 originals: byte-reviewed external subsets, not catalog-description guesses.
 for category, stem, sha, size, companion_sha, rationale in (
     ("not-wf", "ibm62n01", "e0c5ebde36c5a230fc635439425b23eea7fc91a1430696a03b79e090d151429e", 214,
      "e0b975930202782376b3eb5fc4ba4d896ef37ffd03f152522dbf412dcefce5bf",
@@ -289,20 +289,57 @@ for category, stem, sha, size, companion_sha, rationale in (
     ("valid", "ibm62v05", "24717fa047d6f8e2813939bc4119c5e590eb5340df0b6d9d0ab29ba3857ea242", 191,
      "23f669c7de77563b03d0b5d6c17ac38390dffb13edff029c723bfe6ae7bd15bb",
      "The section body contains only CRLF: after EOL normalization the LF matches S in DeclSep, with no markup declaration; animal and tiger are declared in the document internal subset."),
+    ("not-wf", "ibm63n01", "1f72dee66060dea3cf55effee76607f2118508f486d23632170da7cea42a266b", 188,
+     "307a6f330a8786685a34437c985ac94c4c6eee4739d4b169c9db667136ef5965",
+     "Lowercase ignore in <![ignore[ is not the case-sensitive IGNORE keyword."),
+    ("not-wf", "ibm63n02", "1567b2676577df8e197f6af61db3acb99e800aec686bbfa3cc69acc9c82afb66", 222,
+     "f8a508e3d77b5dc51bbacaf497c8b898e1afe2b8f815417916a8b410e4990f33",
+     "<![[IGNORE[ inserts an extra [ between the opening <![ and IGNORE; the following declaration-shaped text does not repair that opener."),
+    ("not-wf", "ibm63n03", "23262803868d28631ea638a8ac6cb6701d39cf21451ebe41deda50cdf8e0088d", 174,
+     "3d641f7897e535c900e2bcf95c0d0e1fd4b73ed075f8fdeaad00e9e38e8bdd3f",
+     "<?[IGNORE[ starts with <? instead of the required <![; this is an invalid section opener, not a claimed parser diagnostic."),
+    ("not-wf", "ibm63n04", "4453588e2c82d5591540b98b07472bb12fe4b29df76267bf64094fd663375bda", 187,
+     "78937854fcc26f831f667e7cbe963e367a8dd46c015c0e28a9a21c8489e452da",
+     "<![[ omits the required IGNORE keyword between the opening <![ and inner [."),
+    ("not-wf", "ibm63n05", "16a200bc50802a555e6c9e80537689ef2c7a648829ac27f5cf6de5106fb04b09", 193,
+     "a646bd6c29d0a6dc741b7220e8e5bbc69dabecd9fb883aa95bd316b7157a1341",
+     "<![IGNORE is followed by CRLF and ]]>, with no required inner [."),
+    ("not-wf", "ibm63n06", "07dad6440ddfaf4487f5ef34f55ab2f5658a204c8d84e53b684f3bb558929a39", 245,
+     "6c04d4b26d152b4039d4ea23d28ee0bb9e763fc99af79e4081c642f58fd5b30c",
+     "After <![ the declaration-shaped text precedes [IGNORE; the required IGNORE keyword and inner [ are not in their required positions."),
+    ("not-wf", "ibm63n07", "53eb00cf38ad61a82e5c4a89d25091eb93e48af938d61c531f79d85dce71d13d", 210,
+     "9ffd3a5cdafcadf27c91e9f826507f1b99f6ac338cef83e94dbda741ecf9feee",
+     "<![IGNORE[ opens correctly but has no closing ]]> before EOF; both declaration-shaped and comment-looking text remain ignored through EOF, not parsed as declarations or comments."),
+    ("valid", "ibm63v01", "d698afef6a78a65a5eb46d6d0a5e30ff57d4b57f9bd3c9a79e7e01292bc8c5a5", 187,
+     "310302051155ecee56025394500150c7a02eabf84ca8182c9539be8e3081b215",
+     "<![IGNORE[ has neither optional space; its body is only CRLF, ignored as content, not parsed as XML declarations. The document internal subset declarations remain active."),
+    ("valid", "ibm63v02", "cc0b4d32723a1d81779a62f7671c7be79ea234a94c4f5f5626ad8a739ae7d6b3", 188,
+     "811cfd004b3a49d9d303cbbcfdf233f92748a232c86f7490798b3126307c99f8",
+     "<![ IGNORE[ has space before IGNORE only; its body is only CRLF, ignored as content, not parsed as XML declarations. The document internal subset declarations remain active."),
+    ("valid", "ibm63v03", "e3b9d56986c6cfb4628f0039cdce17720efe443356ba82b85d842b00c58588b9", 188,
+     "fa91222245d2650460a01c5c555ed2aebe0680748daba00299481a961e16f8c3",
+     "<![IGNORE [ has space after IGNORE only; its body is only CRLF, ignored as content, not parsed as XML declarations. The document internal subset declarations remain active."),
+    ("valid", "ibm63v04", "c714ff574a64100eab61df60d3ff535cc73a87bfb7b5bad172727765c21b4059", 236,
+     "eb3daa632a9fd7cde7d649f2539aed5a38e273bf8ecdab76ccc6a9f11c8d9ae9",
+     "<![IGNORE[ has neither optional space; the animal EMPTY and tiger EMPTY declaration-shaped text is ignored, not parsed as XML declarations. The document internal subset declarations remain active."),
+    ("valid", "ibm63v05", "45afa3becb000fa38cdf508b81cf5b8ad6558126427cc1be9cb30c25cd428466", 251,
+     "3cd4982109f3764a093faf6c33c1c243207f3669f7569a20f93684c2d4f4019b",
+     "<![ IGNORE [ has spaces on both sides of IGNORE; the animal EMPTY and tiger EMPTY declaration-shaped text is ignored, not parsed as XML declarations. The document internal subset declarations remain active."),
 ):
-    case_id = f'ibm-{category}-P62-{stem}.xml'
-    uri = f'{category}/P62/{stem}.xml'
+    production = stem[3:5]
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    uri = f'{category}/P{production}/{stem}.xml'
     CURATED_PRODUCTIONS[case_id] = {
         'Member': 'xmlconf/ibm/' + uri,
         'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
         'CatalogAttributes': {'URI': uri, 'TYPE': category, 'ID': case_id,
                               'ENTITIES': 'parameter', 'SECTIONS': '3.4',
-                              **({'OUTPUT': f'valid/P62/out/{stem}.xml'} if category == 'valid' else {})},
-        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '62',
+                              **({'OUTPUT': f'valid/P{production}/out/{stem}.xml'} if category == 'valid' else {})},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': production,
         'Expectation': 'production-satisfied' if category == 'valid' else 'production-violated',
-        'RequiredCompanions': [{'Member': f'xmlconf/ibm/{category}/P62/{stem}.dtd',
+        'RequiredCompanions': [{'Member': f'xmlconf/ibm/{category}/P{production}/{stem}.dtd',
                                 'Bytes': size, 'Sha256': companion_sha}],
-        'Rationale': rationale + ' Static [62] relevance only, not retrieval, validation or execution; nonvalidating processors may omit the external subset.'
+        'Rationale': rationale + f' Static [{production}] relevance only, not retrieval, validation or execution; nonvalidating processors may omit the external subset.'
     }
 
 
