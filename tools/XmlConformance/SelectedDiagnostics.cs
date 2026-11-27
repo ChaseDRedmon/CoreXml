@@ -29,6 +29,10 @@ internal static class SelectedDiagnostics
     private sealed record Utf8SpanObservation(string Engine, string Outcome,
         string? ExceptionType, string? Message, int Consumed, long BytesProcessed);
 
+    private sealed record Utf8FeedSplitObservation(int Split, string FeedPhase, int FirstConsumed,
+        int? SecondConsumed, long TotalConsumed, long BytesProcessed, string? ExceptionType,
+        string? Message, string Outcome);
+
     private sealed record DecodedControl(string Engine, string? DeclaredEncoding, string? RootName,
         bool Eof, string Outcome);
 
@@ -36,7 +40,8 @@ internal static class SelectedDiagnostics
         Dictionary<string, string> Attributes, Observation[] Observations,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TransportObservation[]? TransportParity,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodedControl[]? DecodedControls = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SpanObservation? Utf8Span = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SpanObservation? Utf8Span = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8FeedSplitObservation[]? Utf8FeedSplits = null);
 
     internal static int Run(string[] args)
     {
@@ -170,7 +175,10 @@ internal static class SelectedDiagnostics
                 var controls = s.Oracle.Id is "hst-lhs-007" or "hst-lhs-008"
                     ? new[] { ObserveDecodedControl(s.Bytes, s.Oracle.Id, false), ObserveDecodedControl(s.Bytes, s.Oracle.Id, true) } : null;
                 return new CaseResult(s.Oracle, s.Path, Hash(s.Bytes), s.Attributes, baseline, transports, controls,
-                    IsRawCharData(s.Oracle.Id) ? ObserveUtf8Span(s.Bytes, s.Oracle) : null);
+                    IsRawCharData(s.Oracle.Id) ? ObserveUtf8Span(s.Bytes, s.Oracle) : null,
+                    transportParity && IsRawCharData(s.Oracle.Id)
+                        ? Enumerable.Range(0, s.Bytes.Length + 1).Select(split => ObserveUtf8FeedSplit(s.Bytes, s.Oracle, split)).ToArray()
+                        : null);
             }).ToArray();
             using var buffer = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(buffer, new { Mode = "selected-original-diagnostics", Manifest = manifest,
@@ -187,7 +195,11 @@ internal static class SelectedDiagnostics
                     && t.Observation.Outcome == "normative-rejection-corroborated"))
                 && (r.DecodedControls is null || r.DecodedControls.All(c => c.Outcome == "accepted-decoded-control"
                     && c.DeclaredEncoding == ControlEncoding(r.Oracle.Id) && c.RootName == "x" && c.Eof))
-                && (!IsRawCharData(r.Oracle.Id) || r.Utf8Span?.Outcome == "normative-rejection-corroborated")) ? 0 : 1;
+                && (!IsRawCharData(r.Oracle.Id) || r.Utf8Span?.Outcome == "normative-rejection-corroborated")
+                && (!(transportParity && IsRawCharData(r.Oracle.Id))
+                    || r.Utf8FeedSplits is { } splits && splits.Length == r.Oracle.Length + 1
+                        && splits.Select((s, i) => s.Split == i
+                            && s.Outcome == "normative-rejection-corroborated").All(matches => matches))) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
@@ -383,6 +395,36 @@ internal static class SelectedDiagnostics
                 && consumed == oracle.Offset + 3 && reader.BytesProcessed == oracle.Offset + 3;
             return new("shipping-utf8-span", matches ? "normative-rejection-corroborated" : "rejection-mismatch",
                 e.GetType().FullName, e.Message, consumed, reader.BytesProcessed);
+        }
+    }
+
+    private static Utf8FeedSplitObservation ObserveUtf8FeedSplit(byte[] bytes, DiagnosticCase oracle, int split)
+    {
+        var reader = new Utf8XmlReader();
+        int first = 0, second = 0;
+        bool secondAttempted = false;
+        string phase = "first-nonfinal";
+        Utf8FeedSplitObservation Result(string outcome, Exception? error = null) => new(split, phase, first,
+            secondAttempted ? second : null, (long)first + second, reader.BytesProcessed,
+            error?.GetType().FullName, error?.Message, outcome);
+        try
+        {
+            reader.Feed(bytes.AsSpan(0, split), finalBlock: false, out first);
+            if (first != split) return Result("first-underconsumption");
+            secondAttempted = true;
+            phase = "second-final";
+            reader.Feed(bytes.AsSpan(split), finalBlock: true, out second);
+            return Result("unexpected-success");
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
+        {
+            int expected = oracle.Offset + 3;
+            bool matches = e.GetType() == typeof(FormatException) && e.Message == "Raw ]]> is forbidden."
+                && (split >= expected
+                    ? !secondAttempted && first == expected
+                    : secondAttempted && first == split && second == expected - split)
+                && (long)first + second == expected && reader.BytesProcessed == expected;
+            return Result(matches ? "normative-rejection-corroborated" : "rejection-mismatch", e);
         }
     }
 
