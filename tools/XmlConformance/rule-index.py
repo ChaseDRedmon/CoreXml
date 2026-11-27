@@ -2615,8 +2615,115 @@ for suffix, sha, size, dtd_sha, rationale in (
             'OUTPUT': f'invalid/P32/out/{filename}'},
         'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'vc-check-rmd',
         'Expectation': 'constraint-violated', 'Rationale': rationale,
+        'AdditionalRules': [{'Kind': 'production', 'Key': '32',
+                             'Expectation': 'production-satisfied',
+                             'Rationale': 'The original standalone=yes declaration has required S, exact keyword, Eq and matching quotes around yes; lexical [32] is satisfied independently of the standalone VC violation.'}],
         'RequiredCompanions': [{'Member': f'xmlconf/ibm/invalid/P32/ibm32i{suffix}.dtd',
                                 'Bytes': size, 'Sha256': dtd_sha}]
+    }
+
+
+# Original P32: lexical SDDecl is independent of standalone validity.
+for suffix, category, sha, rationale, companion in (
+    ("n01", "not-wf", "f86253c03a72536b807b4a78c75bcbcc477e10df205c202c54e25fcaed6017c6",
+     "The SDDecl lacks required leading S between version=\"1.0\" and standalone.",
+     None),
+    ("n02", "not-wf", "d380ec14ba227da4a9e0ae7e0f2d7e6ab07f92cc8f0a2e4e32c995ed0f3169b5",
+     "standalone\"yes\" lacks Eq.",
+     None),
+    ("n03", "not-wf", "0e7a8fc4eb8405244cbae0503957fa1e8317ca5eda4b988463e860f7684f3bfb",
+     "Standalone has the wrong case for the exact standalone keyword.",
+     None),
+    ("n04", "not-wf", "cdcfd94fb6f65a2944f854609ae4682d13a3a2b3d349d9bd0422161ccd5e398c",
+     "The value Yes is neither yes nor no.",
+     None),
+    ("n05", "not-wf", "a98709ce354f1d7b2d4e1c1fa693ceec87d4391a6f8afa67c71c285cb85f75f7",
+     "The value YES is neither yes nor no.",
+     None),
+    ("n06", "not-wf", "d450a345d744d42e956189fcb6982809a546aa9a354b2f0028ccf2d0b3f18ab0",
+     "The value No is neither yes nor no. The later, otherwise legal doctype names the actual ibm32n06.dtd; that DTD declares animal EMPTY and is unrelated to the earlier lexical defect.",
+     {"Member":"xmlconf/ibm/not-wf/P32/ibm32n06.dtd","Bytes":23,"Sha256":"6db04a815bba17adb86612993c056663ee924de096f84a18198558b247416dfa"}),
+    ("n07", "not-wf", "f8ec4c340e4a297ed859d3ca12e2312963338bb2d2d0cb2742d1934dbf9d93da",
+     "The value NO is neither yes nor no. The later, otherwise legal doctype shares ibm32n06.dtd (not ibm32n07.dtd); it declares animal EMPTY and is unrelated to the earlier lexical defect.",
+     {"Member":"xmlconf/ibm/not-wf/P32/ibm32n06.dtd","Bytes":23,"Sha256":"6db04a815bba17adb86612993c056663ee924de096f84a18198558b247416dfa"}),
+    ("n08", "not-wf", "88068513cf7df6fba54916486bdc8f4317c138cbf735d6a78235a1b31c527ce9",
+     "standalone\"Yes\"= places Eq after the quoted value instead of before it; Yes also has the wrong case.",
+     None),
+    ("n09", "not-wf", "caa83b015f5364d9925afe51a87ca80dcc840679611e87cd1c7708089751dbc5",
+     "standalone=\"yes\" satisfies [32]. &animal_content; refers to an internal general entity declared only in the external subset, not an external general entity. With standalone=yes this violates WFC Entity Declared and the separate standalone VC.",
+     {"Member":"xmlconf/ibm/not-wf/P32/ibm32n09.dtd","Bytes":51,"Sha256":"f3f1fae9cb9ff9eb4623a39bb3de1bc54587f936203cae6028f04087be64a127"}),
+    ("v01", "valid", "104eb871d9eebf78d25cb7832006955e99df9487556fdbc6e00b866c5afdc764",
+     "standalone=\"no\" satisfies [32]. The external DTD declares animal EMPTY and color CDATA #FIXED \"yellow\", omitted on animal; no permits the external default. Historical OUTPUT supplies color=\"yellow\".",
+     {"Member":"xmlconf/ibm/valid/P32/ibm32v01.dtd","Bytes":70,"Sha256":"40d0c898a768a5b7a7d7caadc77c26be93b046a49ef0d3457a974277b3a30707"}),
+    ("v02", "valid", "69e53f0f624f91b591606620f184139c8500a7633b24c7e65132364d87d25843",
+     "standalone=\"no\" satisfies [32]. The external DTD declares animal (#PCDATA) and internal general entity animal_content, referenced in the instance. The declaration is external, not the entity replacement source; no permits this dependency. Historical OUTPUT contains This is a yellow tiger.",
+     {"Member":"xmlconf/ibm/valid/P32/ibm32v02.dtd","Bytes":78,"Sha256":"191b66bf823775b8119787bdfc087b9a66b5e97221eeeed4379d4bd4f1da8c6f"}),
+    ("v03", "valid", "f0b3359428bdd34b08dc8fd533d8516ea0b209e3283df0c11cb97b9e0e1d033c",
+     "standalone=\"no\" satisfies [32]. Despite the catalog normalization label, the original animal has no class attribute; the external DTD declares class CDATA #FIXED \"&#41;\". This is a character-reference default yielding ), not tokenized attribute trimming. Historical OUTPUT supplies class=\")\".",
+     {"Member":"xmlconf/ibm/valid/P32/ibm32v03.dtd","Bytes":69,"Sha256":"7312c71ade6781fb0f9275af6dd2bd167340404402d8bd5adf933b914173a425"}),
+    ("v04", "valid", "6d41fb6472502f50fdc8198c96f0d5849e820282e43a1deee7f50bd5a5991bc3",
+     "standalone=\"no\" satisfies [32]. The external DTD declares animal (#PCDATA|a)*, a EMPTY and xml:space (default|preserve) with default preserve. Instance text and whitespace surround a; this is mixed, not element-only content. Historical OUTPUT supplies xml:space=\"preserve\" and retains whitespace.",
+     {"Member":"xmlconf/ibm/valid/P32/ibm32v04.dtd","Bytes":110,"Sha256":"9e93c03089b2f38ee45bebfa304c0f5c57274843a8987c3609a0aaa9ea6be410"}),
+):
+    case_id = f'ibm-{category}-P32-ibm32{suffix}.xml'
+    uri = f'{category}/P32/ibm32{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'parameter' if category == 'valid' or suffix == 'n09' else 'none',
+             'SECTIONS': '2.9'}
+    if category == 'valid':
+        attrs['OUTPUT'] = f'valid/P32/out/ibm32{suffix}.xml'
+    pin = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '32',
+        'Expectation': 'production-violated' if category == 'not-wf' and suffix != 'n09' else 'production-satisfied',
+        'RequiredCompanions': [companion] if companion else [],
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, resource resolution, validation, output comparison or native conformance credit.'
+    }
+    if category == 'valid' or suffix == 'n09':
+        pin['AdditionalRules'] = [{
+            'Kind': 'VC', 'Key': 'vc-check-rmd',
+            'Expectation': 'constraint-violated' if suffix == 'n09' else 'constraint-satisfied',
+            'Rationale': rationale + ' Only the standalone VC is judged, not overall validity or runtime behavior.'
+        }]
+    if suffix == 'n09':
+        pin['AdditionalRules'].append({
+            'Kind': 'WFC', 'Key': 'wf-entdeclared', 'Expectation': 'constraint-violated',
+            'Rationale': 'With standalone=yes, the content reference requires a declaration outside the external subset and parameter entities. animal_content is declared only in ibm32n09.dtd; lexical [32] remains satisfied.'
+        })
+    CURATED_PRODUCTIONS[case_id] = pin
+
+
+# Section 2.12 explicitly removes [33]-[38]; these are historical labels only.
+for production, sha, value, label in (
+    ('33', 'a655cd9489d8ff5061f462c92350f1dc05a10e39a8b171b828791da67c08c8d1', 'en-US', 'LanguageID with Langcode - Subcode'),
+    ('34', '6fea0d7a64018baa4f68153c2941be533848822e011b52861a2bed1d407bbfad', 'en-US', 'Duplicate Test as ibm33v01.xml'),
+    ('35', '409b935f96467c44abcc9f9f8e47235467ceec7170f3675dd8d0c264d699986c', 'en', 'ISO639Code'),
+    ('36', '1c6cc77a2db31f102d8ead462cdee4fced4e528204556d064c4bbcf1a2d5fc0d', 'i-BS-ABCD', 'IanaCode'),
+    ('37', '0ba7b30cde568691a15bf0871e24dc7a092cf4c2cfd922e1a3f17d41dfee26c1', 'x-uk-eng', 'UserCode'),
+    ('38', '70414632c8ca69d50602787414aec20b92d8042fc0a5bf59fff1610c02b5e58c', 'en-USa', 'SubCode'),
+):
+    case_id = f'ibm-valid-P{production}-ibm{production}v01.xml'
+    uri = f'valid/P{production}/ibm{production}v01.xml'
+    rationale = (
+        f'Historical P{production} label: {label}. XML10-ed5 section 2.12 explicitly states that productions 33 through 38 have been removed; no current production key is inferred from this label. '
+        f'The actual book attribute xml:lang="{value}" matches [41] Attribute and its quoted value matches [10] AttValue. '
+        'The internal <!ATTLIST book xml:lang CDATA #REQUIRED> matches [52]/[53], with CDATA [54]/[55] and #REQUIRED [60]. '
+        'book is declared ANY. Historical OUTPUT retains the literal attribute and text; P33 also has a trailing comment absent from OUTPUT, while P34 is labeled a duplicate but has distinct source bytes. '
+        'No current BCP47 validity, registration, language behavior, parser, validation, output comparison or native conformance credit is inferred.'
+    )
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri, 'Catalog': 'xmlconf/ibm/ibm_oasis_valid.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': 'valid', 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': '2.12',
+                              'OUTPUT': f'valid/P{production}/out/ibm{production}v01.xml'},
+        'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '41', 'Expectation': 'production-satisfied',
+        'RequiredCompanions': [], 'Rationale': rationale,
+        'AdditionalRules': [{'Kind': 'production', 'Key': key,
+                             'Expectation': 'production-satisfied', 'Rationale': rationale}
+                            for key in ('10', '52', '53', '54', '55', '60')]
     }
 
 
