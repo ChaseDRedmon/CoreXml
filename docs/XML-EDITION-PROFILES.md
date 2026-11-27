@@ -635,6 +635,40 @@ This is source authorship only. No comparison, test, SDK/build or engine executi
 was performed for this addition; fresh independent review and authorized gates
 remain pending. No conformance or execution-readiness claim follows.
 
+## Production short-read transport opt-in (source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-archive.zip> --case <exact-id> --production-short-read
+--edition-matrix <manifest> <new-report.json> --production-short-read --archive <pinned-archive.zip> --all-applicable --engine production
+```
+
+`--production-short-read` is a single-use boolean option. It requires production
+behavior, the pinned `--archive`, and either 1–32 unique `--case` IDs or
+`--all-applicable`. Inventory, other engines, both probes,
+`--authenticated-historical-editions` and `--baseline-report` are incompatible.
+The legacy transition ledger is not comparable to this transport profile.
+Option order does not affect admission. Invalid combinations and duplicate flags
+are rejected before archive/corpus access or report creation; archive pin and
+consumed-snapshot verification still apply to admitted invocations.
+
+Only the production input wrapper changes: retained original bytes are supplied
+through the existing nonseekable `ShortReadStream(input, 3)`, capped at three bytes
+per read, instead of the default read-only MemoryStream. BOM and declaration bytes
+are preserved. The production reader factory, options, full EOF loop, status and
+policy mapping, row counts, ordinal cache, resolver denial and all budgets remain
+unchanged. This is not incremental corpus loading or asynchronous I/O.
+
+Selected reports identify Transport as
+`Original-byte nonseekable Stream (maximum 3 bytes/read)` and
+ProcessingAxes.Transport as
+`original-byte-nonseekable-stream-max-3-bytes-per-read-bom-and-declaration`.
+Limitations explicitly restrict these to transport observations without an
+equivalence or performance claim. Without the flag, existing report fields and
+values remain unchanged. No complete profile or broader conformance follows.
+
+Source authorship only: no SDK, test, harness or engine execution was performed.
+Fresh independent review and coordinator-authorized verification remain pending.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles
