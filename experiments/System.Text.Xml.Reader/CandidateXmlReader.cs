@@ -28,6 +28,8 @@ internal sealed partial class CandidateXmlReader
     private readonly XmlStreamTextReader? _streamInput;
     private readonly InternalSubsetReader _lexer;
     private readonly Action<string, SourceLocation> _publishComment;
+    private readonly Action<string, string, SourceLocation> _publishProcessingInstruction;
+    private Action<string, string>? _internalSubsetProcessingInstruction;
     private readonly XmlNameTable _nameTable = new NameTable();
     private XmlNamespaceManager _namespaces;
     private readonly Stack<ElementFrame> _elements = new();
@@ -39,7 +41,7 @@ internal sealed partial class CandidateXmlReader
     private Node? _pendingReference;
     private ReadState _state;
     private int _attributeIndex = -1;
-    private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true, _inSubset;
+    private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true;
     private ILookup<string, DtdAttributeDefinition>? _defaults;
 
     internal CandidateXmlReader(Stream source, bool allowDtd = false,
@@ -76,22 +78,31 @@ internal sealed partial class CandidateXmlReader
         _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
         _publishComment = PublishComment;
+        _publishProcessingInstruction = PublishProcessingInstruction;
         _lexer = new InternalSubsetReader(_input,
-            onComment: null,
-            (target, value, location) =>
-            {
-                if (_inSubset) InternalSubsetProcessingInstruction?.Invoke(target, value);
-                else _node = new Node(XmlNodeType.ProcessingInstruction,
-                    Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location);
-            },
+            onComment: null, onProcessingInstruction: null,
             contentModelDepthLimit, xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities);
     }
 
     private void PublishComment(string value, SourceLocation location) =>
         _node = ValueNode(XmlNodeType.Comment, value, location);
 
+    private void PublishProcessingInstruction(string target, string value, SourceLocation location) =>
+        _node = new Node(XmlNodeType.ProcessingInstruction,
+            Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location);
+
     // Opt-in canonical capture only; subset PIs are not XmlReader nodes.
-    internal Action<string, string>? InternalSubsetProcessingInstruction { get; set; }
+    // Registration is snapshotted at PI dispatch; changes during a PI apply to the next PI.
+    internal Action<string, string>? InternalSubsetProcessingInstruction
+    {
+        get => _internalSubsetProcessingInstruction;
+        set
+        {
+            _internalSubsetProcessingInstruction = value;
+            _lexer.ProcessingInstructionObserver = value is null ? null
+                : (target, data, _) => value(target, data);
+        }
+    }
 
     internal ParserInput Input => _input;
     internal string? EncodingName => _streamInput?.EncodingName;
@@ -431,9 +442,7 @@ internal sealed partial class CandidateXmlReader
             _lexer.AllowUnresolvedReferences = Standalone != true;
             _input.Read();
             _input.BeginCapture();
-            _inSubset = true;
-            try { model = _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true); }
-            finally { _inSubset = false; }
+            model = _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true);
             subset = _input.EndCapture();
             Expect(']'); SkipSpace();
         }
@@ -463,7 +472,7 @@ internal sealed partial class CandidateXmlReader
         string target = _lexer.ReadName();
         if (target == "xml" && _atStart) { ReadDeclaration(origin); return; }
         if (_atStart) _streamInput?.CompleteEncoding(null);
-        _lexer.ReadProcessingInstruction(origin, target);
+        _lexer.ReadProcessingInstruction(origin, _publishProcessingInstruction, target);
     }
 
     private void ReadDeclaration(SourceLocation origin)

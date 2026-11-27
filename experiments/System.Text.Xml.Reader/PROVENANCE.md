@@ -410,8 +410,18 @@ This is bounded provenance documentation, not legal assurance for a future full 
   PI targets cannot be case-insensitive xml; data requires delimiter whitespace unless empty.
   References inside comments/PIs remain literal. Callback locations identify the opening '<', not
   framework XmlReader value positions. Callbacks stream prefixes; later failure does not retract events.
-  Omitting a handler discards that markup value in standalone subset use. CandidateXmlReader consumes
-  these callbacks for document comments/PIs, suppressing them while constructing its DOCTYPE node.
+  Omitting a handler discards that markup value in standalone subset use. Document comment/PI
+  observers are supplied separately from subset observers; CandidateXmlReader does not publish subset
+  markup as document nodes. Unobserved PI data uses no StringBuilder or value ToString, but still runs
+  the shared nullable ReadXmlCharacter scanner for character/surrogate/EOL validation and input quotas.
+  Raw physical subset capture remains independent of observation. The direct subset constructor retains
+  its optional PI callback with the opening SourceLocation. CandidateXmlReader's optional two-string
+  subset registration can be enabled, replaced or disabled between PIs, including by a callback. Each
+  PI snapshots its observer at dispatch: changes during that PI apply to the next PI. Registration
+  adapts the callback once, not per PI; only actual invocation creates a capturing dispatch delegate,
+  still guarded by ParserInput.InvokeCallback. Document targets remain pre-read for XML-declaration
+  dispatch, with the existing atomization and depth at publication. These are source-only changes,
+  not allocation measurements or execution evidence.
 - ReadModel publishes read-only entity/attribute/element/notation dictionaries and read-only enumeration/
   NOTATION-type value lists.
   ReadAll retains the earlier entity-table projection; both are single-use entry points.
