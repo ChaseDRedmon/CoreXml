@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Xml.Internal;
@@ -179,23 +180,41 @@ public sealed class Utf8XmlWriter
     /// and disjoint from all destination memory supplied by the sink. No input or sink memory is retained.
     /// Empty input seals a pending start tag, like Text("").
     /// </remarks>
-    public void BinHex(ReadOnlySpan<byte> value)
+    public void BinHex(ReadOnlySpan<byte> value) => WriteBinary(value, base64: false);
+
+    /// <summary>Writes one complete standard-alphabet, padded Base64 value as element text.</summary>
+    /// <remarks>
+    /// No line breaks or carry between calls. Input must remain stable throughout the call,
+    /// including sink callbacks, and disjoint from sink destination memory.
+    /// Empty input seals a pending start tag, like Text("").
+    /// </remarks>
+    public void Base64Value(ReadOnlySpan<byte> value) => WriteBinary(value, base64: true);
+
+    private void WriteBinary(ReadOnlySpan<byte> value, bool base64)
     {
         EnsureActive();
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("BinHex requires an element.");
+                throw new InvalidOperationException(base64 ? "Base64Value requires an element." : "BinHex requires an element.");
             CloseStart();
             Span<byte> scratch = stackalloc byte[1024];
             while (!value.IsEmpty)
             {
-                int length = Math.Min(value.Length, scratch.Length / 2);
-                int bytes = length * 2;
+                // Full Base64 chunks are aligned to triples; only the final chunk needs padding.
+                int length = Math.Min(value.Length, base64 ? 768 : scratch.Length / 2);
+                int bytes = base64 ? 4 * ((length + 2) / 3) : length * 2;
                 if (bytes > _maxDocumentBytes - _bytesWritten)
                     throw new InvalidOperationException("Document byte quota exceeded.");
-                // Encode before callbacks: even an aliasing sink cannot alter this chunk's hex bytes.
-                if (!Convert.TryToHexString(value[..length], scratch, out int written) || written != bytes)
+                // Encode before callbacks: even an aliasing sink cannot alter this chunk's bytes.
+                if (base64)
+                {
+                    OperationStatus status = Base64.EncodeToUtf8(value[..length], scratch,
+                        out int consumed, out int base64Written, isFinalBlock: true);
+                    if (status != OperationStatus.Done || consumed != length || base64Written != bytes)
+                        throw new InvalidOperationException("Base64 formatting failed.");
+                }
+                else if (!Convert.TryToHexString(value[..length], scratch, out int written) || written != bytes)
                     throw new InvalidOperationException("Hexadecimal formatting failed.");
                 _inSinkCallback = true;
                 try
