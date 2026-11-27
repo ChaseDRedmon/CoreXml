@@ -42,8 +42,14 @@ internal static class EditionMatrix
             var selected = new HashSet<string>(StringComparer.Ordinal);
             bool allApplicable = false, historicalEditions = false, simpleAttributes = false, contentModels = false, textEntities = false;
             bool tokenXml10VersionNumbers = false, probeOptionalEncodings = false, probeInternalDtdValidity = false;
+            bool productionShortRead = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--production-short-read")
+                {
+                    if (productionShortRead) throw new ArgumentException("Duplicate --production-short-read.");
+                    productionShortRead = true; continue;
+                }
                 if (args[i] == "--probe-internal-dtd-validity" && !probeInternalDtdValidity)
                 { probeInternalDtdValidity = true; continue; }
                 if (args[i] == "--probe-optional-encodings" && !probeOptionalEncodings)
@@ -80,6 +86,10 @@ internal static class EditionMatrix
             if ((allApplicable && selected.Count != 0)
                 || (engine is null) != (!allApplicable && selected.Count == 0))
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
+            if (productionShortRead && (engine != "production" || archivePath is null
+                || (!allApplicable && selected.Count == 0) || probeOptionalEncodings || probeInternalDtdValidity
+                || historicalEditions || baselinePath is not null))
+                throw new ArgumentException("--production-short-read requires --engine production, pinned --archive and --case or --all-applicable; probes, historical editions and --baseline-report are incompatible (the legacy transition ledger is not comparable).");
             if (tokenXml10VersionNumbers && (engine != "experimental" || (!allApplicable && selected.Count == 0)
                 || simpleAttributes || contentModels || textEntities))
                 throw new ArgumentException("--token-xml10-version-numbers requires --engine experimental and behavioral selection; XML 1.1 flags are incompatible.");
@@ -281,7 +291,7 @@ internal static class EditionMatrix
                                     if (probeInternalDtdValidity && selected.Contains(Get("ID")))
                                         validityInputs.Add(Get("ID"), (input, inputHash));
                                     executions++; reservedWork += CaseCharacters;
-                                    (status, reason) = Evaluate(input, engine!, Get("TYPE"), simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers);
+                                    (status, reason) = Evaluate(input, engine!, Get("TYPE"), simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead);
                                     evaluated.Add(ordinal, (status, reason, inputHash));
                                 }
                             }
@@ -337,7 +347,7 @@ internal static class EditionMatrix
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
-                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? "Stream" : engine is "decoded" or "decoded-xml11" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : tokenXml10VersionNumbers ? "UTF8 byte chunks (4096); XML10 VersionNum opt-in" : "UTF8 byte chunks (4096)",
+                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? (productionShortRead ? "Original-byte nonseekable Stream (maximum 3 bytes/read)" : "Stream") : engine is "decoded" or "decoded-xml11" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : tokenXml10VersionNumbers ? "UTF8 byte chunks (4096); XML10 VersionNum opt-in" : "UTF8 byte chunks (4096)",
                 EngineIdentity = MatrixEngineIdentity.Capture(engine),
                 ProcessingAxes = new {
                     Xml = engine == "decoded-xml11" ? "XML11-ed2" : "XML10-ed5", Namespaces = engine == "decoded-xml11" ? "NS11-ed2" : "NS10-ed3",
@@ -346,7 +356,7 @@ internal static class EditionMatrix
                     Validation = "nonvalidating", Validating = "not-implemented",
                     Dtd = probeOptionalEncodings ? "prohibited-encoding-probe" : engine is null ? "not-run" : engine == "experimental" ? "prohibited-token-dtd-free" : engine == "decoded-xml11" ? (contentModels ? (simpleAttributes ? "element-content-models-and-simple-attribute-declarations" : "element-content-model-declarations") : (simpleAttributes ? "element-and-simple-attribute-declarations" : "element-declarations-only")) + (textEntities ? "+bounded-internal-general-text-entities" : "") : "internal-allowed",
                     ExternalResolution = "denied", Source = "retained-local-snapshot-bytes",
-                    Transport = engine is null ? "none" : engine == "experimental" ? (tokenXml10VersionNumbers ? "utf8-only-4096-byte-chunks+xml10-version-numbers" : "utf8-only-4096-byte-chunks") : "original-byte-stream-bom-and-declaration",
+                    Transport = engine is null ? "none" : engine == "experimental" ? (tokenXml10VersionNumbers ? "utf8-only-4096-byte-chunks+xml10-version-numbers" : "utf8-only-4096-byte-chunks") : productionShortRead ? "original-byte-nonseekable-stream-max-3-bytes-per-read-bom-and-declaration" : "original-byte-stream-bom-and-declaration",
                     SourceByteLimit = MatrixSnapshot.FileLimit,
                     DocumentCharacterLimit = engine is null || engine == "experimental" ? (int?)null : CaseCharacters,
                     OutputCharacterLimit = engine == "experimental" ? (int?)CaseCharacters : null,
@@ -380,9 +390,9 @@ internal static class EditionMatrix
                 SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
                 CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions + validityExecutions, ReservedWork = reservedWork,
                 MatrixSnapshot.FileLimit, MatrixSnapshot.TotalLimit, MatrixSnapshot.AttributeLimit, MatrixSnapshot.ReportLimit, SnapshotBytes = snapshot.Total,
-                Limitations = engine == "decoded-xml11"
+                Limitations = (productionShortRead ? "Production short-read transport observations only; no equivalence or performance claim. " : "") + (engine == "decoded-xml11"
                     ? "Experimental bounded XML11-ed2/NS11-ed2 subset only, nonvalidating; not edition1, XML10, validity, complete namespace support or certification evidence. Profile availability describes this opt-in engine only; shared originals are not exclusively attributed to edition2. No complete validated 1.1 declaration means no syntax verdict."
-                    : "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fifth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Experimental engine is not production adoption. Stable trusted files required, not a race-proof sandbox.",
+                    : "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fifth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Experimental engine is not production adoption. Stable trusted files required, not a race-proof sandbox."),
                 OptionalEncodingProbe = optionalObservations is null ? null : new {
                     Scope = "Supplementary first-Read original-byte transport observations only; not syntax passes, row coverage, or historical acceptance. No external resolver or encoding provider IO; AllowDtd=false.",
                     AllowDtd = false, MaximumExecutions = 6, ReadsPerInput = 1,
@@ -509,7 +519,7 @@ internal static class EditionMatrix
         return policy;
     }
 
-    private static (string, string) Evaluate(byte[] input, string engine, string kind, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false, bool tokenXml10VersionNumbers = false)
+    private static (string, string) Evaluate(byte[] input, string engine, string kind, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false, bool tokenXml10VersionNumbers = false, bool productionShortRead = false)
     {
         if (engine is "decoded" or "decoded-xml11") return EvaluateDecoded(input, kind, engine == "decoded-xml11", simpleAttributes, contentModels, textEntities);
         bool accepted = true;
@@ -531,7 +541,7 @@ internal static class EditionMatrix
             }
             else
             {
-                using var stream = new MemoryStream(input, false);
+                using Stream stream = productionShortRead ? new ShortReadStream(input, 3) : new MemoryStream(input, false);
                 using var parser = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024,
                     MaxCharactersInDocument = CaseCharacters, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(stream);
                 while (parser.Read()) { }
@@ -658,5 +668,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--production-short-read (production, pinned archive, --case or --all-applicable; no probes, historical editions or baseline report)] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
 }
