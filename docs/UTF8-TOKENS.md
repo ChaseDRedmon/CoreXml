@@ -180,8 +180,22 @@ with unprefixed attributes. The expanded-name set is needed only when at least t
 are prefixed. Tags without ordinary
 prefixed attributes skip that pass entirely. Indexed iteration avoids interface
 enumerator allocations on the single ordinary-attribute, declaration-free path.
-The allocation regression check compares warmed scope pushes with one unprefixed
+QName validation uses spans and returns the colon index instead of splitting names
+into prefix/local strings. Prefix resolution uses the existing ordinal dictionary's
+.NET 10 `GetAlternateLookup<ReadOnlySpan<char>>()`; it adds no cache or index.
+Only stored declaration prefixes and local names inserted into the expanded-name
+set need substring materialization. The second pass reuses the first pass's QName
+validation: both production callers supply their own private staged lists of immutable
+strings, unchanged during `Push`, before events or sink callbacks. The standalone
+`AttributeNamespace` entry still validates arbitrary QNames before lookup, including
+namespace declarations. String and span NCName checks share the same scalar loop;
+the string overload retains its null rejection and empty-name behavior, including
+in the linked generator and experimental projects.
+
+This is a source-only change, not a measured allocation or throughput result.
+The existing allocation regression check compares warmed scope pushes with one unprefixed
 attribute against empty pushes. It is not an end-to-end throughput measurement.
+The historical probes below do not verify this span-based candidate.
 
 In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
 
