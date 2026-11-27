@@ -183,6 +183,16 @@ internal static class DtdValidationOracle
             "rmt-e2e-24", "valid",
             "XML 1.0 Fifth Edition section 2.4, [14] CharData (https://www.w3.org/TR/2008/REC-xml-20081126/#syntax); Second Edition erratum E24",
             new DtdFilePin("xmlconf/eduni/errata-2e/E24.xml",
-                "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174", 96), [])
+                "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174", 96), []),
+        new DtdCasePin(
+            "rmt-e2e-2a", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, [59] Enumeration, VC: No Duplicate Tokens (https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens); Second Edition erratum E2",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E2a.xml",
+                "8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f", 84), []),
+        new DtdCasePin(
+            "rmt-e2e-2b", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, [58] NotationType, VC: No Duplicate Tokens (https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens); Second Edition erratum E2",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E2b.xml",
+                "91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552", 137), [])
     });
 }
