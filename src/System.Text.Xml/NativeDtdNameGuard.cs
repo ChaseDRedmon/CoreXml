@@ -11,6 +11,7 @@ internal static class NativeDtdNameGuard
         bool colon = false;
         bool referenceColon = false;
         bool attributeNotationColon = false;
+        bool externalPredefined = false;
         while (true)
         {
             Space(ref subset);
@@ -18,7 +19,8 @@ internal static class NativeDtdNameGuard
             {
                 if (colon) return "DTD entity and notation declaration names must not contain a colon.";
                 if (referenceColon) return "DTD unparsed entity notation references must not contain a colon.";
-                return attributeNotationColon ? "DTD NOTATION attribute type names must not contain a colon." : null;
+                if (attributeNotationColon) return "DTD NOTATION attribute type names must not contain a colon.";
+                return externalPredefined ? "Predefined general entities must be internal." : null;
             }
             if (Take(ref subset, "<!--"))
             {
@@ -39,7 +41,9 @@ internal static class NativeDtdNameGuard
 
             // Native parsing established XML Name grammar. This only finds the complete
             // whitespace-delimited token, without imposing a second name admission rule.
+            var beforeName = subset;
             if (!Name(ref subset, out bool nameColon)) return null;
+            var name = beforeName[..(beforeName.Length - subset.Length)];
             if (entity || notation) colon |= nameColon;
             bool separated = Space(ref subset);
             if (entity)
@@ -53,6 +57,8 @@ internal static class NativeDtdNameGuard
                 {
                     // ExternalID [75]; unlike NOTATION, PUBLIC requires a system literal.
                     if (!ExternalId(ref subset, systemRequired: true)) return null;
+                    // XML §4.6 applies to the declaration, not only the winning binding.
+                    externalPredefined |= name is "lt" or "gt" or "amp" or "apos" or "quot";
                     if (Space(ref subset) && Take(ref subset, "NDATA"))
                     {
                         if (!Space(ref subset) || !Name(ref subset, out bool notationColon)) return null;
