@@ -20,6 +20,26 @@ preserved, without normalization or case folding. This is not native
 `XmlConvert` name validation: native rejection of a supplementary name is a
 negative control, not an oracle that the name is invalid XML.
 
+## NCName and QName validation (source-only update)
+
+The adapter's namespace-aware NCName paths and lexical `WriteName` components
+use the shared source-linked `XmlNameCharacters.IsNCName(ReadOnlySpan<char>)`
+validator after the existing null and UTF-16 length gates. String paths retain
+parameter-specific `ArgumentNullException`; empty or over-bound components retain
+`ArgumentException("A bounded NCName is required.")`. Invalid components,
+including malformed surrogate sequences, now consistently throw ordinary
+`ArgumentException("Invalid NCName.")`, rather than exposing native
+`char.ConvertToUtf32` exception details. `WriteName` validates colon-separated
+halves as spans without allocating component strings.
+
+Namespace names, declaration names and `WriteQualifiedName` share an overflow-safe
+`long` complete-QName UTF-16 length calculation, including the colon only for a
+nonempty prefix. Declaration validation does not concatenate a QName solely to
+measure it. URI checks, binding inference, work/sink fences, state priority and
+all option defaults are unchanged. The unqualified attribute-name loop and
+`WriteNmToken` are unchanged. This update has not been compiled or executed;
+coordinator-authorized verification and independent review remain pending.
+
 ## Exercised surface
 
 - Start elements, ordinary end elements and explicit full end elements; one root.

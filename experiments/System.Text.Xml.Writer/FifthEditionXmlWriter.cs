@@ -165,6 +165,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private static string QName(string? prefix, string localName) =>
         string.IsNullOrEmpty(prefix) ? localName : prefix + ":" + localName;
 
+    private static long QNameLength(string? prefix, string localName) =>
+        (long)localName.Length + (string.IsNullOrEmpty(prefix) ? 0L : (long)prefix.Length + 1);
+
     private void CheckUri(string uri)
     {
         if (uri.Length > _maxDocumentBytes)
@@ -191,7 +194,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         CheckUri(uri); // Before URI equality, scope scans or staging.
         NcName(localName);
         if (prefix.Length != 0) NcName(prefix);
-        if (localName.Length + (prefix.Length == 0 ? 0L : prefix.Length + 1L) > _maxNameLength)
+        if (QNameLength(prefix, localName) > _maxNameLength)
             throw new ArgumentException("QName exceeds the name quota.");
         bool inferPrefix = _autoAttributePrefixes && attribute && prefix.Length == 0;
         if (prefix == "xmlns" || (attribute && prefix.Length == 0 && localName == "xmlns") ||
@@ -205,16 +208,15 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private void NcName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        NcName(name.AsSpan());
+    }
+
+    private void NcName(ReadOnlySpan<char> name)
+    {
         if (name.Length == 0 || name.Length > _maxNameLength)
             throw new ArgumentException("A bounded NCName is required.");
-        for (int i = 0; i < name.Length; i++)
-        {
-            bool first = i == 0;
-            int scalar = char.ConvertToUtf32(name, i);
-            if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
-                throw new ArgumentException("Invalid NCName.");
-            if (scalar > char.MaxValue) i++;
-        }
+        if (!XmlNameCharacters.IsNCName(name))
+            throw new ArgumentException("Invalid NCName.");
     }
 
     private void Bind(string prefix, string uri)
@@ -244,7 +246,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if ((!defaultName && !named) || (!string.IsNullOrEmpty(ns) && ns != XmlnsNamespace))
             throw new ArgumentException("Invalid namespace declaration name or namespace URI.");
         NcName(localName);
-        if (QName(prefix, localName).Length > _maxNameLength)
+        if (QNameLength(prefix, localName) > _maxNameLength)
             throw new ArgumentException("QName exceeds the name quota.");
         _declarationPrefix = defaultName ? string.Empty : localName;
         return true;
@@ -697,8 +699,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (colon < 0) NcName(name);
         else
         {
-            NcName(name[..colon]);
-            NcName(name[(colon + 1)..]); // Also rejects any additional colon.
+            NcName(name.AsSpan(0, colon));
+            NcName(name.AsSpan(colon + 1)); // Also rejects any additional colon.
         }
         Text(name); // Validate the complete lexical QName before committing any output.
     });
@@ -735,7 +737,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             throw new ArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
         string prefix = LookupPrefixCore(ns, chargeVisits: true)
             ?? throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
-        long length = localName.Length + (prefix.Length == 0 ? 0L : prefix.Length + 1L);
+        long length = QNameLength(prefix, localName);
         if (length > _maxNameLength || length > _maxDocumentBytes)
             throw new ArgumentException("Qualified-name content exceeds the name or document quota.");
         Text(QName(prefix, localName));
