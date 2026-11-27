@@ -33,6 +33,15 @@ public sealed class Utf8XmlStreamReader : IDisposable
     public long BytesProcessed => parser.BytesProcessed;
 
     /// <summary>
+    /// The parser's physical admitted-byte prefix observation; see
+    /// <see cref="Utf8XmlReader.HasUtf8Preamble"/>. Excludes transport read-ahead,
+    /// quota-refused bytes and bytes canceled before feeding. Observe only between settled
+    /// operations, including after EOF, failure or disposal; concurrent access is unsupported.
+    /// Disposal does not reset the value. This does not identify an encoding or validate XML.
+    /// </summary>
+    public bool? HasUtf8Preamble => parser.HasUtf8Preamble;
+
+    /// <summary>
     /// Cumulative bytes returned by stream reads observed to complete successfully with a
     /// valid count. Atomic observation is supported during operations and after EOF, failure
     /// or disposal; the value never resets. Pending, throwing or canceled awaits and invalid
