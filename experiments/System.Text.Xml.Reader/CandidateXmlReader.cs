@@ -286,10 +286,14 @@ internal sealed partial class CandidateXmlReader
             _lexer.ReadXmlCharacter(value);
         }
         if (value.Length == 0) return;
+        ReadOnlySpan<char> xmlWhitespace = [' ', '\t', '\r', '\n'];
         bool whitespace = true;
         foreach (var chunk in value.GetChunks())
-        foreach (char ch in chunk.Span)
-            if (ch is not (' ' or '\t' or '\r' or '\n')) whitespace = false;
+            if (chunk.Span.IndexOfAnyExcept(xmlWhitespace) >= 0)
+            {
+                whitespace = false;
+                break;
+            }
         if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
         XmlNodeType kind = !whitespace ? XmlNodeType.Text
             : XmlSpace == XmlSpace.Preserve ? XmlNodeType.SignificantWhitespace : XmlNodeType.Whitespace;
