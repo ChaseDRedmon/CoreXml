@@ -116,6 +116,16 @@ NAMED_SOURCES = {
 }
 # Production keys are numbers; unlike named constraint keys they are not REC anchors.
 CURATED_PRODUCTIONS = {
+    'not-wf-sa-074': {
+        'Member': 'xmlconf/xmltest/not-wf/sa/074.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'not-wf', 'ENTITIES': 'none', 'ID': 'not-wf-sa-074',
+                              'URI': 'not-wf/sa/074.xml', 'SECTIONS': '4.3.2'},
+        'Sha256': '71c02ff05652c206803bc2d2051fae75210bcfb5921dc6be448ef32c77051c5f',
+        'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '43',
+        'Expectation': 'production-violated',
+        'Rationale': 'Section 4.3.2 requires the internal general entity replacement text itself to match content. </foo><foo> starts with an unmatched end-tag; the surrounding document cannot supply its start-tag.'
+    },
     "x-rmt-008b": {
         "Member": "xmlconf/eduni/errata-4e/008.xml",
         "Catalog": "xmlconf/eduni/errata-4e/errata4e.xml",
