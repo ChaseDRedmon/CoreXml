@@ -284,6 +284,52 @@ The v1 verifier does not validate this distinct schema. This is source-only;
 SDK, tests, build, executable verification and fresh independent review remain
 coordinator-owned and unrun here.
 
+## Optional paired production TextReader reread (source only)
+
+The only new form is the strict positional sequence:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --production-output-reread --text-reader
+```
+
+It selects `name-event-roundtrip-production-output-v2`. Lone, reordered, repeated,
+valued or otherwise combined `--text-reader` options are refused with exit 2
+before I/O. All legacy forms, schemas, baseline criteria and observations remain
+unchanged. The separate optional `Result.ProductionOutputTextReader` property is
+omitted unless this form is selected; `ProductionOutputReread` remains the stream
+observation.
+
+Both routes independently consume the same completed, bounded emitted `byte[]`
+after source/copy EOF and writer flush. The text route strictly decodes UTF-8
+with throwing fallback, then supplies a fresh owned `StringReader` to the actual
+public `XmlSerializerOptions.CreateReader(TextReader)` overload. It does not use
+StreamReader, replacement fallback, UTF-16 sniffing or original input bytes.
+This experimental writer route emits UTF-8 without a transport preamble, so no
+leading character or byte sequence is stripped. TextReader evidence is decoded
+character evidence, not production stream-decoder coverage. Fresh options/readers
+retain the same DTD prohibition, resolver policy and depth/character limits.
+
+The routes share the capture/read/compare loop but retain independent hashes of
+the full emitted bytes, successful-read counts, partial ordered events, EOF,
+stage, exception type and capped detail. Each requires native EOF and exact
+source projection for `matched`; an actual `XmlException` is observational
+`xml-exception-rejection`. Decoder failures (`decode-utf8`) and other non-OOM
+harness failures are hard errors, not XML rejection. OOM propagates. The second
+route is attempted even after a handled first-route failure. Both observations
+are retained before the candidate output reread, including on later handled
+baseline failure. Before completed bounded output exists, each requested route
+has explicit `not-reached` evidence with null hash and no reads/events.
+
+Exit 0 requires both classifications to be `matched` or both to be
+`xml-exception-rejection`, in addition to all existing baseline requirements.
+Missing evidence, not-reached, projection mismatch, harness error or classification
+disagreement forces exit 1; a matched/rejected pair is a hard failure. Two
+rejections do **not** establish the same rejection cause. No existing failure is
+suppressed, no native rejection earns writer pass/name credit, and exit 0 is
+not backend readiness. No SDK, tests, build or executable verification accompanies
+this source change; matching verification and fresh independent review remain
+coordinator-owned. The existing v1 verifier does not validate this schema.
+
 ## Optional shipping UTF-8 writer roundtrip (source only)
 
 A standalone flag selects `name-event-roundtrip-utf8-writer-v1`:
