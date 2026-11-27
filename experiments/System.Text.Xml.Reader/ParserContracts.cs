@@ -24,7 +24,8 @@ internal enum ParserErrorCode
     ColonInDtdDeclarationName,
     // Namespace NCName constraints at notation-use sites, not notation validity checks.
     ColonInNDataNotationName,
-    ColonInNotationAttributeMember
+    ColonInNotationAttributeMember,
+    ColonInGeneralEntityReference
 }
 
 // Throw-site evidence for the two proven content boundary paths only.

@@ -204,7 +204,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (_input.Peek() != '#')
         {
             if (_xml11TextEntities && context == EntityReferenceContext.EntityValue) RejectTextEntitiesProfile();
-            string name = ReadName();
+            string name = ReadNameToken(false, NameTokenContext.GeneralEntityReference);
             Expect(';');
             if (context == EntityReferenceContext.EntityValue)
             {
@@ -328,7 +328,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
     internal string ReadProcessingInstructionTarget() => ReadNameToken(false, NameTokenContext.ProcessingInstructionTarget);
 
-    private enum NameTokenContext { Ordinary, ProcessingInstructionTarget, Declaration, NDataNotation, NotationAttributeMember }
+    private enum NameTokenContext { Ordinary, ProcessingInstructionTarget, Declaration, NDataNotation, NotationAttributeMember, GeneralEntityReference }
 
     private string ReadNameToken(bool nmtoken, NameTokenContext context = NameTokenContext.Ordinary)
     {
@@ -349,6 +349,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     case NameTokenContext.ProcessingInstructionTarget:
                         _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
                             "Processing-instruction targets must not contain a colon.");
+                        break;
+                    case NameTokenContext.GeneralEntityReference:
+                        _input.Throw(ParserErrorCode.ColonInGeneralEntityReference,
+                            "General entity reference names must not contain a colon.");
                         break;
                     case NameTokenContext.Declaration:
                         _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,

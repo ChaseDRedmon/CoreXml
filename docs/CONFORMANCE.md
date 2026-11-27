@@ -259,6 +259,17 @@ No corpus oracle, case selection or execution result is added. This is source
 authorship only; independent review and coordinator-authorized verification remain
 pending.
 
+### Candidate general entity reference names
+
+In the decoded candidate, a colon in the name of a general entity reference reports
+`ColonInGeneralEntityReference` at the colon, before lookup or recording a bypassed
+reference. This applies in element content, attribute values, ATTLIST defaults, and
+EntityValue literals when the selected profile reaches named-reference parsing.
+It identifies a namespace constraint, not an undeclared entity or an XML-alone
+syntax violation. Numeric references are not rescanned at decode time; normal parsing
+of a subsequently used replacement is unchanged. Parameter-entity references use a
+separate path. This diagnostic adds no resolver access or execution evidence.
+
 ### Raw EntityRef Names in DTD literals (source only)
 
 [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)
