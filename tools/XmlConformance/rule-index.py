@@ -645,6 +645,39 @@ CURATED_PRODUCTIONS['ibm-not-wf-P23-ibm23n04.xml']['AdditionalRules'] = [{
     'Rationale': 'PITarget excludes XML in every case combination; <?XML cannot be reinterpreted as a PI.'
 }]
 
+# P03 originals: raw section 2.3 is not an exact production citation.
+# Neither original TEST has OUTPUT, despite the archived v01 output member.
+for filename, category, sha, key, expectation, rationale in (
+    ('ibm03v01.xml', 'valid',
+     '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b',
+     '3', 'production-satisfied',
+     'Genuine S occurs after xml, before encoding and ?>, between DOCTYPE and book, '
+     'before the internal subset, between ELEMENT, book and ANY, between subset declarations, '
+     'and after PI target NAME_20-. That first ASCII space ends the target; '
+     '_09-, _0D-, _0A- and This is a PI target are PI data, not target characters. '
+     'Their labeled tab and line breaks are legal PI data, not additional required S separators. '
+     'Section 2.11 normalizes physical CR CRLF to LF LF, and the lone CR after _0D- to LF; '
+     'these physical CR bytes do not survive to match S as CR.'),
+    ('ibm03n01.xml', 'not-wf',
+     '025284ab684dbd2161581db63108e52edef47afdefb5e1adfaf4a73987c8d3b8',
+     '42', 'production-violated',
+     'The end tag is </book followed by ASCII space, U+3000, then >. '
+     'The ASCII space already satisfies optional S; the extra U+3000 is not S '
+     'and prevents ETag from matching its required > after S. U+3000 is legal '
+     '[2] Char, including its separate occurrence inside the comment; this is '
+     'a positional grammar violation, not an illegal scalar anywhere.'),
+):
+    uri = f'{category}/P03/{filename}'
+    case_id = f'ibm-{category}-P03-{filename}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': category, 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': '2.3'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale
+    }
+
 # Explicit catalog categories: a satisfied subproduction does not imply TYPE=valid.
 SYSTEMLITERAL_FIXTURES = (
     ('ibm11v01.xml', 'valid', 'none', '0ff9514d8ca5ffa4e2494f0280a68a197378840b53b17d4968ee56bf4bec84f7', 'production-satisfied',

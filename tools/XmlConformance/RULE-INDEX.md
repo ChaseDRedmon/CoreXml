@@ -1298,6 +1298,66 @@ ordinary trailing text. These are static companion-local judgments, not
 retrieval, validation or processor verdicts. Nonvalidating processors may omit
 the external subset. No tests, SDK or harness were run for this source change.
 
+### IBM P03: S versus end-tag syntax
+
+The two original inputs were read directly from the absolute primary ZIP
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`.
+Its SHA-256 is
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The supplied XML10-ed5 REC
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+hashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+
+| Member under `xmlconf/ibm/` | Bytes | SHA-256 | Curated XML10-ed5 link |
+| --- | --- | --- | --- |
+| `valid/P03/ibm03v01.xml` | 269 | `8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b` | [3] S, production-satisfied |
+| `not-wf/P03/ibm03n01.xml` | 138 | `025284ab684dbd2161581db63108e52edef47afdefb5e1adfaf4a73987c8d3b8` | [42] ETag, production-violated |
+
+The respective original catalogs are `xmlconf/ibm/ibm_oasis_valid.xml`
+(SHA-256 `821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`)
+and `xmlconf/ibm/ibm_oasis_not-wf.xml`
+(SHA-256 `86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e`).
+Each TEST has exactly five explicit attributes: `URI` equal to the member path
+above without `xmlconf/ibm/`, `TYPE="valid"` or `TYPE="not-wf"`,
+`ID="ibm-valid-P03-ibm03v01.xml"` or `ID="ibm-not-wf-P03-ibm03n01.xml"`,
+`ENTITIES="none"`, and `SECTIONS="2.3"`. Neither has OUTPUT.
+These exact attributes and original input hashes are pinned in
+`CURATED_PRODUCTIONS`. Raw 2.3 remains section-only with no production or
+exact-rule keys; curated links do not rewrite the historical citation.
+
+For v01, genuine [3] S occurs after `xml`, before `encoding` and `?>`,
+between `DOCTYPE` and `book`, before `[`, between `ELEMENT`, `book` and `ANY`,
+between internal-subset declarations, and between the PI target and data.
+The target is exactly `NAME_20-`: the first ASCII space ends it under [16] PI.
+The subsequent `_09-`, `_0D-`, `_0A-` labels and `This is a PI target` text
+are PI data despite that text's claim. The labeled tab and line breaks are
+legal data, not target characters or additional required S separators.
+[§2.11](https://www.w3.org/TR/2008/REC-xml-20081126/#sec-line-ends)
+normalizes each physical CR CRLF sequence to LF LF, and the lone CR after
+`_0D-` to LF, before parsing. Physical CR bytes do not survive as CR tokens
+matching S; [3]'s CR alternative does not prove otherwise.
+
+For n01, the original UTF-8 bytes `E3 80 80` encode U+3000 twice: inside a
+comment and after the ASCII space in `</book \u3000>`.
+U+3000 is legal [2] Char (within `[#x20-#xD7FF]`); its comment occurrence is
+not illegal. [3] S is only `(#x20 | #x9 | #xD | #xA)+`.
+The end tag's ASCII space already matches optional S. The extra U+3000
+cannot be consumed as S, leaving it where [42] ETag requires `>` after
+`'</' Name S?`. This is an ETag grammar violation, not an assertion that no
+S matched or that U+3000 is an illegal scalar everywhere. No separate
+blanket S-violated or Char-violated link is added.
+
+An archived output exists at `xmlconf/ibm/valid/P03/out/ibm03v01.xml`
+(63 bytes, SHA-256
+`d918a6bd1cad88878351053c584136473a21d6ae40d258720e721f661f521d14`).
+Its exact bytes, with escapes for controls, are
+`<?NAME_20- _09-\t_0D-\n_0A-\n\n This is a PI target ?><book></book>`.
+It is not catalog-declared OUTPUT and is not made a required companion.
+Neither input needs an external companion; the book declarations are internal.
+No XML1.1 link, DTD execution, validation, canonical comparison, parser result
+or readiness credit is inferred. No tests, SDK or harness were run;
+independent review and verification remain coordinator gates.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
