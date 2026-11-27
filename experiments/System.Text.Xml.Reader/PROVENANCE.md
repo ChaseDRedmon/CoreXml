@@ -84,6 +84,22 @@ and OASIS p11fail1/2 and p11pass1 (NOTATION literals). These motivate source exp
 not new corpus matches or pass claims. No tests, SDK, build or runtime execution was run;
 fresh independent review and coordinator-authorized verification remain required.
 
+## Reserved xml:space diagnostic (source candidate; verification pending)
+
+`ParserErrorCode.InvalidXmlSpace` is appended after existing codes without changing
+numeric identities. Only the existing reserved XML-namespace `space` invalid-value
+guard uses it. Exact case-sensitive `default`/`preserve` admission after XML-S span
+trimming, stored attribute values, ordinary malformed-attribute diagnostics, message,
+current input location, inherited context and terminal fault cleanup are unchanged.
+The former single-use generic failure factory is inlined at this guard.
+
+The decoded edition matrix classifies this known optional report as `unverified`:
+XML §2.10 permits reporting invalid xml:space values, which supplies no normative
+syntax verdict. It is neither malformed-document pass/fail credit nor an external
+policy exclusion. Earlier XML 1.1 and unresolved-reference gates retain precedence;
+TYPE=error selection, execution eligibility and resource budgets are unchanged.
+This is source-only authorship, not executed verification or readiness approval.
+
 ## Content entity boundary diagnostic (source candidate; verification pending)
 
 The internal `ParserErrorCode.EntityBoundaryMismatch` is appended after existing codes,

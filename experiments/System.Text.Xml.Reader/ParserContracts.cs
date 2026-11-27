@@ -15,7 +15,9 @@ internal enum ParserErrorCode
     // Opt-in version selection policy, never evidence of an XML well-formedness violation.
     UnsupportedXml11Profile,
     // Proven content entity nesting violation (XML 1.0 §4.3.2), not an ordinary bad tag.
-    EntityBoundaryMismatch
+    EntityBoundaryMismatch,
+    // Optional report for reserved xml:space values (XML §2.10), not a syntax verdict.
+    InvalidXmlSpace
 }
 
 // Throw-site evidence for the two proven content boundary paths only.
