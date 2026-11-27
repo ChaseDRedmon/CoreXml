@@ -552,6 +552,42 @@ flags remain false. Archive verification and the authenticated historical adjudi
 checks requiring the retained archive; this smoke does not claim those gates,
 all-applicable engine parity, unresolved-reference behavior, or certification.
 
+## Selected internal-DTD validity probe (source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <xmlts20130923.zip> --case <exact-id> --probe-internal-dtd-validity
+```
+
+This single-use opt-in requires 1–32 unique explicit IDs, all applicable to
+XML10-ed5 with TYPE valid/invalid and ENTITIES none. Namespace-only cases and
+external-entity profiles are ineligible. Every ID must qualify before any probe.
+Baseline, historical, all-applicable, optional-encoding and other engine feature
+switches are forbidden. The consumed manifest SHA-256 must be
+`a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52`.
+An overlay is optional; if supplied, only the existing misc base correction
+(`eduni/namespaces/misc/` to `eduni/misc/`) with its exact nine ordered IDs is
+allowed. Arbitrary redirects are rejected.
+
+The existing independent nonvalidating syntax executions, row verdicts, counts
+and evidence remain intact. Selected original bytes and hashes are retained at
+the syntax execution point, not reopened. All consumed snapshot bytes, including
+those originals and catalog entities, must match the pinned archive before any
+validating reader runs. A missing, excluded or failed independent XML10-ed5 syntax
+pass prevents that case's probe and makes the command non-successful.
+
+`InternalDtdValidityProbe` is a separate supplementary report of
+`InternalDtdValidity.Observe(id, expected, input, sha256)` results. It reserves one
+additional execution and 16 Mi characters of work per selected case, separately
+from syntax work, and exposes reserved/actual probe and syntax execution counts.
+The method is bounded namespace-aware System.Xml internal-DTD validation on the
+unchanged bytes, with external retrieval denied; it does not establish complete
+validity support, historical behavior or certification. Failed or unrun probe
+observations affect exit success, never syntax verdicts. Reports distinguish
+this supplementary evidence from recommendation-row syntax counts.
+
+This is source authorship only; no CLI, SDK, test or build execution is claimed.
+Fresh independent review and coordinator-authorized verification remain required.
+
 ## Token XML 1.0 VersionNum opt-in (source only)
 
 ```text

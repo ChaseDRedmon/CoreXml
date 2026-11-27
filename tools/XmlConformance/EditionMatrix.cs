@@ -41,9 +41,11 @@ internal static class EditionMatrix
             string? overlayPath = null, archivePath = null, engine = null, baselinePath = null;
             var selected = new HashSet<string>(StringComparer.Ordinal);
             bool allApplicable = false, historicalEditions = false, simpleAttributes = false, contentModels = false, textEntities = false;
-            bool tokenXml10VersionNumbers = false, probeOptionalEncodings = false;
+            bool tokenXml10VersionNumbers = false, probeOptionalEncodings = false, probeInternalDtdValidity = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--probe-internal-dtd-validity" && !probeInternalDtdValidity)
+                { probeInternalDtdValidity = true; continue; }
                 if (args[i] == "--probe-optional-encodings" && !probeOptionalEncodings)
                 { probeOptionalEncodings = true; continue; }
                 if (args[i] == "--token-xml10-version-numbers")
@@ -91,6 +93,10 @@ internal static class EditionMatrix
                 || baselinePath is not null || historicalEditions
                 || selected.Count == 0 || selected.Any(id => !OptionalEncodingProbe.Supports(id))))
                 throw new ArgumentException("--probe-optional-encodings requires --engine decoded, pinned --archive and explicit Japanese optional encoding --case IDs only; all-applicable, baseline and historical options are forbidden.");
+            if (probeInternalDtdValidity && (engine != "production" || archivePath is null
+                || selected.Count == 0 || allApplicable || baselinePath is not null || historicalEditions
+                || probeOptionalEncodings || tokenXml10VersionNumbers || simpleAttributes || contentModels || textEntities))
+                throw new ArgumentException("--probe-internal-dtd-validity requires production, pinned --archive and 1–32 explicit --case IDs; other probe/engine, baseline, historical and all-applicable switches are forbidden.");
             if (historicalEditions && archivePath is null)
                 throw new ArgumentException("--authenticated-historical-editions requires pinned --archive provenance.");
             if (engine == "decoded-xml11" && (archivePath is null || baselinePath is not null || historicalEditions))
@@ -154,6 +160,23 @@ internal static class EditionMatrix
                 snapshot.Charge(checked((int)size));
             }
             var overlay = overlayPath is null ? null : CatalogOverlay.Apply(document, manifest, overlayPath);
+            if (probeInternalDtdValidity)
+            {
+                const string canonicalManifest = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
+                string[] canonicalIds = { "hst-bh-001", "hst-bh-002", "hst-bh-003", "hst-bh-004", "hst-bh-005", "hst-bh-006", "hst-lhs-007", "hst-lhs-008", "hst-lhs-009" };
+                if (!Hash(manifestBytes).Equals(canonicalManifest, StringComparison.OrdinalIgnoreCase)
+                    || (overlay is not null && (!overlay.Correction.ManifestSha256.Equals(canonicalManifest, StringComparison.OrdinalIgnoreCase)
+                        || overlay.Correction.FromBaseUri != "eduni/namespaces/misc/"
+                        || overlay.Correction.ToBaseUri != "eduni/misc/"
+                        || !overlay.CaseIds.SequenceEqual(canonicalIds, StringComparer.Ordinal))))
+                    throw new InvalidDataException("Validity probes require the pinned consumed manifest and only the canonical misc correction/ordered IDs (or no overlay).");
+                var profile = EditionProfiles.All.Single(p => p.Id == "XML10-ed5");
+                foreach (var test in cases.Where(t => selected.Contains((string)t.Attribute("ID")!)))
+                    if (EditionProfiles.Classify(profile, test).Status != "applicable"
+                        || (string?)test.Attribute("TYPE") is not ("valid" or "invalid")
+                        || (string?)test.Attribute("ENTITIES") != "none")
+                        throw new ArgumentException("Ineligible internal DTD validity case: " + (string?)test.Attribute("ID"));
+            }
             if (baselinePath is not null && overlay is not null
                 && !string.Equals(overlay.Correction.ManifestSha256, Hash(manifestBytes), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Historical overlay does not match consumed manifest bytes.");
@@ -174,8 +197,16 @@ internal static class EditionMatrix
             // Both supported rows use exactly the same namespace-aware XML10 Fifth / NS10 Third parser.
             // Cache by catalog ordinal (not URI): separate cases retain their independent expectations.
             var evaluated = new Dictionary<int, (string Status, string Reason, string Hash)>();
-            int executions = 0;
-            long reservedWork = 0;
+            var validityInputs = new Dictionary<string, (byte[] Input, string Hash)>(StringComparer.Ordinal);
+            var validityObservations = new List<object>();
+            int validityFailures = 0, validityExecutions = 0;
+            // Supplementary validation gets its own reservation, in addition to syntax work.
+            int validityReservedExecutions = probeInternalDtdValidity ? selected.Count : 0;
+            long validityReservedWork = (long)validityReservedExecutions * CaseCharacters;
+            if (validityReservedExecutions > ExecutionLimit || validityReservedWork > WorkLimit)
+                throw new InvalidDataException("Internal DTD validity probe budget exhausted.");
+            int executions = validityReservedExecutions;
+            long reservedWork = validityReservedWork;
             var rows = new List<object>();
             var observations = new List<Result>();
             var currentTargets = new Dictionary<string, List<Result>>(StringComparer.Ordinal);
@@ -247,6 +278,8 @@ internal static class EditionMatrix
                                 {
                                     byte[] input = snapshot.Read(inputUri);
                                     inputHash = Hash(input);
+                                    if (probeInternalDtdValidity && selected.Contains(Get("ID")))
+                                        validityInputs.Add(Get("ID"), (input, inputHash));
                                     executions++; reservedWork += CaseCharacters;
                                     (status, reason) = Evaluate(input, engine!, Get("TYPE"), simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers);
                                     evaluated.Add(ordinal, (status, reason, inputHash));
@@ -278,6 +311,29 @@ internal static class EditionMatrix
             // Compare the retained bytes that parsing actually consumed, without reopening locals.
             // Verification failures are fatal input errors, not per-case behavior statuses.
             object? consumedVerification = archiveVerification?.Verify(root, snapshot);
+            if (probeInternalDtdValidity)
+            {
+                // Authenticate ALL consumed bytes, including the exact retained originals, before
+                // constructing any validating reader. Never reopen a selected input here.
+                foreach (string id in selected.OrderBy(id => id, StringComparer.Ordinal))
+                {
+                    var syntax = currentTargets["XML10-ed5"].Single(r => r.Id == id);
+                    if (syntax.ExecutionStatus != "pass" || !validityInputs.TryGetValue(id, out var retained)
+                        || syntax.InputSha256 != retained.Hash)
+                    {
+                        validityFailures++;
+                        validityObservations.Add(new { Id = id, Matched = false, Status = "not-run",
+                            Reason = "Independent XML10-ed5 syntax pass with retained bytes required.",
+                            SyntaxStatus = syntax.ExecutionStatus, syntax.InputSha256 });
+                        continue;
+                    }
+                    var observation = InternalDtdValidity.Observe(id, syntax.Attributes["TYPE"], retained.Input, retained.Hash);
+                    validityExecutions++;
+                    if (!observation.Matched) validityFailures++;
+                    validityObservations.Add(observation);
+                }
+                failed |= validityFailures != 0;
+            }
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
@@ -334,6 +390,15 @@ internal static class EditionMatrix
                     ElementDepth = 64, EntityDepth = 64, ContentModelDepth = 64, BufferSize = 4096,
                     FailedObservations = optionalObservations.Count(o => !o.ExpectedObservation),
                     Observations = optionalObservations
+                },
+                InternalDtdValidityProbe = !probeInternalDtdValidity ? null : new {
+                    Scope = "Supplementary System.Xml internal-DTD validation only, after independent nonvalidating syntax pass; not syntax row passes, complete validity conformance or certification. No external retrieval.",
+                    Method = "InternalDtdValidity.Observe on exact authenticated retained original bytes; bounded namespace-aware validating reader, external resolution denied.",
+                    DocumentCharacterLimit = CaseCharacters, EntityCharacterLimit = 1024 * 1024,
+                    MaximumSelectedCases = 32, ReservedExecutions = validityReservedExecutions,
+                    ReservedWork = validityReservedWork, Executions = validityExecutions,
+                    SyntaxExecutions = executions - validityReservedExecutions,
+                    FailedObservations = validityFailures, Observations = validityObservations
                 },
                 Rows = rows
             }, new JsonSerializerOptions { WriteIndented = true });
@@ -593,5 +658,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--baseline-report <file>] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
 }
