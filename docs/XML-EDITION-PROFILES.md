@@ -119,10 +119,17 @@ errors; equal failing observations do not become successful ones. Exit **0** mea
 agreement only, **1** means differing outcomes with a new comparison report, and
 **2** means invalid/uncomparable inputs (no comparison output). Output creation or
 write failures also return 2; a filesystem write failure can leave a partial new
-file, which is not valid evidence. Unknown CLI flags are rejected.
+file, which is not valid evidence. Unknown CLI flags are rejected. Optional `--archive PATH` independently binds attempted
+catalog-selected input member identity to the supplied pinned archive. Binding runs
+only after both reports validate and their snapshots, ordered identities/attributes,
+and per-row `InputSha256` values agree. It binds once using the ordinary report; the
+comparison proves matching input identities, not matching outcomes. The canonical
+overlay remains required. The bounded `ArchiveBinding` summary reports archive SHA-256
+and bound input counts per supported profile. It makes no static-fixture or retrieval
+claim and does not authenticate loaded binaries or runtime behavior. Both reports may
+share failures or differ in outcomes.
 
-Provenance verification flags are report assertions, not independently reverified
-archive contents. The comparator does not authenticate source revision, build
+Without `--archive`, provenance verification flags are report assertions only. The comparator does not authenticate source revision, build
 custody or loaded images: component hashes describe observed on-disk files only.
 It does not reproduce classification, parser execution, all diagnostic checks or
 canonical/validity oracles. Agreement, including agreement on failures, is neither
