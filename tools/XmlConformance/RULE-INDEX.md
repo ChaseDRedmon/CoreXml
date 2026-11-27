@@ -64,6 +64,14 @@ diagnostics, validation, output comparison, resource resolution or certification
 No new resolver, cohort, test, SDK or harness is introduced; all old oracles remain.
 
 
+## Observation consistency
+
+With or without `--archive`, a `pass` or `fail` observation requires an input hash.
+A hashed observation must have an execution outcome and applicable coverage in its
+catalog recommendation family (XML or Namespaces). A harness error before input
+hashing can still be unattempted; one after hashing can be attempted. These checks
+reject contradictions, not shared failures, and do not authenticate execution.
+
 ## Opt-in evidence summary
 
 Add `--evidence-summary` to include `EvidenceSummary` in each existing profile.

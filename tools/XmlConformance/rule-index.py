@@ -4935,6 +4935,14 @@ def build(matrix, registry):
                                'unverified', 'unresolved', 'harness-error', 'not-run'}, 'unknown status')
             require(sha is None or (bool(re.fullmatch('[0-9a-f]{64}', sha)) and sha in snapshot_hashes),
                     'input hash absent from verified snapshot assertion')
+            require(status not in {'pass', 'fail'} or sha is not None,
+                    'pass/fail requires an input hash')
+            if sha is not None:
+                require(status in {'pass', 'fail', 'policy-excluded', 'unverified', 'harness-error'},
+                        'input hash requires an execution status')
+                require(case['CoverageStatus'] == 'applicable' and
+                        target.startswith('NS') == case['Attributes'].get('RECOMMENDATION', 'XML1.0').startswith('NS'),
+                        'execution outside applicable recommendation family')
             execution = 'not-run' if sha is None else {'pass': 'pass', 'fail': 'mismatch',
                         'policy-excluded': 'policy-excluded'}.get(status, 'indeterminate')
             require(case['ExecutionStatus'] == execution, 'execution/status/hash disagreement')
