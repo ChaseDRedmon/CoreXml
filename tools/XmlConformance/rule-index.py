@@ -2449,6 +2449,26 @@ def build(matrix, registry):
             'EngineIdentity': identity, 'ProcessingAxes': axes, 'Profiles': output}
 
 
+def evidence_summary(profile):
+    """Summarize only build()'s validated Cases/Rules, without reclassifying observations."""
+    counts = {}
+    errors = {'fail': [], 'harness-error': []}
+    for case in profile['Cases']:
+        status = case['Observation']['Status']
+        bucket = counts.setdefault(status, {'WithCuratedFixtureEvidence': 0,
+                                            'WithoutCuratedFixtureEvidence': 0})
+        bucket['WithCuratedFixtureEvidence' if case['CuratedFixtureEvidence']
+               else 'WithoutCuratedFixtureEvidence'] += 1
+        if status in errors:
+            errors[status].append(case['Id'])
+    return {'StatusCounts': [dict(Status=status, **counts[status]) for status in sorted(counts)],
+            'FailIds': errors['fail'], 'HarnessErrorIds': errors['harness-error'],
+            'RulesWithoutCuratedFixtureIds': [
+                {'Kind': rule['Kind'], 'Key': rule['Key']}
+                for rule in sorted(profile['Rules'], key=lambda r: (r['Kind'], r['Key']))
+                if not rule['CuratedFixtureIds']]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('matrix', 'registry', 'output'):
@@ -2456,12 +2476,17 @@ def main():
     parser.add_argument('--archive', type=Path, help='opt-in pinned original ZIP member binding')
     parser.add_argument('--fixture-outputs', action='store_true',
                         help='bind historical OUTPUT identities for reviewed static fixtures; requires --archive')
+    parser.add_argument('--evidence-summary', action='store_true',
+                        help='summarize supplied observations by curated fixture presence; no conformance claim')
     args = parser.parse_args()
     if args.fixture_outputs and args.archive is None:
         parser.error('--fixture-outputs requires --archive')
     matrix, matrix_hash = load(args.matrix)
     registry, registry_hash = load(args.registry)
     report = build(matrix, registry)
+    if args.evidence_summary:
+        for profile in report['Profiles']:
+            profile['EvidenceSummary'] = evidence_summary(profile)
     if args.archive is not None:
         report['ArchiveBinding'] = bind_archive(matrix, args.archive, fixture_outputs=args.fixture_outputs)
     report['Inputs'] = {'MatrixSha256': matrix_hash, 'RegistrySha256': registry_hash}

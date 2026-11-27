@@ -1,5 +1,24 @@
 # Offline rule citation index (#4 / #148)
 
+## Opt-in evidence summary
+
+Add `--evidence-summary` to include `EvidenceSummary` in each existing profile.
+It derives only from `build()`'s validated `Cases` and `Rules`, with no new I/O
+or tracker. `StatusCounts` lists observed Status values lexicographically;
+each case contributes exactly once to `WithCuratedFixtureEvidence` or
+`WithoutCuratedFixtureEvidence`, regardless of link count. Raw citations are
+not curated evidence. `FailIds` and `HarnessErrorIds` separately retain case
+order, including null-input-hash errors, using Status alone (not ExecutionStatus).
+`RulesWithoutCuratedFixtureIds` lists Kind/Key pairs sorted lexicographically
+by Kind then Key; raw citations do not remove a rule from this list.
+
+Cases and observations remain unchanged. Unknown/indeterminate, optional and
+policy statuses are not passes; counts infer neither applicability beyond
+Status, completeness, adjudication nor conformance. The supplied historical
+matrix is not a fresh run. Without the flag, all prior report shapes remain
+unchanged, including `--archive` and `--fixture-outputs` behavior; the summary
+is independent of both archive options.
+
 ## IBM P56 originals — XML10-ed5 TokenizedType
 
 All 34 catalog rows: 7 not-wf, 17 invalid (no cataloged i04), 10 valid.
