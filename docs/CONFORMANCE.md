@@ -726,6 +726,26 @@ split order and every outcome corroborated. These records do not replace or
 relax the single-span, native/decoded baseline or capped-stream gates. This is
 finite two-feed evidence, not every partition or general transport parity.
 
+With `--transport-parity`, each of these three authenticated IDs also adds one
+optional `Utf8Sequence` observation (omitted otherwise and for every other ID).
+A fresh default shipping Utf8XmlReader receives one final ReadOnlySequence<byte>
+feed. Its chain alternates empty and single-byte slices of the original array,
+including empty start/end segments; no bytes are cloned. `Length` and
+`SegmentCount` report the actual supplied sequence (33/35/47 segments for these
+16/17/23-byte inputs). The record also reports nullable position-derived
+`Consumed`, `BytesProcessed`, exact `ExceptionType`/`Message`, and `Outcome`.
+
+A consumed position must reference an actual segment object in the supplied
+chain with an index from zero through that segment's length. Default, foreign
+(including coincident RunningIndex) and invalid-index positions yield no offset
+and `invalid-position-mismatch`; offset validation is outside the parser catch
+and cannot masquerade as a parser exception. Corroboration uses the same shared
+exact raw-close exception predicate as the span and split observations, with
+Consumed and BytesProcessed both equal to the detecting endpoint 8/9/12, not
+full input consumption. Exit 0 requires this observation to be present and
+corroborated whenever applicable, in addition to all previous gates. This finite
+sequence shape does not establish general segmentation or backend parity.
+
 Archive/attribute inspection is not parser execution. No SDK, tests, build,
 conformance acceptance or readiness is asserted; fresh independent source review
 and coordinator-authorized verification remain required.

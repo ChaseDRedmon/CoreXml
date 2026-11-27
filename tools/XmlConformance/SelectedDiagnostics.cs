@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -29,6 +30,9 @@ internal static class SelectedDiagnostics
     private sealed record Utf8SpanObservation(string Engine, string Outcome,
         string? ExceptionType, string? Message, int Consumed, long BytesProcessed);
 
+    private sealed record Utf8SequenceObservation(string Engine, long Length, int SegmentCount,
+        long? Consumed, long BytesProcessed, string? ExceptionType, string? Message, string Outcome);
+
     private sealed record Utf8FeedSplitObservation(int Split, string FeedPhase, int FirstConsumed,
         int? SecondConsumed, long TotalConsumed, long BytesProcessed, string? ExceptionType,
         string? Message, string Outcome);
@@ -41,7 +45,8 @@ internal static class SelectedDiagnostics
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TransportObservation[]? TransportParity,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodedControl[]? DecodedControls = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SpanObservation? Utf8Span = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8FeedSplitObservation[]? Utf8FeedSplits = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8FeedSplitObservation[]? Utf8FeedSplits = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SequenceObservation? Utf8Sequence = null);
 
     internal static int Run(string[] args)
     {
@@ -178,7 +183,8 @@ internal static class SelectedDiagnostics
                     IsRawCharData(s.Oracle.Id) ? ObserveUtf8Span(s.Bytes, s.Oracle) : null,
                     transportParity && IsRawCharData(s.Oracle.Id)
                         ? Enumerable.Range(0, s.Bytes.Length + 1).Select(split => ObserveUtf8FeedSplit(s.Bytes, s.Oracle, split)).ToArray()
-                        : null);
+                        : null,
+                    transportParity && IsRawCharData(s.Oracle.Id) ? ObserveUtf8Sequence(s.Bytes, s.Oracle) : null);
             }).ToArray();
             using var buffer = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(buffer, new { Mode = "selected-original-diagnostics", Manifest = manifest,
@@ -197,7 +203,8 @@ internal static class SelectedDiagnostics
                     && c.DeclaredEncoding == ControlEncoding(r.Oracle.Id) && c.RootName == "x" && c.Eof))
                 && (!IsRawCharData(r.Oracle.Id) || r.Utf8Span?.Outcome == "normative-rejection-corroborated")
                 && (!(transportParity && IsRawCharData(r.Oracle.Id))
-                    || r.Utf8FeedSplits is { } splits && splits.Length == r.Oracle.Length + 1
+                    || r.Utf8Sequence?.Outcome == "normative-rejection-corroborated"
+                        && r.Utf8FeedSplits is { } splits && splits.Length == r.Oracle.Length + 1
                         && splits.Select((s, i) => s.Split == i
                             && s.Outcome == "normative-rejection-corroborated").All(matches => matches))) ? 0 : 1;
         }
@@ -390,8 +397,7 @@ internal static class SelectedDiagnostics
         }
         catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
         {
-            bool matches = e.GetType() == typeof(FormatException)
-                && e.Message == "Raw ]]> is forbidden."
+            bool matches = IsRawCloseException(e)
                 && consumed == oracle.Offset + 3 && reader.BytesProcessed == oracle.Offset + 3;
             return new("shipping-utf8-span", matches ? "normative-rejection-corroborated" : "rejection-mismatch",
                 e.GetType().FullName, e.Message, consumed, reader.BytesProcessed);
@@ -419,13 +425,76 @@ internal static class SelectedDiagnostics
         catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
         {
             int expected = oracle.Offset + 3;
-            bool matches = e.GetType() == typeof(FormatException) && e.Message == "Raw ]]> is forbidden."
+            bool matches = IsRawCloseException(e)
                 && (split >= expected
                     ? !secondAttempted && first == expected
                     : secondAttempted && first == split && second == expected - split)
                 && (long)first + second == expected && reader.BytesProcessed == expected;
             return Result(matches ? "normative-rejection-corroborated" : "rejection-mismatch", e);
         }
+    }
+
+    private static bool IsRawCloseException(Exception error) =>
+        error.GetType() == typeof(FormatException) && error.Message == "Raw ]]> is forbidden.";
+
+    private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
+    {
+        internal ByteSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+        internal ByteSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            var next = new ByteSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+            Next = next;
+            return next;
+        }
+    }
+
+    private static Utf8SequenceObservation ObserveUtf8Sequence(byte[] bytes, DiagnosticCase oracle)
+    {
+        var first = new ByteSegment(bytes.AsMemory(0, 0));
+        var last = first;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            last = last.Append(bytes.AsMemory(i, 1));
+            last = last.Append(bytes.AsMemory(i + 1, 0));
+        }
+        var sequence = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+        int segmentCount = 0;
+        for (ReadOnlySequenceSegment<byte>? segment = first; segment is not null; segment = segment.Next)
+            segmentCount++;
+        var reader = new Utf8XmlReader();
+        SequencePosition position = default;
+        Exception? error = null;
+        try
+        {
+            reader.Feed(sequence, finalBlock: true, out position);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
+        {
+            error = e;
+        }
+        // Validate object identity and the local index before deriving any offset.
+        // Slice alone can accept a foreign segment with a coincident RunningIndex.
+        long? consumed = null;
+        long offset = 0;
+        for (ReadOnlySequenceSegment<byte>? segment = first; segment is not null; segment = segment.Next)
+        {
+            if (ReferenceEquals(position.GetObject(), segment))
+            {
+                int index = position.GetInteger();
+                if (index >= 0 && index <= segment.Memory.Length) consumed = offset + index;
+                break;
+            }
+            offset += segment.Memory.Length;
+        }
+        string outcome = consumed is null ? "invalid-position-mismatch"
+            : error is null ? "unexpected-success"
+            : IsRawCloseException(error) && sequence.Length == oracle.Length
+                && segmentCount == 2 * oracle.Length + 1 && consumed == oracle.Offset + 3
+                && reader.BytesProcessed == oracle.Offset + 3
+                ? "normative-rejection-corroborated" : "rejection-mismatch";
+        return new("shipping-utf8-sequence", sequence.Length, segmentCount, consumed, reader.BytesProcessed,
+            error?.GetType().FullName, error?.Message, outcome);
     }
 
     private static string? ExpectedCategory(string id) => id switch {
