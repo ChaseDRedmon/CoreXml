@@ -44,6 +44,18 @@ internal static class DiagnosticOracle
 
     internal static readonly IReadOnlyList<DiagnosticCase> Cases = System.Array.AsReadOnly(new[]
     {
+        // Authenticated from the primary original.zip (archive SHA256 below).
+        // eduni/errata-2e/errata2e.xml SHA256:
+        // e0b9d33d9e7785e905c26f07ebccfc0091d92453528730c25bd9aa58e3c762ee.
+        // Explicit ID/URI/SECTIONS/TYPE/RECOMMENDATION; DTD defaults ENTITIES=none,
+        // NAMESPACE=yes; no VERSION/EDITION. ASCII prefix, no physical BOM.
+        new DiagnosticCase(
+            "rmt-e2e-61", "eduni/errata-2e/E61.xml",
+            "ff6abbe1012405bf727942aacac975423362e809e4641ad38fab1d282d4cd8ea", 48,
+            "ff9a87f8a0ace5a5efa5e1768f5e8f367b8da9fd7f60fc10ba8c0a3ad07bf505",
+            "XML 1.0 section 4.3.3 (https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding)",
+            "encoding-declaration-byte-mismatch", 30, 6,
+            "Catalog XML1.0-errata2e E61: ASCII bytes beginning <?xml declare generic UTF-16 without a physical BOM. The actual bytes are not in the declared encoding; UTF-16 entities require a BOM. The raw span pins UTF-16, not parser coordinates. This is not a physical BOM contradiction. No decoded acceptance control or native generic-message attribution is inferred."),
         // Original ZIP SHA256 f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb.
         // Authenticated member xmlconf/xmltest/not-wf/sa/074.xml; catalog xmltest.xml
         // has the pin above. Explicit ENTITIES=none, ID/URI/SECTIONS/TYPE below;

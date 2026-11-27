@@ -708,6 +708,52 @@ additionally requires both controls to observe `utf-8`, root `x`, EOF true and
 parity nor corpus acceptance. Other rows and historical oracles remain unchanged.
 On the pinned original, both byte readers reported their specific contradiction on the ordinary stream and on both capped streams. Both character-only controls reported `utf-8`, `x` and EOF. This distinguishes physical encoding from declaration metadata on this fixture only.
 
+### Opt-in original: rmt-e2e-61 (source-only addition)
+
+Select with `--diagnostics <manifest> <new-report.json> --case rmt-e2e-61`
+(and optionally `--transport-parity`). No overlay is needed. This does not add a
+case to existing CI lists. No .NET execution is claimed for this addition.
+
+Source custody is the exact primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`,
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Its `xmlconf/eduni/errata-2e/errata2e.xml` has SHA-256
+`e0b9d33d9e7785e905c26f07ebccfc0091d92453528730c25bd9aa58e3c762ee`.
+Effective TEST attributes are ENTITIES=none, ID=rmt-e2e-61, NAMESPACE=yes,
+RECOMMENDATION=XML1.0-errata2e, SECTIONS=E61, TYPE=not-wf, URI=E61.xml;
+no VERSION/EDITION. ENTITIES and NAMESPACE are DTD defaults, not explicit
+attributes. Expanding the archived manifest with its archived DTD/entities gives
+oracle-format SHA-256
+`ff9a87f8a0ace5a5efa5e1768f5e8f367b8da9fd7f60fc10ba8c0a3ad07bf505`.
+Archived `xmlconf/testcases.dtd` has SHA-256
+`744e7883f048444f77a4b2490281a022c3e50106764d2353109bdfdd8847d2fd`.
+
+`eduni/errata-2e/E61.xml` is 48 bytes, SHA-256
+`ff6abbe1012405bf727942aacac975423362e809e4641ad38fab1d282d4cd8ea`.
+The runner checks the ASCII `<?xml` byte prefix (therefore no physical BOM)
+and raw offset/length 30/6 spelling `UTF-16`. XML 1.0 Fifth Edition §4.3.3
+requires UTF-16 entities to begin with a BOM and bytes to match the declaration.
+Category `encoding-declaration-byte-mismatch` is deliberately distinct from
+`encoding-bom-conflict`: there is no physical BOM to contradict here.
+
+Candidate attribution requires exact `InvalidEncoding` plus owned phrase
+`Generic UTF-16 requires a matching byte-order mark.` (allowing only the existing
+XmlException location suffix convention). Source chain: CandidateXmlReader's
+declaration completion calls XmlStreamTextReader.CompleteEncoding; its generic
+UTF-16 branch calls Fail, which calls ParserInput.Throw with InvalidEncoding.
+The generic contradiction phrase, code alone, decoder failure or policy refusal
+cannot corroborate this category. No independently precise pinned native
+resource/source message is supplied: native rejection remains unclassified,
+not inferred from a generic message or from candidate behavior. Consequently a
+native unclassified observation prevents exit 0 under the unchanged runner gate.
+
+Transport parity reuses both ordinary-stream baselines and independent 1/7-byte
+capped streams per engine, retaining delivery counts and actual diagnostics.
+Oracle byte spans are not parser positions. There are no decoded controls for
+this case, no rewritten bytes, and no decoded acceptance claim. Archive inspection
+and source review establish pins and intended classification only, not executed
+parser behavior, replacement-backend readiness or conformance certification.
+
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
 and the separately owned `DiagnosticOracle`. The manifest digest, resolved relative

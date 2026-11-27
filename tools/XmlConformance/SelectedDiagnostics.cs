@@ -139,6 +139,10 @@ internal static class SelectedDiagnostics
                     || pin.Offset != 62 || pin.SpanLength != 10
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual(new byte[] { 0, 0x75, 0, 0x74, 0, 0x66, 0, 0x2d, 0, 0x38 })))
                     throw new InvalidDataException("008 BOM/declaration span mismatch.");
+                if (id == "rmt-e2e-61" && (!bytes.AsSpan().StartsWith("<?xml"u8)
+                    || pin.Offset != 30 || pin.SpanLength != 6
+                    || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("UTF-16"u8)))
+                    throw new InvalidDataException("E61 ASCII prefix/declaration span mismatch.");
                 selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
             }
             var results = selected.Select(s => {
@@ -262,6 +266,9 @@ internal static class SelectedDiagnostics
                     && HasGuardMessage(e, "End element does not match its start element/entity.")
                     && failure.IsInGeneralEntityReplacement == true && failure.Location.EntityId > 0)
                     category = "parsed-entity-content";
+                if (oracle.Id == "rmt-e2e-61" && failure.Code == ParserErrorCode.InvalidEncoding
+                    && HasGuardMessage(e, "Generic UTF-16 requires a matching byte-order mark."))
+                    category = "encoding-declaration-byte-mismatch";
                 if (failure.Code == ParserErrorCode.InvalidEncoding
                     && HasGuardMessage(e, "XML encoding declaration contradicts the byte-order mark or signature."))
                     category = "encoding-bom-conflict";
@@ -329,6 +336,7 @@ internal static class SelectedDiagnostics
         "rmt-ns10-043" or "rmt-ns10-044" => "colon-in-dtd-declaration-name",
         "rmt-ns10-012" => "duplicate-expanded-attribute",
         "hst-lhs-007" or "hst-lhs-008" => "encoding-bom-conflict",
+        "rmt-e2e-61" => "encoding-declaration-byte-mismatch",
         _ => null };
 
     private static Uri Resolve(MatrixSnapshot snapshot, string manifest, IEnumerable<XElement> ancestors)
