@@ -2467,6 +2467,42 @@ The separate supplied REC was read and its SHA-256 matched
 Existing pins, observations and unrelated link shapes are unchanged. Runtime
 and independent review remain coordinator gates; no SDK, tests or imports ran.
 
+### Sun uri01: system-identifier fragment prose error
+
+`CURATED_NAMED['uri01']` pins `xmlconf/sun/not-wf/uri01.xml` (115 bytes,
+SHA-256 `a697f85a643977285eba15cd4d886480f6d1709c2c2edc58484262bd2c7dfa36`)
+in the primary shared ZIP
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`.
+The ZIP rehashes to the archive pin above. Its catalog member
+`xmlconf/sun/sun-error.xml` is 276 bytes, SHA-256
+`2113e1b64ac0124c6535adf94b704b87f52e3c866ae91ac7e7283c32a37e6b5b`.
+The effective TEST attributes are exactly `URI="not-wf/uri01.xml" ID="uri01"
+TYPE="error" SECTIONS="4.2.2 [75]" ENTITIES="none" RECOMMENDATION="XML1.0"
+NAMESPACE="yes"`. The last three are authenticated `testcases.dtd` defaults,
+verified with catalog DTD processing restricted to that archive member.
+OUTPUT is absent: historical OUTPUT is null, and required companions are
+explicitly empty. No file is invented from the system identifier.
+
+The declaration is `<!ENTITY foo SYSTEM "foo#bar">`. The quoted string has
+[11] SystemLiteral spelling, and `SYSTEM` plus whitespace plus that literal
+has [75] ExternalID spelling. The fragment is instead an
+[§4.2.2 prose error](https://www.w3.org/TR/2008/REC-xml-20081126/#dt-sysid),
+not a failure of either production. Under
+[error](https://www.w3.org/TR/2008/REC-xml-20081126/#dt-error), detection/reporting
+and recovery are MAY, not mandatory fatal rejection. The external parsed general
+entity foo is unused: the instance is only `<root/>`, with no `&foo;` reference.
+There is no retrieval evidence or resolver permission, syntax pass/fail credit,
+validity verdict, parser result, output comparison or execution claim.
+Original TYPE=error is preserved. The sole production relevance link is [75]
+with `Expectation=related-prose-error`; recommendation links also identify [11]
+and the prose without adding rule kinds or exact-citation claims.
+
+The separate supplied REC
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html` was read and
+rehashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+No SDK, tests or tool imports ran. Independent review and coordinator verification
+remain separate gates; existing pins and observations are unchanged.
+
 ### Errata-4e: external parsed entity BOM originals
 
 `BOM_ENTITY_FIXTURES` pins nine original catalog IDs `invalid-bo-1`–`invalid-bo-9`,
