@@ -147,6 +147,35 @@ CURATED_PRODUCTIONS = {
     }
 }
 
+# Original default declaration names only: URI-value judgments are separate prose,
+# not invented registry rules or processor observations (NS10-ed3 sections 2 and 8).
+for suffix, category, sha, value_judgment in (
+    ('001', 'valid', 'c82dbe9e3b0c14d9da9c25184728788f57ef17277f0546ecd89106c1931a660f',
+     'http://example.org/namespace is an absolute HTTP URI reference.'),
+    ('002', 'valid', '7903ce7786c42f79f60e928b3209e108c0437aee925ea9087b649fffa83920a7',
+     'zarquon://example.org/namespace has absolute URI-reference syntax with a fictitious/unregistered scheme; syntax does not require scheme registration or retrieval.'),
+    ('003', 'valid', '3b21fb5fd926db91838d77b991f611acf5d625118168b982cf22cf24badb9ff8',
+     'http://example.org/namespace#apples is an absolute URI reference with a fragment; section 2.2 does not prohibit that fragment.'),
+    ('004', 'error', '6cc982131ac3ce84997b5359ad5410bb4f6cf820941f148aba93a84acba8ddcb',
+     'namespaces/zaphod is a relative-path URI reference, deprecated but not prohibited by section 2.2.'),
+    ('005', 'error', '88b32168a25d64933cde5d0e8e30f01ab1e5c6795f99637506063bdc5cee6a72',
+     '#beeblebrox is a fragment-only same-document relative URI reference, deprecated but not prohibited by section 2.2.'),
+    ('006', 'error', '2bfb967623cb35d22aa796498824d321d03178315fb1f9f9b253a9f0d73017ec',
+     'The original iso-8859-1 declaration makes raw E9 U+00E9 in http://example.org/ros\u00e9. This IRI spelling is not an RFC3986 URI reference under section 2.1; no percent-encoding repair is applied.'),
+):
+    case_id = f'rmt-ns10-{suffix}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'NS1.0', 'SECTIONS': '2',
+                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': category},
+        'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': 'production', 'Key': '3',
+        'Expectation': 'production-satisfied',
+        'Rationale': 'The lexical attribute name xmlns matches [3] DefaultAttName only. '
+                     'Separately: ' + value_judgment +
+                     ' Section 8 (Processor Conformance, following section 7 document conformance) does NOT REQUIRE processors to check namespace names for URI-reference syntax; no forced fatal error or acceptance is inferred.'
+    }
+
 # NE08 is an erratum citation, not [4]. NS10-ed3 section 7 distinguishes
 # name contexts (042-044) from validity-only ID/IDREF tokens (045-046).
 for suffix, sha, rationale in (
