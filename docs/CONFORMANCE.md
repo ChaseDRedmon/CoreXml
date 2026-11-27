@@ -270,6 +270,15 @@ syntax violation. Numeric references are not rescanned at decode time; normal pa
 of a subsequently used replacement is unchanged. Parameter-entity references use a
 separate path. This diagnostic adds no resolver access or execution evidence.
 
+### Candidate system identifier fragments
+
+In entity and notation declarations, the candidate reports `SystemIdentifierFragment`
+after consuming the closing quote of a system literal containing a raw `#`. The
+message and location are unchanged. A `#` in a public identifier or `%23` in a
+system literal does not trigger the guard. The decoded matrix reports `unverified`:
+this §4.2.2 prose error does not establish malformed literal syntax, a validity
+judgment, or retrieval. Production guards and catalog selection are unchanged.
+
 ### Missing prior parameter-entity binding (source only)
 
 Only a lookup miss after consuming the semicolon in the decoded candidate's

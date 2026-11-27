@@ -65,7 +65,7 @@ internal sealed partial class InternalSubsetReader
             if (ch == quote)
             {
                 _input.Read();
-                if (fragment) _input.Throw(ParserErrorCode.MalformedSubset, "System identifier must not contain a fragment.");
+                if (fragment) _input.Throw(ParserErrorCode.SystemIdentifierFragment, "System identifier must not contain a fragment.");
                 return value?.ToString() ?? string.Empty;
             }
             if (publicId && !IsPublicIdCharacter(ch))
