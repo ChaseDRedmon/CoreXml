@@ -12,6 +12,7 @@ internal static class NativeDtdNameGuard
         bool referenceColon = false;
         bool attributeNotationColon = false;
         bool externalPredefined = false;
+        bool invalidPlainPredefined = false;
         while (true)
         {
             Space(ref subset);
@@ -20,7 +21,8 @@ internal static class NativeDtdNameGuard
                 if (colon) return "DTD entity and notation declaration names must not contain a colon.";
                 if (referenceColon) return "DTD unparsed entity notation references must not contain a colon.";
                 if (attributeNotationColon) return "DTD NOTATION attribute type names must not contain a colon.";
-                return externalPredefined ? "Predefined general entities must be internal." : null;
+                if (externalPredefined) return "Predefined general entities must be internal.";
+                return invalidPlainPredefined ? "Invalid literal replacement for a predefined general entity." : null;
             }
             if (Take(ref subset, "<!--"))
             {
@@ -51,7 +53,19 @@ internal static class NativeDtdNameGuard
                 if (!separated) return null;
                 if (!subset.IsEmpty && subset[0] is '\'' or '"')
                 {
+                    var quoted = subset;
                     if (!Literal(ref subset)) return null;
+                    var value = quoted.Slice(1, quoted.Length - subset.Length - 2);
+                    // No reference spelling can be inferred from plain text. Leave all
+                    // reference-bearing EntityValues to native parsing; never expand them.
+                    invalidPlainPredefined |= (name switch
+                    {
+                        "lt" or "amp" => true,
+                        "gt" => value is not ">",
+                        "apos" => value is not "'",
+                        "quot" => value is not "\"",
+                        _ => false
+                    }) && !value.Contains('&');
                 }
                 else
                 {

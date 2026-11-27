@@ -195,9 +195,17 @@ requires declarations of `lt`, `gt`, `amp`, `apos` and `quot` to be internal. In
 fully recognized subset, an external SYSTEM or PUBLIC declaration of one of those
 exact general entity names (with or without NDATA) yields `Predefined general
 entities must be internal.` after all three colon diagnostics. This includes an
-ignored duplicate declaration; it does not inspect internal replacement texts or
-resolve any identifier. The verdict uses the same DocumentType location and is
+ignored duplicate declaration and does not resolve any identifier. The verdict uses the same DocumentType location and is
 not evidence that native parsing reaches this guard for every such declaration.
+
+For a quoted internal declaration of one of these five names, the guard can also
+judge a literal with **no references**: `gt`, `apos` and `quot` allow their single
+literal character; `lt` and `amp` require a character reference in the replacement
+text. Any other plain value, including an empty literal, yields `Invalid literal
+replacement for a predefined general entity.` only after complete subset recognition
+and after the external-predefined check. An `&` anywhere in the value defers that
+value to native parsing: the guard neither decodes references nor assumes a referenced
+value is legal. The existing whole-subset `%` exclusion still applies.
 
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
