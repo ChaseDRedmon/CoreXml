@@ -2902,6 +2902,45 @@ historical-output comparison or execution credit is claimed. Existing pins,
 observations and old oracles remain unchanged; review and gates belong to
 the coordinator.
 
+### Third-edition errata E05/E06/E12: original defaults and content
+
+Twelve additional `CURATED_NAMED` pins bind XML10-ed5 relevance to original
+`xmlconf/eduni/errata-3e/E{suffix}.xml` bytes. The shared primary ZIP rehash
+matches `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`;
+`errata3e.xml` is 2,923 bytes, SHA-256
+`200d2a3321cd7addc090be7a8e8fca800fd95627bf1cc7b727f8a9c539544bb4`.
+The dated REC `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`
+rehashes to `f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+
+The code retains each exact input SHA-256 and effective catalog attributes:
+`RECOMMENDATION=XML1.0-errata3e`, `SECTIONS=E05/E06/E12`,
+`URI=E{suffix}.xml`, `ID=rmt-e3e-{suffix}`, and TYPE as below;
+DTD defaults add `ENTITIES=none`, `NAMESPACE=yes`. VERSION, EDITION and OUTPUT
+are absent. Each original is self-contained for the mapped rule, so
+`RequiredCompanions=[]`; opt-in historical OUTPUT is null, not an empty file.
+SYSTEM identifiers for unparsed entities/notations need no retrieval; E12's
+forbidden external reference is established by its declaration, not its bytes.
+
+| Suffix | TYPE | Named rule and original evidence |
+|---|---|---|
+| 05a | valid | `elementvalid` satisfied, clause 3: foo (#PCDATA\|foo)* contains text and CDATA, no children. |
+| 05b | valid | `elementvalid` satisfied, clause 4: foo ANY contains text, CDATA, comment and PI, no children. |
+| 06a/c | invalid | `defattrvalid` violated: unused IDREF/IDREFS default 34 fails Name/Names; explicit a=g0034 matches id=g0034. |
+| 06b/d | invalid | Same VC: unused ENTITY/ENTITIES default 34 fails Name/Names; explicit a=ent names the declared unparsed entity with notation not. |
+| 06e/f | invalid | Same VC: unused NMTOKEN/NMTOKENS default 34+ fails Nmtoken/Nmtokens; explicit a=34 is legal. |
+| 06g | invalid | Same VC: unused NOTATION default not2 is declared and lexical but outside (not); explicit a=not is permitted, foo ANY contains junk. |
+| 06h | invalid | Same VC: unused enumeration default four is lexical but outside (one\|two\|three); explicit a=one is permitted. |
+| 06i | valid | Same VC satisfied: unused ref/ent defaults undef meet Name. Actual id=g0034, ref=g0034, ent=ent resolve correctly. No NOTATION attribute is tested. |
+| 12 | not-wf | `NoExternalRefs` WFC violated: default `contains &ent; reference` names external parsed ent, despite explicit a="not defaulted". |
+
+REC §3.3.2 explicitly includes enumeration membership in `defattrvalid`, even
+for unused defaults; only non-syntactic target checks wait for actual defaulting
+(06i). These are curated ed5 links, not authenticated historical erratum text
+or exact raw rule citations: E05/E06/E12 qualification stays unchanged.
+Existing E13 and all earlier IDs/oracles remain intact. No parser, tests, SDK,
+harness or target-module import was run; source identities earn no execution,
+retrieval, output-comparison or conformance credit.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
