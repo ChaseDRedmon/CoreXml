@@ -76,6 +76,11 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.CDataSections, value, null, false, null, cancellationToken);
     public ValueTask XmlDeclarationAsync(bool includeEncoding, bool? standalone, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Declaration, null, null, includeEncoding, standalone, cancellationToken);
+    /// <summary>Writes an exact XML 1.0 Fifth Edition VersionNum (1.[0-9]+) as one
+    /// bounded staged operation; requires lexical mode and does not enable XML 1.1.</summary>
+    public ValueTask Xml10DeclarationAsync(string version, bool includeEncoding, bool? standalone,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Xml10Declaration, version, null, includeEncoding, standalone, cancellationToken);
     public ValueTask EndElementAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.End, null, null, false, null, cancellationToken);
     /// <summary>Closes the current element with an explicit end tag as one staged operation, even when empty.</summary>
@@ -116,6 +121,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.CData: _writer.CData(first!); break;
                     case Operation.CDataSections: _writer.CDataSections(first!); break;
                     case Operation.Declaration: _writer.XmlDeclaration(includeEncoding, standalone); break;
+                    case Operation.Xml10Declaration: _writer.Xml10Declaration(first!, includeEncoding, standalone); break;
                     case Operation.End: _writer.EndElement(); break;
                     case Operation.FullEnd: _writer.FullEndElement(); break;
                     case Operation.Complete: _writer.Complete(); break;
@@ -141,7 +147,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
