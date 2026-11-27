@@ -20,13 +20,18 @@ This does not change DTD admission, resolvers or existing DTD checks.
 Chunks use the same inner native cursor directly, without constructing or copying
 `Value`. A successful wrapper `Read` must first publish the node after the existing
 depth, attribute/entity and declaration checks. Initial, pending, EOF, closed and
-failed positions cannot expose a chunk. On supported factory readers, nested
-`Read`, `ReadValueChunk`, `Value`, attribute lookup/navigation,
-`ReadAttributeValue`, `ResolveEntity` and `Close` reject before forwarding while
-read, chunk or lazy `Value` materialization is pending. Rejection records the
+failed positions cannot expose a chunk. Independently of chunk eligibility, both
+native factories (including `AllowDtd=true`) hold the pending-operation guard for
+`Read` and lazy `Value` materialization. Injected readers do not enter that guard.
+Nested `Read`, `ReadValueChunk` (even when chunking is unsupported), `Value`,
+attribute lookup/navigation, `ReadAttributeValue`, `ResolveEntity` and `Close`
+reject before forwarding while a factory read, chunk or lazy `Value`
+materialization is pending. Rejection records the
 first exception with `ExceptionDispatchInfo`; swallowing that exception inside a
 borrowed input callback cannot make the outer call succeed. Later `Read` retains
-its terminal false result; chunk and `Value` calls rethrow the recorded failure.
+its terminal false result; supported chunk calls and native-factory `Value` calls
+rethrow the recorded failure. An inactive unsupported `ReadValueChunk` retains the
+base unsupported behavior, including after failure.
 Nonpending attribute navigation and cleanup still forward, even after failure. This is
 not thread safety. A failing native call can have partially written the caller's
 buffer; buffer rollback is not promised.
@@ -49,7 +54,10 @@ Pinned source observations at runtime revision
   `ReadAttributeValue` (1420–1488) use cached attribute values in this DTD-disabled
   profile. `ParseAttributeValueChunk` (8562–8722) can call `ReadData` for resolved
   entity frames, and `ResolveEntity` (1491–1548) can expand entities; these DTD
-  paths are not newly admitted or given chunk capabilities.
+  paths retain their existing admission and checks and are not given chunk
+  capabilities. DTD-enabled factory `Read` and `Value` now use pending-operation
+  exclusion and sticky failure settlement, without qualifying other DTD operations
+  as guarded outer operations.
 - BCL `XmlWriter.WriteNode(XmlReader, bool)` (`XmlWriter.cs`, lines 358–435)
   automatically chooses `ReadValueChunk`/`WriteChars` for **Text** when
   `CanReadValueChunk` is true. Whitespace, CDATA, comments and PI still use
