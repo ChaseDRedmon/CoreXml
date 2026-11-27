@@ -604,6 +604,40 @@ CURATED_PRODUCTIONS['valid-not-sa-030']['AdditionalRules'] = [{
     'Rationale': 'The separate literal <![INCLUDE[]]> has empty extSubsetDecl and satisfies [62]; the same companion also has a distinct empty [63] IGNORE section. Neither declares defaults. Static grammar relevance only, not retrieval or execution.'
 }]
 
+# IBM P61 originals: conditionalSect alternatives in the external subset.
+for attrs, sha, size, companion_sha, branch, rationale in (
+    ({'URI': 'not-wf/P61/ibm61n01.xml', 'TYPE': 'not-wf', 'ID': 'ibm-not-wf-P61-ibm61n01.xml',
+      'ENTITIES': 'parameter', 'SECTIONS': '3.4'},
+     'b8eaae460dc3f2ddf0c43353d91bb0e9638c98007a8a5ff297a7890308e5cb1e', 140,
+     'e4efd56f1287592e3bf53382f37b50551e5738e1326b94ca17280fe838f8794f', None,
+     'External <![NOTINCLUDE[ matches neither includeSect nor ignoreSect, so it violates [61]; the declaration-shaped body does not repair the keyword.'),
+    ({'URI': 'valid/P61/ibm61v01.xml', 'TYPE': 'valid', 'ID': 'ibm-valid-P61-ibm61v01.xml',
+      'ENTITIES': 'parameter', 'SECTIONS': '3.4', 'OUTPUT': 'valid/P61/out/ibm61v01.xml'},
+     'd922d085fc0f3d69593a2ae48712791bf5384c93bbcfb93eb88445347d581e58', 139,
+     'ecb3782ae5234d81d370bed098b4ca4ef387da6a1d3560316ed1ddcd291e2313', '62',
+     'External <![INCLUDE[ with closing ]]> satisfies [61] via [62]; the included body declares tiger EMPTY and animal ANY.'),
+    ({'URI': 'valid/P61/ibm61v02.xml', 'TYPE': 'valid', 'ID': 'ibm-valid-P61-ibm61v02.xml',
+      'ENTITIES': 'parameter', 'SECTIONS': '3.4', 'OUTPUT': 'valid/P61/out/ibm61v02.xml'},
+     '4e5809df8121cd063810cb6f59c7372f94dea89f50c63308cf0762ea6dcdb62d', 110,
+     '60f51d7a844381590a13fba04d21951619f1700a8773de25a3cf5ba10d85cf43', '63',
+     'External <![IGNORE[ with closing ]]> satisfies [61] via [63]; its animal ANY declaration-shaped text is ignored, not parsed as a declaration. The internal subset declares animal EMPTY and the instance is <animal/>.'),
+):
+    member = 'xmlconf/ibm/' + attrs['URI']
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': member,
+        'Catalog': f"xmlconf/ibm/ibm_oasis_{attrs['TYPE']}.xml",
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': '61',
+        'Expectation': 'production-satisfied' if branch else 'production-violated',
+        'RequiredCompanions': [{'Member': member[:-3] + 'dtd',
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'Rationale': rationale + ' Static original-byte grammar relevance only; no retrieval, validation or execution verdict. Nonvalidating processors may omit the external subset.',
+        **({'AdditionalRules': [{
+            'Kind': 'production', 'Key': branch, 'Expectation': 'production-satisfied',
+            'Rationale': rationale + ' Static companion grammar relevance only, not an execution verdict.'
+        }]} if branch else {})
+    }
+
 # IBM P62/P63 originals: byte-reviewed external subsets, not catalog-description guesses.
 for category, stem, sha, size, companion_sha, rationale in (
     ("not-wf", "ibm62n01", "e0c5ebde36c5a230fc635439425b23eea7fc91a1430696a03b79e090d151429e", 214,
