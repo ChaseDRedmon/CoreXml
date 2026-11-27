@@ -2595,6 +2595,69 @@ relevance judgments, not repairs, parser diagnostics, execution, retrieval or
 output comparisons. The fixed validating cohort and old oracles are unchanged.
 No SDK, tests, harness or imports ran; review and verification remain separate.
 
+### Remaining Sun invalid attribute originals
+
+Exactly attr01, attr03–11 and attr13–16 add XML10-ed5 named VC pins;
+prior attr02/12 are untouched. All members are under
+`xmlconf/sun/invalid/` in the same primary ZIP pinned above. Each effective
+TEST in `xmlconf/sun/sun-invalid.xml` has TYPE=invalid, ID equal to its
+stem, URI=`invalid/{stem}.xml`, ENTITIES=none, RECOMMENDATION=XML1.0,
+NAMESPACE=yes. SECTIONS is 3.3.1 for 01/03–07 and 3.3.2 for 08–11/13–16.
+The last three common fields use the original catalog-DTD defaults.
+No selected TEST has OUTPUT, OUTPUT3, VERSION or EDITION; every new pin
+has `RequiredCompanions=[]`. Entity and notation SYSTEM identifiers do not
+require retrieval for these judgments.
+
+| Stem | Original SHA-256 | Primary VC |
+| --- | --- | --- |
+| attr01 | `fffcfeb316e9b7428d5dd9d423dd0fc10b59b886febef654d92f54e268a2e5a5` | entname |
+| attr03 | `c8b7a272f49d216cef26ab8d066394530508c831df3c13035b0444def70a515c` | notatn |
+| attr04 | `2be09acd47bdc995b608598a31aeefa48bc35f3dfb69bf26929ae12c4d60e89c` | notatn |
+| attr05 | `f1c398731f7428fdd60636b2f5f8b6993d7213500e5d6ad70725d02558c0ec02` | nmtok |
+| attr06 | `40511cc1ee887788513d038475ac79a447ea7f213585c4a5300c1695cbb3b7bc` | nmtok |
+| attr07 | `432ecff2114394b512045a6774571d5de2102e495e45805393599be7e9339921` | enum |
+| attr08 | `269599b1916389c969381219a35f14a398699188e55bef82ae8bd57cce41b8cc` | FixedAttr |
+| attr09 | `17f8eb2052972ba812b965b24eabd71b9dfcb09a05051e817174085ea8fe47ca` | defattrvalid |
+| attr10 | `61f7203ea5e996130317fde24b757cd1ac2f661019fb9e3e0926e9af6af12b8c` | defattrvalid |
+| attr11 | `9a83f2a4324038e34b9f39ebab423b26a515eda9dffb1523f1a2438583e1f707` | defattrvalid |
+| attr13 | `0566d4694734191e5a23833442f82585eb80251581ebb0a3e2d6e53bd5f64ba9` | defattrvalid |
+| attr14 | `6216cdf8ab0a57abae7d082f312b24b7c9fe4f1c830562095d3070f2cadb503b` | defattrvalid |
+| attr15 | `838a4504995d86d210d9b270af75c7d1ab9ab9c6b5d7d7ed5e0ae635c6e3942c` | defattrvalid |
+| attr16 | `5466d1cf5315cad2fa0d2cf4bc61a44995be69617d3309d9309a7ae2d83c1bee` | defattrvalid |
+
+All primary links are constraint-violated. attr01's food is undeclared.
+attr03's candy is declared but unlisted; attr04's listed vegetable is
+undeclared. Both also independently violate NoNotationEmpty, as does
+attr15: their NOTATION attributes are declared on EMPTY element types.
+attr05 contains @. attr06 actually declares singular NMTOKEN despite the
+catalog/comment; its spaces and punctuation fail that type. attr07's money
+is unlisted. attr08 violates a DTD #FIXED CDATA value for xmlns, not a
+namespace constraint.
+
+attr09/10 omit value, causing the malformed defaults to apply, and provide
+an undeclared name attribute: additional idref and ValueType violations.
+The sole actual ID is i-am-not-a-number. In 10 its matching reference is
+valid but 42 is neither a Name nor resolved; in 09 the sole reference is 42.
+attr11's unused 2orldbook default fails Name, while explicit brittannica
+satisfies entname as a declared unparsed entity. worldbook is a different,
+parsed entity. attr13/14 override bad defaults alpha/beta and
+alpha beta $gamma with valid explicit token values: scoped nmtok satisfaction.
+
+The dated REC [§3.3.2 defattrvalid](https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid)
+has a lexical-only limitation, but **explicitly requires enumerated defaults
+(including NOTATION) to match a listed value**. Thus attr15/16's unused
+encarta defaults violate defattrvalid even though encarta matches Name/Nmtoken.
+Their explicit brittannica overrides satisfy notatn/enum respectively;
+attr15's listed notations are both declared. No unused-default entname or
+idref semantic violation is inferred from mere declaration. These are scoped
+static judgments, not overall validity or diagnostic attribution.
+
+The primary ZIP and dated REC hashes were rechecked against the pins above;
+original XML and catalog bytes were inspected directly. Raw section citations
+remain section-only. No resolver, validation, execution, tests, SDK, imports,
+cohort expansion or old-oracle changes are included. Independent review and
+coordinator verification remain separate gates.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
