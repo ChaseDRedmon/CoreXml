@@ -20,6 +20,7 @@ public sealed class Utf8XmlStreamReader : IDisposable
     private readonly Utf8XmlReader parser;
     private readonly bool limitReadAheadToDocumentQuota;
     private int operating;
+    private ulong completedReadBytes;
     private bool disposed, faulted, eof;
 
     /// <summary>
@@ -30,6 +31,16 @@ public sealed class Utf8XmlStreamReader : IDisposable
     /// progress or stream-position counter. Disposal does not reset the value.
     /// </summary>
     public long BytesProcessed => parser.BytesProcessed;
+
+    /// <summary>
+    /// Cumulative bytes returned by stream reads observed to complete successfully with a
+    /// valid count. Atomic observation is supported during operations and after EOF, failure
+    /// or disposal; the value never resets. Pending, throwing or canceled awaits and invalid
+    /// counts contribute nothing. An entire valid return counts before post-read cancellation
+    /// and parsing, even if either then fails. This is not stream position, upstream buffering,
+    /// quota accounting or parser admission. Other concurrent access remains unsupported.
+    /// </summary>
+    public ulong CompletedReadBytes => Volatile.Read(ref completedReadBytes);
 
     public Utf8XmlStreamReader(Stream stream, int bufferSize = 4096,
         Utf8XmlReader.Limits? limits = null,
@@ -106,6 +117,11 @@ public sealed class Utf8XmlStreamReader : IDisposable
                     int count = await stream.ReadAsync(buffer.AsMemory(0, request), cancellationToken).ConfigureAwait(false);
                     if ((uint)count > (uint)request)
                         throw new IOException("Stream returned an invalid byte count.");
+                    // The operation gate provides the sole writer. All prior successful feeds
+                    // admit their entire reads; at most one further read of <=65536 bytes can
+                    // exceed the signed document quota before terminal failure, so ulong fits.
+                    if (count != 0)
+                        Volatile.Write(ref completedReadBytes, completedReadBytes + (ulong)count);
                     cancellationToken.ThrowIfCancellationRequested();
                     bool finalBlock = count == 0;
                     var tokens = parser.Feed(buffer.AsSpan(0, count), finalBlock, out int consumed);

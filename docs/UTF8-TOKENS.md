@@ -502,11 +502,32 @@ returned reaches the parser’s normal quota failure. With a three-byte quota an
 to the borrowed stream, not buffering inside that stream or read-ahead relative to
 a syntax error. Existing overloads retain full-buffer requests.
 
-Concurrent access is unsupported. Observe the push reader between feeds and the
-adapter only between settled operations, not while a read or disposal is in flight.
-The value remains observable after successful EOF, terminal failure and adapter
-disposal; disposal neither drains input nor resets the count. No synchronization or
-live-progress guarantee is provided.
+Concurrent access to `BytesProcessed` is unsupported. Observe the push reader between
+feeds and the adapter only between settled operations, not while a read or disposal
+is in flight. The value remains observable after successful EOF, terminal failure and
+adapter disposal; disposal neither drains input nor resets the count. No synchronization
+or live-progress guarantee is provided for `BytesProcessed`.
+
+The stream adapter separately exposes `public ulong CompletedReadBytes`, an atomic
+snapshot of cumulative bytes returned by reads it has observed to complete successfully
+with a count valid for the actual requested memory length. The operation gate provides
+the sole writer; `Volatile.Write` publishes each positive return and `Volatile.Read`
+allows concurrent observation, including while reading or disposing. Zero returns add
+nothing. Pending reads, throwing or canceled awaits, and impossible negative or
+larger-than-request counts contribute nothing, even if the stream moved internally.
+The entire valid return counts before post-read cancellation and parsing, even if
+cancellation, syntax, UTF-8, quota or another later failure terminates the operation.
+The snapshot remains observable after EOF, failure and disposal and never resets.
+This exception does not make other concurrent reader access supported.
+
+This is not `Stream.Position`, upstream buffering, a quota counter or parser admission.
+For the four-byte `<r/>` read with a three-byte quota above, `CompletedReadBytes` is 4
+while `BytesProcessed` is 3. `ulong` preserves the exact total beyond `long.MaxValue`:
+all prior successful feeds fully consume and admit their reads within the signed
+document quota, and at most one additional valid read of at most 65536 bytes can
+arrive before terminal failure. Thus the total fits `ulong` without saturation or
+wraparound. The reference pack supports the `Volatile.Read`/`Volatile.Write` overloads
+for `ulong`; no stream position query, option or quota change is needed.
 
 `finalBlock=true`, including an empty final feed, validates complete UTF-8, closed grammar
 and exactly one root. Success seals the reader; later feeds reject. A failed feed returns
