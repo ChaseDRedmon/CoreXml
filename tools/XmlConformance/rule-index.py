@@ -2770,6 +2770,31 @@ for suffix, production, token, sha in (
     }
 
 
+# Errata errors are prose requirements, not failed grammar or named constraints.
+for number, sha, key, rationale, references in (
+    ('34', '17f5638ff6b2da0c01729b41e708f7fc98fc29034ecd31afa1336751a9a77312', '49',
+     'Unused bar has (foo|foo): either occurrence can match the same foo. The choice is not malformed [49]; section 3.2.1 calls this a compatibility error even without a bar instance. This is separate from the adjacent Proper Group/PE Nesting MUST and the interoperability guidance on PE replacement text inside groups; no parameter entity occurs here. Error reporting/recovery is MAY under dt-error, not mandatory fatal rejection from TYPE=error. Appendix E explains determinism but is non-normative. No syntax satisfaction or violation credit is claimed.',
+     ('sec-element-content', 'dt-compat', 'dt-error', 'vc-PEinGroup', 'determinism')),
+    ('55', '39d1a22f07a8cb4557b9687edcc71347f6aa1ad482bc2e11be2cd0c1d9ceed29', '9',
+     'Unused e has EntityValue "an &unparsed; entity". Section 4.4.7 MUST bypass the raw general reference, leaving &unparsed; in replacement text. Its actual forward target is the later unparsed SYSTEM "xyzzy" NDATA gif declaration, not e or the notation. Section 4.4.9 calls this an error in EntityValue; the content-reference Parsed Entity WFC (textent) must not be misattributed as a content violation here: <foo/> never references e. NOTATION gif SYSTEM "file:///usr/X11R6/bin/xv" is a notation identifier, not evidence of retrieval. No syntax satisfaction or violation credit is claimed.',
+     ('bypass', 'error', 'textent', 'dt-error', 'Notations')),
+):
+    case_id = 'rmt-e2e-' + number
+    filename = 'E' + number + '.xml'
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/eduni/errata-2e/' + filename,
+        'Catalog': 'xmlconf/eduni/errata-2e/errata2e.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'XML1.0-errata2e',
+                              'SECTIONS': 'E' + number, 'URI': filename,
+                              'ID': case_id, 'TYPE': 'error', 'ENTITIES': 'none', 'NAMESPACE': 'yes'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
+        'Expectation': 'related-prose-error', 'RequiredCompanions': [],
+        'RecommendationLinks': ['https://www.w3.org/TR/2008/REC-xml-20081126/#' + anchor
+                                for anchor in references],
+        'Rationale': rationale + ' Static original-byte relevance only; no parser, validation, retrieval, output-comparison or execution verdict. Catalog OUTPUT is absent, hence historical OUTPUT is null.'
+    }
+
+
 # E15 originals: explicit catalog categories and independent Fifth Edition VC judgments.
 ELEMENTVALID_FIXTURES = (
     ('a', 'invalid', '809f059232c1a694b91da30c23ee993eedd87fb5bd4d824440db8bcbd3992452', 'constraint-violated',
@@ -4223,6 +4248,8 @@ def curated(case, target, rules):
                  **{k: link[k] for k in ('Kind', 'Key', 'Expectation', 'Rationale')},
                  **({'RequiredCompanions': pin['RequiredCompanions']}
                     if 'RequiredCompanions' in pin else {}),
+                 **({'RecommendationLinks': pin['RecommendationLinks']}
+                    if 'RecommendationLinks' in pin else {}),
                  'PinnedInputSha256': pin['Sha256'],
                  'InputHashMatched': case['InputSha256'] == pin['Sha256'],
                  **({'RequiresValidation': link['Kind'] == 'VC'}
