@@ -144,6 +144,57 @@ generator validation, backend readiness or executed evidence. Matching verificat
 and fresh independent review remain coordinator-owned; no SDK, tests or harness
 execution is implied. The existing v1 verifier does not validate this schema.
 
+## Optional production output reread (source only)
+
+A standalone option selects `name-event-roundtrip-production-output-v1`:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --production-output-reread
+```
+
+It cannot be combined with any existing flag. Repeated, valued, reordered or
+combined options are refused with exit 2 before I/O. Existing 4/5/6-argument
+forms, schemas, output fields, exclusions and baseline candidate pass criteria
+are unchanged. `ProductionOutputReread` is omitted unless requested.
+
+After authenticated source EOF, actual writer copy EOF, flush and the bounded
+output byte array exist, a fresh read-only `MemoryStream` over that exact array
+is independently read via public `XmlSerializerOptions.CreateReader(Stream)`.
+`AllowDtd=false`, `MaxDepth=128`, `MaxCharactersInDocument=4194304` and
+`MaxCharactersFromEntities=1048576`; the public factory prohibits DTDs and uses
+no resolver. No original-byte substitution, name rewriting or witness fabrication
+is performed. The shared `Capture` projection records all ordered events and
+compares them to **source** events only after terminal native EOF, not merely
+to the candidate output reread. This retains the existing projection exclusions
+(comments, DTD declarations and outside-root whitespace); it is not full XML fidelity.
+
+Each observation records `OutputSha256`, `ObservedEventCount`, `ObservedEvents`,
+`SuccessfulReads`, `ReachedEof`, `Stage`, `ExceptionType` and capped `Detail`.
+Partial events and successful-read progress survive rejection. Classifications:
+
+- `matched`: native EOF and full ordered projected source equality.
+- `xml-exception-rejection`: actual native `XmlException`, not attribution to
+  names, not a writer pass, and not closure or production readiness.
+- `projection-mismatch`: native EOF but unequal full ordered projection.
+- `harness-error`: other non-OOM exception or missing terminal EOF.
+- `not-reached`: bounded copier output was not obtained; hash is null and no
+  native observations are claimed. OOM propagates rather than earning evidence.
+
+The observation is retained eagerly **before** candidate output reread. A later
+handled candidate reread/comparison failure retains this observation and its
+output hash even though the existing baseline failure row still has null
+`OutputSha256`/`OutputBase64`. Native evidence never adds name witnesses or
+changes baseline row status.
+
+Baseline failed rows, missing requested evidence, `not-reached`,
+`projection-mismatch` or `harness-error` force exit 1. Ordinary native XML
+rejection alone does not force nonzero. Thus exit 0 means no baseline failures
+or required-observation errors, **not** that every native reread matched or
+that all rows passed. Exit 2 retains bounded validation/I/O refusal semantics.
+The v1 verifier does not validate this distinct schema. This is source-only;
+SDK, tests, build, executable verification and fresh independent review remain
+coordinator-owned and unrun here.
+
 ## Existing v1 verifier
 
 ```sh
