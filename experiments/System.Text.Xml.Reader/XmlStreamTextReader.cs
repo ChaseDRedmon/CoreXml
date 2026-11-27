@@ -96,9 +96,9 @@ internal sealed class XmlStreamTextReader : TextReader
     {
         if (_configured) return;
         Kind requested;
-        // The longest supported EncName is iso-10646-ucs-4 (14 ASCII characters).
+        // The longest supported EncName is iso-10646-ucs-4 (15 ASCII characters).
         // Bound normalization even when the declaration contains an untrusted long name.
-        switch (name is { Length: > 14 } ? string.Empty : name?.ToLowerInvariant())
+        switch (name is { Length: > 15 } ? string.Empty : name?.ToLowerInvariant())
         {
             case null:
                 if (_kind is Kind.Utf32Le or Kind.Utf32Be || (!_bom && _kind != Kind.Utf8))
