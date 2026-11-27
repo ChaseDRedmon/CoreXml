@@ -1559,6 +1559,47 @@ or canonical-comparison result. No optional XMLTEST duplicates were added.
 No SDK, tests or harness execution, validation, runtime credit or readiness
 approval follows from this static curation.
 
+### IBM P39: element syntax versus document and Element Valid
+
+Eleven originals were read directly from the shared primary ZIP (SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+The compact P39 mapping in `rule-index.py` pins each original hash and exact
+explicit catalog attributes: `URI="{category}/P39/ibm39{suffix}.xml"`,
+`TYPE="{category}"`, `ID="ibm-{category}-P39-ibm39{suffix}.xml"`,
+`ENTITIES="none"`, `SECTIONS="3"`. Category is not-wf for n01–06,
+invalid for i01–04, valid for v01. Only i01–04/v01 explicitly have
+`OUTPUT="{category}/P39/out/ibm39{suffix}.xml"`; all six n cases omit it.
+These five identities are historical metadata, not runtime oracles or
+companions. Members are under `xmlconf/ibm/`, catalogs are
+`xmlconf/ibm/ibm_oasis_{category}.xml`; hashes and rationales live in the
+mapping rather than a duplicate table here.
+
+The supplied dated `xml.html` hashes to
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+XML10-ed5 [39] [element](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-element)
+is `EmptyElemTag | STag content ETag`. n01/n03 are unclosed at EOF;
+n03 actually contains whitespace and `<!--* Missing end tag and no content -->`.
+n02 has leading prose and an unmatched ETag; n04 has a stray ETag then
+`<!--* Missing start tag and no content -->`. n05 puts ETag before the
+later unclosed STag, not unequal names. n06 instead **satisfies [39]** with
+`<root></root>`; trailing `content after end tag` is not Misc and violates
+[1] [document](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-document).
+Scoped [1] links also record the missing root/illegal leading material in
+n02/n04/n05; no Element Type Match violation is invented.
+
+i01–04 satisfy lexical [39] but violate §3
+[Element Valid](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid):
+i01 puts text in EMPTY a; i02 has a,b in order but illegal non-S root text;
+i03 puts declared a in b's mixed model permitting only c children; i04's
+c ANY allows declared f but not undeclared d. v01 satisfies the reviewed VC:
+root has a,b, b has text/c, a/f are empty, c/e are ANY with declared children,
+and d's `((e,e)|f)+` matches actual sequence e,e,f as `(e,e)` then `f`.
+Its first e contains text and its second e contains declared empty f.
+VC links retain `RequiresValidation=true`, including the positive judgment.
+Raw section-only citations, old oracles and unrelated links are unchanged.
+No validator, diagnostic, nonvalidating execution, SDK, tests or harness
+credit is claimed; independent review and coordinator verification remain pending.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification

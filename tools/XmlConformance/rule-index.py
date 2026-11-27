@@ -148,6 +148,58 @@ CURATED_PRODUCTIONS = {
 }
 
 
+# Original P39 elements: completeness, document placement and validity are separate.
+for suffix, category, sha, expectation, rationale in (
+    ('n01', 'not-wf', 'a433b646a25b77e666bcca176125976e67b70e4434a03931e82124966342581f',
+     'production-violated', '<root>missing end tag reaches EOF without ETag; [39] requires a complete element.'),
+    ('n02', 'not-wf', '3df6ec6396148f3e2be6df104e4e3e1d4fb49a6cfe7ff71fda3073017c518167',
+     'production-violated', 'Leading prose missing start tag is followed by unmatched </root>; no STag or complete [39] root exists.'),
+    ('n03', 'not-wf', '8e325b382a1362fd39e4a9d84dd5bc56701fdaddd752019c4c096b4c72c694b7',
+     'production-violated', '<root> reaches EOF without ETag. Its content includes whitespace and the actual comment <!--* Missing end tag and no content -->; the comment does not close the element.'),
+    ('n04', 'not-wf', '6b20ef5c9186fb67e9b9efcf2a8b3b3b27337ec4c8d3329e7ec45d0f30326d7a',
+     'production-violated', 'Stray </root> precedes <!--* Missing start tag and no content -->; neither the unmatched ETag nor the following comment supplies a complete [39] element.'),
+    ('n05', 'not-wf', '93dadf82d7bfbfdb5a6ebb279629de7ddaf9042324bb31bd079ee58c586449b6',
+     'production-violated', '</root>switched start and end tags<root> puts ETag before the later STag, which remains unclosed at EOF. This violates [39] ordering/completeness, not an imaginary unequal-name pair.'),
+    ('n06', 'not-wf', '484e3610932e944e63f28e27f7bae455b711cbc2be4c902eaf5db49da8691ed3',
+     'production-satisfied', '<root></root> is a complete [39] element with empty content; the following text content after end tag is a separate [1] document failure, not incomplete element syntax.'),
+    ('i01', 'invalid', '76794feec48662ad3528208a47d0cec28d009ade3a9c38829fe48b3121f2415f',
+     'production-satisfied', 'The elements are lexically complete under [39]; EMPTY a contains the literal text should not have content here, violating Element Valid rather than element syntax.'),
+    ('i02', 'invalid', 'e78bdc014ac27db70264421087eaf58b932b6e81e55b1a00f66b9713215dcdc2',
+     'production-satisfied', 'The elements satisfy [39]. Root has the required children a,b in order, but also non-S text root can\'t have text content, forbidden by its children model (a,b).'),
+    ('i03', 'invalid', '183c901cebef7b2e15aaa3d95cda6b20c576271b576422e44265e41d72e69a80',
+     'production-satisfied', 'The elements satisfy [39]. Mixed model b (#PCDATA|c)* permits text and c, but the later <a/> is not an allowed child type even though a is declared EMPTY.'),
+    ('i04', 'invalid', '9e7df062d1c9b0450447e40b49f282f07f67cb2d3a993815f65af810f67ccd53',
+     'production-satisfied', 'The elements satisfy [39]. The first c ANY contains declared EMPTY f, which is allowed; the later c contains undeclared d. ANY still requires child element types to be declared, so Element Valid is violated.'),
+    ('v01', 'valid', '249c0d135c39a798381db9674381f37a8e8b0ae0db0fb14c15250451954ea499',
+     'production-satisfied', 'All elements satisfy [39] and the reviewed Element Valid requirements: root has a,b; a and all f are empty; b contains text and c only. Both c are ANY with declared descendants. The d model ((e,e)|f)+ accepts its actual child sequence e,e,f as one (e,e) group then one f group. Both e are declared ANY: the first contains text no more children, the second a declared empty f. No undeclared descendant occurs.'),
+):
+    case_id = f'ibm-{category}-P39-ibm39{suffix}.xml'
+    uri = f'{category}/P39/ibm39{suffix}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': {'URI': uri, 'TYPE': category, 'ID': case_id,
+                              'ENTITIES': 'none', 'SECTIONS': '3',
+                              **({'OUTPUT': f'{category}/P39/out/ibm39{suffix}.xml'}
+                                 if category != 'not-wf' else {})},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': '39',
+        'Expectation': expectation, 'Rationale': rationale
+    }
+    if category != 'not-wf':
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'VC', 'Key': 'elementvalid',
+            'Expectation': 'constraint-satisfied' if category == 'valid' else 'constraint-violated',
+            'Rationale': rationale + ' Static DTD/content review only; no validator, diagnostic or nonvalidating execution credit.'
+        }]
+    elif suffix in ('n02', 'n04', 'n05', 'n06'):
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': '1', 'Expectation': 'production-violated',
+            'Rationale': ('After the complete root element, literal content after end tag is not Misc; [1] requires prolog element Misc*.'
+                          if suffix == 'n06' else
+                          'After the prolog, [1] requires one complete root element, not leading prose or an unmatched ETag. ' + rationale)
+        }]
+
+
 # Original P40 start-tags: raw section 3.1 is not an exact rule citation.
 for suffix, category, sha, expectation, rationale in (
     ('n01', 'not-wf', '610fe19f4b5c56352e8b3d3dccbadebb574acd3ee80a22f46ecd39169ad550b8',
