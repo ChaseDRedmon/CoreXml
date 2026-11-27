@@ -68,8 +68,8 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
             throw new FormatException("The content is not a valid XML qualified name.");
 
         string? ns = (namespaceResolver ?? this).LookupNamespace(prefix);
-        if (ns is null)
-            throw new InvalidCastException($"The String '{value}' cannot be represented as an XmlQualifiedName.  A namespace for prefix '{prefix}' cannot be found.");
+        if (ns is null || (prefix.Length != 0 && ns.Length == 0))
+            throw new InvalidCastException("The QName has no namespace binding in the supplied context.");
         return new XmlQualifiedName(localName, ns);
     }
 

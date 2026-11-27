@@ -686,6 +686,10 @@ The scalar path trims only XML S at the edges (not the pinned native converterâ€
 `Trim()`). The array path calls `base.ReadContentAs(typeof(string[]), namespaceResolver)`
 for one content collection and framework XML-list splitting; individual tokens are not
 trimmed. Each item resolves its prefix with the supplied resolver or, if null, the reader.
+A resolver returning the empty URI for a **named** prefix does not establish a binding:
+`p:item` must not become an unnamespaced `item`. Unlike the pinned native typed converter,
+the candidate rejects this result just like a missing binding, without echoing input in
+the error. An empty URI for the default prefix still denotes an unnamespaced QName.
 The result array stays local until every item converts. Base content reads stay outside
 the conversion catch, preserving source/node failures and cursor timing; only QName
 FormatException/InvalidCastException conversion failures receive the existing XmlException wrapper.
