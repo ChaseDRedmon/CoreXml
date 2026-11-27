@@ -1899,6 +1899,64 @@ are likewise unused and support lexical production links only, not actual
 instance exercises of those models, determinism or validation. No new WFC,
 VC, SDK, tests, harness, execution, readiness or conformance credit is claimed.
 
+
+### IBM P52/P53 originals: attribute-list and attribute-definition syntax
+
+Exactly 15 originals: P52 n01–06/v01 and P53 n01–08; no P53-v01 is
+invented. Source archive and dated XML10-ed5 REC are the same absolute inputs
+listed above. Explicit catalog attributes are compactly pinned as
+URI=`{TYPE}/P{p}/ibm{p}{suffix}.xml`,
+ID=`ibm-{TYPE}-P{p}-ibm{p}{suffix}.xml`, TYPE=`not-wf` for n,
+`valid` for v, ENTITIES=`none`, SECTIONS=`3.3`. Only P52 v01 has
+OUTPUT=`valid/P52/out/ibm52v01.xml`. Catalogs are
+`xmlconf/ibm/ibm_oasis_{TYPE}.xml`: not-wf SHA-256
+`86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e`,
+valid SHA-256
+`821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`.
+Raw section-only metadata is unchanged.
+
+[52] `AttlistDecl ::= '<!ATTLIST' S Name AttDef* S? '>'`;
+[53] `AttDef ::= S Name S AttType S DefaultDecl`.
+P52 pins link to [52]; n01/n03 additionally link to the failing [53]
+attempts. P53 pins link to [53] and their enclosing failed [52].
+P52 v01 satisfies both, scoped to the literal declarations and definitions.
+
+| Original (under xmlconf/ibm) | Bytes | SHA-256 | Literal review |
+| --- | --- | --- | --- |
+| not-wf/P52/ibm52n01.xml | 189 | `587a550f62cdadbc12214c8394435f313d3d1fba0c8081dec89e803bdd5ac476` | attr1 is a legal element Name; CDATA can then be the attribute Name, but #IMPLIED cannot be AttType. The comment claiming a missing Name is not a literal parse. |
+| not-wf/P52/ibm52n02.xml | 197 | `29bee7377f44070b6b5091d7cc007fae675c0669b35c10e70e2500493596ddc9` | <!ATTLISTa lacks the required S after the exact <!ATTLIST keyword. |
+| not-wf/P52/ibm52n03.xml | 223 | `3285e5cdbd0990d22cc7d14c07f945a44278a8b90d63572b173e9494ccf41106` | attr1 is a legal element Name; CDATA can be the attribute Name, but "defaultAttValue" cannot be AttType. The later a attr2 does not repair this. |
+| not-wf/P52/ibm52n04.xml | 203 | `d3e160e6ec01a67b6cbf3268b15ef4301a8d1c8be3ab11c68e14fc68e9178177` | <!Attlist uses the wrong case for the literal <!ATTLIST keyword. |
+| not-wf/P52/ibm52n05.xml | 200 | `2767ca1b2863c0c9ce3b78e347905414d4eebb9458879302fa59317ae573dbbc` | After element Name a, zero AttDef occurrences are legal, but <!--* random *--> starts where the declaration needs > (or an AttDef starting with S Name). The comment terminator is not the missing declaration close. |
+| not-wf/P52/ibm52n06.xml | 202 | `4568d89403f008e77e6ffb65b85ef9db582a5cb3394e742fe24b28fa5144896a` | <ATTLIST lacks ! in the required <!ATTLIST opener. |
+| not-wf/P53/ibm53n01.xml | 189 | `4732413c82ae910a0f42209fe75b33476b37288e0d4cf71af3880120143c4557` | After attr1 CDATA and S, > cannot supply the required DefaultDecl. |
+| not-wf/P53/ibm53n02.xml | 225 | `2606991ba7561d986dd8fbfd7ada471fd072f6ec012d2652d76e2064373250f9` | attr1 (abc\|def)"def" lacks S between the enumeration AttType and quoted DefaultDecl. |
+| not-wf/P53/ibm53n03.xml | 183 | `005c26dc764104cd2c7cc692e262d2619a0b4683f370a453b67693625be78e32` | In attr1 #IMPLIED, #IMPLIED cannot supply AttType; a default keyword does not replace the missing type. |
+| not-wf/P53/ibm53n04.xml | 219 | `8553f911feffc5305c008acae0a0178e8232850cd93834c585660dee812de611` | attr1(abc\|def) lacks S between attribute Name attr1 and enumeration AttType. |
+| not-wf/P53/ibm53n05.xml | 182 | `88ead246c5dc26b7304f8c83c9640c256dfd8d31c85c3fbc45e009ad9dacaad1` | After element Name a and S, (abc\|def) cannot begin the required attribute Name. |
+| not-wf/P53/ibm53n06.xml | 224 | `dc920555f62bc6453b430915be3a04d2c25ec158807a8a912fc628b5070d6802` | The first AttDef, attr1 CDATA "default", is valid. The second lacks its initial S before attr2; independently, lowercase #required is not a DefaultDecl keyword. No validation or diagnostic sequence is required or inferred. |
+| not-wf/P53/ibm53n07.xml | 189 | `d542578d264908c89dbbbac791c720d669d7724e5ac3a223b01fa699bd59ef61` | After element Name a and S, (abc\|def) precedes attr1 but cannot begin the required attribute Name. |
+| not-wf/P53/ibm53n08.xml | 190 | `04198b180863ce3c40bd398f86d682013725c41e4c4858d54836aa03b5c7bd54` | After element Name a and S, "default" cannot begin the required attribute Name; later CDATA attr1 cannot reorder the grammar. |
+| valid/P52/ibm52v01.xml | 532 | `869ea43ceb9494e7ec286eeb3abbabf64fffdb2de926ea341bc9f96f126faf91` | Both <!ATTLIST a> and <!ATTLIST a > legally have zero AttDef occurrences. The two b declarations contain valid AttDef occurrences: battr1 CDATA #REQUIRED; battr2 CDATA #IMPLIED; battr3 CDATA #FIXED "fixedvalue"; battr4 (abc\|def) "abc". The instance explicitly supplies battr1="anyvalue", battr3="fixedvalue", and battr4="def" (not the omitted-attribute default abc); implied battr2 is absent. Actual historical OUTPUT has those same three attributes and no battr2 (131 bytes, SHA-256 f886dbeaa74bc99ba3dea784ceb335754f99a006a623fee8cb6bb531240d807f). |
+
+The sole historical OUTPUT is exactly:
+```xml
+<root>&#10;  <a> Element type a </a>&#10;  <b battr1="anyvalue" battr3="fixedvalue" battr4="def"> test P52 and P53 </b>&#10;</root>
+```
+No companion is required. The negative declarations are unused by the
+root text instance, but remain syntax errors. These grammar failures are
+not named WFC/VC judgments. In particular, P53 n06 does not prescribe a
+validator or diagnostic sequence.
+
+Section 3.3 permits zero definitions and merges declarations for one element
+type. Its interoperability advice suggests at least one definition per
+declaration; that is not a syntax or validity requirement. The dated REC
+permits optional user-selected warnings for multiple declarations of an
+element type (as here for a and b), or repeated definitions of an attribute;
+it does not explicitly authorize a warning merely for an empty declaration.
+No parser, validation, output-comparison, SDK, harness, readiness or
+conformance credit is claimed.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
