@@ -2242,6 +2242,348 @@ for suffix, category, size, sha, rationale, additional in DEFAULTDECL_FIXTURES:
     }
 
 
+# Original IBM P67/P68: local reference syntax is separate from named constraints.
+# Reviewed against pinned XML 1.0 Fifth Edition section 4.1, not catalog labels.
+IBM_REFERENCE_FIXTURES = (('ibm-not-wf-P68-ibm68n01.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n01.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n01.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n01.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 149,
+   'Sha256': 'd14e395a5c6904dc0cee2f04db2a3bc58046b43ddac344c60054025829e9967e',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', False), ('production', '67', False)],
+  'Content contains &; with no Name; [68] and therefore this [67] reference are malformed. Static '
+  'original-byte relevance only; no parser, validation, diagnostic-order, retrieval, output-comparison or '
+  'runtime credit. Nonvalidating processors need not read external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n02.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n02.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n02.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n02.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 156,
+   'Sha256': '056f209b655474ce7727705acd3199655a610b9cea0d1df98a65767ae3997bb5',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', False), ('production', '67', False)],
+  'Explicit att contains &aaa without the required semicolon; declaration of aaa does not repair [68] '
+  'spelling. Static original-byte relevance only; no parser, validation, diagnostic-order, retrieval, '
+  'output-comparison or runtime credit. Nonvalidating processors need not read external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n03.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n03.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n03.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n03.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 163,
+   'Sha256': '77737678e675d32d9c1a96801d679ae0a167fcad4454543dc2be15dd42e1e6a6',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', False), ('production', '67', False)],
+  'Content contains & aaa; with a space before Name; [68] permits no such space. Static original-byte '
+  'relevance only; no parser, validation, diagnostic-order, retrieval, output-comparison or runtime credit. '
+  'Nonvalidating processors need not read external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n04.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n04.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n04.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n04.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 173,
+   'Sha256': 'ee4199c5f500da9e7b9ea58c1f5118fad418bec73f3b40eb0ff175e49fc602bf',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'wf-entdeclared', False)],
+  'Explicit att="&aAa;" has legal [68] spelling but aAa differs case-sensitively from declared aaa; internal '
+  'subset only, no PE references. Static original-byte relevance only; no parser, validation, '
+  'diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors need not read '
+  'external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n05.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n05.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n05.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n05.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 126,
+   'Sha256': 'c8745c3cce99c967601fbe2e1a84db74dbcc30b30681e972607bd90df74e60b5',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'wf-entdeclared', False)],
+  'Content &aaa; has legal spelling but no aaa declaration; internal subset only, no PE references. Static '
+  'original-byte relevance only; no parser, validation, diagnostic-order, retrieval, output-comparison or '
+  'runtime credit. Nonvalidating processors need not read external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n06.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n06.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n06.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n06.xml',
+                         'ENTITIES': 'parameter',
+                         'SECTIONS': '4.1'},
+   'Bytes': 225,
+   'Sha256': 'd2ac5813c548752877d059b7e822ee6e931547e3b55b688de7e1673e4954f5cc',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/not-wf/P68/ibm68n06.dtd',
+                           'Bytes': 65,
+                           'Sha256': '707c4de5917faa191f9b050f93e958c0b990eed84c06fbf026c33df63ab06fd9'}]},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'wf-entdeclared', False)],
+  'Explicit att="&aaa;" is spelled legally. standalone="yes" requires a declaration outside the external '
+  'subset/PE; aaa exists only in the external DTD. This is WFC Entity Declared, not merely VC Entity '
+  'Declared or standalone validity. The DTD text declaration is version 1.0, encoding UTF-8. Static '
+  'original-byte relevance only; no parser, validation, diagnostic-order, retrieval, output-comparison or '
+  'runtime credit. Nonvalidating processors need not read external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n07.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n07.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n07.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n07.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 203,
+   'Sha256': 'f94ef66da341326af15331a6d0ebd26cacbdfd40d340c0d5fcf34f3857b72025',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'wf-entdeclared', False)],
+  'The default att1 CDATA "&aaa;" precedes <!ENTITY aaa "aString"> in the internal subset without PE '
+  'references, violating WFC declaration-before-default despite legal reference spelling. <root/> omits '
+  'att1; no explicit-value or runtime default-insertion witness. Static original-byte relevance only; no '
+  'parser, validation, diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating '
+  'processors need not read external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n08.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n08.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n08.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n08.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 275,
+   'Sha256': '9fc58453047c52b25131b28a1bf140d2cc918b88564ee02e9a42ba19c0faf01b',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'textent', False)],
+  'Content &aImage; is spelled legally and aImage is declared SYSTEM "image.jpg" NDATA JPGformat; naming '
+  'this unparsed entity violates Parsed Entity. The notation is declared; image.jpg is not a parsed '
+  'companion to retrieve. Static original-byte relevance only; no parser, validation, diagnostic-order, '
+  'retrieval, output-comparison or runtime credit. Nonvalidating processors need not read external '
+  'subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n09.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n09.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n09.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n09.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 194,
+   'Sha256': 'd2e3ee665ef025e852e4010645fdad8d888cef3057c20dfa36838dce04963831',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'norecursion', False)],
+  'All references are legally spelled. Content &aaa; reaches the two-entity cycle aaa -> bbb -> aaa; No '
+  'Recursion is violated indirectly, not by a self-reference. Forward references inside EntityValue are not '
+  'attribute-default ordering violations. Static original-byte relevance only; no parser, validation, '
+  'diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors need not read '
+  'external subsets/PEs.'),
+ ('ibm-not-wf-P68-ibm68n10.xml',
+  {'Member': 'xmlconf/ibm/not-wf/P68/ibm68n10.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_not-wf.xml',
+   'CatalogAttributes': {'URI': 'not-wf/P68/ibm68n10.xml',
+                         'TYPE': 'not-wf',
+                         'ID': 'ibm-not-wf-P68-ibm68n10.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1'},
+   'Bytes': 274,
+   'Sha256': '2f53a224cf98c4023835bf9b8ae0cb5cac7f9893be730285c1aa2506a8218de7',
+   'Profile': 'XML10-ed5'},
+  [('production', '68', True), ('production', '67', True), ('WFC', 'norecursion', False)],
+  'All references are legally spelled. Content &aaa; reaches the five-entity cycle aaa -> bbb -> ccc -> ddd '
+  '-> eee -> aaa; No Recursion is violated indirectly. Forward EntityValue references do not establish a '
+  'declaration-before-default violation. Static original-byte relevance only; no parser, validation, '
+  'diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors need not read '
+  'external subsets/PEs.'),
+ ('ibm-invalid-P68-ibm68i01.xml',
+  {'Member': 'xmlconf/ibm/invalid/P68/ibm68i01.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_invalid.xml',
+   'CatalogAttributes': {'URI': 'invalid/P68/ibm68i01.xml',
+                         'TYPE': 'error',
+                         'ID': 'ibm-invalid-P68-ibm68i01.xml',
+                         'ENTITIES': 'parameter',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'invalid/P68/out/ibm68i01.xml'},
+   'Bytes': 211,
+   'Sha256': 'e725ccf8c87f6aba1fa69f31d12da62e0ac72f4b2d77057de1610c9f2410e7ce',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/invalid/P68/ibm68i01.dtd',
+                           'Bytes': 141,
+                           'Sha256': 'bfb9c117814a3fa7155af8b8b8fe4bf5409184613c094a292a8c415ed547900c'}]},
+  [('production', '68', True), ('production', '67', True), ('VC', 'vc-entdeclared', False)],
+  'External subset declares ge1 but default attr1 references undeclared ge2. Entity Declared is a VC for '
+  'this non-standalone external-subset document, not WFC. Instance a explicitly supplies attr1="xyz"; the '
+  'defective default is not used but its declaration still violates the VC. Catalog-selected historical '
+  "OUTPUT: 65 bytes, SHA-256 0259a806665026c50fa2dbdc8169f3c01cef0d238866f73af33f0aedf1df1539; '<root>&#10;  "
+  'pcdata content&#10;  <a attr1="xyz"></a>&#10;</root>\'. Static original-byte relevance only; no parser, '
+  'validation, diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors '
+  'need not read external subsets/PEs.'),
+ ('ibm-invalid-P68-ibm68i02.xml',
+  {'Member': 'xmlconf/ibm/invalid/P68/ibm68i02.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_invalid.xml',
+   'CatalogAttributes': {'URI': 'invalid/P68/ibm68i02.xml',
+                         'TYPE': 'error',
+                         'ID': 'ibm-invalid-P68-ibm68i02.xml',
+                         'ENTITIES': 'parameter',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'invalid/P68/out/ibm68i02.xml'},
+   'Bytes': 211,
+   'Sha256': '6d17f0fa32ce93c54080a76a27a895364bfcae016bf71d65a58c3116841c29c9',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/invalid/P68/ibm68i02.dtd',
+                           'Bytes': 136,
+                           'Sha256': 'c06487aa9905ead86c6a027f85388e41c2f46058e420b1c926abab8d8d3546a0'}]},
+  [('production', '68', True), ('production', '67', True), ('VC', 'vc-entdeclared', False)],
+  'External subset default attr1 references ge1 before its later declaration. VC Entity Declared requires '
+  'declaration BEFORE the attribute-list declaration, not just eventual existence. Instance a explicitly '
+  'supplies attr1="xyz"; no default insertion is witnessed. Catalog-selected historical OUTPUT: 65 bytes, '
+  "SHA-256 0259a806665026c50fa2dbdc8169f3c01cef0d238866f73af33f0aedf1df1539; '<root>&#10;  pcdata "
+  'content&#10;  <a attr1="xyz"></a>&#10;</root>\'. Static original-byte relevance only; no parser, '
+  'validation, diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors '
+  'need not read external subsets/PEs.'),
+ ('ibm-invalid-P68-ibm68i03.xml',
+  {'Member': 'xmlconf/ibm/invalid/P68/ibm68i03.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_invalid.xml',
+   'CatalogAttributes': {'URI': 'invalid/P68/ibm68i03.xml',
+                         'TYPE': 'error',
+                         'ID': 'ibm-invalid-P68-ibm68i03.xml',
+                         'ENTITIES': 'both',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'invalid/P68/out/ibm68i03.xml'},
+   'Bytes': 231,
+   'Sha256': '64c9ff888b89d9165d41af14e1e7821a4f69a9f0ec24357d6402a0f960dbe208',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/invalid/P68/ibm68i03.ent',
+                           'Bytes': 138,
+                           'Sha256': '9927d971ab0bcddbe7e631d759c073c9c716ed0a01d66e3ac67dc1e32db8c6fa'}]},
+  [('production', '68', True), ('production', '67', True), ('VC', 'vc-entdeclared', False)],
+  "standalone='no'; external PE pe1 is declared before %pe1;. Its text declares ge1 but default attr1 "
+  'references undeclared ge2. VC Entity Declared applies, not WFC. No a element occurs: this is an unused '
+  'default declaration, still constrained by the VC. Catalog-selected historical OUTPUT: 39 bytes, SHA-256 '
+  "b571b1b4631f7413c041b27bd3904d740f5c29f0e4462115a0eacd7723dca445; '<root>&#10;  pcdata "
+  "content&#10;</root>'. Static original-byte relevance only; no parser, validation, diagnostic-order, "
+  'retrieval, output-comparison or runtime credit. Nonvalidating processors need not read external '
+  'subsets/PEs.'),
+ ('ibm-invalid-P68-ibm68i04.xml',
+  {'Member': 'xmlconf/ibm/invalid/P68/ibm68i04.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_invalid.xml',
+   'CatalogAttributes': {'URI': 'invalid/P68/ibm68i04.xml',
+                         'TYPE': 'error',
+                         'ID': 'ibm-invalid-P68-ibm68i04.xml',
+                         'ENTITIES': 'both',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'invalid/P68/out/ibm68i04.xml'},
+   'Bytes': 231,
+   'Sha256': '3d94f2a60f82c502cadfc63b2f5a7dbcfe30a477eb60fb4e0feb8fe3cb95f9a9',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/invalid/P68/ibm68i04.ent',
+                           'Bytes': 138,
+                           'Sha256': 'ac0a46dab04a99c38d7e1e6f60e3ee451d196631e711778ef6aae8c49877e399'}]},
+  [('production', '68', True), ('production', '67', True), ('VC', 'vc-entdeclared', False)],
+  "standalone='no'; external PE pe1 is declared before %pe1;. Its default attr1 references ge1 before its "
+  'later declaration, violating VC declaration-before-default even though ge1 eventually exists. No a '
+  'element occurs; unused defaults remain constrained. Catalog-selected historical OUTPUT: 39 bytes, SHA-256 '
+  "b571b1b4631f7413c041b27bd3904d740f5c29f0e4462115a0eacd7723dca445; '<root>&#10;  pcdata "
+  "content&#10;</root>'. Static original-byte relevance only; no parser, validation, diagnostic-order, "
+  'retrieval, output-comparison or runtime credit. Nonvalidating processors need not read external '
+  'subsets/PEs.'),
+ ('ibm-valid-P67-ibm67v01.xml',
+  {'Member': 'xmlconf/ibm/valid/P67/ibm67v01.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_valid.xml',
+   'CatalogAttributes': {'URI': 'valid/P67/ibm67v01.xml',
+                         'TYPE': 'valid',
+                         'ID': 'ibm-valid-P67-ibm67v01.xml',
+                         'ENTITIES': 'none',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'valid/P67/out/ibm67v01.xml'},
+   'Bytes': 218,
+   'Sha256': '52d9f9a568b102b5e0ad7d6ab8782f5f0e1d1fbefb4faf66b6778a772544bc93',
+   'Profile': 'XML10-ed5'},
+  [('production', '67', True), ('production', '68', True), ('production', '66', True)],
+  'Explicit attr contains &ge1;&#65; and content contains &ge1; &#66;. [67] selects [68] EntityRef for &ge1; '
+  'and [66] CharRef for decimal &#65; and &#66;, yielding xyzA and xyz B respectively; neither character '
+  'reference is [68]. Catalog-selected historical OUTPUT: 40 bytes, SHA-256 '
+  '64f220e4af9c93ad3640e4c5cbf42ab406d2d99910198283a874962f0e18249f; \'<root attr="xyzA">&#10;xyz '
+  "B&#10;</root>'. Static original-byte relevance only; no parser, validation, diagnostic-order, retrieval, "
+  'output-comparison or runtime credit. Nonvalidating processors need not read external subsets/PEs.'),
+ ('ibm-valid-P68-ibm68v01.xml',
+  {'Member': 'xmlconf/ibm/valid/P68/ibm68v01.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_valid.xml',
+   'CatalogAttributes': {'URI': 'valid/P68/ibm68v01.xml',
+                         'TYPE': 'valid',
+                         'ID': 'ibm-valid-P68-ibm68v01.xml',
+                         'ENTITIES': 'parameter',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'valid/P68/out/ibm68v01.xml'},
+   'Bytes': 207,
+   'Sha256': '08ff2f4d0808d52ab4decbbc856da1301c4fb33b04cc0b51c5fc43a3ef63fe09',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/valid/P68/ibm68v01.dtd',
+                           'Bytes': 80,
+                           'Sha256': 'fce92f4cf8dffdbdd575f17aef06c0a543d00e5f57bf3be43dfae32fc818d329'}]},
+  [('production', '68', True), ('production', '67', True), ('VC', 'vc-entdeclared', True)],
+  'External subset declares ge1 before default attr1="&ge1;", satisfying VC Entity Declared. Instance a '
+  'explicitly supplies attr1="xyz", overriding the abcdef default; no inserted-default witness. '
+  'Catalog-selected historical OUTPUT: 65 bytes, SHA-256 '
+  "0259a806665026c50fa2dbdc8169f3c01cef0d238866f73af33f0aedf1df1539; '<root>&#10;  pcdata content&#10;  <a "
+  'attr1="xyz"></a>&#10;</root>\'. Static original-byte relevance only; no parser, validation, '
+  'diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors need not read '
+  'external subsets/PEs.'),
+ ('ibm-valid-P68-ibm68v02.xml',
+  {'Member': 'xmlconf/ibm/valid/P68/ibm68v02.xml',
+   'Catalog': 'xmlconf/ibm/ibm_oasis_valid.xml',
+   'CatalogAttributes': {'URI': 'valid/P68/ibm68v02.xml',
+                         'TYPE': 'valid',
+                         'ID': 'ibm-valid-P68-ibm68v02.xml',
+                         'ENTITIES': 'both',
+                         'SECTIONS': '4.1',
+                         'OUTPUT': 'valid/P68/out/ibm68v02.xml'},
+   'Bytes': 229,
+   'Sha256': '3b9b5693c05a2d79a43ff339ff8e74cb041f0ef088caca8c4f3638a3376b4658',
+   'Profile': 'XML10-ed5',
+   'RequiredCompanions': [{'Member': 'xmlconf/ibm/valid/P68/ibm68v02.ent',
+                           'Bytes': 78,
+                           'Sha256': 'a1a08a0982f2d50800650367ec088b6987fad7359160a0668cb38853f65c153a'}]},
+  [('production', '68', True), ('production', '67', True), ('VC', 'vc-entdeclared', True)],
+  'standalone=\'no\'; pe1 is declared before %pe1;. External PE declares ge1 before default attr1="&ge1;", '
+  'satisfying VC Entity Declared. No a element occurs, so the default is unused. Catalog-selected historical '
+  "OUTPUT: 39 bytes, SHA-256 b571b1b4631f7413c041b27bd3904d740f5c29f0e4462115a0eacd7723dca445; '<root>&#10;  "
+  "pcdata content&#10;</root>'. Static original-byte relevance only; no parser, validation, "
+  'diagnostic-order, retrieval, output-comparison or runtime credit. Nonvalidating processors need not read '
+  'external subsets/PEs.'))
+
+for case_id, identity, links, rationale in IBM_REFERENCE_FIXTURES:
+    rules = [{
+        'Kind': kind, 'Key': key,
+        'Expectation': ('production-' if kind == 'production' else 'constraint-') +
+                       ('satisfied' if satisfied else 'violated'),
+        'Rationale': rationale
+    } for kind, key, satisfied in links]
+    if case_id in CURATED_NAMED:
+        # Preserve the historical primary, identity and rationale; never shadow it.
+        pin = CURATED_NAMED[case_id]
+        pin.setdefault('AdditionalRules', []).extend(
+            rule for rule in rules
+            if (rule['Kind'], rule['Key']) != (pin['Kind'], pin['Key']))
+    else:
+        CURATED_PRODUCTIONS[case_id] = {
+            **identity, **rules[0], 'AdditionalRules': rules[1:]
+        }
+
+
 # Original IBM P66: CharRef spelling and Legal Character are separate claims.
 for suffix, sha, rationale in (
     ('n01', '4acc532f3474b32c919f52e77dad41366195acd9f72caf78fb38c7a1ac38e8a6',
