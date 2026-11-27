@@ -6950,6 +6950,64 @@ for key, expectation, attrs, sha, detail, additional, output in (
     }
 
 
+# Final mandatory applicable originals: static Fifth Edition relevance only.
+# Literal TEST attributes remain separate from authenticated DTD-effective attributes.
+for number, category, sha, kind, key, expectation, anchor, detail in (
+    ('20', 'invalid', 'c0381fe3208f61aa135fed0165019248451b01652d50143c1b924ced74aa3882', 'production', '8', 'production-violated', 'AVNormalize',
+     'The character reference preserves TAB in abc TAB xyz after normalization; Nmtokens requires #x20 separators. This is validity-only, not malformed AttValue grammar; section 3.3.1 NMTOKENS validity applies.'),
+    ('22', 'valid', '4d9dcafa6554ea4528a1a3622132f365c669781b011cb41cace63767c3e1e4ea', 'production', '23', 'production-satisfied', 'charencoding',
+     'The UTF-8 BOM is an encoding signature, not markup or CharData. Section 4.3.3 permits it; after strict UTF-8 decoding the XML declaration matches [23].'),
+    ('24', 'valid', '39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174', 'production', '43', 'production-satisfied', 'syntax',
+     'Content uses EntityRef gt and CharRef 62 after two closing brackets; the forbidden literal CharData delimiter does not occur. The internal gt declaration is greater-than, permitted by section 4.6; replacement text is not a literal source delimiter.'),
+    ('27', 'not-wf', '65a9c205013317498d5c20db00c7cd9df7a00fadc442fafa72d7206648a04edb', 'production', '2', 'related-prose-error', 'charencoding',
+     'Raw ED A0 80 ED B0 80 at offset 43 length 6 is illegal UTF-8, not a supplementary scalar or two decoded Char violations. Fatal decoding precedes grammar. Reconciles DiagnosticOracle.cs existing E27 pin; no duplicate diagnostic execution claim.'),
+    ('29', 'valid', 'd4b2c632809a897c813d29b36787957e84a21750066758c6f5bed18a045c0770', 'production', '41', 'production-satisfied', 'sec-lang-tag',
+     'xml:lang attributes nds and art-lojban have grammatical Attribute/AttValue syntax. Fifth Edition section 2.12 uses language-tag prose and removes productions 33 through 38; no historical ISO language-production or registration verdict is inferred.'),
+    ('41', 'valid', '91ae7058d30d7e5d54a1812673f9e7f407ff7b6ce99042950a5298216203ce1a', 'production', '10', 'production-satisfied', 'sec-lang-tag',
+     'Empty quoted xml:lang matches AttValue. Section 2.12 explicitly permits the empty string to indicate no language information; this is prose, not a restored historical language production.'),
+    ('48', 'valid', 'ef55d2296bf77e7a07b069c855e23a73e5004ae84d03f09f6afd1ac8e12bcf54', 'VC', 'elementvalid', 'constraint-satisfied', 'elementvalid',
+     'foo is declared ANY and contains hello character data, permitted by Element Valid clause 2. Content grammar [43] is separate from this validity judgment.'),
+    ('61', 'not-wf', 'ff6abbe1012405bf727942aacac975423362e809e4641ad38fab1d282d4cd8ea', 'production', '80', 'related-prose-error', 'charencoding',
+     'ASCII bytes declare UTF-16 without its mandatory BOM; actual bytes are not in the declared encoding. Local EncodingDecl syntax is not the failure. Reconciles DiagnosticOracle.cs existing E61 pin, not a physical BOM contradiction or new diagnostic execution claim.'),
+):
+    case_id = 'rmt-e2e-' + number
+    attrs = {'RECOMMENDATION': 'XML1.0-errata2e', 'SECTIONS': 'E' + number,
+             'URI': 'E' + number + '.xml', 'ID': case_id, 'TYPE': category}
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/eduni/errata-2e/' + attrs['URI'],
+        'Catalog': 'xmlconf/eduni/errata-2e/errata2e.xml',
+        'LiteralCatalogAttributes': attrs,
+        'CatalogAttributes': {'ENTITIES': 'none', 'NAMESPACE': 'yes', **attrs},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': kind, 'Key': key,
+        'Expectation': expectation, 'RequiredCompanions': [], 'HistoricalOutput': None,
+        **({'RequiresValidation': True} if number == '20' else {}),
+        'RecommendationLinks': [TARGETS['XML10-ed5'] + '#' + anchor],
+        'Rationale': detail + ' Historical erratum labels are not Fifth Edition rule keys. Static original-byte review only; no parser, validation, retrieval, output comparison or execution verdict.'}
+
+# All nine mappings require bind_archive's unchanged explicit authenticated overlay.
+# 007 retains its existing transport pin unchanged; no duplicate evidence is added.
+for number, case_id, sections, category, sha, kind, key, expectation, detail in (
+    ('001', 'hst-bh-001', '2.2 [2], 4.1 [66]', 'not-wf', 'b2ca9dde9200bcdaefa3283086042873e4324c7bfac24f020fef8dc3acafc6fc', 'WFC', 'wf-Legalchar', 'constraint-violated', 'Actual reference is hexadecimal, despite the catalog description saying decimal.'),
+    ('002', 'hst-bh-002', '2.2 [2], 4.1 [66]', 'not-wf', '7481b3fc7c50b7adb7ff28a82664ec7293c1453f042a9b7f4da0eb3dcc3a97b5', 'WFC', 'wf-Legalchar', 'constraint-violated', 'Actual reference is decimal, despite the catalog description saying hexadecimal.'),
+    ('003', 'hst-bh-003', '2.2 [2], 4.1 [66]', 'not-wf', '1227d4d627648bd055521a734caeb3ee1aee65af27a4f570b23b6433bd56e27a', 'WFC', 'wf-Legalchar', 'constraint-violated', 'Actual reference is hexadecimal, despite the catalog description saying decimal.'),
+    ('004', 'hst-bh-004', '2.2 [2], 4.1 [66]', 'not-wf', 'e350568ae35e236404b102baf397d754e2750d708e06cf7f289dc1c5315292dd', 'WFC', 'wf-Legalchar', 'constraint-violated', 'Actual reference is decimal, despite the catalog description saying hexadecimal.'),
+    ('005', 'hst-bh-005', '3.1 [41]', 'invalid', 'c930086b623e842c8ba1ad0463f026b0059a9c301eaef4762a71ea9e9cf698fd', 'VC', 'ValueType', 'constraint-violated', 'xmlns:xml is grammatical Attribute syntax but has no attribute declaration; the reserved binding is correct. XML section 3.3 requires declared attributes for validity, including namespace declarations; no namespace-binding error is asserted.'),
+    ('006', 'hst-bh-006', '3.1 [41]', 'invalid', '72e049020e89f3d3aa9557294feff27bc67f4e35f277d772c3e25f41fe055791', 'VC', 'ValueType', 'constraint-violated', 'xmlns:foo is grammatical Attribute syntax but undeclared. XML section 3.3 requires declared attributes for validity; this is not a namespace-binding error.'),
+    ('008', 'hst-lhs-008', '4.3.3', 'not-wf', 'b79f9e33fed1756114406089b89d7dd77edd7d5e10512703c6d35cd1281f8783', 'production', '80', 'related-prose-error', 'UTF-16BE BOM and UTF-16BE-coded declaration naming utf-8 conflict. Reconciles DiagnosticOracle.cs existing 86-byte pin; local EncodingDecl syntax is not the failure, and no new diagnostic execution is claimed.'),
+    ('009', 'hst-lhs-009', '4.3.3', 'not-wf', '56e5b24929e94ad20dd3c8038391554253fd7a26cd5cb2c14078b939fad09375', 'production', '80', 'related-prose-error', 'UTF-16BE BOM is followed by ASCII octets, not UTF-16-coded XML markup. The ASCII-looking declaration is not a valid decoded XML declaration under the BOM-selected encoding. Encoding failure precedes grammar; do not invent an EncodingDecl syntax verdict.'),
+):
+    attrs = {'SECTIONS': sections, 'URI': number + '.xml', 'ID': case_id, 'TYPE': category}
+    detail += (' The reference lexically matches [66] but denotes a value above #x10FFFF, excluded by [2]; Legal Character is the WFC, not a failed digit grammar. No overflow reproduction or recovery claim.' if number <= '004' else '')
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/eduni/misc/' + number + '.xml',
+        'Catalog': 'xmlconf/eduni/misc/ht-bh.xml', 'LiteralCatalogAttributes': attrs,
+        'CatalogAttributes': {'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes', **attrs},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': kind, 'Key': key,
+        'Expectation': expectation, 'RequiredCompanions': [], 'HistoricalOutput': None,
+        'RecommendationLinks': [TARGETS['XML10-ed5'] + '#' + ('charencoding' if number >= '007' else key)],
+        'Rationale': detail + ' Original root base eduni/namespaces/misc/ is corrected only by the explicit nine-case overlay to eduni/misc/; literal/effective catalog attributes are unchanged. Static original-byte review only; no parsing, validation, retrieval, output comparison or execution verdict.'}
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
