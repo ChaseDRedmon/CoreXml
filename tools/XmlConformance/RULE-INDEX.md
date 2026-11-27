@@ -165,9 +165,9 @@ Matrix observations remain untouched: no native acceptance or rejection is
 inferred from grammar relevance. The production-engine-only matrix guard
 is unchanged; this does not admit candidate/validation matrices.
 
-### Namespace NE08: PI, entity and notation names
+### Namespace NE08: names and validity-only ID/IDREF tokens
 
-Three complete original members from the primary shared
+Five complete original members from the primary shared
 `corpus/w3c-20130923/original.zip` (archive pin above) have curated
 NS10-ed3 **[4] NCName** violations under
 [§7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance):
@@ -177,21 +177,32 @@ NS10-ed3 **[4] NCName** violations under
 | rmt-ns10-042 | 042.xml | `2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2` | PI target `a:b` in the prolog, not a subset |
 | rmt-ns10-043 | 043.xml | `8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7` | Internal entity declaration `a:b` |
 | rmt-ns10-044 | 044.xml | `47555bc24bcb1b73f0c01d060614b4d994296ef9d225860ab8261748a7511ed2` | Internal NOTATION declaration `a:b` |
+| rmt-ns10-045 | 045.xml | `185ed22b1d5adaf1c1e1d9ed9198e6af78fae94180b8e42aba74d2b2662e65ce` | Declared ID value `a:b` (validity only) |
+| rmt-ns10-046 | 046.xml | `b2747ef9b0b31a7402a275553b2d64e759057eea8ece882b90c7f2b941c5f92d` | Parent IDREF `a:b` and matching child ID `a:b` (validity only) |
 
 The authenticated catalog `xmlconf/eduni/namespaces/1.0/rmt-ns10.xml`
 has exactly `RECOMMENDATION="NS1.0" SECTIONS="NE08" URI="042.xml"
 ID="rmt-ns10-042" TYPE="not-wf"` for 042; 043/044 substitute only
-URI and ID. These full per-case attributes and original hashes are pinned in
+URI and ID. For 045/046, URI and ID also substitute their suffix and
+`TYPE="invalid"`. These full per-case attributes and original hashes are pinned in
 `CURATED_PRODUCTIONS`. The 044 comment/catalog description says entity,
 but its actual declaration is NOTATION. Its `SYSTEM "notation"` literal
 is not an external subset or evidence of retrieval; no companion is required.
 
 The registry identifies `(NS10-ed3, production, 4)` as `NCName`, anchor
 `NT-NCName`, distinct from XML10-ed5 [4] `NameStartChar`. Section 7's
-colon-free requirement for these three name contexts is not its separate
-validity-only ID/IDREF requirement; 045/046 receive no new links.
-These entries use `Expectation=production-violated`, omit
-`RequiresValidation`, and route only to NS10-ed3. Raw NE08 stays section-only,
+colon-free requirement for the first three name contexts is distinct from its
+namespace-validity requirement for tokens required to be XML Names for XML
+validity. In 045 the declared ID **value**, not its attribute name, is `a:b`.
+In 046 the parent's IDREF points to the actual matching child ID `a:b`.
+These tokens are legal XML Names but contain colons, violating NCName for
+namespace validity; no WFC or undeclared-IDREF claim is made.
+
+All five entries use `Expectation=production-violated` and route only to
+NS10-ed3. Only the 045/046 links explicitly emit `RequiresValidation=true`
+and claim that nonvalidating observations cannot prove namespace validity.
+The 042–044 links still omit the flag; [4] has no global validation flag.
+Existing VC/NSC flags and all prior link shapes are preserved. Raw NE08 stays section-only,
 with empty production/exact-rule keys: the catalog does **not** cite [4].
 Existing observations/counts, prior records, hash guards, null-input semantics
 and optional `--archive` binding are unchanged. This is curated relevance,
