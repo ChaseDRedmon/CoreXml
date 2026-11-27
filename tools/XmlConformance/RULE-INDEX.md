@@ -68,7 +68,7 @@ rejected in this mode.
 non-null binding's profile, ordinal, ID, raw catalog path and actual member
 hash/length. This authenticates selected input identity, **not execution,
 loaded binaries, outcomes or conformance**. Other snapshot entries and null
-inputs are not independently byte-verified. All validation and serialization
+inputs are not independently byte-verified except the reviewed P32 sources below. All validation and serialization
 finish before the existing exclusive output creation. Without `--archive`,
 the legacy report shape and `build(matrix, registry)` interface are unchanged.
 Source authorship alone is not execution/readiness approval; new-mode runtime
@@ -164,6 +164,32 @@ no exact rule keys; this curated link does not change its qualification.
 Matrix observations remain untouched: no native acceptance or rejection is
 inferred from grammar relevance. The production-engine-only matrix guard
 is unchanged; this does not admit candidate/validation matrices.
+
+### IBM P32: standalone declaration VC
+
+Three originals, `ibm-invalid-P32-ibm32i01.xml`, `ibm-invalid-P32-ibm32i03.xml`
+and `ibm-invalid-P32-ibm32i04.xml`, link only to XML10-ed5 VC
+[`vc-check-rmd`](https://www.w3.org/TR/2008/REC-xml-20081126/#vc-check-rmd).
+Raw catalog `SECTIONS="2.9"` remains section-only. Original XML, catalog
+attributes and required external-subset member/Bytes/Sha256 are pinned in
+`CURATED_NAMED`, derived directly from the authenticated original.zip.
+Only these new evidence rows emit `RequiredCompanions`.
+
+The XML and DTD declarations, not instance comments, establish the relevance:
+i01 omits externally defaulted color; i03's external NMTOKEN declaration
+changes whitespace normalization; i04 has direct whitespace in externally
+declared element-only content, regardless of xml:space. All specify
+standalone=yes. These are validity-only witnesses, not isolated diagnostics.
+
+With `--archive`, `ArchiveBinding.StaticFixtureSourceVerification` separately
+records verified original XML and exact required DTD bytes/hash/length even
+for null/not-run inputs. The pinned XML member must equal the original catalog
+mapping for that same ID. Cached member identities are reused. This is static
+fixture/source verification: it does **not establish parser retrieval**, matrix
+snapshot membership or execution. The existing non-null input snapshot gate is
+unchanged; reviewed companions neither satisfy nor extend it. No report-supplied
+path or URI is read, and no resolver, repairs, validation behavior or
+diagnostic-count credit is added. No execution/readiness approval is implied.
 
 ### IBM P23: XML declaration grammar
 
