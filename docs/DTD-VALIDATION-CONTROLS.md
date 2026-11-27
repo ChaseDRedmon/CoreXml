@@ -2,12 +2,44 @@
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
 Twenty-two previously verified originals plus `valid-sa-069`, `rmt-e2e-24`,
-`rmt-e2e-2a`, `rmt-e2e-2b` and E15e/f/g/h in source; no vendored XML or parser-derived expected
+`rmt-e2e-2a`, `rmt-e2e-2b`, E15e/f/g/h and E9a/b in source; no vendored XML or parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
+
+## E9 unused ENTITY defaults (source only)
+
+Append `rmt-e2e-9a` (valid) and `rmt-e2e-9b` (invalid) at ordinals 30..31,
+within the unchanged 32-case limit; all other budgets and prior oracles remain unchanged.
+XML 1.0 Fifth Edition §3.3.2 [Attribute Default Value Syntactically Correct](https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid)
+explicitly requires only the syntactic constraints of the type for an unused default.
+`undeclared` is a valid Name even though no such unparsed entity exists; `7` is not
+ a Name. Both originals explicitly supply `foo@bar="declared"`, naming the declared
+unparsed entity. The unused default need not name a declared unparsed entity.
+The dated local REC input is
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`.
+
+| Form / member under `xmlconf/eduni/errata-2e/` | Bytes | SHA-256 |
+|---|---:|---|
+| E9a.xml original / paired original | 193 | `9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3` |
+| E9b.xml original / syntax / paired original | 184 | `ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211` |
+| E9b independently derived validating repair (equals E9a bytes) | 193 | `9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3` |
+
+Qualification checks original identity, form hashes/lengths and no dependencies.
+The only repair is the unique ordinal replacement `ENTITY "7"` →
+`ENTITY "undeclared"`, independently derived from b, not copied from a.
+The existing attribute gate requires exactly one actual root `foo@bar=declared`,
+`IsDefault=false`, on both validating originals and b's validating repair.
+No synthetic attributes or syntax/paired-original attribute requirements are added.
+A requires clean validating EOF; b requires exactly one actual validity error plus
+clean nonvalidating syntax and clean validating repair, or fails. Paired-original
+observations retain original input pins and catalog expectations independently.
+No external requests or Third Form are admitted. Native contradictions remain failures
+with actual diagnostics; they do not change the REC oracle. No execution is claimed.
+Inputs came only from the shared pinned archive documented below; no SDK, tests or
+build were run for this source addition.
 
 ## E15 children-model whitespace controls (source only)
 

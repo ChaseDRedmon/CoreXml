@@ -72,6 +72,9 @@ internal static class DtdValidationComparison
         ("rmt-e2e-15h", "xmlconf/eduni/errata-2e/E15h.xml", "invalid",
             "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", 100, "2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e", 96)
     ];
+    private const string EntityDefaultValidCase = "rmt-e2e-9a", EntityDefaultInvalidCase = "rmt-e2e-9b";
+    private const string EntityDefaultValidHash = "9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3";
+    private const string EntityDefaultInvalidHash = "ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211";
     private const string FixedCase = "ibm-invalid-P60-ibm60i02.xml";
     private static readonly (string Hash, int Bytes)[] FixedPins =
     [
@@ -239,6 +242,20 @@ internal static class DtdValidationComparison
             throw new InvalidDataException("Element Valid children control qualification failed.");
     }
 
+    private static void QualifyEntityDefault(Fixture fixture, bool repaired, string? expected = null)
+    {
+        if (fixture.Pin.Id is not (EntityDefaultValidCase or EntityDefaultInvalidCase)) return;
+        bool valid = fixture.Pin.Id == EntityDefaultValidCase;
+        string path = "xmlconf/eduni/errata-2e/" + (valid ? "E9a.xml" : "E9b.xml");
+        if (fixture.Pin.Input != new DtdFilePin(path, valid ? EntityDefaultValidHash : EntityDefaultInvalidHash, valid ? 193 : 184)
+            || fixture.Pin.Expected != (expected ?? (valid ? "valid" : "invalid"))
+            || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency || fixture.Files.Count != 1
+            || !fixture.Files.TryGetValue(path, out var content) || (valid && repaired)
+            || content.Length != (valid || repaired ? 193 : 184)
+            || Hash(content) != (valid || repaired ? EntityDefaultValidHash : EntityDefaultInvalidHash))
+            throw new InvalidDataException("Attribute Default Value Syntactically Correct qualification failed.");
+    }
+
     private static XmlReaderSettings ReaderSettings(FixtureResolver resolver, bool validating) => new()
     {
         DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
@@ -259,6 +276,7 @@ internal static class DtdValidationComparison
         {
             QualifyDuplicateTokens(fixture, false, "invalid");
             QualifyChildren(fixture, false);
+            QualifyEntityDefault(fixture, false);
             var settings = ReaderSettings(resolver, false);
             settings.ValidationEventHandler += (_, e) =>
             {
@@ -312,9 +330,10 @@ internal static class DtdValidationComparison
         bool fixedCase = fixture.Pin.Id == FixedCase;
         bool standaloneColor = validating && fixture.Pin.Id == "ibm-invalid-P32-ibm32i01.xml";
         bool standaloneClass = validating && fixture.Pin.Id == "ibm-invalid-P32-ibm32i03.xml";
-        string? attributeName = requiresDefault ? "a1" : fixedCase ? "chapter"
+        bool entityDefault = validating && fixture.Pin.Id is EntityDefaultValidCase or EntityDefaultInvalidCase;
+        string? attributeName = entityDefault ? "bar" : requiresDefault ? "a1" : fixedCase ? "chapter"
             : standaloneColor ? "color" : standaloneClass ? "class" : null;
-        string attributeElement = requiresDefault ? "doc" : fixedCase ? "one" : "animal";
+        string attributeElement = entityDefault ? "foo" : requiresDefault ? "doc" : fixedCase ? "one" : "animal";
         int attributeElements = 0;
         int errors = 0;
         bool eof = false, hasDtd = false, policyFailure = false;
@@ -323,6 +342,7 @@ internal static class DtdValidationComparison
         {
             QualifyDuplicateTokens(fixture, validating && !runControls, runControls ? "invalid" : "valid");
             QualifyChildren(fixture, validating && !runControls, runControls ? null : "valid");
+            QualifyEntityDefault(fixture, validating && !runControls, runControls ? null : "valid");
             if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
             {
                 var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
@@ -431,6 +451,9 @@ internal static class DtdValidationComparison
         if (classification == "schema-validity" && attributeName is not null
             && (attributeElements != 1 || defaultAttribute is null))
         { classification = "harness"; detail = "Exactly one actual target attribute at the required element is mandatory."; }
+        if (classification == "schema-validity" && entityDefault
+            && defaultAttribute != new DefaultAttributeResult("bar", "declared", false))
+        { classification = "harness"; detail = "Validating root foo.bar=declared explicit provenance mismatch."; }
         if (classification == "schema-validity" && standaloneColor
             && defaultAttribute != new DefaultAttributeResult("color", "yellow", runControls))
         { classification = "harness"; detail = "Validating root animal.color value/default provenance mismatch."; }
@@ -449,6 +472,7 @@ internal static class DtdValidationComparison
         DerivedControls? controls = null;
         var repair = fixture.Pin.Id switch
         {
+            EntityDefaultInvalidCase => (Target: "ENTITY \"7\"", Replacement: "ENTITY \"undeclared\""),
             "rmt-e2e-15g" => (Target: "&#32;", Replacement: " "),
             "rmt-e2e-15h" => (Target: "&#38;#32;", Replacement: "&#32;"),
             DuplicateEnumerationCase or DuplicateNotationCase => (Target: "(one|one)", Replacement: "(one)"),
@@ -483,6 +507,9 @@ internal static class DtdValidationComparison
                 if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
                     throw new InvalidDataException("Derived Element Valid children hash/length mismatch.");
             }
+            if (fixture.Pin.Id == EntityDefaultInvalidCase
+                && (repaired.Length != 193 || Hash(repaired) != EntityDefaultValidHash))
+                throw new InvalidDataException("Derived E9b-to-E9a hash/length mismatch.");
             if (repairDependency && (repaired.Length != GroupRepairLength || Hash(repaired) != GroupRepairHash))
                 throw new InvalidDataException("Derived DTD hash/length mismatch.");
             if (fixture.Pin.Id == "id05" && (repaired.Length != 178 || Hash(repaired) != IdDefaultRepairHash))
