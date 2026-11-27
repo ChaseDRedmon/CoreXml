@@ -112,3 +112,11 @@ only a compact summary. The verifier decodes the retained `OutputBase64`, checks
 consistency, not upstream authenticity or execution provenance. No backend
 adoption, XML certification, production readiness or independent review follows
 from this finite check.
+
+## Output DTD policy
+
+The two authenticated source passes explicitly allow DTD processing, preserving
+their existing source semantics and internal-subset PI handling. The emitted-byte
+reread explicitly disallows DTD processing. A DOCTYPE in projected output is a
+row failure even if omitting it from the event list would leave the lists equal.
+This check uses parser state, not a substring search in comments or PI data.
