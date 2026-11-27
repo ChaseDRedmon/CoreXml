@@ -2916,6 +2916,118 @@ for production, suffix, sha, rationale in (
     CURATED_PRODUCTIONS[case_id] = pin
 
 
+# IBM XML 1.0 P77–P81 originals (not ibm/xml-1.1). REC has no [79].
+# Catalog bytes are authenticated by the pinned archive; these are their SHA-256s:
+# not-wf: 86e535b523bced01e7de61d3e3c5596123173a97e94313a5a79453c0bbb2ab0e
+# valid: 821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f
+for stem, sha, companions in (
+    ("ibm77n01", "80c5952efbcb09f883cea67a53865ad00ee9ca86fe3716b9b260812715443b00", [["xmlconf/ibm/not-wf/P77/ibm77n01.ent",98,"1245ffbda1b0f45308c1b21acf1f0c00296d2ab3e94897add3f0ce7ae6f02ad5"]]),
+    ("ibm77n02", "ff8a134012983a9ea1b1717fec546ce60b0bd7bbccb76a92a75e6ce0618ee37b", [["xmlconf/ibm/not-wf/P77/ibm77n02.ent",82,"ab2e149f099d05df62fca54b19d8508784716de66d5018392ec0b78d5dc4193e"]]),
+    ("ibm77n03", "00e6f428841e41266f2a0973df5493198fb013ddb980b8e626617d9dd10cac46", [["xmlconf/ibm/not-wf/P77/ibm77n03.ent",78,"5619bd3409c321a0c78277185e1e4cf07db7bb94252179abbc8f46caba6cfd98"]]),
+    ("ibm77n04", "ad56f8983d000037c568d3245a49c6586d982c19a6577540aab2913af714f1f8", [["xmlconf/ibm/not-wf/P77/ibm77n04.ent",81,"38f43c07812a5f031ad82ce980be0dc7734de8528ac234a8eda87284b12dfef6"]]),
+    ("ibm78n01", "7366e6a964d0784ed698a4bdb28bd363ed33d4e6ee1b3b1ac22d6b1b087ded06", [["xmlconf/ibm/not-wf/P78/ibm78n01.ent",98,"860594751c65c6e3764689ceae57afe87b2001dc0565061d54c96dc0b65e7269"]]),
+    ("ibm78n02", "8d683d68e66237d9619913825a672d22d1761ef80a7517a08629e22a9e6a0b25", [["xmlconf/ibm/not-wf/P78/ibm78n02.ent",95,"45616b269aafb640f5f7bd47bedbba4f578bc43ba4cf572ef0073d4e7b49b586"]]),
+    ("ibm79n01", "90f3be130f878649c890687137368d560fb488a3ac2e3cd4f795ab9988b75bc5", [["xmlconf/ibm/not-wf/P79/ibm79n01.ent",64,"020b8265b302af904eba73db642dac78b6f13df66d2b1178e76c39d69e66c740"]]),
+    ("ibm79n02", "4f551a26c91d411f8362e1f6ca3e75bd81f132bf9e976e11b8071b38a8def3ab", [["xmlconf/ibm/not-wf/P79/ibm79n02.ent",89,"8e497f144dd2f82582241eb3c97f6d317f9f7cc4b9f95edee4a44c91215b5bec"]]),
+    ("ibm80n01", "1283913eacd1038d502795f519d809adb2c4325692b17f8834828e8e87eac1b0", []),
+    ("ibm80n02", "416b661d2eb89967e98a866929b32a4d03f7e9668d1a1828df9d7afd9222f153", []),
+    ("ibm80n03", "39bde20d8f8d978875bf5ac5aa7820c15bb4195cb357de86d454c888a558a7cd", []),
+    ("ibm80n04", "76fec56f39615b7d6080313c955d1c04329719cd97fca6c20b7fc9c4eacfd991", []),
+    ("ibm80n05", "e396fe60a92eafa56ece2d511cb3a6c1c52c5b6854d69bac568f9a4a88e8bf65", []),
+    ("ibm80n06", "f4b41ca239e483ca02fd1a35d63407fe6d4ea212cf874270f3bb54349532cb1d", []),
+    ("ibm81n01", "228d27fb38755f7550ca218f3f205d06c21a2d9b67a118cf18097acc88a7be41", []),
+    ("ibm81n02", "27c2c3abce4ba624c60799924421aa02dc2be60c3a515c47818faf42dd365258", []),
+    ("ibm81n03", "7f7958a42b0561e4d7165f84f807b99c1de39bb1af8e99ed608dc8cbc9d9155c", []),
+    ("ibm81n04", "1335006ca12e981c95e2b12d84011899c730e6f4af93757ae555a2a992dd1b31", []),
+    ("ibm81n05", "a4f5d6f0751359b7c6dd159d63f8e60ae9dbf4a8ba16a36e386df88dd2aa51e9", []),
+    ("ibm81n06", "74a61695e98e98608b2984557edbb5407226243a9ca8a8c3d80f7eabdfa56bfe", []),
+    ("ibm81n07", "565daa00899e7d534d5d3a4c5b428a3ea9557b00a2a75b7e665a5152d32a3391", []),
+    ("ibm81n08", "0b13080fc720b2f432b112bb5d8085bbc22c10b161c858ed4b3ebc90695a7a27", []),
+    ("ibm81n09", "b08ed0106bd2543f31873f2515b2ace0eeecd24a398b52c9c68cc4928e8d238d", []),
+    ("ibm78v01", "6ae2bf69cd8b65c36c57bf1e8165a8e71edcbbd922bb436b8ba5fa6b4e55ce3d", [["xmlconf/ibm/valid/P78/ibm78v01.ent",84,"cc9e151ed3dc2a4f8cad1a222d9ccebe52cf9e7ca3bcb8ad0de1be109b510788"],["xmlconf/ibm/valid/P78/ibm78v02.ent",76,"a697d528b3e2c389e4e5203ec48db9396a32be720f75dfdac4c4df074a1ae6c8"],["xmlconf/ibm/valid/P78/ibm78v03.ent",56,"074eea2a41233c6756464697a8735803bb333cfa171bd04c58d5f042166673bd"]]),
+    ("ibm79v01", "5f3938ba30b8f50f2f7df2221ee9d4354e4b7cdcabe2dbe1faf5afa45e73b8ce", [["xmlconf/ibm/valid/P79/ibm79v01.ent",57,"f1ffaea8f6d05a1e5b70515ce1944b7cd57a69497e0ea1fbfe41bc276979a42e"]]),
+):
+    production, suffix = stem[3:5], stem[5:]
+    category = 'valid' if suffix == 'v01' else 'not-wf'
+    uri = f'{category}/P{production}/{stem}.xml'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    parameter = production == '79' or (production == '77' and suffix in ('n03', 'n04'))
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'parameter' if parameter else 'general' if production in ('77', '78') else 'none',
+             'SECTIONS': '4.3.1' if production == '77' else '4.3.2' if production in ('78', '79') else '4.3.3'}
+    if production == '78' and category == 'valid':
+        attrs['OUTPUT'] = 'valid/P78/out/ibm78v01.xml'
+    rationale = {
+        'ibm77n01': 'The initial TextDecl puts version after encoding; [77] permits VersionInfo only before required EncodingDecl.',
+        'ibm77n02': 'Initial <?XML is not the case-sensitive <?xml opener of [77]. It cannot instead be a PI: [17] excludes every case variant of the reserved xml target.',
+        'ibm77n03': 'The external PE starts with <?xml encoding="UTF-8">: [77] requires ?>, not >.',
+        'ibm77n04': 'The external PE starts with <?xml encoding="UTF-8" then CRLF and a comment; the required ?> is absent.',
+        'ibm78n01': 'The referenced external GENERAL entity has CRLF, a comment and ANY CONTENT before a locally legal <?xml  version="1.0" encoding="UTF8"?>. [77] syntax is satisfied locally, but section 4.3.1 forbids this noninitial placement. [78] cannot consume it as content: [17] forbids the reserved xml PI target.',
+        'ibm78n02': 'The referenced external GENERAL entity has a physical initial CRLF before locally legal <?xml  version="1.0" encoding="UTF8"?>. Even whitespace prevents initial placement under section 4.3.1; [78] content cannot consume a reserved xml PI target under [17].',
+        'ibm79n01': 'The referenced external PE has physical CRLF and a comment before locally legal <?xml encoding="UTF8"?>. Section 4.3.1 forbids that placement. As DeclSep its replacement must match [31] extSubsetDecl under WFC PE Between Declarations; the late declaration cannot be [31] markup or a PI with reserved xml target [17].',
+        'ibm79n02': 'The referenced external PE has physical initial CRLF before locally legal <?xml version="1.0" encoding="UTF8"?>. Section 4.3.1 forbids that placement. As DeclSep its replacement fails [31] and WFC PE Between Declarations, not a nonexistent [79] or GENERAL-entity [78]. The catalog comment misnames ibm78n02.ent; actual reference is ibm79n02.ent.',
+        'ibm78v01': 'All three referenced entities are external GENERAL parsed entities satisfying [78]: epe1 and epe2 begin with legal [77] declarations using single and double quoted utf-8; their remaining text matches content. epe3 has no TextDecl and its plain text is legal content. VersionInfo is optional; EncodingDecl is required when TextDecl is present.',
+        'ibm79v01': 'The referenced external PE has no initial TextDecl;  it supplies complete name and notebook ELEMENT declarations matching [31]. As DeclSep its replacement satisfies [31] and WFC PE Between Declarations. Section 4.3.2 says parameter entities are well-formed by definition; [78] applies only to external GENERAL parsed entities.',
+    }.get(stem)
+    if production == '80':
+        rationale = {
+            'n01': 'Required initial S before encoding is absent after version="1.0".',
+            'n02': 'encoding "UTF-8" lacks Eq (=).',
+            'n03': 'encoding= has neither a quoted EncName nor an encoding name.',
+            'n04': 'The quoted "UTF-8" precedes encoding=, reversing [80] order.',
+            'n05': 'The quoted "UTF-8" precedes =encoding, reversing [80] order.',
+            'n06': 'Uppercase Encoding is not the exact lowercase encoding keyword.',
+        }[suffix] + ' This violates [80] inside the document XMLDecl [23], not a TextDecl.'
+    elif production == '81':
+        value = ('_UTF-8', '-UTF-8', '.UTF-8', '8-UTF', 'UTF~8', 'UTF#8', 'UTF:8', 'UTF/8', 'UTF;8')[int(suffix[1:]) - 1]
+        rationale = (f'EncName "{value}" violates [81]: ' +
+                     ('the first character must be ASCII A–Z or a–z.' if int(suffix[1:]) <= 4 else
+                      'the subsequent character is outside ASCII letters, digits, dot, underscore and hyphen.') +
+                     ' Consequently the containing [80] EncodingDecl and [23] XMLDecl fail.')
+    if parameter:
+        rationale += ' Section 4.4.8 PE inclusion adds leading/trailing space to replacement text, not physical source bytes; padding does not move a physical TextDecl or invalidate a legal initial declaration. Section 4.3.1 excludes an initial TextDecl from replacement text.'
+    rationale += ' Encoding spelling under [80]/[81] is distinct from actual byte decoding, encoding-name recognition or alias support (including UTF8); no decoder verdict is inferred. Static original-byte review only; no runtime, retrieval, validation, diagnostic-order or output-comparison credit. Only catalog-selected OUTPUT is recorded, never guessed or compared.'
+    links = []
+    key = '31' if production == '79' else production
+    ok = category == 'valid'
+    if production in ('78', '79'):
+        if production == '78' or category != 'valid':
+            links.append(('production', '77', True))
+        if parameter:
+            links.append(('WFC', 'PE-between-Decls', ok))
+        if category != 'valid':
+            links.append(('production', '17', False))
+    elif production == '77':
+        links.append(('production', '31' if parameter else '78', False))
+        if parameter:
+            links.append(('WFC', 'PE-between-Decls', False))
+        if suffix == 'n02':
+            links.append(('production', '17', False))
+    if production == '78' and category == 'valid':
+        links.extend([('production', '80', True), ('production', '81', True)])
+    if production == '80':
+        links.append(('production', '23', False))
+    elif production == '81':
+        links.extend([('production', '80', False), ('production', '23', False)])
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': key,
+        'Expectation': 'production-satisfied' if ok else 'production-violated',
+        'Rationale': rationale,
+        **({'RequiredCompanions': [{'Member': member, 'Bytes': size, 'Sha256': companion_sha}
+                                  for member, size, companion_sha in companions]} if companions else {}),
+        'AdditionalRules': [
+            {'Kind': kind, 'Key': related,
+             'Expectation': ('production-' if kind == 'production' else 'constraint-') +
+                            ('satisfied' if satisfied else 'violated'),
+             'Rationale': rationale}
+            for kind, related, satisfied in links
+        ]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
