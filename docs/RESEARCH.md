@@ -235,8 +235,12 @@ to win over the deferred text error. Comments and PIs are allowed. The helper co
 element and performs the normal Read past its close before returning its boolean result (also
 for empty elements); children throw XmlException without being consumed, with no promise of
 exact native child-diagnostic wording. Unexpected nodes or premature EOF fail finitely.
-Value-type rejection and attribute validation still precede content reads; nonnil conversion
-and DTD policy are unchanged.
+Value-type rejection and attribute validation still precede nil content reads.
+On the same trusted DTD-free path, an object with no text member reuses one lazy
+1024-character buffer across its immediate text-like nodes. Unlike nil binding,
+it drains **only the current node** before reporting unexpected text: it never
+advances to a later member to decide this error. Mapped text still accumulates its
+actual value. DTD-enabled and injected readers keep their existing Value checks.
 In the asynchronous path, each current value is drained even after non-S text is found, so
 native late decoding, quota or transport faults encountered within that value precede the nil
 binding error. Its chunk helper never advances to another node: absent cancellation or native

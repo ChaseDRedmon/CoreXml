@@ -829,6 +829,17 @@ public static partial class XmlSerializer
 
     private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
 
+    // Drain this value even after non-S text is detected so late native faults win.
+    // Do not advance: nil and object binding have different next-node error ordering.
+    private static bool DrainWhitespaceChunks(DepthLimitedXmlReader reader, ref char[]? buffer, bool whitespace = true)
+    {
+        buffer ??= new char[1024];
+        int count;
+        while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
+            if (whitespace) whitespace = IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count));
+        return whitespace;
+    }
+
     private static bool ReadNilContentIsXmlWhitespace(XmlReader reader)
     {
         if (reader is not DepthLimitedXmlReader { CanReadValueChunk: true } guarded)
@@ -855,10 +866,7 @@ public static partial class XmlSerializer
                 case XmlNodeType.CDATA:
                 case XmlNodeType.Whitespace:
                 case XmlNodeType.SignificantWhitespace:
-                    buffer ??= new char[1024];
-                    int count;
-                    while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
-                        if (whitespace && !IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count))) whitespace = false;
+                    whitespace = DrainWhitespaceChunks(guarded, ref buffer, whitespace);
                     break;
                 case XmlNodeType.Comment:
                 case XmlNodeType.ProcessingInstruction:
@@ -965,6 +973,7 @@ public static partial class XmlSerializer
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         var text = info.TextIndex >= 0 ? new StringBuilder() : null;
+        char[]? whitespaceBuffer = null;
         if (!empty)
         {
             while (reader.NodeType != XmlNodeType.EndElement)
@@ -1003,7 +1012,10 @@ public static partial class XmlSerializer
                     if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
                     {
                         if (text is not null) text.Append(reader.Value);
-                        else if (!IsXmlWhitespaceOrEmpty(reader.Value)) throw Error(reader, "Unexpected text in an object element.");
+                        else if (!(reader is DepthLimitedXmlReader { CanReadValueChunk: true } guarded
+                            ? DrainWhitespaceChunks(guarded, ref whitespaceBuffer)
+                            : IsXmlWhitespaceOrEmpty(reader.Value)))
+                            throw Error(reader, "Unexpected text in an object element.");
                     }
                     reader.Read();
                 }
