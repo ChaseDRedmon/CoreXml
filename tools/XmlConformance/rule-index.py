@@ -611,6 +611,29 @@ CURATED_NAMED = {
 }
 
 
+# Historical section 5.3: attribute uniqueness is independent of DTD validity.
+for suffix, sha, rationale in (
+    ('038', '79977d740500941275ced9bd9be883d1c31fbc972dfc2559d6b20b0f4259474e',
+     'a:attr expands to {http://example.org/~wilbur}attr; unprefixed attr has no namespace. No default namespace is declared and bar has no namespace.'),
+    ('039', '1a8cc7d5962271c8dc4197e8daca681359e47f88c334cf4fdd9308b101203899',
+     'a:attr expands to {http://example.org/~wilbur}attr; unprefixed attr has no namespace despite the wilbur default. Element b:bar is in http://example.org/~kipper; its namespace does not change attribute uniqueness.'),
+    ('040', '051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5',
+     'a:attr expands to {http://example.org/~wilbur}attr; unprefixed attr has no namespace. The wilbur default applies to element bar, not to attr, so the attributes are distinct.'),
+    ('041', 'ba24c9a10d3a32279d4b1682941e7938969ce4106a7ade3f45b7d5bd70333fa5',
+     'a:attr expands to {http://example.org/~wilbur}attr; unprefixed attr has no namespace. No default namespace is declared; element a:bar shares the prefixed attribute namespace without affecting uniqueness.'),
+):
+    case_id = f'rmt-ns10-{suffix}'
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'NS1.0', 'SECTIONS': '5.3',
+                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': 'invalid'},
+        'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': 'NSC', 'Key': 'nsc-AttrsUnique',
+        'Expectation': 'constraint-satisfied',
+        'Rationale': rationale + ' Attributes Unique is satisfied, not a DTD validity verdict.'
+    }
+
+
 # Reviewed original XML plus required external-subset sources, not parser retrievals.
 for suffix, sha, size, dtd_sha, rationale in (
     ('01', 'cb07173bc18c649c7ea949f2ec15b96ddcff3175fa90e6004bbb303a6c1fc3b0', 45,

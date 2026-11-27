@@ -389,6 +389,41 @@ pass. No validating run or report was added; runtime verification remains pendin
 NS10-ed3 **NSC nsc-AttrsUnique**: 035 repeats the identical attribute;
 036 uses distinct prefixes bound to the same URI and the same local name.
 037 is the positive control: same local name but different URIs is allowed.
+
+The additional originals 038–041 also satisfy **NS10-ed3 NSC
+nsc-AttrsUnique**, despite their explicit catalog `TYPE="invalid"`. In each,
+`a:attr` has expanded name `{http://example.org/~wilbur}attr`, whereas
+unprefixed `attr` has no namespace. Their equal local names do not collide.
+The pinned Third Edition REC places this constraint in §6.3 (`uniqAttrs`,
+`nsc-AttrsUnique`), explicitly permitting this prefixed/unprefixed combination
+because the default namespace does not apply to attribute names. The historical
+catalog's raw `SECTIONS="5.3"` remains section-only, not an exact rule citation.
+
+| ID suffix | Element bearing the attributes | Default namespace binding | Original XML bytes | Original byte SHA-256 |
+| --- | --- | --- | --- | --- |
+| 038 | `bar`, no namespace | absent | 193 | `79977d740500941275ced9bd9be883d1c31fbc972dfc2559d6b20b0f4259474e` |
+| 039 | `b:bar`, `http://example.org/~kipper` | `http://example.org/~wilbur` | 301 | `1a8cc7d5962271c8dc4197e8daca681359e47f88c334cf4fdd9308b101203899` |
+| 040 | `bar`, `http://example.org/~wilbur` | `http://example.org/~wilbur` | 290 | `051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5` |
+| 041 | `a:bar`, `http://example.org/~wilbur` | absent | 244 | `ba24c9a10d3a32279d4b1682941e7938969ce4106a7ade3f45b7d5bd70333fa5` |
+
+These bytes and the catalog were read directly from the shared primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`,
+whose SHA-256 matches the pin above. Members are
+`xmlconf/eduni/namespaces/1.0/{038,039,040,041}.xml`. Their catalog
+`xmlconf/eduni/namespaces/1.0/rmt-ns10.xml` has exactly five explicit TEST
+attributes for each: `RECOMMENDATION="NS1.0" SECTIONS="5.3"
+URI="{suffix}.xml" ID="rmt-ns10-{suffix}" TYPE="invalid"`.
+All are pinned in `CURATED_NAMED`, with separate original-content rationales.
+The dated `ns.html` snapshot above was also hash-checked against its pin.
+
+Only these four new curated links are added, each `constraint-satisfied` with
+the existing NSC `RequiresValidation=false` semantics. No production, WFC or VC
+link is inferred. Element namespace bindings do not determine attribute
+uniqueness; neither the catalog's invalid category nor this NSC judgment is a
+DTD validity verdict. Original 035–037 pins, raw citations, observations, schema,
+hash/metadata guards and per-link semantics are unchanged. No parser execution,
+report verification or readiness approval is claimed.
+
 **NSC xmlReserved**: 029 binds xml to an incorrect URI, an actual violation.
 034's xml2 reserved-prefix prose is not a fatal namespace constraint witness;
 047/048 use xml names legally. All three remain unmapped negative controls,
