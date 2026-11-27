@@ -1,9 +1,12 @@
 # Finite namespace copy (#148)
 
-`XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output]`
+`XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output [--sync-token-reread]]`
 
-Only the optional trailing flag is accepted; other argument shapes reject before
-corpus or report effects. Without it, the existing report and baseline path are unchanged.
+Only these ordered trailing flags are accepted; `--sync-token-reread` requires
+`--stream-output` immediately before it. Standalone, reversed, repeated or unknown
+flags and extra arguments reject before corpus or report effects. Without flags,
+the existing report and baseline path are unchanged. Legacy `--stream-output`
+behavior and report shape are unchanged; `SyncTokenReread` is omitted, not null.
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
 `021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, `034.xml`,
@@ -153,6 +156,27 @@ Stream mismatches do not replace baseline fields or destroy successful baseline
 diagnostics. Exit 0 with the flag requires both baseline and stream comparisons
 to succeed. These additional comparisons remain unexecuted pending the separate
 coordinator-authorized gate; no SDK, test or verifier changes accompany this work.
+
+With `--stream-output --sync-token-reread`, the ten cases × three source routes
+expect **30 additional synchronous token passes**, not executed here. After
+successful stream writer completion, each route additionally rewinds the same
+actual destination and uses a fresh `Utf8XmlStreamReader` with synchronous
+`Read()` through terminal null. It never calls `ReadAsync()` on that reader.
+The async and sync passes share reading/projection logic but not reader state;
+both use the same 3-byte buffer, finite quotas and independent `Expected` oracle,
+including namespace-declaration kinds and expanded-name checks.
+
+The nested `SyncTokenReread` uses the same fields and success requirements as
+`TokenReread`: terminal-null EOF, exact token projection, expanded names,
+`BytesProcessed == CompletedReadBytes == DestinationLength`, and no UTF-8 BOM.
+Faults preserve collected batches and settled counters. When source capture or
+stream writing fails, the selected sync result is explicitly unmatched/not reached,
+with false EOF, empty tokens, zero counters and unknown preamble. Token mismatches
+do not substitute for or gate the independent native reread, nor does an async
+mismatch gate the sync pass. Exit 0 now requires all four independent verdicts:
+baseline, native/writer, async token and sync token. No SDK, test, harness or
+verification execution accompanies this extension; these 30 expected additional
+passes remain pending coordinator-authorized verification.
 
 This is not a generic XML translator, corpus certification, experimental writer
 adoption or backend-readiness evidence. Implementation alone does not establish
