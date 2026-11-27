@@ -114,9 +114,8 @@ For the structured `xml:space` contract, leading/trailing XML whitespace
 (space, tab, CR, LF) is trimmed, then only case-sensitive `default` or `preserve`
 is accepted; the canonical token is submitted to Core and emitted. Empty,
 whitespace-only, differently cased and other values reject terminally. This
-follows the existing serializer `SpaceToken` source convention in
-`src/System.Text.Xml/XmlSerializer.AsyncWrite.cs`, whose native-writer integration
-notes trimming before validation/emission. It deliberately promises XML-space
+matches the serializer's `NormalizeAttributeText` convention in
+`src/System.Text.Xml/XmlSerializer.cs`. It deliberately promises XML-space
 trimming only, not arbitrary Unicode whitespace trimming or complete native
 writer equivalence. `FifthEditionWriterContextTests` compares selected accepted and rejected values with the native writer. Original
 fragments still consume the existing shared staging budget before trimming.

@@ -165,20 +165,9 @@ public static partial class XmlSerializer
         string text, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        // The platform trims xml:space before validating and emitting it. Do not let
-        // that trim allocate a second, potentially enormous, invalid attribute value.
-        if (name == "space" && ns == "http://www.w3.org/XML/1998/namespace")
-            text = SpaceToken(text);
+        text = NormalizeAttributeText(name, ns, text);
         await writer.WriteAttributeStringAsync(prefix, name, ns, text).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-    }
-
-    private static string SpaceToken(string value)
-    {
-        var token = value.AsSpan().Trim(" \t\r\n".AsSpan());
-        if (token.SequenceEqual("default")) return "default";
-        if (token.SequenceEqual("preserve")) return "preserve";
-        throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
     }
 
     private static async Task WriteAsyncLayout(XmlWriter writer, int depth, XmlSerializerOptions options, CancellationToken token)

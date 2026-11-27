@@ -225,3 +225,14 @@ Frozen options support concurrent operations, provided custom resolvers/converte
 Read converters are subtree-sandboxed and must consume one element. Write converters are trusted;
 their own nesting is not checked by the engine's MaxDepth counter.
 Streams remain open, but serialization errors can leave partial output.
+
+### Mapped `xml:space` on output
+
+Sync and async serializers trim XML S (space, tab, CR, LF) from the ends of a
+mapped `{http://www.w3.org/XML/1998/namespace}space` value after scalar formatting.
+Only `default` and `preserve` are accepted, case-sensitively. An invalid token
+throws a fixed `ArgumentException` without echoing the supplied value or passing
+it to the native writer. Other attributes, including `xml:lang` and unqualified
+`space`, are not trimmed by this policy. Earlier getters, callbacks and writes
+are not rolled back; in particular, the synchronous writer may flush buffered
+output during cleanup.

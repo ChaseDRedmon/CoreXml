@@ -704,7 +704,8 @@ public static partial class XmlSerializer
                             if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
                             continue;
                         }
-                        writer.WriteAttributeString(p.Name, p.NamespaceUri, Scalar.FormatAttribute(member, p.PropertyType));
+                        writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                            NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatAttribute(member, p.PropertyType)));
                     }
                     foreach (var p in info.Properties)
                     {
@@ -737,6 +738,16 @@ public static partial class XmlSerializer
         }
         if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
         writer.WriteEndElement();
+    }
+
+    private static string NormalizeAttributeText(string name, string ns, string text)
+    {
+        // Avoid the platform's allocating trim and value-bearing error for xml:space.
+        if (name != "space" || ns != "http://www.w3.org/XML/1998/namespace") return text;
+        var token = text.AsSpan().Trim(" \t\r\n");
+        if (token.SequenceEqual("default")) return "default";
+        if (token.SequenceEqual("preserve")) return "preserve";
+        throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
     }
 
     private static void WriteLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
