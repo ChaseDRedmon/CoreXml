@@ -662,8 +662,10 @@ The catalog cites §4.3.2, not a numbered production. That section requires an
 internal general parsed entity’s replacement text to match [43] `content`.
 The declared `e` starts with `</foo>` and opens a new `<foo>`; it cannot close
 and reopen the caller’s element. This curated [43] violation applies to the
-replacement text, not the flattened document. [78] applies to external parsed
-entities. The link does not change the syntax verdict or attribute a diagnostic.
+replacement text, not the flattened document. In the literal, the declaration
+is well-spelled under [9] and [71], and `&e;` is a correct [68] reference.
+[78] applies to external parsed entities. No RequiredCompanions are needed.
+The links do not change the syntax verdict or attribute a diagnostic.
 
 ### IBM P11: contextual SystemLiteral grammar
 
@@ -945,7 +947,10 @@ requires no parameter entity references. This is the E13 boundary, not a
 same-title WFC mapping or an inference from the catalog description alone.
 Original `SECTIONS="E13"`, historical recommendation and existing citation
 qualification remain unchanged; this curated link does not authenticate E13
-as an exact Fifth Edition citation. The existing facility emits
+as an exact Fifth Edition citation. `%pe;` occurs between declarations ([28a],
+[69]); `&ent2;` is spelled as a correct [68] reference but `ent2` has no
+entity declaration. The issue is the VC, not well-formedness. No
+RequiredCompanions are needed. The existing facility emits
 `RequiresValidation=true`; no validity execution, nonvalidating credit or
 original-byte rewrite is claimed.
 
