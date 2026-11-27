@@ -30,8 +30,9 @@ internal sealed class Utf8XmlNamespaceScope
 
     public void Push(string elementName, IReadOnlyList<KeyValuePair<string, string>> attributes)
     {
-        Split(elementName, out string prefix, out _);
-        if (prefix == "xmlns") throw new FormatException("Reserved element prefix.");
+        int elementColon = ValidateQName(elementName.AsSpan());
+        ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
+        if (prefix.SequenceEqual("xmlns")) throw new FormatException("Reserved element prefix.");
         if (attributes.Count == 0)
         {
             frames.Push(new Frame(null, Resolve(prefix).Uri));
@@ -45,14 +46,14 @@ internal sealed class Utf8XmlNamespaceScope
             for (int i = 0; i < attributes.Count; i++)
             {
                 var attribute = attributes[i];
-                Split(attribute.Key, out string p, out string name);
+                int colon = ValidateQName(attribute.Key.AsSpan());
                 if (lexical != null && !lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
                 if (!IsDeclaration(attribute.Key))
                 {
-                    if (p.Length != 0) prefixedAttributes++;
+                    if (colon >= 0) prefixedAttributes++;
                     continue;
                 }
-                string declared = p.Length == 0 ? "" : name;
+                string declared = colon < 0 ? "" : attribute.Key[(colon + 1)..];
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri))
                     throw new FormatException("Invalid namespace declaration.");
@@ -71,11 +72,12 @@ internal sealed class Utf8XmlNamespaceScope
                 for (int i = 0; i < attributes.Count; i++)
                 {
                     var attribute = attributes[i];
-                    if (IsDeclaration(attribute.Key) || attribute.Key.IndexOf(':') < 0) continue;
-                    Split(attribute.Key, out string p, out string name);
-                    Binding binding = Resolve(p);
+                    int colon = attribute.Key.IndexOf(':');
+                    if (IsDeclaration(attribute.Key) || colon < 0) continue;
+                    // Production callers own the staged lists; these same strings passed validation above.
+                    Binding binding = Resolve(attribute.Key.AsSpan(0, colon));
                     // Unprefixed duplicates are lexical; ordinary prefixes cannot bind Empty.
-                    if (expanded != null && !expanded.Add((binding, name)))
+                    if (expanded != null && !expanded.Add((binding, attribute.Key[(colon + 1)..])))
                         throw new FormatException("Duplicate expanded attribute.");
                 }
             }
@@ -91,9 +93,9 @@ internal sealed class Utf8XmlNamespaceScope
 
     public string AttributeNamespace(string qname)
     {
-        Split(qname, out string prefix, out _);
+        int colon = ValidateQName(qname.AsSpan());
         if (IsDeclaration(qname)) return Xmlns;
-        return prefix.Length == 0 ? "" : Resolve(prefix).Uri;
+        return colon < 0 ? "" : Resolve(qname.AsSpan(0, colon)).Uri;
     }
     public void Pop()
     {
@@ -133,20 +135,20 @@ internal sealed class Utf8XmlNamespaceScope
             activeUris!.Remove(binding.Uri);
     }
 
-    private Binding Resolve(string prefix)
+    private Binding Resolve(ReadOnlySpan<char> prefix)
     {
-        if (prefix == "xml") return XmlBinding;
-        if (activePrefixes != null && activePrefixes.TryGetValue(prefix, out Binding? value)) return value;
+        if (prefix.SequenceEqual("xml")) return XmlBinding;
+        if (activePrefixes != null && activePrefixes.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out Binding? value)) return value;
         if (prefix.Length == 0) return Empty;
         throw new FormatException("Unbound namespace prefix.");
     }
 
-    private static void Split(string qname, out string prefix, out string local)
+    private static int ValidateQName(ReadOnlySpan<char> qname)
     {
         int colon = qname.IndexOf(':');
-        prefix = colon < 0 ? "" : qname.Substring(0, colon);
-        local = colon < 0 ? qname : qname.Substring(colon + 1);
-        if ((colon >= 0 && !XmlNameCharacters.IsNCName(prefix)) || !XmlNameCharacters.IsNCName(local))
+        if ((colon >= 0 && !XmlNameCharacters.IsNCName(qname[..colon])) ||
+            !XmlNameCharacters.IsNCName(colon < 0 ? qname : qname[(colon + 1)..]))
             throw new FormatException("Invalid QName.");
+        return colon;
     }
 }
