@@ -120,6 +120,10 @@ Existing output-byte quotas, `BytesWritten`, namespace commit, sticky faults,
 callback reentry rejection and borrowed sink ownership are unchanged. This adds no
 async API or serializer routing. This is a source contract, not executed verification.
 
+## Synchronous UTF-8 attribute values
+
+`Utf8XmlWriter.AttributeUtf8(string name, ReadOnlySpan<byte> value)` accepts strict UTF-8 in every writer mode. It performs the active/open-tag checks before decoding, rejects invalid UTF-8 or XML characters before attribute registration, and then shares the existing `Attribute` validation, escaping, quota, namespace and callback path. A raw byte-length guard checks remaining document and namespace pending-tag budget before decoding; exact escaped and markup costs remain enforced by that path. Empty input is valid, BOM bytes are not stripped, and the input is never retained. Decoding allocates one immutable string; this API is not allocation-free. No async API or existing `Attribute` behavior changes.
+
 ## Synchronous hexadecimal element text
 
 `Utf8XmlWriter.BinHex(ReadOnlySpan<byte> value)` emits two uppercase ASCII hex

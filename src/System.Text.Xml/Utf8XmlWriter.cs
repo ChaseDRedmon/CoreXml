@@ -116,6 +116,22 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>Writes a strict UTF-8 attribute value; decoding creates one immutable string.</summary>
+    public void AttributeUtf8(string name, ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (!_startOpen)
+                throw new InvalidOperationException("Attributes require an open start tag.");
+            if (value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
+                (_namespaceScope is not null && value.Length > _maxPendingTagBytes - _pendingTagBytes))
+                throw new InvalidOperationException("Attribute value byte quota exceeded.");
+            Attribute(name, Utf8.GetString(value));
+        }
+        catch { _faulted = true; throw; }
+    }
+
     public void Attribute(string name, string value)
     {
         EnsureActive();
