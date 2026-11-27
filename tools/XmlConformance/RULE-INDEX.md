@@ -424,6 +424,51 @@ DTD validity verdict. Original 035–037 pins, raw citations, observations, sche
 hash/metadata guards and per-link semantics are unchanged. No parser execution,
 report verification or readiness approval is claimed.
 
+### Namespace comparison: originals 007–012
+
+Six additional original members link only to NS10-ed3 §6.3
+[`nsc-AttrsUnique`](https://www.w3.org/TR/2009/REC-xml-names-20091208/#nsc-AttrsUnique).
+The reasoning applies NS10-ed3 §2.3 namespace-name comparison after XML
+§3.3.3 attribute-value normalization, not URI equivalence. Raw `SECTIONS="1"`
+is retained as section-only: it supplies no generic or exact rule citation.
+No production, WFC or VC link is inferred from it.
+
+The shared primary `corpus/w3c-20130923/original.zip` named above was read
+directly and its SHA-256 matched
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+All six members are under `xmlconf/eduni/namespaces/1.0/`.
+The original catalog `xmlconf/eduni/namespaces/1.0/rmt-ns10.xml` has SHA-256
+`c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e`.
+Each TEST has exactly five explicit attributes: `RECOMMENDATION="NS1.0"`,
+`SECTIONS="1"`, `URI="{suffix}.xml"`, `ID="rmt-ns10-{suffix}"`, and
+`TYPE="valid"` for 007/008 or `TYPE="not-wf"` for 009–012.
+These exact attributes and individual member digests are pinned in `CURATED_NAMED`.
+
+| Suffix | Bytes | Original member SHA-256 | Attributes Unique judgment |
+| --- | --- | --- | --- |
+| 007 | 529 | `f3541e84b6a28dc9f22ab5fbe784699f37b55e16789893017011078db357deb6` | satisfied: `http://example.org/wine`, `http://Example.org/wine`, `http://example.org/Wine` differ by exact codepoints, including host/path case. |
+| 008 | 536 | `4735825bcc0f7f6b3d831324ec1fd13770aafdc691b50763852bd98c9e61e1d8` | satisfied: `http://example.org/~wilbur`, `http://example.org/%7ewilbur`, `http://example.org/%7Ewilbur` differ by exact codepoints; no percent decoding or escape-case normalization. |
+| 009 | 475 | `f502fb7c36fe61a0cdc67bb98efe6962d92eb6b5e94202a627a621db88f6f70c` | violated: both namespace names literally equal `http://example.org/~wilbur`. |
+| 010 | 490 | `fe52417b26d98d7741f9b8c6a2d1077303096deb852180dcbedf3587591f9974` | violated: numeric character reference `&#x7E;` becomes `~`, not a URI normalization operation. |
+| 011 | 508 | `5eb43e37937dc0569199c74b9556e7eed725b605dc0dac20e2f7b15366ca91d4` | violated: internal general entity `tilde` has replacement text `~`; `&tilde;` produces the same namespace name. |
+| 012 | 472 | `4dede8c9498eadf6d39dbec5f1afa489d5ef6df95b9a1bdc4d453bb99344671b` | violated: internally declared non-CDATA `xmlns:b NMTOKEN` loses edge spaces in `" urn:xyzzy "`, equaling `xmlns:a="urn:xyzzy"`. |
+
+All have local name `attr`: distinct namespace names make the expanded names
+distinct in 007/008; equal normalized namespace names make `a:attr` and
+`b:attr` duplicates in 009–012. The 012 comment calls it an inequality test,
+but the original declaration and values establish equality after normalization.
+For 011/012 the declarations are in the internal subset with no intervening
+unread parameter entity. XML §5.1 requires even nonvalidating XML processors
+to use those declarations for entity replacement and attribute normalization.
+This is not a DTD validity judgment. No external subset/resource, synthetic
+input, parser diagnostic or execution result is needed or claimed.
+
+Each new link retains the existing NSC `RequiresValidation=false` semantics.
+Prior shapes, observations, catalog categories, optional original-ZIP binding,
+hash/metadata guards and schema are unchanged. No tests, SDK, harness or
+report execution was performed; independent review and runtime verification
+remain separate coordinator gates.
+
 ### Reserved prefixes: NS10-ed3 §3 xmlReserved
 
 The complete 027–034 family links only to
