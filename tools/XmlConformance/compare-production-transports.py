@@ -197,11 +197,19 @@ def main():
     parser.add_argument('--ordinary', type=Path, required=True)
     parser.add_argument('--short-read', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--archive', type=Path, action='append', default=[])
     args = parser.parse_args()
+    require(len(args.archive) <= 1, 'duplicate --archive')
     require(sys.flags.isolated, 'run with python3 -I')
     left, lh = index.load(args.ordinary)
     right, rh = index.load(args.short_read)
     result = compare(left, right)
+    if args.archive:
+        bound = index.bind_archive(left, args.archive[0])
+        # Comparison has already proved both report snapshots and all ordered input identities equal.
+        result['ArchiveBinding'] = dict(ArchiveSha256=bound['ArchiveSha256'],
+                                        BoundProfiles={profile['Id']: len(profile['Bindings'])
+                                                       for profile in bound['Profiles']})
     result['InputReportSha256'] = dict(Ordinary=lh, ShortRead=rh)
     raw = index.encode(result) + b'\n'
     require(len(raw) <= index.OUTPUT_LIMIT, 'output size limit')
