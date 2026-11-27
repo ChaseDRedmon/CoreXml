@@ -516,15 +516,15 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         return !seen.Contains(string.Empty) && ns.Length == 0 ? string.Empty : null;
     }
 
-    private void StartDocument(bool? standalone) => Run(() =>
+    internal void WriteXml10StartDocument(string version, bool? standalone = null) => Run(() =>
     {
         if (!_documentOperations)
             throw new NotSupportedException("Document operations are not enabled.");
-        _writer.XmlDeclaration(true, standalone);
+        _writer.Xml10Declaration(version, true, standalone);
         _state = WriteState.Prolog;
     });
-    public override void WriteStartDocument() => StartDocument(null);
-    public override void WriteStartDocument(bool standalone) => StartDocument(standalone);
+    public override void WriteStartDocument() => WriteXml10StartDocument("1.0");
+    public override void WriteStartDocument(bool standalone) => WriteXml10StartDocument("1.0", standalone);
     public override void WriteEndDocument() => Run(() =>
     {
         if (!_documentOperations)
