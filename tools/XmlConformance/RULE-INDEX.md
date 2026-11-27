@@ -301,6 +301,42 @@ as an exact Fifth Edition citation. The existing facility emits
 `RequiresValidation=true`; no validity execution, nonvalidating credit or
 original-byte rewrite is claimed.
 
+### E15a–l: Element Valid
+
+`ELEMENTVALID_FIXTURES` explicitly pins twelve original members
+`xmlconf/eduni/errata-2e/E15{a–l}.xml`, individually reviewed from the shared
+primary `corpus/w3c-20130923/original.zip` with the archive hash above, against
+the pinned XML REC's §3 VC
+[`elementvalid`](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid).
+Each row has its own original-byte SHA-256, expectation and rationale.
+The original catalog is `xmlconf/eduni/errata-2e/errata2e.xml`; exactly five
+raw TEST attributes are retained: `RECOMMENDATION="XML1.0-errata2e"`,
+`SECTIONS="E15"`, `URI="E15{suffix}.xml"`, `ID="rmt-e2e-15{suffix}"`
+and explicit `TYPE` (`invalid` for a–d/g/h; `valid` for e/f/i–l).
+
+| Case | VC expectation | Independent original-content rationale |
+| --- | --- | --- |
+| E15a | violated | EMPTY forbids `&empty;` even though its replacement text is empty. |
+| E15b | violated | EMPTY forbids the comment. |
+| E15c | violated | EMPTY forbids `<?pi xxx?>`. |
+| E15d | violated | EMPTY forbids even the literal space (S). |
+| E15e | satisfied | `(foo*)` children match; the internal entity's literal-space replacement text matches permitted S. |
+| E15f | satisfied | `(foo*)` children match; `&#32;` in the internal entity value expands at declaration time, leaving S as replacement text. |
+| E15g | violated | Direct `&#32;` between children is a character reference, not S, despite yielding a space. |
+| E15h | violated | `&#38;#32;` in the entity value leaves `&#32;` as replacement text: a character reference, not S. |
+| E15i | satisfied | `(foo*)` children match; the intervening comment is permitted. |
+| E15j | satisfied | `(foo*)` children match; the intervening PI is permitted. |
+| E15k | satisfied | Literal `(PCDATA\|foo)*` is children, not Mixed: PCDATA is a Name, without `#`. The foo children match and the comment is permitted. |
+| E15l | satisfied | Literal `(PCDATA\|foo)*` is children, not Mixed: PCDATA is a Name, without `#`. The foo children match and the PI is permitted. |
+
+These are curated XML10-ed5 named-VC judgments, not authentication of the
+historical E15 citation as a Fifth Edition citation. Raw SECTIONS remains
+section-only and gains no exact rule key. Existing descriptors, observations,
+status, hash guards and projections are unchanged. All twelve links use the
+existing `RequiresValidation=true` facility, including satisfied expectations;
+none establishes document validity, a validating diagnostic or a nonvalidating
+pass. No validating run or report was added; runtime verification remains pending.
+
 NS10-ed3 **NSC nsc-AttrsUnique**: 035 repeats the identical attribute;
 036 uses distinct prefixes bound to the same URI and the same local name.
 037 is the positive control: same local name but different URIs is allowed.

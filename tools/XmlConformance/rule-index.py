@@ -632,6 +632,46 @@ for suffix, production, token, digest in (
     }
 
 
+# E15 originals: explicit catalog categories and independent Fifth Edition VC judgments.
+ELEMENTVALID_FIXTURES = (
+    ('a', 'invalid', '809f059232c1a694b91da30c23ee993eedd87fb5bd4d824440db8bcbd3992452', 'constraint-violated',
+     'foo is EMPTY but contains &empty;. Even an entity reference with empty replacement text is forbidden in EMPTY content.'),
+    ('b', 'invalid', '43e178b6a6a9f26be8bc2716177a22b2f4b48c69490d78c44b33d13bb1cd3fa4', 'constraint-violated',
+     'foo is EMPTY but contains a comment; EMPTY permits no content, including comments.'),
+    ('c', 'invalid', 'b11097414dcfffc808923f0346b416867ec1f5f77639c62b5b9389711d65dfc3', 'constraint-violated',
+     'foo is EMPTY but contains <?pi xxx?>; processing instructions are forbidden in EMPTY content.'),
+    ('d', 'invalid', '1fcdbec46ddceaf6458e17413513cbff892d011afa8d2ba9f6245a0c9945c675', 'constraint-violated',
+     'foo is EMPTY but contains a literal space; even S is forbidden in EMPTY content.'),
+    ('e', 'valid', '05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b', 'constraint-satisfied',
+     'foo has children model (foo*); &space; has literal-space replacement text matching S between the two matching foo children.'),
+    ('f', 'valid', '2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e', 'constraint-satisfied',
+     'foo has children model (foo*); &#32; in the internal entity value is expanded at declaration time, so &space; supplies replacement text matching S between matching foo children.'),
+    ('g', 'invalid', '5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc', 'constraint-violated',
+     'foo has children model (foo*); direct &#32; between foo children is a character reference, not S, despite expanding to a space.'),
+    ('h', 'invalid', 'a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003', 'constraint-violated',
+     'foo has children model (foo*); entity value &#38;#32; yields replacement text &#32;, a character reference rather than S, so &space; is forbidden between foo children.'),
+    ('i', 'valid', 'eb0ef2b234172fc742394aeb19e8a8b32114429a455f34906f4e501338a0c37d', 'constraint-satisfied',
+     'foo has children model (foo*); the two foo children match and a comment is permitted between them.'),
+    ('j', 'valid', 'c423aafbcb6b496831982bae25ed42da638df061beb7977c8200bf2239c0f1ca', 'constraint-satisfied',
+     'foo has children model (foo*); the two foo children match and <?pi xxx?> is permitted between them.'),
+    ('k', 'valid', '9eca4be6ad8ff8cd2c629c864b49000fc97fe61e89bc9b4cbf8faef3f83cc2b9', 'constraint-satisfied',
+     'Literal (PCDATA|foo)* is a children model: PCDATA is a Name, not #PCDATA or Mixed. The two foo children match and the intervening comment is permitted.'),
+    ('l', 'valid', '95512e4410eb83e02c0463cb4daaa233b6ef10eb8ac59e813a97a8ccd9952769', 'constraint-satisfied',
+     'Literal (PCDATA|foo)* is a children model: PCDATA is a Name, not #PCDATA or Mixed. The two foo children match and the intervening <?pi xxx?> is permitted.'),
+)
+for suffix, category, sha, expectation, rationale in ELEMENTVALID_FIXTURES:
+    filename = f'E15{suffix}.xml'
+    case_id = f'rmt-e2e-15{suffix}'
+    CURATED_NAMED[case_id] = {
+        'Member': 'xmlconf/eduni/errata-2e/' + filename,
+        'Catalog': 'xmlconf/eduni/errata-2e/errata2e.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'XML1.0-errata2e', 'SECTIONS': 'E15',
+                              'URI': filename, 'ID': case_id, 'TYPE': category},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'elementvalid',
+        'Expectation': expectation, 'Rationale': rationale
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
