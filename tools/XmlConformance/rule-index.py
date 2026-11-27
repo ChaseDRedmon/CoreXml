@@ -2819,6 +2819,40 @@ CURATED_NAMED['uri01'] = {
 }
 
 
+# Sun originals: effective catalog defaults, with primary named VC relevance only.
+SUN_ELEMENT_FIXTURES = (
+    ('dtd01', 'inv-dtd01', '3.2.2', 'ec108f2ffbfed89b97356b0c298fe5db9fdaf14188a5907a2fc506783ddb2c22', 'vc-MixedChildrenUnique',
+     'Unused y declares (#PCDATA|x|x)*: x repeats in one mixed-content declaration; instance use is not required.'),
+    ('dtd02', 'inv-dtd02', '4.2.2', '5ea743343573592a4212bcaf03eb7b00680ff4ae6359e0a17cb96ba16fbbdef3', 'not-declared',
+     'The unused unparsed entity Brittannica has NDATA Encyclopaedia, but no notation Encyclopaedia is declared. This is Notation Declared, not the NOTATION attribute constraint; SYSTEM "http://www.eb.com" supplies no retrieval or companion requirement.'),
+    ('dtd03', 'inv-dtd03', '3', '69abaece237af5fe7ccb8e66da3121184300f8afe9c66d7f7a3a128bd67340c4', 'elementvalid',
+     'Element Valid clause 2: violation requires (a,a,a,b), but its children are a,a,b, missing the third required a before b.'),
+    ('el01', 'el01', '3', '196c6091c5487c901eec5543ca078f387d818a59c4a68ccbb1d3977943d37379', 'elementvalid',
+     'Element Valid clause 4: root is ANY but its undeclared child type has no declaration. The undeclared element itself also fails the opening requirement for a matching element declaration; ANY does not waive either requirement.'),
+    ('el02', 'el02', '3', '487df76534f0f6f284de08a9987a20de1e191efc19e3b9940fcce2acfac0e957', 'elementvalid',
+     'Element Valid clause 1: the outer root is EMPTY but contains a recursive root child. The empty inner root does not excuse the outer content.'),
+    ('el03', 'el03', '3', '72827184fcd077b837283624fbb01a01ec691a6cc3e44aa1018a07aa205110c8', 'elementvalid',
+     'Element Valid clause 3: root permits (#PCDATA|root)*, not its exception child. exception is declared (#PCDATA) and contains text; the violation is disallowed mixed-content membership, not an undeclared child.'),
+    ('el04', 'el04', '3.2', 'af04a6278f2c0e50bdcdaa0904c39d837ad651f968e6804a75d9a56308637510', 'EDUnique',
+     'exception is declared twice with identical (#PCDATA) models. The type is unused by <root/>, but duplicate declarations still violate Unique Element Type Declaration.'),
+    ('el05', 'el05', '3.2.2', '3326bfe8c7b7d6ef217c16bd48bf5f06b86967c3658b6d10405773f2951a6a4a', 'vc-MixedChildrenUnique',
+     'root repeats repeat-till-done in (#PCDATA|repeat-till-done|repeat-till-done)*. The empty instance and the separate declaration of that child type do not excuse duplicate mixed-content names.'),
+    ('el06', 'el06', '3', 'e6a79a3d3d487c6724065dfd04f44084e809ff4b8ae6d4954390988834c91ab5', 'elementvalid',
+     'Element Valid clause 1: root is EMPTY but contains &amp;, whose replacement supplies an ampersand character. EMPTY forbids even entity references, including predefined ones; expansion does not make the content empty.'),
+)
+for filename, case_id, section, sha, key, rationale in SUN_ELEMENT_FIXTURES:
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/sun/invalid/{filename}.xml',
+        'Catalog': 'xmlconf/sun/sun-invalid.xml',
+        'CatalogAttributes': {'URI': f'invalid/{filename}.xml', 'ID': case_id,
+                              'SECTIONS': section, 'TYPE': 'invalid', 'ENTITIES': 'none',
+                              'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': key,
+        'Expectation': 'constraint-violated', 'RequiredCompanions': [],
+        'Rationale': rationale + ' Static original-source relevance only; no parser execution, diagnostic, retrieval, output comparison or repair credit.'
+    }
+
+
 # E15 originals: explicit catalog categories and independent Fifth Edition VC judgments.
 ELEMENTVALID_FIXTURES = (
     ('a', 'invalid', '809f059232c1a694b91da30c23ee993eedd87fb5bd4d824440db8bcbd3992452', 'constraint-violated',

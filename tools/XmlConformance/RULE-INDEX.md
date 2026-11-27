@@ -2550,6 +2550,51 @@ These pins grant no resolver permission, expansion observation, parser pass,
 output comparison, validation execution or readiness credit. Existing oracles
 and fixture-output binding logic are unchanged. No SDK, tests or imports ran.
 
+### Sun invalid DTD and element originals
+
+`SUN_ELEMENT_FIXTURES` adds nine primary named XML10-ed5 VC pins, not
+production judgments. The original catalog IDs are **inv-dtd01–03 and
+el01–06** (there is no `inv-` prefix on the latter six). All XML members below
+are relative to `xmlconf/sun/invalid/` in the shared primary ZIP, rehashed as
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+
+| Member | Bytes | SHA-256 | Primary VC / original-source evidence |
+| --- | ---: | --- | --- |
+| dtd01.xml | 142 | `ec108f2ffbfed89b97356b0c298fe5db9fdaf14188a5907a2fc506783ddb2c22` | `vc-MixedChildrenUnique`: unused y repeats x in (#PCDATA\|x\|x)*. |
+| dtd02.xml | 122 | `5ea743343573592a4212bcaf03eb7b00680ff4ae6359e0a17cb96ba16fbbdef3` | `not-declared`: unused unparsed Brittannica names undeclared Encyclopaedia in NDATA. |
+| dtd03.xml | 310 | `69abaece237af5fe7ccb8e66da3121184300f8afe9c66d7f7a3a128bd67340c4` | `elementvalid` clause 2: a,a,b lacks the third a required by (a,a,a,b). |
+| el01.xml | 70 | `196c6091c5487c901eec5543ca078f387d818a59c4a68ccbb1d3977943d37379` | `elementvalid` clause 4: ANY root has undeclared child; child itself also lacks the required matching declaration. |
+| el02.xml | 63 | `487df76534f0f6f284de08a9987a20de1e191efc19e3b9940fcce2acfac0e957` | `elementvalid` clause 1: EMPTY outer root contains a recursive root child. |
+| el03.xml | 142 | `72827184fcd077b837283624fbb01a01ec691a6cc3e44aa1018a07aa205110c8` | `elementvalid` clause 3: declared exception is disallowed by root's (#PCDATA\|root)*. |
+| el04.xml | 110 | `af04a6278f2c0e50bdcdaa0904c39d837ad651f968e6804a75d9a56308637510` | `EDUnique`: identical declarations of unused exception still duplicate its type. |
+| el05.xml | 127 | `3326bfe8c7b7d6ef217c16bd48bf5f06b86967c3658b6d10405773f2951a6a4a` | `vc-MixedChildrenUnique`: root repeats repeat-till-done despite the empty instance. |
+| el06.xml | 133 | `e6a79a3d3d487c6724065dfd04f44084e809ff4b8ae6d4954390988834c91ab5` | `elementvalid` clause 1: EMPTY root contains &amp;amp;, expanding to an ampersand character. |
+
+Catalog `xmlconf/sun/sun-invalid.xml` is 15,563 bytes, SHA-256
+`4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132`.
+Each effective TEST has URI `invalid/{stem}.xml`, its exact ID above,
+TYPE=invalid, ENTITIES=none, RECOMMENDATION=XML1.0 and NAMESPACE=yes.
+SECTIONS is 3.2.2 for dtd01/el05, 4.2.2 for dtd02, 3.2 for el04,
+and 3 for dtd03/el01/el02/el03/el06. The last three common attributes
+are defaults from `xmlconf/testcases.dtd` (SHA-256
+`744e7883f048444f77a4b2490281a022c3e50106764d2353109bdfdd8847d2fd`).
+No selected TEST has OUTPUT, OUTPUT3, VERSION or EDITION. All nine pins
+have empty RequiredCompanions; no filename-derived companion is selected.
+The dtd02 SYSTEM URL is an unused unparsed entity identifier, not a retrieval
+requirement or the NOTATION attribute VC. el03's exception has its own
+(#PCDATA) declaration and text, not an undeclared-element violation.
+
+The separately supplied dated REC `xml.html` rehashed to
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Normative anchors are [Element Valid §3](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid),
+[Unique Element Type Declaration §3.2](https://www.w3.org/TR/2008/REC-xml-20081126/#EDUnique),
+[No Duplicate Types §3.2.2](https://www.w3.org/TR/2008/REC-xml-20081126/#vc-MixedChildrenUnique)
+and [Notation Declared §4.2.2](https://www.w3.org/TR/2008/REC-xml-20081126/#not-declared).
+Raw section citations remain section-only. These are static original-byte
+relevance judgments, not repairs, parser diagnostics, execution, retrieval or
+output comparisons. The fixed validating cohort and old oracles are unchanged.
+No SDK, tests, harness or imports ran; review and verification remain separate.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
