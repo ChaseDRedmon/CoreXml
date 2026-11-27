@@ -195,6 +195,47 @@ The v1 verifier does not validate this distinct schema. This is source-only;
 SDK, tests, build, executable verification and fresh independent review remain
 coordinator-owned and unrun here.
 
+## Optional shipping UTF-8 writer roundtrip (source only)
+
+A standalone flag selects `name-event-roundtrip-utf8-writer-v1`:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --utf8-writer-roundtrip
+```
+
+No combinations, repeated, valued or misplaced flags are accepted. All existing
+forms remain unchanged; `Utf8WriterRoundtrip` is omitted unless requested.
+After the first authenticated candidate source EOF, before experimental copying,
+only the captured ordered element, attribute, text, PI and end events are replayed
+through shipping `System.Text.Xml.Utf8XmlWriter`. Qualified names and explicit
+xmlns attributes are passed unchanged, with namespace and lexical modes enabled.
+The fresh `ArrayBufferWriter<byte>` uses the existing limits: depth 128, name
+length 4096, 256 attributes and at most 4 MiB output. `Complete()` and equality
+of `BytesWritten` and `WrittenCount` are required.
+
+The exact completed bytes are independently reread by the existing production
+observer and a fresh candidate reader with `allowDtd:false`. Candidate `Capture`
+through EOF must equal the full source sequence. No source-byte substitution,
+raw XML emission, inferred witnesses or redundant retained wire copy is used.
+The original experimental baseline still runs and retains all its pass criteria.
+
+`Utf8WriterRoundtrip` records classification, output SHA-256, both actual byte
+counts, candidate EOF/event count, stage and capped exception detail, plus the
+existing `ProductionOutputReread` observation over shipping bytes. It retains
+no extra Base64 or candidate event array. Completed hash/count/native observations
+survive a later candidate failure or handled experimental baseline failure.
+Classifications distinguish `writer-failure`, `candidate-failure`,
+`candidate-projection-mismatch`, `harness-error`, `not-reached` and `matched`.
+Only actual completion and exact candidate projection yield `matched`.
+
+Missing evidence, any shipping classification other than `matched`, baseline
+failure, or native missing/not-reached/mismatch/harness-error forces exit 1.
+Native `xml-exception-rejection` remains observational: it is not name attribution,
+a shipping pass or production readiness. Exit 0 can include such rejections.
+OOM propagates. The existing v1 verifier does not validate this schema.
+No SDK, tests, build or executable verification was run for this source work;
+matching verification and fresh independent review remain coordinator-owned.
+
 ## Existing v1 verifier
 
 ```sh
