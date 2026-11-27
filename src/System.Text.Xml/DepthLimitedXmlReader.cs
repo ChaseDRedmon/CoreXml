@@ -377,7 +377,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     public override void MoveToAttribute(int i)
     {
         CheckNativeOperationPending();
-        base.MoveToAttribute(i);
+        if (factoryNativeReader) inner.MoveToAttribute(i);
+        else base.MoveToAttribute(i);
     }
     public override bool MoveToElement()
     {
