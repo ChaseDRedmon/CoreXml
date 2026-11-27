@@ -3,17 +3,20 @@
 `XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json>`
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
-`021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, and `034.xml`, in that order. The root is the extracted `xmlconf`
+`021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, `034.xml`,
+`047.xml`, and `048.xml`, in that order. The first eight retain their `rmt-ns10-`
+IDs; the appended originals use catalog IDs `ht-ns10-047` and `ht-ns10-048`. The root is the extracted `xmlconf`
 directory, not its parent. No downloads or archive extraction occur at runtime.
 
 The constants in `NamespaceCopy.cs` were independently obtained from members of
-`corpus/w3c-20130923/original.zip` in the primary checkout. The eight original byte lengths are
-126, 150, 184, 179, 118, 290, 156 and 140 respectively; the original `rmt-ns10.xml` catalog is 7383
-bytes. All nine byte lengths and SHA-256 digests must match before any XML is
+`corpus/w3c-20130923/original.zip` in the primary checkout. The ten original byte lengths are
+126, 150, 184, 179, 118, 290, 156, 140, 59 and 88 respectively; the original `rmt-ns10.xml` catalog is 7383
+bytes. All eleven byte lengths and SHA-256 digests must match before any XML is
 parsed. `MatrixSnapshot` supplies bounded retained snapshots and rejects linked
 paths/ancestors. The authenticated catalog is provenance, not a DTD validation
-oracle: these catalog `invalid` cases are legal namespace-aware documents with
-no DTD in the originals.
+oracle: the first eight catalog `invalid` cases are legal namespace-aware
+documents with no DTD in the originals. The two appended cases are catalog
+`valid`, recommendation `NS1.0`, section `NE03`; this copy does not validate them.
 
 Each original is read with public `XmlSerializerOptions.CreateReader` through
 three routes: MemoryStream, a genuinely nonseekable stream returning at most
@@ -21,7 +24,8 @@ three bytes per read, and TextReader after strict UTF-8 decoding. Each route
 copies actual root structured events using public `Utf8XmlWriter` namespace
 mode into a fixed 4096-byte sink. Explicit namespace declarations, attributes
 and subtree whitespace are preserved. Prolog, outside-root comments and
-outside-root whitespace are explicitly omitted. No raw XML injection or
+outside-root whitespace and the two authenticated internal subsets are explicitly
+omitted. No DTD reconstruction, raw XML injection or
 experimental writer is involved.
 
 Both source events and a production-reader reread of the output are compared
@@ -72,16 +76,39 @@ to survive copying even when redundant, and rejects extra synthetic attributes.
 The existing Event does not capture `LookupNamespace("xml2")`; no observed
 xml2 lookup is claimed. The same three routes and both EOF gates apply.
 
+Cases 047 and 048 were authenticated from the same primary shared ZIP (archive
+SHA-256 above). Their member SHA-256 digests are respectively
+`9a4ca77085652c81087d1b05b279d23aa68e75e92b38cee53b458a717567d119` and
+`6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986`.
+Only these two pins enable source `AllowDtd=true`, using the production rejecting
+resolver and the same bounded reader limits. Each source must expose exactly one
+top-level DocumentType before the root, named `xml:foo` or `x` respectively;
+PUBLIC/SYSTEM identifiers are refused. No external retrieval is authorized, and
+no retrieval trace is inferred from a successful copy. All other source routes
+are unchanged. The writer receives only the root projection, and output rereads
+always prohibit DTDs.
+
+The independent 047 oracle is `xml:foo` start/end at depth 0, local name `foo`,
+prefix `xml`, in the predefined XML namespace. The independent 048 oracle is
+unprefixed `x` start at depth 0 in the empty namespace, the explicit empty-valued
+`xml:foo` attribute at depth 1 in the XML namespace, then `x` end at depth 0.
+Both require empty default, absent `a`, and predefined `xml`/`xmlns` bindings
+on every event. Neither permits a synthetic `xmlns:xml` attribute. All three
+routes compare source and output independently to these sequences and require
+both source EOF and output EOF. The existing 047/048 NE03 negative controls
+remain untouched; these originals confer no validity, prose-to-rule, broader
+NE03 coverage or readiness credit.
+
 The exclusively created JSON report has `Mode: "namespace-copy"`, `Results`,
 per-case `Id`, `InputSha256`, and per-route `Route`, `OutputBase64`, `Matched`,
 actual source/output events and detail. Output is base64 UTF-8, not canonical
-XML. Exit 0 requires all twenty-four route comparisons to match; 1 indicates a
+XML. Exit 0 requires all thirty route comparisons to match; 1 indicates a
 processing/oracle mismatch; 2 indicates invocation, authentication, bounded
 input or report I/O refusal. An existing report is never overwritten.
 
 This is not a generic XML translator, corpus certification, experimental writer
 adoption or backend-readiness evidence. Implementation alone does not establish
 execution success; independent source review and coordinator-authorized runtime
-verification remain separate gates. The twenty-four specified route comparisons
+verification remain separate gates. The thirty specified route comparisons
 have not been run for this extension; tests and Python verifier updates are
 deferred. No parser change or new conformance/readiness claim is made.
