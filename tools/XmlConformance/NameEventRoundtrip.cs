@@ -22,14 +22,15 @@ internal static class NameEventRoundtrip
     internal static int Run(string[] args)
     {
         // Options are positional and opt-in: never interpret an option as a file path.
+        bool productionOutputReread = args.Length == 5 && args[4] == "--production-output-reread";
         bool linqPaths = args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--linq-paths";
         bool dependencyPaths = (args.Length == 5 && args[4] == "--dependency-paths") || linqPaths;
         bool rootMetadata = args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--root-metadata";
         bool metadataPaths = (args.Length == 5 && args[4] == "--metadata-paths") || rootMetadata;
-        if ((args.Length != 4 && !dependencyPaths && !metadataPaths) || args[0] != "--name-event-roundtrip"
+        if ((args.Length != 4 && !dependencyPaths && !metadataPaths && !productionOutputReread) || args[0] != "--name-event-roundtrip"
             || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths] | --metadata-paths [--root-metadata]]");
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths] | --metadata-paths [--root-metadata] | --production-output-reread]");
             return 2;
         }
         try
@@ -68,21 +69,23 @@ internal static class NameEventRoundtrip
             {
                 // Observe the authenticated original, even when the writer projection fails.
                 var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes, linqPaths) : null;
-                return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata) with { DependencyPaths = paths };
+                return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata, productionOutputReread) with { DependencyPaths = paths };
             }).ToArray();
             var report = new
             {
-                Schema = rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Schema = productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
                     + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : "")
                     + (metadataPaths ? " Missing metadata evidence or a metadata harness-error forces exit 1. Metadata acceptance/rejection is observation only, not writer credit." : "")
-                    + (rootMetadata ? " Missing root metadata evidence or a root metadata harness-error also forces exit 1." : ""),
+                    + (rootMetadata ? " Missing root metadata evidence or a root metadata harness-error also forces exit 1." : "")
+                    + (productionOutputReread ? " Missing, not-reached, projection-mismatch or harness-error output observations force exit 1. Native XmlException rejection is observation only, not pass/closure; exit 0 can include rejections." : ""),
                 Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
                     + (linqPaths ? " Two additional independent routes load XDocument with PreserveWhitespace from fresh production/candidate root subtrees, never a DocumentType. Each requires subtree EOF, a nonnull XElement root and source EOF. LINQ root names report only expanded LocalName/NamespaceUri; lexical Name/Prefix are null. Rejection is observational, not whole-document fidelity or backend promotion." : "")
                     + (metadataPaths ? " MetadataPaths probes public XmlPropertyInfo element/attribute members only after authenticated candidate source EOF and before copying. The root is an element-member probe, not root metadata. No getters, serialization or generator adoption are exercised." : "")
-                    + (rootMetadata ? " RootMetadata separately probes the public XmlTypeInfo constructor for the single observed depth-zero element, with typeof(object), null activation and no properties. This is constructor identity observation only." : ""),
+                    + (rootMetadata ? " RootMetadata separately probes the public XmlTypeInfo constructor for the single observed depth-zero element, with typeof(object), null activation and no properties. This is constructor identity observation only." : "")
+                    + (productionOutputReread ? " ProductionOutputReread uses the public production reader on exact bounded emitted bytes, DTD prohibited and no resolution. Full source-event equality is checked only after native EOF. XML rejection is not name attribution or backend readiness." : ""),
                 Results = results
             };
             using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -91,7 +94,9 @@ internal static class NameEventRoundtrip
                 || (dependencyPaths && (r.DependencyPaths is not { } paths || HasHarnessFailure(paths, linqPaths)))
                 || (metadataPaths && (r.MetadataPaths is not { Length: > 0 } metadata
                     || metadata.Any(m => m.Classification == "harness-error")))
-                || (rootMetadata && (r.RootMetadata is null || r.RootMetadata.Classification == "harness-error"))) ? 1 : 0;
+                || (rootMetadata && (r.RootMetadata is null || r.RootMetadata.Classification == "harness-error"))
+                || (productionOutputReread && (r.ProductionOutputReread is null
+                    || r.ProductionOutputReread.Classification is not ("matched" or "xml-exception-rejection")))) ? 1 : 0;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException or XmlException)
         {
@@ -110,6 +115,8 @@ internal static class NameEventRoundtrip
         public MetadataObservation[]? MetadataPaths { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public RootMetadataObservation? RootMetadata { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ProductionOutputObservation? ProductionOutputReread { get; init; }
     }
 
     private static bool HasHarnessFailure(NameDependencyPaths.Report paths, bool linqPaths) =>
@@ -182,13 +189,58 @@ internal static class NameEventRoundtrip
         return new(root.LocalName, root.Namespace, localName, namespaceUri, classification, exceptionType, detail);
     }
 
-    private static Result Execute(Pin pin, byte[] bytes, bool metadataPaths, bool rootMetadata)
+    private sealed record ProductionOutputObservation(string Classification, string? OutputSha256,
+        bool ReachedEof, int ObservedEventCount, Event[] ObservedEvents, int SuccessfulReads,
+        string Stage, string? ExceptionType, string? Detail);
+
+    private static ProductionOutputObservation ObserveProductionOutput(byte[] bytes, List<Event> source)
+    {
+        var events = new List<Event>();
+        int reads = 0;
+        bool eof = false;
+        string stage = "create-reader", classification;
+        string? exceptionType = null, detail = null;
+        string hash = Hash(bytes);
+        try
+        {
+            using var input = new MemoryStream(bytes, false);
+            using var reader = new System.Text.Xml.XmlSerializerOptions
+            {
+                AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
+                MaxCharactersFromEntities = FileLimit
+            }.CreateReader(input);
+            stage = "read";
+            while (reader.Read())
+            {
+                reads++;
+                stage = "capture";
+                Capture(reader, events, null);
+                stage = "read";
+            }
+            eof = reader.EOF;
+            Require(eof, "Production output reader did not reach EOF.");
+            stage = "compare";
+            classification = source.SequenceEqual(events) ? "matched" : "projection-mismatch";
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            classification = e is XmlException ? "xml-exception-rejection" : "harness-error";
+            exceptionType = e.GetType().FullName;
+            detail = e.Message.Length <= 512 ? e.Message : e.Message[..512];
+        }
+        return new(classification, hash, eof, events.Count, events.ToArray(), reads, stage, exceptionType, detail);
+    }
+
+    private static Result Execute(Pin pin, byte[] bytes, bool metadataPaths, bool rootMetadata, bool productionOutputReread)
     {
         var source = new List<Event>();
         var observed = new List<Witness>();
         var emitted = new List<Event>();
         MetadataObservation[]? metadata = null;
         RootMetadataObservation? rootObservation = null;
+        ProductionOutputObservation? productionObservation = productionOutputReread
+            ? new("not-reached", null, false, 0, Array.Empty<Event>(), 0, "awaiting-bounded-output", null,
+                "Source EOF and bounded copier output required.") : null;
         try
         {
             // Independent observation pass, not events manufactured from writer calls.
@@ -238,6 +290,7 @@ internal static class NameEventRoundtrip
             }
             byte[] outputBytes = sink.WrittenSpan.ToArray();
             Require(outputBytes.Length <= 4 * FileLimit, "Output exceeds limit.");
+            if (productionOutputReread) productionObservation = ObserveProductionOutput(outputBytes, source);
             using (var output = new MemoryStream(outputBytes, false))
             using (var reader = Reader(output, allowDtd: false))
             {
@@ -249,13 +302,13 @@ internal static class NameEventRoundtrip
                 observed.Count == 0 ? "No non-native PI/element/attribute name in the projected events; not a writer success."
                     : "Projected events and actual non-native names preserved.", observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes))
-                { MetadataPaths = metadata, RootMetadata = rootObservation };
+                { MetadataPaths = metadata, RootMetadata = rootObservation, ProductionOutputReread = productionObservation };
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), null, null)
-                { MetadataPaths = metadata, RootMetadata = rootObservation };
+                { MetadataPaths = metadata, RootMetadata = rootObservation, ProductionOutputReread = productionObservation };
         }
     }
 
