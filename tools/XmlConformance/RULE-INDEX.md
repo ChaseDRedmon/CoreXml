@@ -969,6 +969,64 @@ Schema, snapshot routing/expectations, prior oracles and observations are
 unchanged. No SDK, tests, harness or parser execution was performed.
 Independent review and coordinator verification remain separate gates.
 
+### Malformed external general entities: XMLTEST originals 001–003
+
+These XML10-ed5-only links reuse the existing multi-rule and required-companion
+metadata, not new routing or relaxed guards. The primary shared ZIP named above
+was read directly and rehashed to
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Catalog `xmlconf/xmltest/xmltest.xml` hashes to
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Each original TEST has exactly five explicit attributes: `TYPE="not-wf"`,
+`ENTITIES="both"`, `ID="not-wf-ext-sa-{suffix}"`,
+`URI="not-wf/ext-sa/{suffix}.xml"`, and SECTIONS below. There is **no OUTPUT**.
+Members are `xmlconf/xmltest/not-wf/ext-sa/{suffix}.{xml,ent}`.
+
+| Suffix | Raw SECTIONS | Document bytes / SHA-256 | Companion bytes / SHA-256 |
+| --- | --- | --- | --- |
+| 001 | `4.1` | 67 / `7413c78c5585ab099ba5a97d53dd4ecfb7e746163ace96fa466a1cfa83420067` | 3 / `49b6786f2e0c8eeb84fb4a05205c849cca90235160ffbf8b4bc722317bb7bfe0` |
+| 002 | `4.3.1 4.3.2 [77, 78]` | 93 / `a21bb4efbbb6f1020846ecf7da734576f465a32f497fbd7680dd1c147465c564` | 48 / `b072c32fb4e974a4f37abe54f662c39498b39a4465efe37ad298da4620c6e478` |
+| 003 | `2.6 [17]` | 93 / `fe1032121dac1e7fc44f44ea9d2517526b9f87d9191a5039d773ee1cb30901ff` | 84 / `6d8b899804ebd90ad920a49858c44b91274bd3ed8270f4b187a0837270d55084` |
+
+The supplied XML REC `xml.html` at
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/` was rehashed to
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`,
+matching XML10-ed5. Role-specific judgments:
+
+- **001:** Companion is exactly `&e;`, satisfying lexical
+  [[68] EntityRef](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-EntityRef).
+  The document declares `e SYSTEM "001.ent"` and references `&e;`; the
+  companion references that same entity directly. This independently violates
+  [WFC No Recursion](https://www.w3.org/TR/2008/REC-xml-20081126/#norecursion),
+  not EntityRef syntax. Declaration context is essential to that WFC judgment.
+- **002:** Initial `<?xml version="1.0" standalone="yes"?>` violates
+  [[77] TextDecl](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-TextDecl):
+  required EncodingDecl is missing and standalone is not permitted.
+  [[78] extParsedEnt](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-extParsedEnt)
+  is also violated: omitting optional TextDecl leaves reserved `xml` in content,
+  so there is no legal alternative parse. Raw comma spelling `[77, 78]` stays
+  unchanged; its parsed keys remain 77 and 78, not exact edition authentication.
+- **003:** The first `<?xml version="1.0" encoding="UTF-8"?>` satisfies
+  [[77]](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-TextDecl), providing
+  prior context only. The immediately following identical construct cannot be
+  another declaration: content would require a PI, but `xml` violates
+  [[17] PITarget](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-PITarget).
+  Consequently [[78]](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-extParsedEnt)
+  fails after its single optional TextDecl. These are distinct satisfied-prior,
+  violated-content and violated-external-entity roles, not a claim that the
+  second construct itself has malformed TextDecl spelling.
+
+Raw 001 stays section-only; raw 002/003 retain their historical/edition-unspecified
+qualification. Curated links do not upgrade raw citations. These are external
+parsed general entities, not external subsets or parameter entities. The document
+bytes for 002 and 003 even match their respective `valid-ext-sa` counterparts;
+the companion paths and bytes differ. A policy refusal or an unread companion
+does not show that a processor diagnosed the fault. These static links assert
+neither a validating nor a nonvalidating execution result. Old records,
+oracles, observations, optional ZIP binding and schema are unchanged. No tests,
+SDK, harness or parser execution was performed. Source authorship is not
+execution or readiness approval; independent review remains the parent's gate.
+
 Productions never imply WFC, VC or NSC evidence. No rule coverage, parser
 correctness, recommendation completeness, XML certification or conformance
 claim follows from this report. Independent review and coordinator verification
