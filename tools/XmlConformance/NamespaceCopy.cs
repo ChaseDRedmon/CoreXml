@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Xml;
 using System.Xml;
 
@@ -37,13 +38,16 @@ internal static class NamespaceCopy
         string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
         string? XmlBinding, string? XmlnsBinding);
     private sealed record RouteResult(string Route, string? OutputBase64, bool Matched,
-        string Detail, Event[] SourceEvents, Event[] OutputEvents);
+        string Detail, Event[] SourceEvents, Event[] OutputEvents,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StreamOutputResult? StreamOutput = null);
+    private sealed record StreamOutputResult(string OutputBase64, bool Matched, string Detail,
+        Event[] OutputEvents, long BytesWritten, long CompletedWriteBytes, long DestinationLength);
 
     internal static int Run(string[] args)
     {
-        if (args.Length != 3)
+        if (args.Length is not (3 or 4) || (args.Length == 4 && args[3] != "--stream-output"))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json>");
+            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output]");
             return 2;
         }
         try
@@ -65,7 +69,7 @@ internal static class NamespaceCopy
             {
                 Id = x.Pin.CatalogId, InputSha256 = x.Pin.Sha256,
                 Routes = new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }
-                    .Select(route => Execute(x.Pin, x.Bytes, route)).ToArray()
+                    .Select(route => Execute(x.Pin, x.Bytes, route, args.Length == 4)).ToArray()
             }).ToArray();
             var report = new
             {
@@ -80,7 +84,7 @@ internal static class NamespaceCopy
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             bounded.Position = 0;
             bounded.CopyTo(output);
-            return results.Any(r => r.Routes.Any(route => !route.Matched)) ? 1 : 0;
+            return results.Any(r => r.Routes.Any(route => !route.Matched || (args.Length == 4 && route.StreamOutput?.Matched != true))) ? 1 : 0;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -89,11 +93,14 @@ internal static class NamespaceCopy
         }
     }
 
-    private static RouteResult Execute(Pin pin, byte[] bytes, string route)
+    private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput)
     {
         var source = new List<Event>();
         var emitted = new List<Event>();
         byte[]? output = null;
+        StreamOutputResult? streamed = streamOutput
+            ? new("", false, "Stream replay not reached: source Capture must succeed through EOF.", [], 0, 0, 0)
+            : null;
         try
         {
             // CreateReader uses the production rejecting resolver and unchanged bounded defaults.
@@ -104,20 +111,63 @@ internal static class NamespaceCopy
             var sink = new Sink();
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
             Capture(reader, source, writer, pin.DocumentType);
+            var expected = Expected(pin.Id);
+            if (streamOutput) streamed = ReplayAsync(source, expected).GetAwaiter().GetResult();
             writer.Complete();
             output = sink.Bytes();
             var outputOptions = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
             using var reread = outputOptions.CreateReader(new MemoryStream(output, false));
             Capture(reread, emitted, null);
-            var expected = Expected(pin.Id);
             bool matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected);
             return new(route, Convert.ToBase64String(output), matched,
-                matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray());
+                matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray(), streamed);
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
-            return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray());
+            return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray(), streamed);
         }
+    }
+
+    private static async Task<StreamOutputResult> ReplayAsync(List<Event> source, Event[] expected)
+    {
+        // Fixed, non-expandable destination, independent of the baseline sink.
+        using var destination = new MemoryStream(new byte[4096], 0, 4096, true, true);
+        destination.SetLength(0);
+        var writer = new Utf8XmlStreamWriter(destination, 8, 128, 8, 4096, 4096, namespaceMode: true);
+        var emitted = new List<Event>();
+        bool matched = false;
+        string detail;
+        try
+        {
+            // Replay actual captured events only after successful Capture EOF.
+            foreach (var item in source)
+            {
+                switch (item.Kind)
+                {
+                    case "element": await writer.StartElementAsync(item.Name); break;
+                    case "attribute": await writer.AttributeAsync(item.Name, item.Value); break;
+                    case "text": await writer.TextAsync(item.Value); break;
+                    case "end": await writer.EndElementAsync(); break;
+                    default: throw new InvalidDataException("Unexpected captured event: " + item.Kind);
+                }
+            }
+            await writer.CompleteAsync();
+            var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            destination.Position = 0;
+            using var reader = options.CreateReader(destination);
+            Capture(reader, emitted, null);
+            matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected)
+                && writer.BytesWritten == writer.CompletedWriteBytes
+                && writer.CompletedWriteBytes == destination.Length;
+            detail = matched ? "Independent stream output oracle and byte counters matched through EOF."
+                : "Independent stream output oracle or byte counter mismatch.";
+        }
+        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        {
+            detail = e.Message;
+        }
+        return new(Convert.ToBase64String(destination.ToArray()), matched, detail, emitted.ToArray(),
+            writer.BytesWritten, writer.CompletedWriteBytes, destination.Length);
     }
 
     private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)

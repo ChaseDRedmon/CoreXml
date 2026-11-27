@@ -1,6 +1,9 @@
 # Finite namespace copy (#148)
 
-`XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json>`
+`XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output]`
+
+Only the optional trailing flag is accepted; other argument shapes reject before
+corpus or report effects. Without it, the existing report and baseline path are unchanged.
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
 `021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, `034.xml`,
@@ -105,6 +108,27 @@ actual source/output events and detail. Output is base64 UTF-8, not canonical
 XML. Exit 0 requires all thirty route comparisons to match; 1 indicates a
 processing/oracle mismatch; 2 indicates invocation, authentication, bounded
 input or report I/O refusal. An existing report is never overwritten.
+
+With `--stream-output`, each of the ten authenticated cases and three existing
+source routes adds one independent stream-output comparison (exactly 30).
+After successful source Capture EOF, the actual captured event list—not Expected—is
+replayed through a fresh shipping `Utf8XmlStreamWriter` in namespace mode.
+Depth/name/attribute/document quotas remain 8/128/8/4096; staging and the fixed,
+non-expandable memory destination are each 4096 bytes. Start, attribute, text and
+end operations are awaited sequentially, followed by `CompleteAsync`. This is
+buffered replay, not asynchronous input or a backpressure demonstration.
+
+The stream output is reread through the production DTD-prohibited reader to EOF
+and compared to the same independent expected events. Success also requires
+`BytesWritten == CompletedWriteBytes == DestinationLength`. No byte identity with
+the baseline output is required. Each route gains a nested `StreamOutput` with
+actual `OutputBase64`, `OutputEvents`, these three counters, `Matched` and `Detail`.
+It is omitted when the flag is absent. Replay failures retain partial output,
+counters and events; a source failure records that replay was not reached.
+Stream mismatches do not replace baseline fields or destroy successful baseline
+diagnostics. Exit 0 with the flag requires both baseline and stream comparisons
+to succeed. These additional comparisons remain unexecuted pending the separate
+coordinator-authorized gate; no SDK, test or verifier changes accompany this work.
 
 This is not a generic XML translator, corpus certification, experimental writer
 adoption or backend-readiness evidence. Implementation alone does not establish
