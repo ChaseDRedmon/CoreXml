@@ -339,6 +339,8 @@ No SDK is invoked by this Python verifier. Missing or insufficient reports fail;
 provide complete ordered `Results`, `SourceEvents`, `OutputEvents`, and
 `ObservedLocations`, not merely acceptance, event hashes, or source/output equality.
 
+Do not substitute the 313 `not-wf/P85`–`not-wf/P89` rows from the IBM XML 1.0 catalog for this probe. Comparing those rows with `docs/evidence/candidate-name-corpus-pins.json` yields **zero shared case IDs and zero shared input SHA-256 values**. Of the IBM rows, 307 specify editions 1–4; the remaining six omit `EDITION`. Equal counts do not establish equal inputs or Fifth Edition outcomes.
+
 The 313 ID-ordered pin rows and original archive retain their immutable SHA256
 identities. Each ZIP member and report row identity is checked. The independent
 finite lexical derivation is frozen by SHA256
