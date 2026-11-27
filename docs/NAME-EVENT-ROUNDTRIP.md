@@ -144,6 +144,56 @@ generator validation, backend readiness or executed evidence. Matching verificat
 and fresh independent review remain coordinator-owned; no SDK, tests or harness
 execution is implied. The existing v1 verifier does not validate this schema.
 
+## Optional explicit-metadata scalar roundtrip (source only)
+
+The only new accepted form is the strict trailing sequence:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --metadata-paths --root-metadata --scalar-roundtrip
+```
+
+This selects `name-event-roundtrip-scalar-v1`. Lone, reordered, repeated, valued
+or otherwise combined scalar flags are refused with exit 2 before I/O. All old
+forms, baseline statuses, witnesses and observations remain unchanged.
+`ScalarRoundtrip` is omitted unless requested.
+
+After authenticated candidate source EOF, exactly one depth-zero element is
+required. Its actual local name and namespace URI alone are used with
+`new XmlTypeInfo(typeof(string), localName, null, Array.Empty<XmlPropertyInfo>(), namespaceUri)`.
+Only actual constructor `XmlException` or exact `ArgumentException` earns
+`xml-exception-rejection` or `argument-exception-rejection`. Unexpected constructor
+failures are `harness-error`; successful construction alone earns no success.
+The existing separate object-root and member observations are retained.
+
+After checking constructed metadata identity, public explicit metadata
+`System.Text.Xml.XmlSerializer.Serialize(Stream, object, options, info)` writes
+the fixed string `scalar <&> "quoted" 'apostrophe' — Ω` to a writable,
+non-expandable 64 KiB MemoryStream. No per-row wire array is retained. Options
+prohibit DTDs, with depth 128, document characters 4194304 and entity characters
+1048576. A freshly rewound public production `options.CreateReader(Stream)`
+checks the depth-zero root expanded identity, reads scalar text, and consumes
+through document EOF before requiring exact sentinel equality. Independently,
+a second rewind calls public `XmlSerializer.Deserialize(Stream, options, info)`
+and requires an actual string equal to the sentinel. This second route is still
+attempted after a handled wire-inspection failure.
+
+`ScalarRoundtrip` records `Classification`, `Stage`, `WireLength`, `WireSha256`,
+`WireReachedEof`, `ValueMatched`, `WireClassification`,
+`DeserializeClassification`, `ExceptionType` and capped (512-character) `Detail`.
+Wire length/hash include partial output on serialization failure and survive all
+handled post-write failures; full bytes are never included in this observation.
+`matched` requires both independent routes. All non-OOM failures after the
+constructor, including mismatches, are `harness-error`, never metadata rejection.
+OOM propagates. Missing evidence, `not-reached`, mismatches and subsequent failures
+force exit 1. Completed observations survive later handled baseline failures;
+no scalar outcome adds writer pass or name-witness credit.
+
+This is a fresh scalar document, not original-document or namespace-prefix
+fidelity, generator coverage, backend readiness or executed evidence. No SDK,
+tests or harness execution accompanies this source change. Matching verification
+and fresh independent review remain coordinator-owned; the v1 verifier does not
+validate this schema.
+
 ## Optional production output reread (source only)
 
 A standalone option selects `name-event-roundtrip-production-output-v1`:
