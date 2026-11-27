@@ -237,6 +237,46 @@ CURATED_PRODUCTIONS['valid-ext-sa-008']['AdditionalRules'] = [{
     'Rationale': 'The authenticated UTF-16LE companion begins, after its encoding signature, with <?xml encoding="UTF-16"?> matching [77] TextDecl with optional VersionInfo absent and required EncodingDecl present. This scoped curated link is not a raw SECTIONS citation, document XMLDecl, retrieval or execution verdict.'
 }]
 
+# Malformed external general entities: distinguish lexical and contextual roles.
+for suffix, sections, sha, size, companion_sha, links in (
+    ('001', '4.1', '7413c78c5585ab099ba5a97d53dd4ecfb7e746163ace96fa466a1cfa83420067', 3,
+     '49b6786f2e0c8eeb84fb4a05205c849cca90235160ffbf8b4bc722317bb7bfe0', (
+         ('production', '68', 'production-satisfied',
+          'The actual companion is exactly &e;, lexically matching [68] EntityRef; lexical satisfaction does not discharge its WFCs.'),
+         ('WFC', 'norecursion', 'constraint-violated',
+          'In the declaration context e SYSTEM "001.ent", document &e; includes companion &e;, directly referencing the same parsed general entity recursively. This is No Recursion, not malformed EntityRef syntax.'))),
+    ('002', '4.3.1 4.3.2 [77, 78]', 'a21bb4efbbb6f1020846ecf7da734576f465a32f497fbd7680dd1c147465c564', 48,
+     'b072c32fb4e974a4f37abe54f662c39498b39a4465efe37ad298da4620c6e478', (
+         ('production', '77', 'production-violated',
+          'Initial <?xml version="1.0" standalone="yes"?> lacks required EncodingDecl and contains standalone, which TextDecl does not permit. It is not a document XMLDecl.'),
+         ('production', '78', 'production-violated',
+          'There is no legal TextDecl? content alternative: the initial construct fails [77], and omitting TextDecl cannot make reserved xml a legal PITarget in content.'))),
+    ('003', '2.6 [17]', 'fe1032121dac1e7fc44f44ea9d2517526b9f87d9191a5039d773ee1cb30901ff', 84,
+     '6d8b899804ebd90ad920a49858c44b91274bd3ed8270f4b187a0837270d55084', (
+         ('production', '77', 'production-satisfied',
+          'The first <?xml version="1.0" encoding="UTF-8"?> is a legal initial TextDecl with required EncodingDecl. This prior context does not authorize a second declaration.'),
+         ('production', '17', 'production-violated',
+          'The second identical <?xml...?> occurs in content, not another declaration slot; xml is excluded by [17] PITarget, in every case combination.'),
+         ('production', '78', 'production-violated',
+          'After the valid initial [77], [78] permits only content, not a second TextDecl. The second construct cannot be a legal PI; omitting the first declaration also cannot yield legal content.'))),
+):
+    case_id = f'not-wf-ext-sa-{suffix}'
+    kind, key, expectation, rationale = links[0]
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/xmltest/not-wf/ext-sa/{suffix}.xml',
+        'Catalog': 'xmlconf/xmltest/xmltest.xml',
+        'CatalogAttributes': {'TYPE': 'not-wf', 'ENTITIES': 'both', 'ID': case_id,
+                              'URI': f'not-wf/ext-sa/{suffix}.xml', 'SECTIONS': sections},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': kind, 'Key': key,
+        'Expectation': expectation, 'Rationale': rationale,
+        'RequiredCompanions': [{'Member': f'xmlconf/xmltest/not-wf/ext-sa/{suffix}.ent',
+                                'Bytes': size, 'Sha256': companion_sha}],
+        'AdditionalRules': [
+            {'Kind': k, 'Key': rule, 'Expectation': exp, 'Rationale': reason +
+             ' Static companion relevance only: no retrieval, parser execution or validation verdict; policy rejection and unread entities give no rule credit.'}
+            for k, rule, exp, reason in links[1:]]
+    }
+
 # Original XML EOL witnesses: lexical links only; normalization is separate prose.
 for suffix, sections, sha, key, rationale in (
     ('068', '2.11, 4.5', '70554ede2f457750980a032908c348ef1dec605a15edb76ba3c4d8a673be2566', '66',
