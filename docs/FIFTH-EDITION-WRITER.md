@@ -196,9 +196,15 @@ The existing constructor option `documentOperations: true` enables
 depth-zero whitespace refusal, including empty input.
 This option is independent of the namespace options.
 
-Start-document emits `<?xml version="1.0" encoding="UTF-8"?>` through Core's
-`XmlDeclaration(true, standalone)`; the bool overload adds `standalone="yes"`
-or `standalone="no"`. It must precede all logical document events, including
+The internal `WriteXml10StartDocument(version, standalone)` emits a declaration
+through Core's `Xml10Declaration(version, true, standalone)`. Its version is
+validated there as exactly ASCII `1.` followed by one or more ASCII digits
+(`0`–`9`). For example, `WriteXml10StartDocument("1.7")` emits
+`<?xml version="1.7" encoding="UTF-8"?>`. It preserves the version spelling,
+not the original declaration bytes, and does not enable XML 1.1 semantics. The public
+`WriteStartDocument` overrides use fixed version `1.0`; the bool overload adds
+`standalone="yes"` or `standalone="no"`. This does not claim complete original
+XML declaration round-tripping. It must precede all logical document events, including
 comments, processing instructions and document whitespace, and cannot be repeated. `Flush` is not a
 logical document event. Successful declaration sets `WriteState.Prolog`.
 
