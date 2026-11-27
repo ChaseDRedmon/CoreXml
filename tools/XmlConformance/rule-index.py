@@ -403,6 +403,48 @@ for production, suffix, sha, rationale in (
             'Rationale': 'After the legal particle a, the enclosing choice cannot consume ^ before |.'
         }]
 
+
+# Original P52/P53: declaration envelopes and attribute definitions are distinct.
+for production, suffix, sha, rationale in (
+    ('52', 'n01', '587a550f62cdadbc12214c8394435f313d3d1fba0c8081dec89e803bdd5ac476', 'attr1 is a legal element Name; CDATA can then be the attribute Name, but #IMPLIED cannot be AttType. The comment claiming a missing Name is not a literal parse.'),
+    ('52', 'n02', '29bee7377f44070b6b5091d7cc007fae675c0669b35c10e70e2500493596ddc9', '<!ATTLISTa lacks the required S after the exact <!ATTLIST keyword.'),
+    ('52', 'n03', '3285e5cdbd0990d22cc7d14c07f945a44278a8b90d63572b173e9494ccf41106', 'attr1 is a legal element Name; CDATA can be the attribute Name, but "defaultAttValue" cannot be AttType. The later a attr2 does not repair this.'),
+    ('52', 'n04', 'd3e160e6ec01a67b6cbf3268b15ef4301a8d1c8be3ab11c68e14fc68e9178177', '<!Attlist uses the wrong case for the literal <!ATTLIST keyword.'),
+    ('52', 'n05', '2767ca1b2863c0c9ce3b78e347905414d4eebb9458879302fa59317ae573dbbc', 'After element Name a, zero AttDef occurrences are legal, but <!--* random *--> starts where the declaration needs > (or an AttDef starting with S Name). The comment terminator is not the missing declaration close.'),
+    ('52', 'n06', '4568d89403f008e77e6ffb65b85ef9db582a5cb3394e742fe24b28fa5144896a', '<ATTLIST lacks ! in the required <!ATTLIST opener.'),
+    ('53', 'n01', '4732413c82ae910a0f42209fe75b33476b37288e0d4cf71af3880120143c4557', 'After attr1 CDATA and S, > cannot supply the required DefaultDecl.'),
+    ('53', 'n02', '2606991ba7561d986dd8fbfd7ada471fd072f6ec012d2652d76e2064373250f9', 'attr1 (abc|def)"def" lacks S between the enumeration AttType and quoted DefaultDecl.'),
+    ('53', 'n03', '005c26dc764104cd2c7cc692e262d2619a0b4683f370a453b67693625be78e32', 'In attr1 #IMPLIED, #IMPLIED cannot supply AttType; a default keyword does not replace the missing type.'),
+    ('53', 'n04', '8553f911feffc5305c008acae0a0178e8232850cd93834c585660dee812de611', 'attr1(abc|def) lacks S between attribute Name attr1 and enumeration AttType.'),
+    ('53', 'n05', '88ead246c5dc26b7304f8c83c9640c256dfd8d31c85c3fbc45e009ad9dacaad1', 'After element Name a and S, (abc|def) cannot begin the required attribute Name.'),
+    ('53', 'n06', 'dc920555f62bc6453b430915be3a04d2c25ec158807a8a912fc628b5070d6802', 'The first AttDef, attr1 CDATA "default", is valid. The second lacks its initial S before attr2; independently, lowercase #required is not a DefaultDecl keyword. No validation or diagnostic sequence is required or inferred.'),
+    ('53', 'n07', 'd542578d264908c89dbbbac791c720d669d7724e5ac3a223b01fa699bd59ef61', 'After element Name a and S, (abc|def) precedes attr1 but cannot begin the required attribute Name.'),
+    ('53', 'n08', '04198b180863ce3c40bd398f86d682013725c41e4c4858d54836aa03b5c7bd54', 'After element Name a and S, "default" cannot begin the required attribute Name; later CDATA attr1 cannot reorder the grammar.'),
+    ('52', 'v01', '869ea43ceb9494e7ec286eeb3abbabf64fffdb2de926ea341bc9f96f126faf91', 'Both <!ATTLIST a> and <!ATTLIST a > legally have zero AttDef occurrences. The two b declarations contain valid AttDef occurrences: battr1 CDATA #REQUIRED; battr2 CDATA #IMPLIED; battr3 CDATA #FIXED "fixedvalue"; battr4 (abc|def) "abc". The instance explicitly supplies battr1="anyvalue", battr3="fixedvalue", and battr4="def" (not the omitted-attribute default abc); implied battr2 is absent. Actual historical OUTPUT has those same three attributes and no battr2 (131 bytes, SHA-256 f886dbeaa74bc99ba3dea784ceb335754f99a006a623fee8cb6bb531240d807f).'),
+):
+    category = 'valid' if suffix == 'v01' else 'not-wf'
+    uri = f'{category}/P{production}/ibm{production}{suffix}.xml'
+    case_id = f'ibm-{category}-P{production}-ibm{production}{suffix}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none', 'SECTIONS': '3.3'}
+    if category == 'valid':
+        attrs['OUTPUT'] = 'valid/P52/out/ibm52v01.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-satisfied' if category == 'valid' else 'production-violated',
+        'Rationale': rationale + ' Static original-byte syntax review only, not a named WFC/VC or parser, validation, diagnostic-order or output-comparison verdict.'
+    }
+    if production == '53' or suffix in ('n01', 'n03', 'v01'):
+        related = '52' if production == '53' else '53'
+        CURATED_PRODUCTIONS[case_id]['AdditionalRules'] = [{
+            'Kind': 'production', 'Key': related,
+            'Expectation': 'production-satisfied' if category == 'valid' else 'production-violated',
+            'Rationale': rationale + ' [52] requires complete [53] occurrences within its declaration envelope; this scoped link concerns that exact definition syntax only, not a named constraint or runtime outcome.'
+        }]
+
 # Original P49/P50: expanded grammar is distinct from group/PE nesting validity.
 for production, suffix, sha, rationale in (
     ('49', 'n01', 'ac31966c9c1cfd4b7e1617050b6931e092df5b87916e3845cafd6addad0f5758', '(|)* lacks both required particles.'),
