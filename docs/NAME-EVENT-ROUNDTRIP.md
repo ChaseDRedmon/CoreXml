@@ -67,6 +67,44 @@ This adds no whole-document fidelity claim, backend promotion or executed eviden
 The existing v1 verifier does not validate v3; matching verification and independent
 review remain coordinator-owned. No SDK, tests, build or harness execution is implied.
 
+## Optional metadata-member paths (source only)
+
+A separate single trailing flag selects `name-event-roundtrip-metadata-v1`:
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --metadata-paths
+```
+
+It is mutually exclusive with both dependency flags. Repeated, valued or misplaced
+flags are refused with exit 2 before input/output access. Without this option,
+v1/v2/v3 JSON fields and semantics remain unchanged; `MetadataPaths` is omitted.
+
+After the authenticated candidate source reaches EOF, and before writer copy,
+each row probes the actual public
+`XmlPropertyInfo(localName, typeof(string), static _ => null, null, kind, namespaceUri)`
+constructor once per distinct `(kind, localName, namespace URI)` in first-observed
+source order. Only element and attribute events participate. PI, end and text
+events and explicit XMLNS attributes are skipped. The root is an **element-member
+probe**, not root metadata. No lexical witness, getter invocation or object value
+is invented; metadata observations do not add to `ObservedLocations`.
+
+`MetadataPaths` is an ordered array containing `Kind`, `LocalName`, `NamespaceUri`,
+`Classification`, `ExceptionType` and `Detail`. `accepted` requires the returned
+member's actual Name, Kind and NamespaceUri to match. `XmlException` and exact
+`ArgumentException` rejections are distinguished as `xml-exception-rejection` and
+`argument-exception-rejection`; exception messages are capped at 512 characters.
+Unexpected non-OOM exceptions or identity mismatches are `harness-error` and force exit 1.
+Out-of-memory failures propagate rather than becoming metadata observations.
+Missing or empty opt-in evidence also forces exit 1. Partial source observations
+receive no metadata credit: the property remains absent if source EOF was not
+reached. Completed metadata observations survive subsequent writer/copy failures.
+Acceptance and rejection earn no writer pass credit and do not alter writer status.
+
+This is constructor-only source work, not serialization or generator adoption,
+root-contract validation, executed evidence or backend readiness. No tests, SDK
+or harness run is implied; matching verification and independent review remain
+coordinator-owned. The existing v1 verifier does not validate this schema.
+
 ## Existing v1 verifier
 
 ```sh
