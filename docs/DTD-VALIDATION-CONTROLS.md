@@ -2,12 +2,65 @@
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
 Twenty-two previously verified originals plus `valid-sa-069`, `rmt-e2e-24`,
-`rmt-e2e-2a` and `rmt-e2e-2b` in source; no vendored XML or parser-derived expected
+`rmt-e2e-2a`, `rmt-e2e-2b` and E15e/f/g/h in source; no vendored XML or parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
+
+## E15 children-model whitespace controls (source only)
+
+Append `rmt-e2e-15e`, `rmt-e2e-15f`, `rmt-e2e-15g`, then
+`rmt-e2e-15h` at ordinals 26..29; preserve all prior 26 oracles.
+The authenticated `xmlconf/eduni/errata-2e/errata2e.xml` catalog gives
+RECOMMENDATION `XML1.0-errata2e`, SECTIONS `E15`, respective URIs
+`E15e.xml` through `E15h.xml`, and TYPE valid, valid, invalid, invalid.
+No OUTPUT or canonical comparison is admitted.
+
+Rule: XML 1.0 Fifth Edition §3.2 children model, [VC: Element Valid](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid).
+The #elementvalid constraint's children clause permits inter-element S:
+e's literal-space entity and f's entity literal containing a character reference
+produce whitespace replacement text. In contrast, g's direct character reference
+and h's entity replacement text containing a character reference do not match S.
+This distinction was checked against the local REC
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`.
+
+All paths below are under `xmlconf/eduni/errata-2e/`; each original and
+nonvalidating original retains its own ID, input metadata and catalog expectation.
+All forms have zero dependencies and require zero resolver requests.
+
+| ID | Path / form | Expectation | Bytes | SHA-256 |
+|---|---|---|---:|---|
+| `rmt-e2e-15e` | `E15e.xml` original / nonvalidating original | valid (syntax clean) | 92 | `05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b` |
+| `rmt-e2e-15f` | `E15f.xml` original / nonvalidating original | valid (syntax clean) | 96 | `2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e` |
+| `rmt-e2e-15g` | `E15g.xml` original / nonvalidating original | invalid (syntax clean) | 70 | `5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc` |
+| `rmt-e2e-15g` | `E15g.xml` derived validating repair | valid | 66 | `83801d4fe936233e72a6ce4c47452dd8fc9b46fea4399bf1e68c754c7530f52b` |
+| `rmt-e2e-15h` | `E15h.xml` original / nonvalidating original | invalid (syntax clean) | 100 | `a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003` |
+| `rmt-e2e-15h` | `E15h.xml` derived validating repair | valid | 96 | `2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e` |
+
+Each form independently qualifies ID, exact original input metadata, active
+hash/length, expectation, single-file scope and empty dependencies before reader
+creation, including paired nonvalidating originals. Derived hashes/lengths also
+check before repair invocation. Original e/f must reach validating EOF with zero
+errors and warnings. Original g/h must reach validating EOF with exactly one Error
+and zero warnings; clean nonvalidating EOF on unchanged originals and clean
+validating EOF on repairs are mandatory. Native false acceptance fails closed:
+no diagnostics or successful results are synthesized.
+
+The unique ordinal edit for g replaces the sole `&#32;` with a literal space.
+For h it replaces the sole `&#38;#32;` with `&#32;` in its entity declaration.
+Every other byte remains unchanged. Although h's derived bytes equal original f,
+the repair is constructed from authenticated h, never substituted from f.
+Existing Controls and paired-original observations are reused; no new output shape,
+Third Form, DefaultAttribute or reported runtime diagnostic is added.
+
+Pins were independently checked against the primary shared ZIP
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`:
+1,574,648 bytes, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+These are source/byte checks only. No SDK, tests, build or subject-reader execution
+was performed; coordinator verification and fresh independent review remain required.
 
 ## E2 duplicate enumeration and notation tokens (source only)
 

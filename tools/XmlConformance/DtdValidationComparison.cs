@@ -61,6 +61,17 @@ internal static class DtdValidationComparison
         ("91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552", 137,
             "d8a0305709aefde0fafad1ebf4c107abf91d0da0f5a9370ae0b310fa0eadcf0f", 133)
     ];
+    private static readonly (string Id, string Path, string Expected, string Original, int Bytes, string Repaired, int RepairedBytes)[] ChildrenPins =
+    [
+        ("rmt-e2e-15e", "xmlconf/eduni/errata-2e/E15e.xml", "valid",
+            "05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b", 92, "", 0),
+        ("rmt-e2e-15f", "xmlconf/eduni/errata-2e/E15f.xml", "valid",
+            "2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e", 96, "", 0),
+        ("rmt-e2e-15g", "xmlconf/eduni/errata-2e/E15g.xml", "invalid",
+            "5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc", 70, "83801d4fe936233e72a6ce4c47452dd8fc9b46fea4399bf1e68c754c7530f52b", 66),
+        ("rmt-e2e-15h", "xmlconf/eduni/errata-2e/E15h.xml", "invalid",
+            "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", 100, "2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e", 96)
+    ];
     private const string FixedCase = "ibm-invalid-P60-ibm60i02.xml";
     private static readonly (string Hash, int Bytes)[] FixedPins =
     [
@@ -214,6 +225,20 @@ internal static class DtdValidationComparison
             throw new InvalidDataException("No Duplicate Tokens control qualification failed.");
     }
 
+    private static void QualifyChildren(Fixture fixture, bool repaired, string? expected = null)
+    {
+        var pin = ChildrenPins.SingleOrDefault(p => p.Id == fixture.Pin.Id);
+        if (pin.Id is null) return;
+        if (fixture.Pin.Input != new DtdFilePin(pin.Path, pin.Original, pin.Bytes)
+            || fixture.Pin.Expected != (expected ?? pin.Expected)
+            || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency || fixture.Files.Count != 1
+            || !fixture.Files.TryGetValue(pin.Path, out var content)
+            || (repaired && pin.Repaired.Length == 0)
+            || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
+            || Hash(content) != (repaired ? pin.Repaired : pin.Original))
+            throw new InvalidDataException("Element Valid children control qualification failed.");
+    }
+
     private static XmlReaderSettings ReaderSettings(FixtureResolver resolver, bool validating) => new()
     {
         DtdProcessing = DtdProcessing.Parse, ValidationType = validating ? ValidationType.DTD : ValidationType.None,
@@ -233,6 +258,7 @@ internal static class DtdValidationComparison
         try
         {
             QualifyDuplicateTokens(fixture, false, "invalid");
+            QualifyChildren(fixture, false);
             var settings = ReaderSettings(resolver, false);
             settings.ValidationEventHandler += (_, e) =>
             {
@@ -296,6 +322,7 @@ internal static class DtdValidationComparison
         try
         {
             QualifyDuplicateTokens(fixture, validating && !runControls, runControls ? "invalid" : "valid");
+            QualifyChildren(fixture, validating && !runControls, runControls ? null : "valid");
             if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
             {
                 var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
@@ -422,6 +449,8 @@ internal static class DtdValidationComparison
         DerivedControls? controls = null;
         var repair = fixture.Pin.Id switch
         {
+            "rmt-e2e-15g" => (Target: "&#32;", Replacement: " "),
+            "rmt-e2e-15h" => (Target: "&#38;#32;", Replacement: "&#32;"),
             DuplicateEnumerationCase or DuplicateNotationCase => (Target: "(one|one)", Replacement: "(one)"),
             "o-p08fail1" => (Target: "att=\"\"", Replacement: "att=\"token\""),
             "id08" => (Target: "<root idref=\"d36d\">", Replacement: "<root id=\"d36d\" idref=\"d36d\">"),
@@ -448,6 +477,12 @@ internal static class DtdValidationComparison
                 || original.IndexOf(target, StringComparison.Ordinal) != original.LastIndexOf(target, StringComparison.Ordinal))
                 throw new InvalidDataException("Repair target is not unique.");
             byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, repair.Replacement, StringComparison.Ordinal));
+            if (fixture.Pin.Id is "rmt-e2e-15g" or "rmt-e2e-15h")
+            {
+                var pin = ChildrenPins.Single(p => p.Id == fixture.Pin.Id);
+                if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
+                    throw new InvalidDataException("Derived Element Valid children hash/length mismatch.");
+            }
             if (repairDependency && (repaired.Length != GroupRepairLength || Hash(repaired) != GroupRepairHash))
                 throw new InvalidDataException("Derived DTD hash/length mismatch.");
             if (fixture.Pin.Id == "id05" && (repaired.Length != 178 || Hash(repaired) != IdDefaultRepairHash))

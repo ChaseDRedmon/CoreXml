@@ -193,6 +193,26 @@ internal static class DtdValidationOracle
             "rmt-e2e-2b", "invalid",
             "XML 1.0 Fifth Edition section 3.3.1, [58] NotationType, VC: No Duplicate Tokens (https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens); Second Edition erratum E2",
             new DtdFilePin("xmlconf/eduni/errata-2e/E2b.xml",
-                "91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552", 137), [])
+                "91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552", 137), []),
+        new DtdCasePin(
+            "rmt-e2e-15e", "valid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15e.xml",
+                "05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b", 92), []),
+        new DtdCasePin(
+            "rmt-e2e-15f", "valid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15f.xml",
+                "2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e", 96), []),
+        new DtdCasePin(
+            "rmt-e2e-15g", "invalid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15g.xml",
+                "5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc", 70), []),
+        new DtdCasePin(
+            "rmt-e2e-15h", "invalid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15h.xml",
+                "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", 100), [])
     });
 }
