@@ -22,7 +22,9 @@ internal sealed partial class InternalSubsetReader
             string name = ReadQName();
             RequireWhitespace();
             SkipWhitespace();
-            var (type, allowed) = ReadAttributeType();
+            var key = (elementName, name);
+            bool firstBinding = !_attributes.ContainsKey(key);
+            var (type, allowed) = ReadAttributeType(firstBinding);
             RequireWhitespace();
             SkipWhitespace();
             DtdDefaultKind kind;
@@ -44,25 +46,26 @@ internal sealed partial class InternalSubsetReader
                 if (kind == DtdDefaultKind.Fixed)
                 {
                     RequireWhitespace(); SkipWhitespace();
-                    value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts);
+                    value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts, firstBinding);
                 }
             }
             else
             {
                 kind = DtdDefaultKind.Default;
-                value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts);
+                value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts, firstBinding);
             }
-            _attributes.TryAdd((elementName, name), new DtdAttributeDefinition(
-                elementName, name, type, kind, value, allowed, origin) { ValueParts = parts });
+            if (firstBinding)
+                _attributes.Add(key, new DtdAttributeDefinition(
+                    elementName, name, type, kind, value, allowed, origin) { ValueParts = parts });
         }
     }
 
-    private (DtdAttributeType Type, IReadOnlyList<string> Allowed) ReadAttributeType()
+    private (DtdAttributeType Type, IReadOnlyList<string> Allowed) ReadAttributeType(bool retain)
     {
         if (_input.Peek() == '(')
         {
             if (_xml11SimpleAttributes) RejectSimpleAttributesProfile();
-            return (DtdAttributeType.Enumeration, ReadEnumeration(true));
+            return (DtdAttributeType.Enumeration, ReadEnumeration(true, retain));
         }
         string token = ReadName();
         if (_xml11SimpleAttributes && token is not ("CDATA" or "ID" or "IDREF" or "IDREFS" or "NMTOKEN" or "NMTOKENS")) RejectSimpleAttributesProfile();
@@ -83,21 +86,22 @@ internal sealed partial class InternalSubsetReader
         if (token == "NOTATION")
         {
             RequireWhitespace(); SkipWhitespace();
-            return (DtdAttributeType.Notation, ReadEnumeration(false));
+            return (DtdAttributeType.Notation, ReadEnumeration(false, retain));
         }
         _input.Throw(ParserErrorCode.MalformedSubset, "Invalid attribute type.");
         return default;
     }
 
-    private IReadOnlyList<string> ReadEnumeration(bool nmtokens)
+    private IReadOnlyList<string> ReadEnumeration(bool nmtokens, bool retain)
     {
         Expect('('); SkipWhitespace();
-        var values = new List<string>();
+        var values = retain ? new List<string>() : null;
         while (true)
         {
-            values.Add(nmtokens ? ReadNmToken() : ReadName());
+            string token = nmtokens ? ReadNmToken() : ReadName();
+            values?.Add(token);
             SkipWhitespace();
-            if (_input.Peek() == ')') { _input.Read(); return values.AsReadOnly(); }
+            if (_input.Peek() == ')') { _input.Read(); return values is null ? Array.Empty<string>() : values.AsReadOnly(); }
             Expect('|'); SkipWhitespace();
         }
     }
@@ -115,7 +119,7 @@ internal sealed partial class InternalSubsetReader
         return name;
     }
 
-    internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts)
+    internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts, bool retain = true)
     {
         parts = null;
         List<(int Offset, UnresolvedEntityReference Reference)>? references = null;
@@ -127,7 +131,7 @@ internal sealed partial class InternalSubsetReader
         }
         _input.Read();
         long openingId = _input.Location.EntityId;
-        var value = new StringBuilder();
+        var value = retain ? new StringBuilder() : null;
         while (true)
         {
             int ch = _input.Peek();
@@ -139,6 +143,7 @@ internal sealed partial class InternalSubsetReader
             if (_input.Location.EntityId == openingId && ch == quote)
             {
                 _input.Read();
+                if (value is null) return string.Empty;
                 string result = tokenized ? NormalizeTokenized(value, references) : value.ToString();
                 if (references is not null)
                 {
@@ -159,7 +164,7 @@ internal sealed partial class InternalSubsetReader
             if (ch == '<') _input.Throw(ParserErrorCode.MalformedSubset, "'<' is not permitted in an attribute value.");
             if (ch == '&')
             {
-                if (ReadValueReference(value, context) is { } reference)
+                if (ReadValueReference(value, context) is { } reference && value is not null)
                 {
                     (references ??= []).Add((value.Length, reference));
                     value.Append('&').Append(reference.Name).Append(';');
@@ -171,7 +176,7 @@ internal sealed partial class InternalSubsetReader
             {
                 _input.Read();
                 if (ch == '\r' && !normalized && _input.Peek() == '\n') _input.Read();
-                value.Append(' ');
+                value?.Append(' ');
             }
             else ReadXmlCharacter(value);
         }

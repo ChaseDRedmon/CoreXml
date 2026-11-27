@@ -211,7 +211,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 _entityValueReferences.Add((name, location));
                 value?.Append('&').Append(name).Append(';');
             }
-            else if (PredefinedCharacter(name) is char character) value!.Append(character);
+            else if (PredefinedCharacter(name) is char character) value?.Append(character);
             else
             {
                 // Reject before lookup/expansion, even for preloaded or losing declarations.
