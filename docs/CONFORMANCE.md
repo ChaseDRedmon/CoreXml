@@ -702,8 +702,29 @@ ordinary System.FormatException (not a subclass), exact message
 `Raw ]]> is forbidden.`, and both counts equal to oracle offset + 3 (8/9/12).
 Unexpected success, policy/quota rejection, wrong exception/message or either
 wrong count fails. This record is additional evidence only: it cannot replace
-missing native corroboration. Existing `--transport-parity` still concerns only
-the two stream engines; no span transport parity is fabricated.
+missing native corroboration. The four existing capped-stream transport records
+still concern only the two stream engines and retain their baseline gates.
+
+Only when `--transport-parity` is also supplied, these three pinned IDs add
+`Utf8FeedSplits` (otherwise omitted, as for all other IDs). Every split from zero
+through the authenticated byte length runs a fresh shipping default Utf8XmlReader:
+17, 18 and 24 attempts respectively, 59 total when all three are selected. The
+prefix is fed nonfinal; only successful consumption of the entire prefix permits
+the remainder to be fed final. A failed prefix is never retried, and prefix
+underconsumption cannot pass. No other feed partitions are attempted.
+
+Each record contains `Split`, actual `FeedPhase` (`first-nonfinal` or
+`second-final`), `FirstConsumed`, nullable `SecondConsumed` (null when not attempted),
+absolute `TotalConsumed`, `BytesProcessed`, actual `ExceptionType`/`Message`, and
+`Outcome`. Corroboration requires the same exact FormatException and message as
+`Utf8Span`. With detection endpoint offset + 3 (8/9/12), splits at or beyond that
+endpoint must fail in the first feed with that exact count and no second feed;
+earlier splits must consume the whole prefix and fail in the second feed with
+endpoint minus split bytes consumed. TotalConsumed and BytesProcessed must both
+equal the endpoint. Exit 0 additionally requires all byte-length + 1 records in
+split order and every outcome corroborated. These records do not replace or
+relax the single-span, native/decoded baseline or capped-stream gates. This is
+finite two-feed evidence, not every partition or general transport parity.
 
 Archive/attribute inspection is not parser execution. No SDK, tests, build,
 conformance acceptance or readiness is asserted; fresh independent source review
