@@ -377,8 +377,9 @@ A standalone flag selects `name-event-roundtrip-utf8-writer-v1`:
 XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --utf8-writer-roundtrip
 ```
 
-No combinations, repeated, valued or misplaced flags are accepted. All existing
-forms remain unchanged; `Utf8WriterRoundtrip` is omitted unless requested.
+Except for the paired stream option below, no combinations, repeated, valued or
+misplaced flags are accepted. All existing forms remain unchanged;
+`Utf8WriterRoundtrip` is omitted unless requested.
 After the first authenticated candidate source EOF, before experimental copying,
 only the captured ordered element, attribute, text, PI and end events are replayed
 through shipping `System.Text.Xml.Utf8XmlWriter`. Qualified names and explicit
@@ -409,6 +410,54 @@ a shipping pass or production readiness. Exit 0 can include such rejections.
 OOM propagates. The existing v1 verifier does not validate this schema.
 No SDK, tests, build or executable verification was run for this source work;
 matching verification and fresh independent review remain coordinator-owned.
+
+## Optional paired shipping stream writer (v2, source only)
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --utf8-writer-roundtrip --stream-writer
+```
+
+Only this positional extension selects `name-event-roundtrip-utf8-writer-v2`.
+Standalone, reordered, repeated, valued or combined stream flags refuse with
+exit 2 before I/O. Legacy schemas and behavior are unchanged.
+
+After authenticated source EOF, the same captured event list is independently
+replayed through public `System.Text.Xml.Utf8XmlStreamWriter` on a fresh,
+non-expandable `MemoryStream` with 4 MiB backing storage and initial length zero.
+Depth/name/attribute/document limits and namespace/lexical modes match the
+IBufferWriter route above; the per-operation staging budget is 1 MiB.
+`StartElementAsync`, `AttributeAsync`, `TextAsync`,
+`ProcessingInstructionAsync` and `EndElementAsync` are sequentially awaited,
+then `CompleteAsync` and `FlushAsync` are separately awaited. The synchronous
+CLI waits for this async observer to settle; no operations overlap.
+
+`StreamWriterRoundtrip` adds `Classification`, `Stage`, `BytesWritten`,
+`CompletedWriteBytes`, `ActualLength`, `OutputSha256`, `WrittenEventCount`,
+`SourceEventCount`, `Completed`, `Flushed`, nullable `ExactBytesEqual`,
+`ExceptionType` and capped `Detail`. Hash/length include any partial output;
+they do not imply completion. The pair compares actual arrays, not hashes.
+`matched` requires completion and flush, both counters equal actual length,
+exact equality to completed IBufferWriter bytes, and the baseline's independent
+candidate EOF and full event equality plus a qualified production observation.
+Equal bytes bind those existing reread results to the stream output; no parser
+or redundant reread is added. Native rejection remains observation only.
+
+`missing` means source EOF or completed baseline bytes are unavailable;
+`partial` means stream replay/completion/flush failed before all settled
+successfully; `mismatch` means completed bytes differ; `failed` means count
+verification or baseline semantic qualification failed (or a later observer
+error). Stage and error fields distinguish failures. Stream observations are
+retained even when the IBufferWriter route or later experimental copy fails.
+Every unqualified pair forces exit 1, as do existing baseline failures. Shared
+failure or equal prefixes never qualify. The property is omitted in legacy modes.
+
+Existing dependency observations remain separate: original Stream/TextReader
+production readers, DOM/LINQ subtree routes, public metadata and serializer
+roundtrips, and helper/generator native-name validation controls do not acquire
+stream-writer credit. Generated direct-write adoption remains held. These finite
+memory-transport observations establish neither asynchronous transport timing
+nor production adoption, fidelity, performance or backend readiness. Tests and
+.NET/build execution remain deferred to coordinator-authorized verification.
 
 ## Existing v1 verifier
 

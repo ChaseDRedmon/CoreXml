@@ -22,7 +22,8 @@ internal static class NameEventRoundtrip
     internal static int Run(string[] args)
     {
         // Options are positional and opt-in: never interpret an option as a file path.
-        bool utf8WriterRoundtrip = args.Length == 5 && args[4] == "--utf8-writer-roundtrip";
+        bool streamWriter = args.Length == 6 && args[4] == "--utf8-writer-roundtrip" && args[5] == "--stream-writer";
+        bool utf8WriterRoundtrip = (args.Length == 5 && args[4] == "--utf8-writer-roundtrip") || streamWriter;
         bool textReader = args.Length == 6 && args[4] == "--production-output-reread" && args[5] == "--text-reader";
         bool productionOutputReread = (args.Length == 5 && args[4] == "--production-output-reread") || textReader;
         bool linqPaths = args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--linq-paths";
@@ -35,7 +36,7 @@ internal static class NameEventRoundtrip
         if ((args.Length != 4 && !dependencyPaths && !metadataPaths && !productionOutputReread && !utf8WriterRoundtrip) || args[0] != "--name-event-roundtrip"
             || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths | --text-reader] | --metadata-paths [--root-metadata [--scalar-roundtrip] | --member-roundtrip] | --production-output-reread [--text-reader] | --utf8-writer-roundtrip]");
+            Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--dependency-paths [--linq-paths | --text-reader] | --metadata-paths [--root-metadata [--scalar-roundtrip] | --member-roundtrip] | --production-output-reread [--text-reader] | --utf8-writer-roundtrip [--stream-writer]]");
             return 2;
         }
         try
@@ -74,11 +75,11 @@ internal static class NameEventRoundtrip
             {
                 // Observe the authenticated original, even when the writer projection fails.
                 var paths = dependencyPaths ? NameDependencyPaths.Observe(x.Bytes, linqPaths, dependencyTextReader) : null;
-                return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata, productionOutputReread, utf8WriterRoundtrip, scalarRoundtrip, memberRoundtrip, textReader) with { DependencyPaths = paths };
+                return Execute(x.Pin, x.Bytes, metadataPaths, rootMetadata, productionOutputReread, utf8WriterRoundtrip, scalarRoundtrip, memberRoundtrip, textReader, streamWriter) with { DependencyPaths = paths };
             }).ToArray();
             var report = new
             {
-                Schema = memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                Schema = streamWriter ? "name-event-roundtrip-utf8-writer-v2" : memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
                     + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : "")
@@ -89,6 +90,7 @@ internal static class NameEventRoundtrip
                     + (scalarRoundtrip ? " ScalarRoundtrip requires both independent checks to match or an actual scalar metadata constructor XmlException/exact ArgumentException rejection; missing, not-reached and all subsequent failures force exit 1." : "")
                     + (productionOutputReread ? " Missing, not-reached, projection-mismatch or harness-error output observations force exit 1. Native XmlException rejection is observation only, not pass/closure; exit 0 can include rejections." : "")
                     + (textReader ? " Paired mode also requires independent TextReader evidence classified matched or xml-exception-rejection and identical route classifications; disagreement forces exit 1 without suppressing baseline failures." : "")
+                    + (streamWriter ? " StreamWriterRoundtrip requires completion, flush, both counters equal actual length, exact bytes and qualified baseline candidate semantics; missing, partial, mismatch or failed pairs force exit 1." : "")
                     + (utf8WriterRoundtrip ? " Shipping writer completion and exact candidate projection are mandatory in addition to the baseline. Missing, not-reached, writer-failure, candidate-failure, mismatch or harness-error forces exit 1. Native XML rejection is observational, not name attribution or pass credit." : ""),
                 Limitations = "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
@@ -114,6 +116,7 @@ internal static class NameEventRoundtrip
                 || (rootMetadata && (r.RootMetadata is null || r.RootMetadata.Classification == "harness-error"))
                 || (scalarRoundtrip && (r.ScalarRoundtrip is null || r.ScalarRoundtrip.Classification
                     is not ("matched" or "xml-exception-rejection" or "argument-exception-rejection")))
+                || (streamWriter && r.StreamWriterRoundtrip is not { Classification: "matched" })
                 || (utf8WriterRoundtrip && (r.Utf8WriterRoundtrip is not { Classification: "matched", ProductionOutputReread: { } native }
                     || native.Classification is not ("matched" or "xml-exception-rejection")))
                 || (textReader && (r.ProductionOutputTextReader is null
@@ -149,6 +152,8 @@ internal static class NameEventRoundtrip
         public ProductionOutputObservation? ProductionOutputTextReader { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Utf8WriterObservation? Utf8WriterRoundtrip { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public StreamWriterObservation? StreamWriterRoundtrip { get; init; }
     }
 
     private static bool HasHarnessFailure(NameDependencyPaths.Report paths, bool linqPaths) =>
@@ -532,8 +537,9 @@ internal static class NameEventRoundtrip
         long BytesWritten, int WrittenCount, bool CandidateReachedEof, int CandidateEventCount,
         string Stage, string? ExceptionType, string? Detail, ProductionOutputObservation? ProductionOutputReread);
 
-    private static Utf8WriterObservation ObserveUtf8Writer(List<Event> source)
+    private static Utf8WriterObservation ObserveUtf8Writer(List<Event> source, out byte[]? completedOutput)
     {
+        completedOutput = null;
         var sink = new ArrayBufferWriter<byte>();
         var writer = new System.Text.Xml.Utf8XmlWriter(sink, maxDepth: 128, maxNameLength: 4096,
             maxAttributes: 256, maxDocumentBytes: 4 * FileLimit, namespaceMode: true, lexicalMode: true);
@@ -562,6 +568,7 @@ internal static class NameEventRoundtrip
             Require(writer.BytesWritten == sink.WrittenCount && sink.WrittenCount <= 4 * FileLimit,
                 "Shipping writer byte count/limit mismatch.");
             byte[] output = sink.WrittenSpan.ToArray();
+            completedOutput = output;
             hash = Hash(output);
             // Retain native evidence even if the independent candidate reread subsequently fails.
             stage = "production-reread";
@@ -589,7 +596,69 @@ internal static class NameEventRoundtrip
             stage, exceptionType, detail, production);
     }
 
-    private static Result Execute(Pin pin, byte[] bytes, bool metadataPaths, bool rootMetadata, bool productionOutputReread, bool utf8WriterRoundtrip, bool scalarRoundtrip, bool memberRoundtrip, bool textReader)
+    private sealed record StreamWriterObservation(string Classification, string Stage,
+        long BytesWritten, long CompletedWriteBytes, long ActualLength, string? OutputSha256,
+        int WrittenEventCount, int SourceEventCount, bool Completed, bool Flushed,
+        bool? ExactBytesEqual, string? ExceptionType, string? Detail);
+
+    private static async Task<StreamWriterObservation> ObserveStreamWriterAsync(List<Event> source,
+        Utf8WriterObservation baseline, byte[]? baselineOutput)
+    {
+        // Fixed backing storage cannot grow beyond the document budget.
+        using var sink = new MemoryStream(new byte[4 * FileLimit], 0, 4 * FileLimit, true, true);
+        sink.SetLength(0);
+        var writer = new System.Text.Xml.Utf8XmlStreamWriter(sink, maxDepth: 128,
+            maxNameLength: 4096, maxAttributes: 256, maxDocumentBytes: 4 * FileLimit,
+            stagingBudget: FileLimit, namespaceMode: true, lexicalMode: true);
+        string stage = "write", classification;
+        string? exceptionType = null, detail = null;
+        int count = 0;
+        bool completed = false, flushed = false;
+        bool? equal = null;
+        try
+        {
+            foreach (var item in source)
+            {
+                switch (item.Kind)
+                {
+                    case "element": await writer.StartElementAsync(item.Name); break;
+                    case "attribute": await writer.AttributeAsync(item.Name, item.Value); break;
+                    case "text": await writer.TextAsync(item.Value); break;
+                    case "PI": await writer.ProcessingInstructionAsync(item.Name, item.Value); break;
+                    case "end": await writer.EndElementAsync(); break;
+                    default: throw new InvalidDataException("Unknown source event kind.");
+                }
+                count++;
+            }
+            stage = "complete";
+            await writer.CompleteAsync();
+            completed = true;
+            stage = "flush";
+            await writer.FlushAsync();
+            flushed = true;
+            stage = "verify-counts";
+            Require(writer.BytesWritten == sink.Length && writer.CompletedWriteBytes == sink.Length,
+                "Stream writer modeled/completed/actual byte counts differ.");
+            stage = "compare-bytes";
+            if (baselineOutput is not null)
+                equal = sink.ToArray().AsSpan().SequenceEqual(baselineOutput);
+            classification = baselineOutput is null ? "missing" : equal != true ? "mismatch"
+                : baseline.Classification != "matched" || !baseline.CandidateReachedEof
+                    || baseline.ProductionOutputReread?.Classification is not ("matched" or "xml-exception-rejection")
+                    ? "failed" : "matched";
+            if (classification != "matched") detail = "Pair lacks completed equal bytes and qualified baseline semantics.";
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            classification = !completed || !flushed ? "partial" : "failed";
+            exceptionType = e.GetType().FullName;
+            detail = e.Message.Length <= 512 ? e.Message : e.Message[..512];
+        }
+        return new(classification, stage, writer.BytesWritten, writer.CompletedWriteBytes,
+            sink.Length, Hash(sink.ToArray()), count, source.Count, completed, flushed, equal, exceptionType, detail);
+    }
+
+    private static Result Execute(Pin pin, byte[] bytes, bool metadataPaths, bool rootMetadata, bool productionOutputReread, bool utf8WriterRoundtrip, bool scalarRoundtrip, bool memberRoundtrip, bool textReader, bool streamWriter)
     {
         var source = new List<Event>();
         var observed = new List<Witness>();
@@ -605,6 +674,8 @@ internal static class NameEventRoundtrip
         ProductionOutputObservation? textObservation = textReader ? productionObservation : null;
         Utf8WriterObservation? shipping = utf8WriterRoundtrip
             ? new("not-reached", null, 0, 0, false, 0, "awaiting-source-eof", null, null, null) : null;
+        StreamWriterObservation? transport = streamWriter
+            ? new("missing", "awaiting-source-eof", 0, 0, 0, null, 0, source.Count, false, false, null, null, null) : null;
         try
         {
             // Independent observation pass, not events manufactured from writer calls.
@@ -619,7 +690,11 @@ internal static class NameEventRoundtrip
                 while (reader.Read()) Capture(reader, source, observed);
                 Require(reader.EOF, "Source did not reach EOF.");
             }
-            if (utf8WriterRoundtrip) shipping = ObserveUtf8Writer(source);
+            if (utf8WriterRoundtrip)
+            {
+                shipping = ObserveUtf8Writer(source, out var completedOutput);
+                if (streamWriter) transport = ObserveStreamWriterAsync(source, shipping, completedOutput).GetAwaiter().GetResult();
+            }
             if (rootMetadata)
             {
                 var roots = source.Where(e => e.Kind == "element" && e.Depth == 0).ToArray();
@@ -670,13 +745,14 @@ internal static class NameEventRoundtrip
                 observed.Count == 0 ? "No non-native PI/element/attribute name in the projected events; not a writer success."
                     : "Projected events and actual non-native names preserved.", observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes))
-                { MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, ProductionOutputTextReader = textObservation, Utf8WriterRoundtrip = shipping };
+                { MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, ProductionOutputTextReader = textObservation, Utf8WriterRoundtrip = shipping, StreamWriterRoundtrip = transport };
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), null, null)
-                { MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, ProductionOutputTextReader = textObservation, Utf8WriterRoundtrip = shipping };
+                { MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, ProductionOutputTextReader = textObservation, Utf8WriterRoundtrip = shipping,
+                    StreamWriterRoundtrip = transport is { Stage: "awaiting-source-eof" } ? transport with { SourceEventCount = source.Count } : transport };
         }
     }
 
