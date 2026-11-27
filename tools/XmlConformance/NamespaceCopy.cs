@@ -22,7 +22,8 @@ internal static class NamespaceCopy
         new("020", 126, "4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06"),
         new("021", 150, "2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e"),
         new("022", 184, "eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003"),
-        new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe")
+        new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe"),
+        new("027", 118, "37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4")
     ];
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
         string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
@@ -63,7 +64,7 @@ internal static class NamespaceCopy
                 Mode = "namespace-copy", Schema = "namespace-copy-v1",
                 CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
                 Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
-                Limitations = "Four pinned DTD-free originals only; not a generic translator, experimental writer adoption, backend readiness or certification.",
+                Limitations = "Five pinned DTD-free originals; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
                 Results = results
             };
             using var bounded = new MatrixSnapshot.BoundedReport();
@@ -155,7 +156,7 @@ internal static class NamespaceCopy
         bool prefixed = id == "024";
         string name = prefixed ? "a:foo" : "foo";
         string prefix = prefixed ? "a" : "";
-        string rootNs = id == "020" ? "" : Ns;
+        string rootNs = id is "020" or "027" ? "" : Ns;
         string defaultNs = id is "021" or "022" ? Ns : "";
         string? a = id is "020" or "024" ? Ns : null;
         void Add(string kind, string n, string local, string p, string ns, string value, int depth, string d, string? binding)
@@ -166,6 +167,12 @@ internal static class NamespaceCopy
             => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
                 id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
         Element("element", 0, rootNs, defaultNs, a);
+        if (id == "027")
+        {
+            Add("attribute", "xml:lang", "lang", "xml", Xml, "en", 1, "", null);
+            Element("end", 0, rootNs, defaultNs, a);
+            return events.ToArray();
+        }
         Declaration(1, Ns, defaultNs, a);
         if (id == "020") Add("attribute", "a:attr", "attr", "a", Ns, "1", 1, defaultNs, a);
         else

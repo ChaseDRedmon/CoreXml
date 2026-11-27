@@ -16,11 +16,12 @@ import zipfile
 ROUTES = ('stream', 'nonseekable-short-read', 'text-reader-strict-utf8')
 REPORT_LIMIT = 20 * 1024 * 1024
 ARCHIVE_HASH = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
-PINS = dict(zip(('020', '021', '022', '024'), (
+PINS = dict(zip(('020', '021', '022', '024', '027'), (
     '4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06',
     '2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e',
     'eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003',
-    'b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe')))
+    'b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe',
+    '37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4'), strict=True))
 
 
 def require(ok, message):
@@ -162,7 +163,7 @@ def main():
     args = p.parse_args()
     report = read_report(args.report)
     verify(report, originals(args.archive, args.corpus))
-    print('PASS: four authenticated inputs; three independent root-output checks each')
+    print('PASS: five authenticated inputs; three independent root-output checks each')
 
 
 if __name__ == '__main__':
