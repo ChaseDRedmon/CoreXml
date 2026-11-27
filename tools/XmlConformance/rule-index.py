@@ -4085,6 +4085,73 @@ for number, sha, output_bytes, output_sha, rationale in (
     }
 
 
+# Original Sun encoding spellings and BOM-bearing UTF-16 documents. encoding01
+# deliberately remains in CURATED_TRANSPORT with its existing report shape.
+for case_id, sha, rationale in (
+    ('encoding02', '709f29440136679baf43de05b1b3253d8811180ebe29cbfb03f7691170acb603',
+     'The literal encoding name a/b contains a forbidden slash.'),
+    ('encoding03', '4943e48ecf3b1e345c8b65b4974e913c20bb45f3bd26d703c4a94c5157bc3304',
+     'The declaration literally spells just&#41;word. EncodingDecl is not AttValue: &#41; is not recognized or expanded as a character reference here; its ampersand, hash and semicolon are forbidden EncName characters.'),
+    ('encoding04', '4eb910d0d1ce19f7d9b6c0b29ec2813d94689f726a88167379ac842262f21e78',
+     'The literal encoding name utf:8 contains a forbidden colon.'),
+    ('encoding05', '92f2ae372c516992c880cf9516d77fa60d140ef53e9c2d2259b014be42aff8cd',
+     'The literal encoding name @import(sys-encoding) starts with nonletter @ and also contains forbidden parentheses.'),
+    ('encoding06', '2ba8054a788d5ee079b88f858c869b8f749099a79dbbee1c2f307d0eb9087774',
+     'The literal encoding name XYZ+999 contains forbidden +. The file comment saying WF does not make the declaration grammatical.'),
+    ('encoding07', 'ad0beeab112de7b347cef8ddf39b89e4344d0ead58388817d81f0844f7640093',
+     'The internal subset declares EMPTY root and external parsed GENERAL entity empty SYSTEM "dtd07.dtd"; &empty; occurs in root content. This is not an external subset or a parameter entity. The pinned companion begins literally <?xml version="1.0"?> followed by LF and a comment, in ASCII-compatible bytes with no BOM. Its present text declaration lacks the mandatory EncodingDecl of TextDecl [77]; an optional text declaration may be absent, but cannot omit encoding when present. The companion is not UTF-16 and is not a malformed EncName example. Inspection of this selected archive member is not resource resolution or proof that any parser reads it.'),
+    ('utf16b', 'bd40ca00c2ff85b262e83d97a84a4435c23c355fb9ca497e202c1dfa12c3d4e6',
+     'Original 98 bytes start FE FF and represent big-endian UTF-16.'),
+    ('utf16l', '864ab6ec3989e7093598386111c536b0e2ed8c8b555c7c067950b0ba291cf81c',
+     'Original 98 bytes start FF FE and represent little-endian UTF-16.'),
+):
+    utf16 = case_id.startswith('utf16')
+    category = 'invalid' if utf16 else 'not-wf'
+    uri = f'{category}/{case_id}.xml'
+    attrs = {'URI': uri, 'ID': case_id, 'TYPE': category,
+             'SECTIONS': '4.3.3 2.8' if utf16 else
+                         '4.3.1 [77]' if case_id == 'encoding07' else '4.3.3 [81]',
+             'ENTITIES': 'general' if case_id == 'encoding07' else 'none',
+             'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'}
+    companions = []
+    links = []
+    if utf16:
+        key = '23'
+        rationale += (" Both decode to <?xml version='1.0' encoding='UTF-16'?>, LF, <root/>, LF. "
+                      'The BOM agrees with the representation and declaration; UTF-16 is a legal EncName. '
+                      'The XML declaration [23], EncodingDecl [80], EncName [81], empty-element tag [44] '
+                      'and optional-doctype prolog [22] are satisfied. No DTD or root declaration is present: '
+                      'catalog TYPE=invalid concerns validity, not ill-formed UTF-16 or malformed declaration syntax. '
+                      'Section 2.8 requires a DTD for validity; undeclared root violates Element Valid VC. '
+                      'Nonvalidating acceptance cannot prove validity, and absence of a doctype is not a [28] syntax violation.')
+        links = [('production', k, 'production-satisfied') for k in ('80', '81', '44', '22')]
+        links.append(('VC', 'elementvalid', 'constraint-violated'))
+    elif case_id == 'encoding07':
+        key = '77'
+        companions = [{'Member': 'xmlconf/sun/not-wf/dtd07.dtd', 'Bytes': 222,
+                       'Sha256': '8e0f750d1a67501dae4b1f184ca035785fabb68f1dcf685b00329ef88b6fc26c'}]
+    else:
+        key = '81'
+        rationale += (' EncName [81] requires an initial ASCII letter followed only by letters, digits, '
+                      'period, underscore or hyphen; thus the containing EncodingDecl [80] also fails. '
+                      'These are declaration-spelling errors, not evidence of malformed encoded bytes, '
+                      'BOM/declaration disagreement, or a syntactically legal but unsupported decoder name.')
+        links = [('production', '80', 'production-violated')]
+    rationale += (' Catalog has no OUTPUT selection; no historical output is invented. '
+                  'Static original-byte relevance only; no parser execution, validation, diagnostic identity/order, '
+                  'decoder support or resource-retrieval verdict.')
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/sun/' + uri, 'Catalog': f'xmlconf/sun/sun-{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': companions, 'Kind': 'production', 'Key': key,
+        'Expectation': 'production-satisfied' if utf16 else 'production-violated',
+        'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': kind, 'Key': rule, 'Expectation': expectation, 'Rationale': rationale}
+            for kind, rule, expectation in links]
+    }
+
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
