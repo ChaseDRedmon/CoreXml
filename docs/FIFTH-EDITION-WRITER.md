@@ -386,19 +386,22 @@ without emitting new bytes or finalizing pending padding. This fence applies whe
 
 Consecutive slices encode their concatenated bytes as RFC 4648 standard base64
 (`+`/`/` alphabet, no line breaks). At most two unencoded bytes persist between
-calls in a fixed three-byte buffer. Complete groups use
-`Convert.ToBase64String` in fixed blocks of at most 3072 input bytes (4096
-characters); there is no full-input copy or accumulated binary/text buffer.
+calls in a fixed three-byte buffer. Core `Base64Value` encodes complete triples in
+chunks of at most 768 input bytes; the adapter submits a partial group only at
+element end. No intermediate Base64 string is needed. For both Base64 and BinHex,
+keep the selected input stable and disjoint from sink buffers throughout the call,
+including callbacks. No caller buffer is retained after return.
 Only explicitly ending the element emits the final padded quartet, if needed.
 Both end methods close explicitly after even an empty sequence (`<r></r>`).
 `Flush` neither pads nor ends a sequence. `Close`/`Dispose` with a sequence still
 active rejects without padding or auto-ending the root; repeated close remains
 idempotent. After ending a child, ordinary parent content is allowed again.
 
-Encoded text uses Core's escaped `Text` path, never raw output. Markup, encoded
-characters and final padding all consume the existing emitted-byte quota. Quota
-or sink failure can retain earlier advances, with no rollback, retry or later
-padding; sticky errors and reentry fences are unchanged.
+Only the initial tag commitment uses empty `Text`; `Base64Value` writes the
+encoded payload and final padding. Neither binary API accepts raw XML. Markup,
+encoded bytes and padding all count toward the document quota. On quota or sink
+failure, earlier advances remain visible; the exact prefix is not guaranteed.
+There is no rollback, retry or later padding. The adapter's reentry fence still applies.
 
 `FifthEditionBase64ContentTests` uses the framework `System.Xml.Serialization.XmlSerializer` to serialize a model with a `byte[]` element, then deserialize and compare the bytes. That finite integration does not change the shipping serializer or enable binary attributes, asynchronous writes, or arbitrary raw XML.
 
@@ -415,10 +418,9 @@ sticky operation fence, without finalizing base64 padding.
 The complete slice (non-null buffer, nonnegative index/count and in-range segment)
 is checked before any tag commitment or output. A valid empty slice still calls
 Core `Text` with an empty string, committing the start tag, sealing attributes
-and setting `WriteState.Content`. Nonempty slices use `Convert.ToHexString` in
-blocks of at most 2048 input bytes / 4096 uppercase ASCII characters, submitted
-through validated, escaped Core `Text`, never raw output. There is no full-input
-copy, carry buffer or modal hex state.
+and setting `WriteState.Content`. Core `BinHex` encodes a nonempty slice in chunks
+of at most 512 input bytes. No intermediate hex string or carry buffer is needed;
+there is no modal hex state.
 
 After a successful call, normal supported element operations and base64 remain
 allowed. Consecutive hex slices concatenate, but mixing hex with text, child

@@ -293,7 +293,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         NoAttribute();
         if (_base64Active && _base64CarryCount != 0)
-            _writer.Text(Convert.ToBase64String(_base64Carry, 0, _base64CarryCount));
+            _writer.Base64Value(_base64Carry.AsSpan(0, _base64CarryCount));
         _base64CarryCount = 0;
         _base64Active = false;
         if (full) _writer.FullEndElement();
@@ -647,17 +647,17 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             }
             if (_base64CarryCount == 3)
             {
-                _writer.Text(Convert.ToBase64String(_base64Carry, 0, 3));
+                _writer.Base64Value(_base64Carry);
                 _base64CarryCount = 0;
             }
         }
         // Fixed multiples of three produce no intermediate padding or input-sized copies.
-        while (count >= 3)
+        int aligned = count - count % 3;
+        if (aligned != 0)
         {
-            int block = Math.Min(count - count % 3, 3072);
-            _writer.Text(Convert.ToBase64String(buffer, index, block));
-            index += block;
-            count -= block;
+            _writer.Base64Value(buffer.AsSpan(index, aligned));
+            index += aligned;
+            count -= aligned;
         }
         while (count-- > 0) _base64Carry[_base64CarryCount++] = buffer[index++];
     }, allowBase64: true);
@@ -673,17 +673,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (_depth == 0)
             throw new InvalidOperationException("BinHex content requires an active element.");
 
-        // Even an empty slice commits the tag and seals attributes; hex has no modal state.
+        // Seal attributes even for empty input; payload callbacks observe Content.
         _writer.Text(string.Empty);
         _startOpen = false;
         _state = WriteState.Content;
-        while (count > 0)
-        {
-            int block = Math.Min(count, 2048);
-            _writer.Text(Convert.ToHexString(buffer, index, block));
-            index += block;
-            count -= block;
-        }
+        if (count != 0) _writer.BinHex(buffer.AsSpan(index, count));
     });
     public override void WriteName(string name) => Run(() =>
     {
