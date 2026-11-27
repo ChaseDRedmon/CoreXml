@@ -5,20 +5,26 @@ namespace System.Text.Xml.Experimental.Reader;
 
 internal sealed partial class InternalSubsetReader
 {
-    // XML [73]-[76]. Identifiers are inert metadata; PushEntity alone authorizes expansion.
-    private void ReadExternalEntityDeclaration(string name, bool parameter, string identifierKind, DeclarationOrigin origin)
+    // XML [75]: unlike NOTATION PUBLIC, PUBLIC here requires a system literal.
+    internal (string? PublicId, string SystemId) ReadRequiredExternalIdentifier(string identifierKind, bool retain = true)
     {
         RequireWhitespace();
         SkipWhitespace();
         string? publicId = null;
         if (identifierKind == "PUBLIC")
         {
-            publicId = ReadExternalIdLiteral(true);
+            publicId = ReadExternalIdLiteral(true, retain);
             RequireWhitespace();
             SkipWhitespace();
         }
-        string systemId = ReadExternalIdLiteral(false);
-        RejectSystemFragment(systemId);
+        string systemId = ReadExternalIdLiteral(false, retain);
+        return (publicId, systemId);
+    }
+
+    // XML [73]-[76]. Identifiers are inert metadata; PushEntity alone authorizes expansion.
+    private void ReadExternalEntityDeclaration(string name, bool parameter, string identifierKind, DeclarationOrigin origin)
+    {
+        var (publicId, systemId) = ReadRequiredExternalIdentifier(identifierKind);
         string? notationName = null;
         bool separated = _input.Peek() is ' ' or '\t' or '\r' or '\n';
         SkipWhitespace();

@@ -384,15 +384,31 @@ internal sealed partial class CandidateXmlReader
         Expect("DOCTYPE");
         if (!_allowDtd && !_xml11ElementDeclarations) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
         if (_doctypeSeen || _rootSeen || _elements.Count != 0) Error("DOCTYPE must occur once before the root.");
+        if (_allowDtd && _input.Peek() < 0) Truncated();
         RequireSpace();
         string name = _lexer.ReadQName();
         bool separated = SkipSpace();
         if (_input.Peek() is not ('[' or '>'))
         {
+            if (_allowDtd && _input.Peek() < 0)
+                _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE header.");
             if (!separated) Error("Whitespace required before an external identifier.");
             string keyword = _lexer.ReadName();
+            if (_allowDtd && _input.Peek() < 0 &&
+                ("SYSTEM".StartsWith(keyword, StringComparison.Ordinal) || "PUBLIC".StartsWith(keyword, StringComparison.Ordinal)))
+                _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE external identifier keyword.");
             if (keyword is "SYSTEM" or "PUBLIC")
             {
+                // Only XML 1.0 allowDtd refines the historical early policy denial.
+                if (_allowDtd)
+                {
+                    _lexer.ReadRequiredExternalIdentifier(keyword, retain: false);
+                    SkipSpace();
+                    if (_input.Peek() < 0)
+                        _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE header.");
+                    if (_input.Peek() is not ('[' or '>'))
+                        _input.Throw(ParserErrorCode.MalformedSubset, "Expected '[' or '>' after external identifier.");
+                }
                 HasExternalSubset = true;
                 _input.RejectExternal();
             }
