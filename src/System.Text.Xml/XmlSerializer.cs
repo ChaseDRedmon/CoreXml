@@ -705,7 +705,7 @@ public static partial class XmlSerializer
                             continue;
                         }
                         writer.WriteAttributeString(p.Name, p.NamespaceUri,
-                            NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatAttribute(member, p.PropertyType)));
+                            NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
                     }
                     foreach (var p in info.Properties)
                     {
@@ -716,7 +716,7 @@ public static partial class XmlSerializer
                         {
                             if (member is not null)
                             {
-                                string text = Scalar.Format(member, p.PropertyType);
+                                string text = Scalar.FormatDeclared(member, p.PropertyType);
                                 if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
                                     throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 writer.WriteString(text);
