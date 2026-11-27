@@ -5266,6 +5266,858 @@ for attrs, member, catalog, sha, expectation, rationale in NS_RESERVED_REMAINDER
 
 
 
+
+
+# #148: static original OASIS document-family adjudication against pinned XML5 REC.
+# 99 default-applicable unpinned rows: 61 not-wf, 30 invalid, 8 valid.
+# Sections 2.1..2.9: 5/1/28/5/4/6/4/39/7. Unresolved: none.
+for attrs, sha in (
+    ({"TYPE":"valid","SECTIONS":"2.2 [1]","ID":"o-p01pass2","URI":"p01pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "2c4628731ce3ec75460742ecedc804ad6dc809adbfd2d26f1d0e7b6e539f7645"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "1",
+        'Expectation': "production-satisfied",
+        'Rationale': "One root and legal optional prolog/trailing Misc satisfy document. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"valid","SECTIONS":"2.3 [7]","ID":"o-p07pass1","URI":"p07pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "f273a5ef205c0974d2b785c654699c34694f7770b33f29dcacd01872e3d5e8e9"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "7",
+        'Expectation': "production-satisfied",
+        'Rationale': "Enumeration tokens including 0, -a, :a and . are nonempty NameChar sequences; these are Nmtokens, not markup Names. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"valid","SECTIONS":"2.3 [12]","ID":"o-p12pass1","URI":"p12pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "296afbc69dbc80d1d8446ae11dfd07f3b04b92af8c00fabd61598ef073e24fb0"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "12",
+        'Expectation': "production-satisfied",
+        'Rationale': "Public identifiers use permitted PubidChar with matching quotes; apostrophe occurs only within double quotes. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"valid","SECTIONS":"2.8 [22]","ID":"o-p22pass4","URI":"p22pass4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "78c9de27670b72c57d62b208808576c5140f1ecbc3d09ac61cb17f37d21db083"),
+    ({"TYPE":"valid","SECTIONS":"2.8 [22]","ID":"o-p22pass5","URI":"p22pass5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "f921c3370238da9a38257819cfd21292d155c9517b72fafcd366844eadb63e61"),
+    ({"TYPE":"valid","SECTIONS":"2.8 [22]","ID":"o-p22pass6","URI":"p22pass6.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "67724a6eb14ef2495f29ac093e8e336de7f08a82d26d34c4d6df1385e3e7aba2"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "22",
+        'Expectation': "production-satisfied",
+        'Rationale': "Optional XMLDecl, Misc and optional doctypedecl occur in prolog order; separating whitespace between complete declarations is optional. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"valid","SECTIONS":"2.8 [29]","ID":"o-p29pass1","URI":"p29pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7c279fff12a27e66ce05df6c2c4fe6c6c2191f9e5c719b1ef28028c6a98378b8"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "29",
+        'Expectation': "production-satisfied",
+        'Rationale': "Legal element, attribute-list, internal parameter entity and notation declarations, comments and PIs satisfy markupdecl. Empty parameter entity is unused and has no external dependency. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"valid","SECTIONS":"2.4 2.5 2.6 2.7 [15] [16] [18]","ID":"o-p43pass1","URI":"p43pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "a14407d58b1c2ed01448e7444a307ff6b6936e329165d227a40e569893ab2d71"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "43",
+        'Expectation': "production-satisfied",
+        'Rationale': "CharData, comments, PIs and two CDATA sections are locally legal. Internal ent replacement has balanced elem content; markup-looking CDATA text and references remain literal. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"production","Key":"14","Expectation":"production-satisfied","Rationale":"CharData, comments, PIs and two CDATA sections are locally legal. Internal ent replacement has balanced elem content; markup-looking CDATA text and references remain literal."},{"Kind":"production","Key":"15","Expectation":"production-satisfied","Rationale":"CharData, comments, PIs and two CDATA sections are locally legal. Internal ent replacement has balanced elem content; markup-looking CDATA text and references remain literal."},{"Kind":"production","Key":"16","Expectation":"production-satisfied","Rationale":"CharData, comments, PIs and two CDATA sections are locally legal. Internal ent replacement has balanced elem content; markup-looking CDATA text and references remain literal."},{"Kind":"production","Key":"18","Expectation":"production-satisfied","Rationale":"CharData, comments, PIs and two CDATA sections are locally legal. Internal ent replacement has balanced elem content; markup-looking CDATA text and references remain literal."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.1 [1]","ID":"o-p01pass3","URI":"p01pass3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "56cdebf54906b5f1ed19028c118e730f32d927069715174b9e9a91478b7021f6"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "1",
+        'Expectation': "production-satisfied",
+        'Rationale': "One root and legal optional prolog/trailing Misc satisfy document. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.3 [8]","ID":"o-p08fail1","URI":"p08fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "1109ee86b5a0766b850842566d6714b72fc72bd785526fe45440c4cbfb8c3244"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "8",
+        'Expectation': "production-violated", 'RequiresValidation': True,
+        'Rationale': "Empty NMTOKENS value fails nonempty Nmtokens. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"nmtok","Expectation":"constraint-violated","Rationale":"NMTOKENS values must match Nmtokens after normalization; quoted AttValue is locally legal."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.3 [8]","ID":"o-p08fail2","URI":"p08fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "0ec3e3359277a2ddfb9751686db306a494d7dc7f92707024982c21456b751f71"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "8",
+        'Expectation': "production-violated", 'RequiresValidation': True,
+        'Rationale': "Slash in abc / def is not NameChar; normalized NMTOKENS value fails Nmtokens. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"nmtok","Expectation":"constraint-violated","Rationale":"NMTOKENS values must match Nmtokens after normalization; quoted AttValue is locally legal."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.3 [10]","ID":"o-p10pass1","URI":"p10pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "3d91274e7623ef99e3db172bbe032fa990862c86674c007dde8a37b2c5b56aeb"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "10",
+        'Expectation': "production-satisfied",
+        'Rationale': "Matching attribute quotes permit opposite quotes, greater-than, percent and references; reference-produced quotes do not terminate literals. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.4 [14]","ID":"o-p14pass1","URI":"p14pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "e71bee4a9a4d2c41b42c74c28c2aac69675cb5b2fbaa18a168d18c4231bd665c"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "14",
+        'Expectation': "production-satisfied",
+        'Rationale': "Percent and ]] are legal CharData; escaped less-than and ampersand are references. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.5 [15]","ID":"o-p15pass1","URI":"p15pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "9ebd5f465a4775e67c70c5db6f16ea6bdb9cbbf55456a59dda515607cbfd9d0c"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "15",
+        'Expectation': "production-satisfied",
+        'Rationale': "Comments contain isolated hyphens and markup-looking text but no double hyphen. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.6 [16] [17]","ID":"o-p16pass1","URI":"p16pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "ffe85655856d4f8e6406bc0ab4d8c529f099ef543448c306f8b7ba393c800cf5"),
+    ({"TYPE":"invalid","SECTIONS":"2.6 [16]","ID":"o-p16pass2","URI":"p16pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "6270a77da0e16dd0b22bdda710d52f3b98aadd2204bd3d6d1004ae9a581b7260"),
+    ({"TYPE":"invalid","SECTIONS":"2.6 [16]","ID":"o-p16pass3","URI":"p16pass3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "271148d0e613e1b95a8d45ddf9633ac1a70319b6878faf14f078ee8c2687d546"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "16",
+        'Expectation': "production-satisfied",
+        'Rationale': "Legal targets (xmla is not reserved xml), optional S-separated data and exact ?> satisfy PI. Quotes and markup-like data have no attribute/entity role. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.7 [18]","ID":"o-p18pass1","URI":"p18pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "a7610ebcef1fad9dc017c02fcf4cbb1459fc410bc33eb282672054c4bb716ce8"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "18",
+        'Expectation': "production-satisfied",
+        'Rationale': "Exact CDATA sections terminate at first ]]>; apparent nested openers and references are literal data. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.8 [22]","ID":"o-p22pass1","URI":"p22pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "4dc339382cd23d67f5ce34752b506eb057bde1f7ef112444ad2c11d8bd33e17f"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [22]","ID":"o-p22pass2","URI":"p22pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7e74f4e927b27cedbef2f6ad7d410a47b96aa3fcee842cdb7da3bc01d9cd8f1f"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [22]","ID":"o-p22pass3","URI":"p22pass3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "20054bc7c7dfd68e665e16a8b45da1cb7524495c96a962507f74389631bcda86"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "22",
+        'Expectation': "production-satisfied",
+        'Rationale': "Optional XMLDecl, Misc and optional doctypedecl occur in prolog order; separating whitespace between complete declarations is optional. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.8 [23]","ID":"o-p23pass1","URI":"p23pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7e74f4e927b27cedbef2f6ad7d410a47b96aa3fcee842cdb7da3bc01d9cd8f1f"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [23]","ID":"o-p23pass2","URI":"p23pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "d6595ee3355717f445f14641a6e69053e6ca8b0a5f07b1b14c2c2dd29a2acf0c"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [23]","ID":"o-p23pass3","URI":"p23pass3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "32cb78830a8c2cb8c3224f2dfa1507f800e626fb3fcdfee5080af1b368492862"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [23]","ID":"o-p23pass4","URI":"p23pass4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "8a2f95cd8c309c5848dab26c4bdadaab2e654900be5d8d6808066ebb0336f611"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-satisfied",
+        'Rationale': "Required VersionInfo, optional EncodingDecl before SDDecl and exact ?> satisfy XMLDecl. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.8 [24]","ID":"o-p24pass1","URI":"p24pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7e74f4e927b27cedbef2f6ad7d410a47b96aa3fcee842cdb7da3bc01d9cd8f1f"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [24]","ID":"o-p24pass2","URI":"p24pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "2af6f04f2f9884b2095ffb3ac59634a2415880e16514d3353fda659c27b5dafd"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [24]","ID":"o-p24pass3","URI":"p24pass3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "52e56607e0609205be8be4aee07eddd2e1793af41f2d214ff6dc5ba8a484ffb1"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [24]","ID":"o-p24pass4","URI":"p24pass4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "aed31e1117c6ddaeec3c55ee1f4c2c26083066f7e89042567dfc985535f161bf"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "24",
+        'Expectation': "production-satisfied",
+        'Rationale': "VersionInfo has leading S, version, Eq and matching quotes around 1.0; whitespace around equals is permitted. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.8 [25]","ID":"o-p25pass1","URI":"p25pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7e74f4e927b27cedbef2f6ad7d410a47b96aa3fcee842cdb7da3bc01d9cd8f1f"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [25]","ID":"o-p25pass2","URI":"p25pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "515bbaca69b4c03eaa7cb7a04830aa1f95c8da80fb5b93f7b7c459c49f1bc4c9"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "25",
+        'Expectation': "production-satisfied",
+        'Rationale': "Eq permits optional S on either side of equals. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.8 [26]","ID":"o-p26pass1","URI":"p26pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "935b1cb2cfe3cef22e354c92de4cd1e7ee56efde2b277f1c71e1dc1758c6b007"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "26",
+        'Expectation': "production-satisfied",
+        'Rationale': "1.0 satisfies Fifth Edition VersionNum: 1. followed by one or more digits. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.8 [27]","ID":"o-p27pass1","URI":"p27pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "8c7505635d7a2ad9efde927f705a8e554bf685048b25aa13f9a202c8e8a86abf"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [27]","ID":"o-p27pass2","URI":"p27pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7e4841fd9842519cf3202810f6e2870aa6645afc392a14d3370866bc8c7808b3"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [27]","ID":"o-p27pass3","URI":"p27pass3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "1e3ba735217d4e74e513b4a2bff3c6bd087db649a8df10e70ea932978d28514a"),
+    ({"TYPE":"invalid","SECTIONS":"2.8 [27]","ID":"o-p27pass4","URI":"p27pass4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "3ba2f1344d2150bbbedb4298bc67eb95c1f7de6e7f119b1d50bbb3b6a1ccf740"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "27",
+        'Expectation': "production-satisfied",
+        'Rationale': "Comments, PIs and whitespace each supply Misc; surrounding repetition permits successive items. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"invalid","SECTIONS":"2.9 [32]","ID":"o-p32pass1","URI":"p32pass1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "32cb78830a8c2cb8c3224f2dfa1507f800e626fb3fcdfee5080af1b368492862"),
+    ({"TYPE":"invalid","SECTIONS":"2.9 [32]","ID":"o-p32pass2","URI":"p32pass2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "532970317b705de033a7b37dbb02aae4e9a9aa9d120b812a8fe4f6d4c39e1ea4"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "32",
+        'Expectation': "production-satisfied",
+        'Rationale': "Leading S, standalone, Eq and matching quotes around lowercase yes/no satisfy SDDecl. No external declarations exist, so standalone has no semantic effect. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"VC","Key":"elementvalid","Expectation":"constraint-violated","Rationale":"No DTD or element declaration exists; the actual root is undeclared. This validity defect does not negate locally satisfied grammar."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.1 [1]","ID":"o-p01fail1","URI":"p01fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "0c731166ba9e7e879845b53c4ffcbe1f52134320c9e1676fa29bdac7dc9ea9c0"),
+    ({"TYPE":"not-wf","SECTIONS":"2.1 [1]","ID":"o-p01fail2","URI":"p01fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "beda56d0cc56712dc52512ddd4c511ba4fa086ebf7058e51aca5aa17daf857bc"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "1",
+        'Expectation': "production-violated",
+        'Rationale': "XMLDecl after whitespace/comment violates prolog order; its local spelling is legal. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"production","Key":"23","Expectation":"production-satisfied","Rationale":"Local XMLDecl spelling is legal; enclosing prolog placement is not."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.1 [1]","ID":"o-p01fail3","URI":"p01fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "ed3c6b6da9d807acad4fa934d2cf26931a22a2faa4d7ebc4f4ed016b2081d353"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "1",
+        'Expectation': "production-violated",
+        'Rationale': "Two top-level elements violate the single-element document grammar. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.1 [1]","ID":"o-p01fail4","URI":"p01fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "c44264ea3512798fadb6f2ab60eacdff26181b0842b88ade560fa62ad271ec45"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "1",
+        'Expectation': "production-violated",
+        'Rationale': "Unclosed doc element cannot supply document. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [4]","ID":"o-p04fail1","URI":"p04fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "732b1032e071aa111e172c3a87f5f81597e5afb74b659ca8f7fcb434b072279d"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Noninitial @ is excluded by Fifth Edition NameChar; element Name fails (historical [4] is not Fifth Edition numbering). Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [4]","ID":"o-p04fail2","URI":"p04fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "b0ec75d8c08f4d36685d8b96cc570f985e8e7e8aa2024218bc30b2f6b711edbe"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Noninitial # is excluded by Fifth Edition NameChar; element Name fails (historical [4] is not Fifth Edition numbering). Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [4]","ID":"o-p04fail3","URI":"p04fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "3e45352ed06487ee198894a2ec53474283e14966158cfd223e35b2b38c033b6b"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Noninitial $ is excluded by Fifth Edition NameChar; element Name fails (historical [4] is not Fifth Edition numbering). Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [5]","ID":"o-p05fail1","URI":"p05fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "3a038537cab331e525ce387407773cba622740c7871eb57c72e586b9680dd0fe"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Initial digit zero is NameChar but not NameStartChar; Name fails. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [5]","ID":"o-p05fail2","URI":"p05fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "458be354e90fdc8687b5327f3c28141bab37cb03d942342b7692f26d538b9acc"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Initial period is NameChar but not NameStartChar; Name fails. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [5]","ID":"o-p05fail3","URI":"p05fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "2b739bc018c00927e9f7568fdf4d38024b8ebe14ab4ade16d9f94cb92d634db5"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Initial hyphen is NameChar but not NameStartChar; Name fails. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [5]","ID":"o-p05fail4","URI":"p05fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "8601db2868e39f5f47b53e7a63de3c08034097232eff905ee980e87674999676"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Initial U+0300 is NameChar but not NameStartChar; Name fails. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [5]","ID":"o-p05fail5","URI":"p05fail5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "245c23617d65c9dfd4a89881a19394bda93c37e46d9649299ca5c89e57b378b4"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "5",
+        'Expectation': "production-violated",
+        'Rationale': "Initial U+00B7 is NameChar but not NameStartChar; Name fails. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [9]","ID":"o-p09fail3","URI":"p09fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "ebf4bffef077a6943640e4970393d031f3c888dc256096265413142821ea4805"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "9",
+        'Expectation': "production-violated",
+        'Rationale': "EntityValue has numeric reference missing its semicolon; bare ampersand cannot match Reference. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [9]","ID":"o-p09fail4","URI":"p09fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "31b6a4261ef31ca22381f1cfc910e30a14fc1f118b35a27bcf3954df0b9640d5"),
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [9]","ID":"o-p09fail5","URI":"p09fail5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "2d1c55ac1b3a4d8a90048e348f33b6bc7151505b7812c6e47db963a79742b455"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "9",
+        'Expectation': "production-violated",
+        'Rationale': "EntityValue quote delimiters do not match. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [10]","ID":"o-p10fail1","URI":"p10fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "15bc101c84308fe48d90f23faa6161447e9cf9d1f39eaf47732cbf791083f454"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "10",
+        'Expectation': "production-violated",
+        'Rationale': "Literal less-than is forbidden in AttValue. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [10]","ID":"o-p10fail2","URI":"p10fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "f3f8c5b20355226503fb60e16f35ae49ccf43e1635e2bc8a5270bcd51b5db360"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "10",
+        'Expectation': "production-violated",
+        'Rationale': "Bare ampersand is not a complete Reference. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [10]","ID":"o-p10fail3","URI":"p10fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "8d667afe0d32db43be873c031c9750fba802d90cda2889c93f0f9efd670c58db"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "10",
+        'Expectation': "production-violated",
+        'Rationale': "Attribute quote delimiters do not match. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [11]","ID":"o-p11fail1","URI":"p11fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "50e68cb77c9efbf23a16205faa6c09d6be7ca485cf09b36df91a63723edde22d"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "11",
+        'Expectation': "production-violated",
+        'Rationale': "SystemLiteral opens with apostrophe but has no matching closing apostrophe. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [11]","ID":"o-p11fail2","URI":"p11fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "f9ce1e514a9e9c327ee22ae0fc65cd157b9fd2ac4ed0e16cc1759039bb65383e"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "11",
+        'Expectation': "production-satisfied",
+        'Rationale': "Empty double-quoted SystemLiteral is locally legal; extra quote before > violates enclosing NotationDecl. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"production","Key":"82","Expectation":"production-violated","Rationale":"Empty double-quoted SystemLiteral is locally legal; extra quote before > violates enclosing NotationDecl."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [12]","ID":"o-p12fail1","URI":"p12fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "44f58e7bca573460c2117d5c27ba69ddb22b8f496b1bc7ebdfdc64cb644c875c"),
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [12]","ID":"o-p12fail2","URI":"p12fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "e179df936a74f6bd5e41722b2f95d7b234dc159edad2efde2074d72ca13dcad5"),
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [12]","ID":"o-p12fail3","URI":"p12fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "ef5aed53b6753adc73b38157208ccd499566489aae1f27717c3f9adfb1549f0d"),
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [12]","ID":"o-p12fail4","URI":"p12fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "a795500c829a836cb5c55d41a06357ba1021cbbe28f96e1d2f759a4bf6b640f4"),
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [12]","ID":"o-p12fail5","URI":"p12fail5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "71dd5add13352c8607a128ef34a9f052f09b76c99116af46e437490064f6809f"),
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [12]","ID":"o-p12fail6","URI":"p12fail6.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "5f3d4bb1d0a0caefbd643056775565858d2f4795d0d6503e58b8aca8399d39e7"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "12",
+        'Expectation': "production-violated",
+        'Rationale': "Public identifier contains a forbidden double quote, backslash, ampersand, angle bracket or TAB. References are not expanded in public identifiers. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.3 [13]","ID":"o-p12fail7","URI":"p12fail7.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "e1d3da7470e75a832bc0d32b5e8f9f09f25a11eeddb17e99d91ea6283082e9b7"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "13",
+        'Expectation': "production-violated",
+        'Rationale': "Public identifier contains a forbidden double quote, backslash, ampersand, angle bracket or TAB. References are not expanded in public identifiers. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.4 [14]","ID":"o-p14fail1","URI":"p14fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "239d0da415e5609fb7224f7a9c6374719d72160b8954db80b2d963a9e7adc101"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "14",
+        'Expectation': "production-violated",
+        'Rationale': "Literal less-than is not CharData and is not legal markup here. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.4 [14]","ID":"o-p14fail2","URI":"p14fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "5e2251005cec8dbcce0970042673f7bdac0c628e17770bb2d189eaaf3bf998cf"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "14",
+        'Expectation': "production-violated",
+        'Rationale': "Bare ampersand is neither CharData nor a complete reference. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.4 [14]","ID":"o-p14fail3","URI":"p14fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "784f7647ee562797c225a4e1ca71ba2d29ac53d0f26f65e02b5dbe3c28b184bd"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "14",
+        'Expectation': "production-violated",
+        'Rationale': "Literal ]]> is forbidden in CharData. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.5 [15]","ID":"o-p15fail1","URI":"p15fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "1b3f711eccd3be1669ecf5015c3875277784aa759ab3854b3f0689f397e75fca"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "15",
+        'Expectation': "production-violated",
+        'Rationale': "Comment ends --->, forbidden by Comment grammar. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.5 [15]","ID":"o-p15fail2","URI":"p15fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "b7151c54015612b58db7326067b929a09a15d29b5980df518e9056872c62c56e"),
+    ({"TYPE":"not-wf","SECTIONS":"2.5 [15]","ID":"o-p15fail3","URI":"p15fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "e8720afd96f5a4af2bbbd38215a2cba2e1da06c25d4f012e52fd9958f7be8ca7"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "15",
+        'Expectation': "production-violated",
+        'Rationale': "Double hyphen within comment body is forbidden. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.6 [16]","ID":"o-p16fail1","URI":"p16fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "02e5d4143567bf82ea9a357af76e87ce7f0d0ddbc67fc3645f922dbe5a663126"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "17",
+        'Expectation': "production-violated",
+        'Rationale': "Reserved target xml is excluded from PITarget; this construct is not an XML declaration. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.6 [16]","ID":"o-p16fail2","URI":"p16fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "26073801fd6e09887b4cf3053ab88c9e5f6fe26c1f8ea72b7d523c0f42bc6d5b"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "16",
+        'Expectation': "production-violated",
+        'Rationale': "Missing PITarget Name. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.6 [16]","ID":"o-p16fail3","URI":"p16fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "a42c096a0c7a8f71a3c7d509e74b28481f3671d15bb14111064e862d945f854a"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "16",
+        'Expectation': "production-violated",
+        'Rationale': "+++ after target lacks required S separator. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.7 [18]","ID":"o-p18fail1","URI":"p18fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "9bcf31dc4b4aaa9a1f710e8f92ec9cf8821ea912a114ce4b516d0da3938754a9"),
+    ({"TYPE":"not-wf","SECTIONS":"2.7 [18]","ID":"o-p18fail2","URI":"p18fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "ed70bfacf99a794add779445d9461a5648a5b5bd1650e85cfaa1c21dad7c77a1"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "18",
+        'Expectation': "production-violated",
+        'Rationale': "Inserted whitespace makes CDStart differ from exact <![CDATA[. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.7 [18]","ID":"o-p18fail3","URI":"p18fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "666922e2b41bb74481838e67c345ebcebe2f6bea23d2df37d0e6aea1b0a49387"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "18",
+        'Expectation': "production-satisfied",
+        'Rationale': "First exact ]]> terminates a locally legal CDSect; apparent nesting is literal CData. The later ]]> outside CDATA violates CharData, not the first CDSect. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"production","Key":"14","Expectation":"production-violated","Rationale":"First exact ]]> terminates a locally legal CDSect; apparent nesting is literal CData. The later ]]> outside CDATA violates CharData, not the first CDSect."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [22]","ID":"o-p22fail1","URI":"p22fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "7f4bea188a1875c35240de64741c700c43312dfe604e5f23b2f9e3192192c0ca"),
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [22]","ID":"o-p22fail2","URI":"p22fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "a3884b33a99d4f6c1fe219c2b355286cf6cce12566ec34a5c534188dfbf29600"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "22",
+        'Expectation': "production-violated",
+        'Rationale': "XMLDecl after whitespace or doctypedecl violates prolog order; reserved xml cannot be PI Misc. Local XMLDecl spelling is legal. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': [{"Kind":"production","Key":"23","Expectation":"production-satisfied","Rationale":"Local XMLDecl spelling is legal; enclosing prolog placement is not."}]
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p23fail1","URI":"p23fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "52662b002151cac526ad0bda0996469a5950eb166e9f0f9d77174c738009b9fa"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-violated",
+        'Rationale': "Uppercase XML does not match XMLDecl opener and is excluded as PITarget. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p23fail2","URI":"p23fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "1b931b41e8e5ae271254138dc55c859455e127ec7eef0a18adf3d4c856888811"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-violated",
+        'Rationale': "Required VersionInfo is absent. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p23fail3","URI":"p23fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "bc08106ba8e24f38619ca6eccb285d46e2cadc269376af96624cd2c504693f7b"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-violated",
+        'Rationale': "EncodingDecl precedes VersionInfo. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p23fail4","URI":"p23fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "46f76288c31b0b40cac35f4ab7060393d3612d35795519aa9bd90e87ce1ec1c2"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-violated",
+        'Rationale': "EncodingDecl follows SDDecl. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p23fail5","URI":"p23fail5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "9efd4fe891d48b85e03fd8a02b468edd878ee2d15be28e7e95433918129f08ec"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-violated",
+        'Rationale': "Missing ? before declaration closing >. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [24]","ID":"o-p24fail1","URI":"p24fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "28f39563bdf024c2a383a1200bd24b4acc9ab7149e00490558b3dc66265fddcd"),
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [24]","ID":"o-p24fail2","URI":"p24fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "bec93d11fc8bc3457ed9b3b754ce446368eef894a1fe6a0e369501aa35e987a6"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "24",
+        'Expectation': "production-violated",
+        'Rationale': "VersionInfo quotes around 1.0 do not match. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [25]","ID":"o-p25fail1","URI":"p25fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "b379d9fba0ed74ee3386f48ffbe4357f3abb385344b52fd788bb4c787a88cfbd"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "25",
+        'Expectation': "production-violated",
+        'Rationale': "Comment between version and equals is not Eq whitespace. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [26]","ID":"o-p26fail1","URI":"p26fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "bc7d5972546842d7af7b2690b120111dd05acd2fb6e735c79c21769d496bf48b"),
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [26]","ID":"o-p26fail2","URI":"p26fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "26d605e9456b1a5cd9b76e0348c9b00a30489b8754564f33fbf4e32bde220097"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "26",
+        'Expectation': "production-violated",
+        'Rationale': "Question mark or caret after 1.0 is excluded by Fifth Edition VersionNum. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [27]","ID":"o-p27fail1","URI":"p27fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "9ca92ef723c7df0061509ed56244bdcd8743a72f11da801c60b23c841c99bd1b"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "27",
+        'Expectation': "production-violated",
+        'Rationale': "A character reference outside the root is not Misc; reference spelling does not become prolog whitespace. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [28]","ID":"o-p28fail1","URI":"p28fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "1c97a6415447b8a3603b11cfc4b921a1e19f725fe433a867386cb895a5469a3e"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "28",
+        'Expectation': "production-violated",
+        'Rationale': "Instance <doc/> occurs inside internal subset where declarations, DeclSep or S are required; no root element follows the doctype. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [29]","ID":"o-p29fail1","URI":"p29fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "30f0d75c45c37160673bae0f8bef6e9de1e420e26c412aa6cf108e18a3adb48d"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "29",
+        'Expectation': "production-violated",
+        'Rationale': "Unknown DUNNO declaration is not a markupdecl alternative. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.9 [32]","ID":"o-p32fail1","URI":"p32fail1.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "9750a31e90ca8db623265f9a309af5e3065d040e151a3a18529cc27440707b9c"),
+    ({"TYPE":"not-wf","SECTIONS":"2.9 [32]","ID":"o-p32fail2","URI":"p32fail2.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "194f90b80664a738f27d30d1f5d3576d91dc943145ca5a4418da2320cdd0ed1f"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "32",
+        'Expectation': "production-violated",
+        'Rationale': "Mismatched SDDecl quote delimiters. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.9 [32]","ID":"o-p32fail3","URI":"p32fail3.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "fa358f9639d76ae5537f456622fbebc2bc59969552e864a9024cea63b37552ca"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "32",
+        'Expectation': "production-violated",
+        'Rationale': "Missing mandatory S before standalone. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.9 [32]","ID":"o-p32fail4","URI":"p32fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "509147a6edc8040d9e7acfb67c7133e365312c63f060afe20a08f3644384fa82"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "32",
+        'Expectation': "production-violated",
+        'Rationale': "Unquoted yes cannot match SDDecl. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.9 [32]","ID":"o-p32fail5","URI":"p32fail5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "474025568ed3805b29d6cf1ba29e00ee4f6b5e92fcaede13e56a783b4409c82c"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "32",
+        'Expectation': "production-violated",
+        'Rationale': "Uppercase YES is not literal lowercase yes or no. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
+for attrs, sha in (
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p39fail4","URI":"p39fail4.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "dcf4eaec5190685ca472a42295abbfed8fcc1e5724810ba14291bda9330932e2"),
+    ({"TYPE":"not-wf","SECTIONS":"2.8 [23]","ID":"o-p39fail5","URI":"p39fail5.xml","ENTITIES":"none","RECOMMENDATION":"XML1.0","NAMESPACE":"yes"}, "8436974081f61fd1df4f9c3b77a4365616c9b0cc4282f414c9cbb85d542de045"),
+):
+    CURATED_PRODUCTIONS[attrs['ID']] = {
+        'Member': 'xmlconf/oasis/' + attrs['URI'], 'Catalog': 'xmlconf/oasis/oasis.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': [], 'Kind': 'production', 'Key': "23",
+        'Expectation': "production-violated",
+        'Rationale': "XMLDecl lacks ? before >; no document element follows, independently violating document grammar. Original bytes decode as UTF-8; no fatal decoding defect precedes grammar. No external companion or selected OUTPUT exists; notation identifiers are inert, not retrieved. TYPE/SECTIONS are historical catalog labels, not verdicts. Static local relevance only; no parsing, validation, output comparison, diagnostic-order or execution credit.",
+        'AdditionalRules': []
+    }
+
 def curated(case, target, rules):
     pin = CURATED_NAMED.get(case['Id']) or CURATED_PRODUCTIONS.get(case['Id'])
     if pin and pin['Profile'] == target:
