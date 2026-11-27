@@ -178,8 +178,14 @@ and markup; failures are terminal and can leave earlier chunks committed.
 `Utf8XmlStreamWriter.Base64ValueAsync(ReadOnlyMemory<byte>, CancellationToken = default)`
 uses the same lease, cancellation and staging path as `BinHexAsync`: memory is
 accessed only after lease/state/cancellation checks and must remain stable and
-available until settlement. Encoded output plus pending markup must fit one stage;
-staging failure sends no operation bytes. At most one destination write occurs.
+available until settlement. After those checks and stage reset, the writer rejects
+BinHex input longer than `stage.Capacity / 2` and Base64 input longer than
+`3 * (stage.Capacity / 4)` before accessing `memory.Span`. These input limits follow from the exact payload sizes:
+`2 * n` bytes for BinHex and `4 * ceil(n / 3)` for padded Base64. Oversize input
+faults the adapter before span acquisition or element-state validation and advances
+neither byte counter. An admitted payload plus pending markup must still fit one stage
+and the remaining document budget. Staging failure sends no operation bytes.
+At most one destination write occurs.
 `BytesWritten` counts staged bytes; `CompletedWriteBytes` counts writes observed
 to succeed, including a successful write followed by observed cancellation.
 Other failures/cancellation are terminal; a failed write may deliver an unknown prefix.
