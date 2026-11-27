@@ -98,8 +98,8 @@ characters per input byte as safe element text, without lexical mode or a string
 intermediate. It requires an active element; empty input seals the pending start
 tag just like `Text("")`. Namespace validation/commit, terminal failure, callback
 reentry rejection and borrowed sink ownership follow the existing text contract.
-This is not raw output: caller bytes cannot bypass XML grammar. No async counterpart
-or change to existing text/attribute paths is included.
+This is not raw output: caller bytes cannot bypass XML grammar. The stream
+counterpart is `Utf8XmlStreamWriter.BinHexAsync`.
 
 One fixed 1024-byte stack scratch buffer is reused for chunks of at most 512 input
 bytes. Each chunk is encoded before its sink callbacks using the .NET 10
@@ -674,6 +674,16 @@ without poisoning the active owner. Other admitted failures and observed cancell
 are terminal. Await writes/flushes to settlement before releasing state; transport faults
 win over cancellation observed afterward. A failed write may have delivered an unknown
 prefix. `BytesWritten` counts model/staged bytes, not acknowledged delivery.
+
+`BinHexAsync(ReadOnlyMemory<byte>, CancellationToken)` borrows the input until its
+returned `ValueTask` settles. The memory must remain stable and available throughout
+that interval. The adapter obtains the span under the operation lease, after
+adapter state and cancellation checks. A nested operation attempted from a
+custom `MemoryManager.GetSpan` is rejected as busy. If span acquisition throws,
+the admitted operation faults the adapter without writing to the destination.
+The **encoded output**, including any pending-tag bytes, must fit one stage.
+Only staged bytes are passed to the destination, in at most one `WriteAsync`.
+
 `CompletedWriteBytes` counts only buffers whose destination `WriteAsync` the adapter
 has observed to succeed. Its atomic snapshot stays at the previous total during a
 pending write or after a failed write. A successful write counts before the adapter

@@ -96,10 +96,13 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Complete, null, null, false, null, cancellationToken);
     public ValueTask FlushAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Flush, null, null, false, null, cancellationToken);
+    /// <summary>Writes hexadecimal element text as one bounded staged operation.</summary>
+    public ValueTask BinHexAsync(ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.BinHex, null, null, false, null, cancellationToken, binary: value);
 
     private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
         bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0,
-        int index = 0, int count = 0)
+        int index = 0, int count = 0, ReadOnlyMemory<byte> binary = default)
     {
         // Exclusion takes precedence over fault/completion/cancellation; a rejected caller
         // cannot mutate the owner, reset its stage, or release its lease.
@@ -134,6 +137,7 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.End: _writer.EndElement(); break;
                     case Operation.FullEnd: _writer.FullEndElement(); break;
                     case Operation.Complete: _writer.Complete(); break;
+                    case Operation.BinHex: _writer.BinHex(binary.Span); break;
                     case Operation.Flush:
                         await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
                         break;
@@ -156,7 +160,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
