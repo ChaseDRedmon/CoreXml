@@ -61,7 +61,7 @@ state/options/DOM/converter types.
   in the instance; there is no exported resumable state, reset or callback API.
 - **Utf8XmlWriter** moves `CandidateUtf8XmlWriter`: borrowed `IBufferWriter<byte>`,
   explicit depth/name/attribute/document-byte limits and independent namespace/lexical
-  switches. Operations are `StartElement`, `Attribute`, `Text`, `CharacterReference(int scalar)`, `EndElement`, `FullEndElement`,
+  switches. Operations are `StartElement`, `Attribute`, `Text`, `BinHex(ReadOnlySpan<byte> value)`, `CharacterReference(int scalar)`, `EndElement`, `FullEndElement`,
   `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
   includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
 - **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
@@ -90,6 +90,30 @@ element-state and null checks. An empty range behaves like `Text("")`.
 The stream overload uses the normal bounded staging, exclusion, cancellation and
 transport path; quotas, terminal failures and borrowed ownership are unchanged.
 Attribute and namespace staging are unchanged.
+
+## Synchronous hexadecimal element text
+
+`Utf8XmlWriter.BinHex(ReadOnlySpan<byte> value)` emits two uppercase ASCII hex
+characters per input byte as safe element text, without lexical mode or a string
+intermediate. It requires an active element; empty input seals the pending start
+tag just like `Text("")`. Namespace validation/commit, terminal failure, callback
+reentry rejection and borrowed sink ownership follow the existing text contract.
+This is not raw output: caller bytes cannot bypass XML grammar. No async counterpart
+or change to existing text/attribute paths is included.
+
+One fixed 1024-byte stack scratch buffer is reused for chunks of at most 512 input
+bytes. Each chunk is encoded before its sink callbacks using the .NET 10
+`Convert.TryToHexString(ReadOnlySpan<byte>, Span<byte>, out int)` uppercase UTF-8
+overload. The guarded `GetSpan`/copy/`Advance` path requests at most 1024 output
+bytes per chunk, rejects undersized buffers, checks remaining document quota and
+counts bytes only after successful `Advance`. A failure can leave earlier chunks
+committed; there is no whole-operation buffer or rollback.
+
+The caller must keep the entire input stable for the duration of the call,
+including all sink callbacks, and disjoint from all destination memory supplied
+by the sink. Scratch encoding protects the current chunk from callback-time input
+changes, but does not snapshot future chunks or input before pending-tag callbacks.
+Neither input nor destination memory is retained after the call.
 
 ## Matching token expanded names
 

@@ -173,6 +173,47 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>Writes bytes as uppercase ASCII hexadecimal element text, without requiring lexical mode.</summary>
+    /// <remarks>
+    /// The caller must keep the input stable throughout the call, including sink callbacks,
+    /// and disjoint from all destination memory supplied by the sink. No input or sink memory is retained.
+    /// Empty input seals a pending start tag, like Text("").
+    /// </remarks>
+    public void BinHex(ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("BinHex requires an element.");
+            CloseStart();
+            Span<byte> scratch = stackalloc byte[1024];
+            while (!value.IsEmpty)
+            {
+                int length = Math.Min(value.Length, scratch.Length / 2);
+                int bytes = length * 2;
+                if (bytes > _maxDocumentBytes - _bytesWritten)
+                    throw new InvalidOperationException("Document byte quota exceeded.");
+                // Encode before callbacks: even an aliasing sink cannot alter this chunk's hex bytes.
+                if (!Convert.TryToHexString(value[..length], scratch, out int written) || written != bytes)
+                    throw new InvalidOperationException("Hexadecimal formatting failed.");
+                _inSinkCallback = true;
+                try
+                {
+                    Span<byte> destination = _sink.GetSpan(bytes);
+                    if (destination.Length < bytes)
+                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    scratch[..bytes].CopyTo(destination);
+                    _sink.Advance(bytes);
+                    _bytesWritten += bytes;
+                }
+                finally { _inSinkCallback = false; }
+                value = value[length..];
+            }
+        }
+        catch { _faulted = true; throw; }
+    }
+
     /// <summary>Writes a hexadecimal XML character reference in element content; requires lexical mode.</summary>
     public void CharacterReference(int scalar)
     {
