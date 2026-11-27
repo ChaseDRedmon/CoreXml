@@ -304,6 +304,31 @@ contains `%paaa;` at byte offset 158, before its declaration. Its comment calls
 this a WFC, but the catalog uses `TYPE="error"`. The source ordering does not
 change the catalog selection or establish an execution or standalone verdict.
 
+### External parsed general entities in attribute values (source only)
+
+After a complete named reference and effective general-entity binding resolution,
+`ReadValueReference` reports `ExternalParsedEntityInAttributeValue` for an external
+parsed target in AttributeValue or AttributeDefault context, before pushing a frame.
+The failure uses the saved opening ampersand location and faults the input. Nested
+internal general replacements retain the attribute context. Existing XML 1.1 profile
+gates run first; unparsed targets retain their existing rejection precedence. Raw
+EntityValue references still bypass expansion. Content references, parameter entities
+and external DOCTYPE declarations retain external-resource policy. No extra binding
+lookup, resolver or I/O is introduced.
+
+The decoded edition matrix attributes only this structured code to XML §3.1 WFC
+**No External Entity References** (`NoExternalRefs`), after existing profile and
+uncertainty gates. This is attributed WFC rejection, not external-resource refusal,
+validity checking or evidence of external replacement processing.
+
+Case selection is unchanged: even an explicitly selected E12 must pass the existing
+recommendation/version/edition, namespace, ENTITIES and expected-category filters
+before evaluation. In particular, non-`none` ENTITIES remains excluded by
+`Selection.SkipReason`; selecting an ID does not override that admission policy.
+E12's catalog row has effective `ENTITIES="none"`: its default references a
+known external entity, but no external bytes are needed to diagnose that reference.
+This source mapping does not establish a matrix execution or result.
+
 ### Raw EntityRef Names in DTD literals (source only)
 
 [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)

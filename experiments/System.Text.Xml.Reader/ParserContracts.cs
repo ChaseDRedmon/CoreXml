@@ -28,7 +28,8 @@ internal enum ParserErrorCode
     ColonInGeneralEntityReference,
     // Completed PEReference with no prior binding; not by itself syntax or validity evidence.
     MissingPriorParameterEntityBinding,
-    SystemIdentifierFragment
+    SystemIdentifierFragment,
+    ExternalParsedEntityInAttributeValue
 }
 
 // Throw-site evidence for the two proven content boundary paths only.
