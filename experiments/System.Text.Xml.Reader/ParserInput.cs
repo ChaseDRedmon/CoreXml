@@ -208,17 +208,18 @@ internal sealed class ParserInput : IDisposable
     internal void RejectExternal() => Throw(ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
 
     [DoesNotReturn]
-    internal void Throw(ParserErrorCode code, string message, Exception? inner = null) =>
-        Throw(code, message, Location, inner);
+    internal void Throw(ParserErrorCode code, string message, Exception? inner = null,
+        EntityBoundaryFailureReason? entityBoundaryReason = null) =>
+        Throw(code, message, Location, inner, entityBoundaryReason: entityBoundaryReason);
 
     // Deferred declaration checks may run at EOF; report the saved token, without more input access.
     [DoesNotReturn]
     internal void Throw(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
-        UnresolvedEntityReference? unresolvedReference = null)
+        UnresolvedEntityReference? unresolvedReference = null, EntityBoundaryFailureReason? entityBoundaryReason = null)
     {
         bool? inReplacement = code == ParserErrorCode.EntityBoundaryMismatch && location.EntityId == Location.EntityId
             ? InEntity && !InParameterEntity : null;
-        var error = new ParserFailure(code, message, location, inner, unresolvedReference, inReplacement);
+        var error = new ParserFailure(code, message, location, inner, unresolvedReference, inReplacement, entityBoundaryReason);
         Fault();
         throw error;
     }

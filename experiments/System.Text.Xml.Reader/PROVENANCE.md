@@ -96,6 +96,17 @@ code, via `ParserInput.Throw` at the saved closing-token origin before any end n
 invocation ID. Only exhausted content in the matching tracked invocation with a different
 element depth gets the owned code, at that entity's EOF before either stack/frame is popped.
 
+`ParserFailure.EntityBoundaryReason` adds nullable internal throw-site evidence, independently
+of the existing code and general-entity occurrence evidence. The two existing proven paths
+set `MatchingEndTagCrossesEntity` and `ReplacementEndsWithUnclosedElement`, respectively.
+Existing constructor/Throw calls remain source-compatible and default the reason to null;
+no error-code ordinal, message, location, guard order, cleanup or acceptance changes.
+The reason is a nullable enum, with no extra per-failure object or per-case parser logic.
+SelectedDiagnostics' original `not-wf-sa-074` classification now requires the matching-end-tag
+reason instead of message text, AND the existing boundary code, actual general-entity evidence
+and positive invocation ID. Its observation/report shape and native no-category behavior
+remain unchanged; this is not broader entity-boundary adjudication or runtime verification.
+
 Source tracing covers both constructors' shared Read path, ReadText reference admission and
 boundary pushes (including empty and nested invocations), deferred empty/end-element pops,
 start-frame origin IDs, and both EnsureContent callers (Read and ReadText). Attribute/default

@@ -301,7 +301,7 @@ internal static class SelectedDiagnostics
                     else if (HasGuardMessage(e, "Duplicate expanded attribute name.")) category = "duplicate-expanded-attribute";
                 }
                 if (oracle.Id == "not-wf-sa-074" && failure.Code == ParserErrorCode.EntityBoundaryMismatch
-                    && HasGuardMessage(e, "End element does not match its start element/entity.")
+                    && failure.EntityBoundaryReason == EntityBoundaryFailureReason.MatchingEndTagCrossesEntity
                     && failure.IsInGeneralEntityReplacement == true && failure.Location.EntityId > 0)
                     category = "parsed-entity-content";
                 if (experimental && oracle.Id == "rmt-e2e-27" && failure.Code == ParserErrorCode.InvalidEncoding

@@ -18,6 +18,9 @@ internal enum ParserErrorCode
     EntityBoundaryMismatch
 }
 
+// Throw-site evidence for the two proven content boundary paths only.
+internal enum EntityBoundaryFailureReason { MatchingEndTagCrossesEntity, ReplacementEndsWithUnclosedElement }
+
 internal readonly record struct SourceLocation(string BaseUri, int Line, int Column, long EntityId);
 
 internal enum EntityReferenceContext { EntityValue, Content, AttributeValue, AttributeDefault }
@@ -30,7 +33,8 @@ internal sealed record UnresolvedEntityReference(string Name, EntityReferenceCon
 internal readonly record struct AttributeValuePart(string Value, UnresolvedEntityReference? Reference = null);
 
 internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
-    UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null)
+    UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null,
+    EntityBoundaryFailureReason? entityBoundaryReason = null)
     : XmlException(message, inner, location.Line, location.Column)
 {
     internal ParserErrorCode Code { get; } = code;
@@ -38,6 +42,7 @@ internal sealed class ParserFailure(ParserErrorCode code, string message, Source
     internal UnresolvedEntityReference? UnresolvedReference { get; } = unresolvedReference;
     // Throw-site evidence only; synthetic failures without evidence remain unknown.
     internal bool? IsInGeneralEntityReplacement { get; } = isInGeneralEntityReplacement;
+    internal EntityBoundaryFailureReason? EntityBoundaryReason { get; } = entityBoundaryReason;
 }
 
 internal readonly record struct DeclarationOrigin(SourceLocation Location, bool IsFromParameterEntity)

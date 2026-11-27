@@ -249,7 +249,8 @@ internal sealed partial class CandidateXmlReader
                 Error("Entity replacement text must contain properly nested complete markup.");
             if (_entityBoundaries.Peek().Depth != _elements.Count)
                 _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
-                    "Entity replacement text must contain properly nested complete markup.");
+                    "Entity replacement text must contain properly nested complete markup.",
+                    entityBoundaryReason: EntityBoundaryFailureReason.ReplacementEndsWithUnclosedElement);
             _entityBoundaries.Pop();
             _input.PopEntity();
         }
@@ -388,7 +389,8 @@ internal sealed partial class CandidateXmlReader
             Error("End element does not match its start element/entity.");
         if (frame.EntityId != origin.EntityId)
             _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
-                "End element does not match its start element/entity.", origin);
+                "End element does not match its start element/entity.", origin,
+                entityBoundaryReason: EntityBoundaryFailureReason.MatchingEndTagCrossesEntity);
         _node = frame.Start with { Type = XmlNodeType.EndElement, Empty = false, Location = origin, Attributes = [] };
         _pendingPop = true;
     }
