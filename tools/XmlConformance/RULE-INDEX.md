@@ -208,6 +208,27 @@ rationales and the raw IBM catalog attributes. Each gets a curated XML10-ed5
 These links express grammar judgments, not parser results. Runtime and report
 verification remain pending.
 
+### IBM P11: contextual SystemLiteral grammar
+
+`SYSTEMLITERAL_FIXTURES` pins exactly eight original IBM P11 members and their
+SHA-256 hashes. All link to XML10-ed5 **production [11] SystemLiteral**:
+v01/v02 contain empty double/single-quoted literals; v03/v04 contain quoted
+`student.dtd`. In n01/n02 the first matching quote closes the legal literal
+`"student"` / `'student'`: [11] is satisfied, despite catalog `TYPE="not-wf"`.
+The following `.dtd` is outside the complete ExternalID, so these two also link
+to violated **production [28] doctypedecl**. In n03/n04 no matching closing
+quote occurs by EOF, violating [11]. No [75] link is needed.
+
+Categories are explicit original catalog data, never inferred from the rule
+expectation. Raw TYPE/ID/URI, `SECTIONS="2.3"`, and ENTITIES are retained:
+only v03/v04 have `ENTITIES="parameter"`; all others have `none`. Only valid
+cases have OUTPUT. The section citation remains non-exact. Curated links use
+the dated REC registry's anchored production kind/key, not filenames or titles.
+Contextual subproduction satisfaction is not document well-formedness,
+validity, or a parser pass. No retrieval or companion is required for this
+lexical judgment, including v03/v04; no external-subset validation is claimed.
+Runtime and report verification remain pending.
+
 ## Named-constraint adjudication (original bytes, not diagnostics)
 
 The additional finite `CURATED_NAMED` pins retain original catalog attributes,
@@ -217,7 +238,7 @@ remain untouched. Non-null wrong hashes, wrong metadata and missing **kind +
 key** registry entries fail closed. Same titles or keys in WFC and VC do not
 alias: rule-level IDs are joined by both kind and key, never title alone.
 Each pin retains its primary `Kind`, `Key`, `Expectation`, `Rationale`; id04 has `AdditionalRules`, a list with those same four fields; the production
-pin for IBM P23 n04 also uses it. The production pins above share metadata
+pins for IBM P23 n04 and P11 n01/n02 also use it. The production pins above share metadata
 checks, not named-constraint output semantics. Links are
 emitted primary first, then additional rules in listed order. Every exact
 kind/key pair must exist before any links are returned; duplicate pairs in
