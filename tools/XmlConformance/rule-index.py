@@ -3416,6 +3416,102 @@ for production, suffix, sha, rationale in (
     }
 
 
+# Original IBM XML10 P09/P10: finite literal grammar, not validator coverage.
+for production, suffix, sha, output_bytes, output_sha, rationale in (
+    ('09', 'n01', 'c1316ee094d97bf384a755e09ffe1470cea371579f271cb2dc5224558aa71e74', 0, None,
+     "Snow%Man contains a bare percent, not a well-spelled PEReference %Man;. EntityValue [9] and PEReference [69] fail; this is not an undeclared-entity verdict."),
+    ('09', 'n02', '8527eb6fd147fff30a28ba332ab74465a696a0d42a06e429b3fd97123a311980', 0, None,
+     "Snow&Man contains a bare ampersand without semicolon, not a well-spelled undeclared &Man;. EntityValue [9] and Reference [67]/EntityRef [68] syntax fail."),
+    ('09', 'n03', 'e6c35eef79f7f306ef7be554f193a1cd4e8f5a80cc0a31425d78df1307f00d86', 0, None,
+     "The quoted prefix \"Snow\" satisfies EntityValue [9]. The following Man\" makes the enclosing GEDecl [71] malformed; do not label the legal prefix a [9] violation."),
+    ('09', 'n04', '8bfb91219683e49e61967e2913978c237b42abd22481e9b1767ee0056131501d', 0, None,
+     "The opening double quote before SnowMan has no closing quote anywhere in the remaining input; > is legal EntityValue data, not a literal delimiter. EntityValue [9] cannot complete."),
+    ('10', 'n01', '383dd5f9f205b0ec70d23594a2b00a11edf4b313abdd49883e373cf6b7e004cd', 0, None,
+     "Double-quoted Snow<Man contains forbidden literal < in AttValue [10]; this is not a reference-produced character."),
+    ('10', 'n02', 'ece554012ff1543fe8f76218dbb1992ba91e84197f139e78802b85c12ee5afac', 0, None,
+     "Snow&Man has a bare ampersand without semicolon: malformed Reference [67]/EntityRef [68], not a well-spelled undeclared &Man;."),
+    ('10', 'n03', '76a1e9ecc48c874de53e22d7d9c04a661128c4c0c3bbe02768fd514096c0de64', 0, None,
+     "The prefix first=\"Snow\" has a legal AttValue [10]. The following Man\" lacks the required attribute separation/assignment and makes the enclosing STag [40] malformed."),
+    ('10', 'n04', '2ea34a97ede33dcb422793ea1354857e95c2b8d8eb63087a66f7925f3cdcd9af', 0, None,
+     "The double-quoted attribute never closes. The first > is legal AttValue data, not a closing quote or tag end while inside the literal. The later literal < of </student> is forbidden before a valid tag end can be recognized; [10] and [40] cannot complete."),
+    ('10', 'n05', '2cf123b46b4673bb715e1e29523da90a7b2712a60a9eef359580d709dbd0438d', 0, None,
+     "Single-quoted Snow<Man contains forbidden literal < in AttValue [10]."),
+    ('10', 'n06', 'd422608e7ea46634174a98dd05d71254b2b1aabb40da1d6710b85efb88305583', 0, None,
+     "Single-quoted Snow&Man has a bare ampersand without semicolon, not a well-spelled undeclared reference."),
+    ('10', 'n07', '76a1e9ecc48c874de53e22d7d9c04a661128c4c0c3bbe02768fd514096c0de64', 0, None,
+     "Despite the catalog/comment intent, these bytes equal n03: first=\"Snow\" is a legal double-quoted AttValue [10], followed by Man\" that makes STag [40] malformed; this is not a single-quote case."),
+    ('10', 'n08', '4308b1bb95c907777309e6572360845ffe21e3b618283ee44070f646ea61ec41', 0, None,
+     "The single-quoted attribute never closes. The first > is legal AttValue data, not a delimiter; the later literal < in </student> is forbidden while still in the literal, before a valid tag end. Both [10] and [40] cannot complete."),
+    ('09', 'v01', '477482584a9b166756d3d1d638e792b09e9e9a73cb970b101231f989ecec9702', 32, 'e36d12e19cdb012dec2bc501abb8eecb90c3fab0c8bcccc3b9bfb4f2d621979e',
+     "Empty double-quoted EntityValue satisfies [9]; FullName expands to empty text, leaving My Name is . in content."),
+    ('09', 'v02', '126480a92e92b1d3ae7413388f4ba83f6286bcd63e7df06f59aadbacecd40b44', 39, '1bd38c87f16f322a65fac804ffc91ba3f18e2a67d054542511a4b0a70eaa618a',
+     "Double-quoted SnowMan satisfies [9] and expands as ordinary text."),
+    ('09', 'v03', '01a863844c93603db33c14a0e9851b50ee3a32d7c866be1e1f137d6fe6ad31ad', 55, '7df6e7ad865901900cd5f55293cf014da54b59dbd1667281e30e8131262494fb',
+     "The required ibm09v03.dtd declares PE FullName as first , last and GE Name as \"%FullName;\". Section 4.4.5 includes the PE in the literal without the padding spaces of 4.4.8; Name then expands in content to first , last. Nonvalidating processors may omit the external subset."),
+    ('09', 'v04', '3c3070dba8d3237322c5d57d0ed5f1c223c2795b70a4939f3ea712e8e1f7d5c9', 39, '1bd38c87f16f322a65fac804ffc91ba3f18e2a67d054542511a4b0a70eaa618a',
+     "FullName has EntityValue \"&RealName;\". Section 4.4.7 bypasses this GE reference at declaration time, retaining its spelling; later content expansion resolves FullName then RealName to SnowMan."),
+    ('09', 'v05', 'c57f2ad324b48981a2a89c30151e3460c843aaf14593f610ced05d585302aef5', 257, '1b1d23d751f8b755da67fa0d3ab4abf7214da575f224b65910f0bbf9309f1e06',
+     "The required companion is student.dtd, not ibm09v05.dtd. Its combine EntityValue includes internal PE FullName repeatedly without padding (4.4.5/4.4.8); GE references &Age; and &Status; are bypassed (4.4.7) then expanded in content. The literal CRLF plus two actual tabs before &Status; normalizes to LF U+000A followed by two U+0009, not backslash escapes or attribute-space normalization. The historical output spells those characters as &#10;&#9;&#9;. Nonvalidating processors may omit the external subset."),
+    ('10', 'v01', '49eca7a19ad447f076e7e60541fa23e5ed0723c8c5a00febbe67b53c6fd80919', 58, '6ceea73e9b22a980c5093bd54c39c7abcaf5c69c1c56cc766ab9c2b0450d795d',
+     "Empty double-quoted first and last satisfy AttValue [10]. The empty mylast GE is referenced in content, not in either attribute."),
+    ('10', 'v02', '10f3d52a7fee7fe68d12eaba229d30c3650aa0d588861729dfe8e5cb9f54e8e2', 58, '6ceea73e9b22a980c5093bd54c39c7abcaf5c69c1c56cc766ab9c2b0450d795d',
+     "Empty single-quoted first and last satisfy AttValue [10]. The empty mylast GE is referenced in content."),
+    ('10', 'v03', '83104940eb16b978260f359a8b79d32c8ee9fa0304a072a8b5d037844f0ec87a', 66, 'aa2f84d0ee3fc9ee9df94fb00a15e42e962212284e6119a7ab8c3b725bd530c9',
+     "The apostrophe after Snow in the double-quoted first attribute is legal data. The mylast EntityValue also contains an apostrophe; content expansion yields Man followed by that character."),
+    ('10', 'v04', '2a15b360727b319a56e8b376d093058132e1d63ea1b4c222eb74d03b852575cc', 76, '74672c4c5585ce9951ecb233529bfbc85637f0187d4c549b21e5e0c070310bcf',
+     "The actual double quote in single-quoted first is legal data; mylast likewise contains an actual double quote in its single-quoted EntityValue."),
+    ('10', 'v05', '49681224ea68898c9109767e3ffc85e9d5e75b12ea03a5c132ae4393cb900109', 68, 'd1bbc7d15784a8bbaf3a545d2e8227837335d71894fb361539916bb66d3702d7',
+     "first references &myfirst; but the double-quoted last attribute contains literal mylast; text without an ampersand, not an entity reference. In the declaration of mylast, &myfirst; is bypassed, then expanded when &mylast; is used in content."),
+    ('10', 'v06', 'c97973b5c8c62694588d669a06bbf89a42f6102c0d183a119c3c52271d6379e5', 69, '32b9db62ca5bf384d1b74889c21f665e237a752e580bce32746e0ee0cac267b1',
+     "Single-quoted first and last contain GE references. The nested &myfirst; in mylast is bypassed at declaration and expanded on use, giving Snow Man for last."),
+    ('10', 'v07', 'c71f2708205c98444f3d8d9c0ee1715a32d10e55276dc1d6ad2c1cb0105ae133', 216, '8a1e04add427c9f47b8031f0c6021aa60c7bd4fcff614880463cff8933ee017d',
+     "Double-quoted first combines literal text, GE references and &#x31;/&#x63; giving actual characters 1 and c. Nested references expand repeatedly; mymiddle; in mylast lacks an ampersand and remains literal, despite the declared mymiddle entity."),
+    ('10', 'v08', 'c73beeab39deb393e8f495646af168fca66c3cbc3f74ea8deb6e0afee5b9ebf2', 224, '080f7ca9fb4e9eb2f306ea4038c01cb4cc724e0245e414fb51264a1bdcf8f511',
+     "Single-quoted first combines GE references with &#x22; producing actual U+0022 double quotes as data, not delimiters. The character references are included under 4.4.2; even a literal U+0022 would not close this single-quoted value. Nested &myfirst; expands, while bare mymiddle; stays literal. Historical OUTPUT escapes double quotes as &quot;."),
+):
+    category = 'valid' if suffix.startswith('v') else 'not-wf'
+    stem = f'ibm{production}{suffix}'
+    uri = f'{category}/P{production}/{stem}.xml'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'parameter' if production == '09' and suffix in ('v03', 'v05') else 'none',
+             'SECTIONS': '2.3'}
+    if output_sha:
+        attrs['OUTPUT'] = f'valid/P{production}/out/{stem}.xml'
+        rationale += (f' Catalog-selected historical OUTPUT xmlconf/ibm/{attrs["OUTPUT"]}: '
+                      f'{output_bytes} bytes, SHA-256 {output_sha}; not a comparison oracle.')
+    companions = []
+    if production == '09' and suffix in ('v03', 'v05'):
+        name, size, companion_sha = (
+            ('ibm09v03.dtd', 146, 'b9f1feec2806e84ade2c5f2c36666bd186a7fbbe006c25f7c9975d85cda22d4d')
+            if suffix == 'v03' else
+            ('student.dtd', 232, '8a4802449468b732d2266b3f6538f799509c6af7148475c7c140a18537f13b8c'))
+        companions = [{'Member': 'xmlconf/ibm/valid/P09/' + name,
+                       'Bytes': size, 'Sha256': companion_sha}]
+    ok = category == 'valid' or suffix == 'n03' or (production == '10' and suffix == 'n07')
+    links = []
+    if category == 'not-wf' and (suffix == 'n03' or production == '10'):
+        links.append(('71' if production == '09' else '40', False))
+    if suffix in ('n02', 'n06'):
+        links.extend([('67', False), ('68', False)])
+    if production == '09' and suffix == 'n01':
+        links.append(('69', False))
+    rationale += (' Original files use actual CRLF line endings; hashes pin original bytes, not normalized text.'
+                  ' Static grammar relevance only; no parser, validation, diagnostic-order, retrieval or execution verdict.')
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + uri, 'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'RequiredCompanions': companions, 'Kind': 'production', 'Key': str(int(production)),
+        'Expectation': 'production-satisfied' if ok else 'production-violated',
+        'Rationale': rationale,
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': key,
+             'Expectation': 'production-satisfied' if satisfied else 'production-violated',
+             'Rationale': rationale}
+            for key, satisfied in links]
+    }
+
+
 # XMLTEST tokenized attributes: section 3.3.3 prose is not a rule key.
 for number, sha, output_bytes, output_sha, rationale in (
     ('058', '39bbe31e5a853122a02f4913b87e636c92b26427b953d195b4311def1f615cfe',
@@ -3577,7 +3673,11 @@ def bind_archive(matrix, path, *, fixture_outputs=False):
                                'Original': source, 'RequiredCompanions': companions}
                     if fixture_outputs:
                         attrs = original['Attributes']
-                        require(pin['CatalogAttributes'] == attrs and
+                        # Older pins store literal TEST attributes. Compare effective attributes,
+                        # applying only the authenticated root DTD's defaults (explicit values win).
+                        effective = {'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0',
+                                     'NAMESPACE': 'yes', **pin['CatalogAttributes']}
+                        require(effective == attrs and
                                 attrs['ID'] == case['Id'],
                                 'reviewed fixture catalog metadata mismatch: ' + case['Id'])
                         expected = original['ExpectedMember']
