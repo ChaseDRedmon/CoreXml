@@ -358,8 +358,8 @@ archive is used to obtain OUTPUT bytes. A missing referenced member fails
 through the main error handler before final output creation.
 
 `HistoricalOutput` is a separate historical identity, or explicit JSON `null`
-when the original catalog has no OUTPUT. Of the current 74 XML10-ed5 fixtures
-with required companions, 43 name nonempty output files and 31 omit OUTPUT.
+when the original catalog has no OUTPUT. Of the current 78 XML10-ed5 fixtures
+with required companions, 47 name nonempty output files and 31 omit OUTPUT.
 These counts describe the pinned sources, not parser outcomes. The field is independent of the observed
 input/hash, including null inputs. `HistoricalOutputScope` describes this
 limited claim without changing the existing source-verification `Claim`.
@@ -383,6 +383,59 @@ rationales and the raw IBM catalog attributes. Each gets a curated XML10-ed5
 `SECTIONS="2.8"` remains a section citation, not an exact production citation.
 These links express grammar judgments, not parser results. Runtime and report
 verification remain pending.
+
+### IBM P49/P50: choice, sequence and group/PE nesting
+
+All 17 cataloged originals are pinned: P49 n01–n06, P50 n01–n07,
+and i01/v01 for each. The shared primary ZIP was read directly and matched
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+The dated `xml.html` REC matched
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`.
+Exact XML member hashes and raw TEST attributes remain in the curated rows:
+`URI`, `TYPE`, `ID`, `ENTITIES`, `SECTIONS="3.2.1"`, plus OUTPUT only
+for i01/v01. Raw section-only citations gain no exact rule keys.
+
+The thirteen syntax cases violate their local [49] choice or [50] seq.
+P49 n06 `(a |b *` both lacks `)` and separates `b` from `*` by S;
+the star is not an adjacent occurrence suffix. P50 n03 `(a,a|b)` mixes
+separators at one group level. P50 n05 `((a|b),,a)?` and n06
+`((a|b) (b|a))` contain legal nested choices, which cannot repair the
+missing outer particle or comma. The malformed aElement is unused by the
+text-only root instance; that does not excuse declaration syntax.
+
+After §4.4.8 PE space padding, the four external subsets have legal local
+group grammar. Proper Group/PE Nesting (§3.2.1 `vc-PEinGroup`) is a separate,
+validation-only judgment:
+
+| Case | Expanded declaration model (spaces retained) | Nesting and instance use |
+| --- | --- | --- |
+| P49 i01 | child1 ` (a\|b  \|c) ` | violated: opening in choice1, closing in choice2; child1 unused |
+| P49 v01 | child1 `(a , (a\|b\|c) ,c )`; child2 `( a\|b \|c)` | satisfied: choice1 contains a whole group; choice2 contains no parentheses; both child types unused |
+| P50 i01 | child1 `( (a,b,c )\|c)` | violated: inner opening in choice1, inner closing literal; outer parentheses literal; child1 unused |
+| P50 v01 | child1 ` (a,b,c) `; child2 `( a,b ,c)` | satisfied: seq1 contains a whole group; seq2 contains no parentheses; both child types instantiated with a,b,c in order |
+
+Every instance has root containing a then b; b has c and text. P50 v01
+has two c elements containing child1 and child2 respectively. These are
+static original-content observations, not validating executions or whole-document
+validity verdicts. P50 i01 additionally links its legal expanded outer [49]
+choice, separately from its inner [50] sequence and nesting violation.
+
+Only these four new rows require DTD companions:
+
+| Original DTD under `xmlconf/ibm/` | Bytes | SHA-256 |
+| --- | --- | --- |
+| `invalid/P49/ibm49i01.dtd` | 241 | `c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a` |
+| `valid/P49/ibm49v01.dtd` | 334 | `1495b552019fef9f24c1d998d2f491f4e5193ef2a811960485f0b29b2f8db07e` |
+| `invalid/P50/ibm50i01.dtd` | 194 | `51283b40322018cc6e976de4ac8f16e6371b2ddf4e6de72339e3d2c4d79f9b2d` |
+| `valid/P50/ibm50v01.dtd` | 315 | `2870d0ffbbba001f8cde59be9591c98ffa0cd76ef6792461531b6203363c3c41` |
+
+The ZIP also contains `invalid/P49/ibm49i02.xml` and its `out/` member,
+but no matching DTD or original catalog TEST. They are orphan archive
+members, not catalog IDs: no curated row or matrix exclusion is added.
+The four cataloged OUTPUT members are nonempty; the revised fixture-output
+tally records archive identity only, not retrieval, comparison or execution.
+No tests, SDK or harness were run; independent review and verification remain
+coordinator gates.
 
 ### Internal entity content: `not-wf-sa-074`
 

@@ -403,6 +403,65 @@ for production, suffix, sha, rationale in (
             'Rationale': 'After the legal particle a, the enclosing choice cannot consume ^ before |.'
         }]
 
+# Original P49/P50: expanded grammar is distinct from group/PE nesting validity.
+for production, suffix, sha, rationale in (
+    ('49', 'n01', 'ac31966c9c1cfd4b7e1617050b6931e092df5b87916e3845cafd6addad0f5758', '(|)* lacks both required particles.'),
+    ('49', 'n02', '8ecc0248a3df648100288674309badde114cb2791cb15ed795cfb8249122cc74', '(a |b|)* lacks a particle after the final |.'),
+    ('49', 'n03', '0563f5aa16bd810bd3e42eb734b4f274b62809ae8fbfb98f43c02f12b9eaa1a2', '(a!b)+ uses ! instead of |.'),
+    ('49', 'n04', '16090443306a338928d5f16e59732cc04ad13125fbcf7265ed954520978df6e1', '(a b) lacks the separator between particles; S is not a separator.'),
+    ('49', 'n05', '10bd456e22b3737132f705a737c5bf428d72a9a31da77c069e307a24e86af24d', '(a ||b)* lacks a particle between the two separators.'),
+    ('49', 'n06', '289a732f838904c1a12277ea7311c150a635519ae6c4a93744e27820ad0f60ee', '(a |b * lacks the closing ) AND has S between b and *, so * cannot be the adjacent occurrence suffix of b. These are distinct defects.'),
+    ('50', 'n01', 'cb83b82b2e31ab1473139b43e7a96d4bf3efb3b89ce7009ac58d6ca5a1b485c5', '(,) lacks both particles.'),
+    ('50', 'n02', '5e9aba31d9ac92b456c8a027526ab0e11fd16588dcca53b9b54d7c5c4156ee10', '(a,a,)+ lacks a particle after the last comma.'),
+    ('50', 'n03', '10d961939c2f82597cb96e2dbaca95f3e4e72c6345049b5678c95b9304d7e73f', '(a,a|b) mixes comma and | at the same group level; it matches neither seq nor choice. Nested choices would be legal, but no nested group is present.'),
+    ('50', 'n04', '866cb5f7965fd8adfc36b2dde4a69e579bafa87e04e3ba7e7d2d7283051f7abe', '(a . b)* uses . instead of a comma separator.'),
+    ('50', 'n05', 'd61395a9b848dc16f9a2ec43a2136647105d602b347bd634c20a3efbe6e58be4', '((a|b),,a)? has a valid nested choice (a|b), but lacks a particle between the two commas.'),
+    ('50', 'n06', '318301b21fccfede7528fcea310bf3a68e1cc232c33b888c0fec2fe15356f40f', '((a|b) (b|a)) has two valid nested choices, but lacks their separating comma; whitespace does not repair the outer seq.'),
+    ('50', 'n07', '4c223e298656296d83bfcf39cca1add798e876e854692673199986d11c6db43e', '(a, b]* closes with ] rather than ).'),
+    ('49', 'i01', '661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59', 'child1 expands to " (a|b  |c) ": a legal choice after PE padding, but its opening parenthesis belongs to choice1 and its closing parenthesis to choice2. child1 is not instantiated; root contains a then b, and b contains c and text.'),
+    ('49', 'v01', 'dc00e46a50491c58a3e62524319411bffc59c551f85ba9bb95a6324c15b36d30', 'child1 expands to "(a , (a|b|c) ,c )", a seq containing a choice wholly supplied by choice1. child2 expands to "( a|b |c)", a choice whose parentheses are both literal: choice2 supplies no parentheses. Neither child1 nor child2 is instantiated; root contains a then b, and b contains c and text.'),
+    ('50', 'i01', 'cf2e2709054a6d570e869eba777d645f3079a0bd8748b629be35bae53e87d030', 'child1 expands to "( (a,b,c )|c)", a legal outer choice with an inner seq after PE padding. The inner opening parenthesis is in choice1 but its closing parenthesis is literal; the outer parentheses are literal. child1 is unused; root contains a then b, and b contains c and text.'),
+    ('50', 'v01', 'e762921735235652c4bedb5b304ef9c722409cc0d62987df211181db5cb4790f', 'child1 expands to " (a,b,c) ", a seq wholly supplied by seq1. child2 expands to "( a,b ,c)", a seq with both parentheses literal and no parentheses in seq2. Both are instantiated under separate c elements inside b, each with a,b,c children in that order; root contains a then b, and b also has text.'),
+):
+    category = {'n': 'not-wf', 'i': 'invalid', 'v': 'valid'}[suffix[0]]
+    stem = f'ibm{production}{suffix}'
+    uri = f'{category}/P{production}/{stem}.xml'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    attrs = {'URI': uri, 'TYPE': category, 'ID': case_id,
+             'ENTITIES': 'none' if category == 'not-wf' else 'parameter', 'SECTIONS': '3.2.1'}
+    if category != 'not-wf':
+        attrs['OUTPUT'] = f'{category}/P{production}/out/{stem}.xml'
+    pin = {
+        'Member': 'xmlconf/ibm/' + uri,
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-violated' if category == 'not-wf' else 'production-satisfied',
+        'Rationale': rationale + ' Static original-byte grammar review only; no parser, validation, retrieval, output comparison or execution credit.'
+    }
+    if category == 'not-wf':
+        pin['Rationale'] += ' The malformed aElement declaration is unused, but still a syntax error.'
+    else:
+        length, companion_sha = {
+            ('49', 'i01'): (241, 'c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a'),
+            ('49', 'v01'): (334, '1495b552019fef9f24c1d998d2f491f4e5193ef2a811960485f0b29b2f8db07e'),
+            ('50', 'i01'): (194, '51283b40322018cc6e976de4ac8f16e6371b2ddf4e6de72339e3d2c4d79f9b2d'),
+            ('50', 'v01'): (315, '2870d0ffbbba001f8cde59be9591c98ffa0cd76ef6792461531b6203363c3c41'),
+        }[production, suffix]
+        pin['RequiredCompanions'] = [{'Member': 'xmlconf/ibm/' + uri[:-3] + 'dtd',
+                                      'Sha256': companion_sha, 'Bytes': length}]
+        pin['AdditionalRules'] = [{
+            'Kind': 'VC', 'Key': 'vc-PEinGroup',
+            'Expectation': 'constraint-violated' if category == 'invalid' else 'constraint-satisfied',
+            'Rationale': rationale + ' Proper Group/PE Nesting is validation-only, independent of expanded syntax and instance use; no validating result is claimed.'
+        }]
+        if production == '50' and suffix == 'i01':
+            pin['AdditionalRules'].append({
+                'Kind': 'production', 'Key': '49', 'Expectation': 'production-satisfied',
+                'Rationale': 'The expanded outer choice ( (a,b,c )|c) is lexically legal despite the separate group/PE nesting VC violation.'
+            })
+    CURATED_PRODUCTIONS[case_id] = pin
+
 # First-binding originals: grammar links do not encode section 3.3/4.2 semantics.
 for category, suffix, key, sha, rationale, companion in (
     ('sa', '045', '52', '7cc456d94bed060c113c3cbbbf58576bcbcc059e9a499cddef1b4c758408d86d',
@@ -1482,7 +1541,7 @@ for suffix, sha, size, dtd_sha, rationale in (
 
 
 # E2 cites an erratum, not a production or named VC. Keep the two judgments separate.
-for suffix, production, token, digest in (
+for suffix, production, token, sha in (
     ('a', '59', 'Nmtoken', '8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f'),
     ('b', '58', 'Name', '91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552'),
 ):
@@ -1493,7 +1552,7 @@ for suffix, production, token, digest in (
         'Catalog': 'xmlconf/eduni/errata-2e/errata2e.xml',
         'CatalogAttributes': {'RECOMMENDATION': 'XML1.0-errata2e', 'SECTIONS': 'E2',
                               'URI': filename, 'ID': case_id, 'TYPE': 'invalid'},
-        'Sha256': digest, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'NoDuplicateTokens',
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': 'NoDuplicateTokens',
         'Expectation': 'constraint-violated',
         'Rationale': 'The attribute declaration repeats one in (one|one), even though the instance omits the attribute.',
         'AdditionalRules': [{'Kind': 'production', 'Key': production, 'Expectation': 'production-satisfied',
