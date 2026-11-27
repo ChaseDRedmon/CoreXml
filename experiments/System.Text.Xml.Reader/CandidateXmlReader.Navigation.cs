@@ -43,7 +43,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         try
         {
             if (content is string value)
-                return ParseQName(value.Trim(' ', '\t', '\r', '\n'), namespaceResolver);
+                return ParseQName(value, namespaceResolver, trim: true);
 
             // Framework list conversion splits XML S; do not trim individual tokens.
             var values = (string[])content;
@@ -58,11 +58,13 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         }
     }
 
-    private XmlQualifiedName ParseQName(string value, IXmlNamespaceResolver? namespaceResolver)
+    private XmlQualifiedName ParseQName(string value, IXmlNamespaceResolver? namespaceResolver, bool trim = false)
     {
-        int colon = value.IndexOf(':');
-        string prefix = colon < 0 ? string.Empty : value[..colon];
-        string localName = colon < 0 ? value : value[(colon + 1)..];
+        ReadOnlySpan<char> name = value.AsSpan();
+        if (trim) name = name.Trim(" \t\r\n");
+        int colon = name.IndexOf(':');
+        string prefix = colon < 0 ? string.Empty : name[..colon].ToString();
+        string localName = colon < 0 && name.Length == value.Length ? value : name[(colon + 1)..].ToString();
         // IsNCName also rejects extra colons and malformed surrogate pairs.
         if (!XmlNameCharacters.IsNCName(localName) || (colon >= 0 && !XmlNameCharacters.IsNCName(prefix)))
             throw new FormatException("The content is not a valid XML qualified name.");

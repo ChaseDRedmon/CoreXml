@@ -688,7 +688,10 @@ The candidate now handles exact `ReadContentAs(typeof(XmlQualifiedName), resolve
 and `ReadContentAs(typeof(XmlQualifiedName[]), resolver)` using a shared ParseQName
 helper with its XML 1.0 Fifth Edition NCName predicate for both prefix and local name.
 The scalar path trims only XML S at the edges (not the pinned native converter’s Unicode
-`Trim()`). The array path calls `base.ReadContentAs(typeof(string[]), namespaceResolver)`
+`Trim()`) using a span, then materializes prefix/local strings without a whole trimmed string
+or temporary character array. Unprefixed, untrimmed names retain the original string.
+`xml:space` likewise compares an XML-S-trimmed span without materializing a trimmed string.
+These are source-level changes, not measured performance claims. The array path calls `base.ReadContentAs(typeof(string[]), namespaceResolver)`
 for one content collection and framework XML-list splitting; individual tokens are not
 trimmed. Each item resolves its prefix with the supplied resolver or, if null, the reader.
 A resolver returning the empty URI for a **named** prefix does not establish a binding:
