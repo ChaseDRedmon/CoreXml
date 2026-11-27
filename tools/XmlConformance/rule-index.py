@@ -2564,6 +2564,67 @@ for case_id, catalog, uri, section, category, sha, kind, key, expectation, ratio
     }
 
 
+# Remaining Sun invalid attribute originals. §3.3.2 explicitly includes
+# enumerated-value membership; its lexical-only note does not waive that bullet.
+for suffix, sha, key, rationale, links in (
+    ('01', 'fffcfeb316e9b7428d5dd9d423dd0fc10b59b886febef654d92f54e268a2e5a5', 'entname',
+     'Explicit ENTITY food is a Name but no entity food is declared, violating Entity Name.', []),
+    ('03', 'c8b7a272f49d216cef26ab8d066394530508c831df3c13035b0444def70a515c', 'notatn',
+     'Explicit candy names a declared notation but is not in (fruit | vegetable), violating Notation Attributes. Independently, root is declared EMPTY with a NOTATION attribute.',
+     [('NoNotationEmpty', 'constraint-violated', 'root is EMPTY yet declares NOTATION type; this is independent of the explicit value.')]),
+    ('04', '2be09acd47bdc995b608598a31aeefa48bc35f3dfb69bf26929ae12c4d60e89c', 'notatn',
+     'Explicit fruit is listed and declared, but listed vegetable has no notation declaration. Independently, root is EMPTY with a NOTATION attribute.',
+     [('NoNotationEmpty', 'constraint-violated', 'root is EMPTY yet declares NOTATION type, independently of the undeclared vegetable.')]),
+    ('05', 'f1c398731f7428fdd60636b2f5f8b6993d7213500e5d6ad70725d02558c0ec02', 'nmtok',
+     'Explicit NMTOKEN dev@null contains @, excluded from NameChar, and fails Name Token.', []),
+    ('06', '40511cc1ee887788513d038475ac79a447ea7f213585c4a5300c1695cbb3b7bc', 'nmtok',
+     'The actual declaration is singular NMTOKEN, despite the catalog and comment saying NMTOKENS. Normalized now is the time!? is not one Nmtoken: spaces, ! and ? are excluded.', []),
+    ('07', '432ecff2114394b512045a6774571d5de2102e495e45805393599be7e9339921', 'enum',
+     'Explicit money is not in (fruit | vegetable), violating Enumeration; the declared default fruit is a listed value.', []),
+    ('08', '269599b1916389c969381219a35f14a398699188e55bef82ae8bd57cce41b8cc', 'FixedAttr',
+     'Explicit xmlns http://over.the.rainbow.com/somewhere differs from the CDATA #FIXED default http://java.sun.com/historical. This is the DTD Fixed Attribute Default VC, not a namespace constraint violation.', []),
+    ('09', '17f8eb2052972ba812b965b24eabd71b9dfcb09a05051e817174085ea8fe47ca', 'defattrvalid',
+     'IDREF default 42 is not a Name. identifier omits value, so the default applies; its name attribute is undeclared. The actual sole ID is i-am-not-a-number, not 42.',
+     [('idref', 'constraint-violated', 'Defaulted IDREF 42 fails Name and has no matching ID; the sole actual ID is i-am-not-a-number.'),
+      ('ValueType', 'constraint-violated', 'identifier explicitly supplies undeclared attribute name; this does not supply its declared value attribute.')]),
+    ('10', '61f7203ea5e996130317fde24b757cd1ac2f661019fb9e3e0926e9af6af12b8c', 'defattrvalid',
+     'IDREFS default i-am-not-a-number 42 fails Names because 42 is not a Name. identifier omits value, so the default applies; its explicit name attribute is undeclared.',
+     [('idref', 'constraint-violated', 'Defaulted i-am-not-a-number matches the sole actual ID i-am-not-a-number; 42 is not a Name and has no matching ID.'),
+      ('ValueType', 'constraint-violated', 'identifier supplies undeclared name, not the omitted declared value attribute.')]),
+    ('11', '9a83f2a4324038e34b9f39ebab423b26a515eda9dffb1523f1a2438583e1f707', 'defattrvalid',
+     'Unused ENTITY default 2orldbook fails Name even though explicit brittannica overrides it. worldbook is a different token and denotes a parsed entity; no SYSTEM identifier is retrieved.',
+     [('entname', 'constraint-satisfied', 'Explicit brittannica names a declared unparsed entity with declared notation encyclopaedia. Entity Name is satisfied for this explicit value, not asserted for the unused default.')]),
+    ('13', '0566d4694734191e5a23833442f82585eb80251581ebb0a3e2d6e53bd5f64ba9', 'defattrvalid',
+     'Unused NMTOKEN default alpha/beta fails Nmtoken because slash is excluded; explicit brittannica overrides it.',
+     [('nmtok', 'constraint-satisfied', 'Explicit brittannica is one legal Nmtoken; the default is judged separately.')]),
+    ('14', '6216cdf8ab0a57abae7d082f312b24b7c9fe4f1c830562095d3070f2cadb503b', 'defattrvalid',
+     'Unused NMTOKENS default alpha beta $gamma fails Nmtokens because $ is excluded; explicit zeta eta iota overrides it.',
+     [('nmtok', 'constraint-satisfied', 'Explicit zeta eta iota is a legal Nmtokens list; the unused default is judged separately.')]),
+    ('15', '838a4504995d86d210d9b270af75c7d1ab9ab9c6b5d7d7ed5e0ae635c6e3942c', 'defattrvalid',
+     'Unused NOTATION default encarta is a Name but is not in (brittannica | worldbook). Section 3.3.2 explicitly requires enumerated defaults to match a listed value, even with an explicit override.',
+     [('notatn', 'constraint-satisfied', 'Explicit source brittannica is listed and both listed notations brittannica and worldbook are declared; this does not judge the unused default.'),
+      ('NoNotationEmpty', 'constraint-violated', 'reference is declared EMPTY yet has a NOTATION attribute, independently of its default or explicit value.')]),
+    ('16', '5466d1cf5315cad2fa0d2cf4bc61a44995be69617d3309d9309a7ae2d83c1bee', 'defattrvalid',
+     'Unused enumeration default encarta is an Nmtoken but not in (brittannica | worldbook). Section 3.3.2 explicitly requires membership even though explicit brittannica overrides it.',
+     [('enum', 'constraint-satisfied', 'Explicit brittannica matches a listed token; this scoped Enumeration satisfaction does not excuse the unused default.')]),
+):
+    case_id = f'attr{suffix}'
+    CURATED_NAMED[case_id] = {
+        'Member': f'xmlconf/sun/invalid/{case_id}.xml',
+        'Catalog': 'xmlconf/sun/sun-invalid.xml',
+        'CatalogAttributes': {'TYPE': 'invalid', 'SECTIONS': '3.3.1' if int(suffix) < 8 else '3.3.2',
+                              'ID': case_id, 'URI': f'invalid/{case_id}.xml',
+                              'ENTITIES': 'none', 'RECOMMENDATION': 'XML1.0', 'NAMESPACE': 'yes'},
+        'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'VC', 'Key': key,
+        'Expectation': 'constraint-violated', 'Rationale': rationale,
+        'RequiredCompanions': [],
+        'AdditionalRules': [
+            {'Kind': 'VC', 'Key': rule, 'Expectation': expectation, 'Rationale': reason}
+            for rule, expectation, reason in links
+        ]
+    }
+
+
 # Raw section 1 is not an exact citation: compare normalized namespace names
 # under NS10-ed3 §2.3 before applying §6.3 Attributes Unique.
 for suffix, category, sha, expectation, rationale in (
