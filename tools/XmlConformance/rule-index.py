@@ -147,6 +147,27 @@ CURATED_PRODUCTIONS = {
     }
 }
 
+# NE08 is an erratum citation, not [4]. NS10-ed3 section 7 requires NCName
+# here independently of its validity-only ID/IDREF requirements.
+for suffix, sha, rationale in (
+    ('042', '2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2',
+     'Section 7 requires PI targets to match [4] NCName. The original prolog PI target a:b contains a colon; this PI is not in a DTD subset.'),
+    ('043', '8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7',
+     'Section 7 requires entity declaration names to match [4] NCName. The internal subset declares entity a:b; its colon violates NCName even though the entity is unused.'),
+    ('044', '47555bc24bcb1b73f0c01d060614b4d994296ef9d225860ab8261748a7511ed2',
+     'Section 7 requires notation declaration names to match [4] NCName. The internal subset declares NOTATION a:b, despite the misleading entity-name comment. SYSTEM "notation" is a literal, not evidence of retrieval.'),
+):
+    case_id = f'rmt-ns10-{suffix}'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': f'xmlconf/eduni/namespaces/1.0/{suffix}.xml',
+        'Catalog': 'xmlconf/eduni/namespaces/1.0/rmt-ns10.xml',
+        'CatalogAttributes': {'RECOMMENDATION': 'NS1.0', 'SECTIONS': 'NE08',
+                              'URI': f'{suffix}.xml', 'ID': case_id, 'TYPE': 'not-wf'},
+        'Sha256': sha, 'Profile': 'NS10-ed3', 'Kind': 'production', 'Key': '4',
+        'Expectation': 'production-violated', 'Rationale': rationale
+    }
+
+
 # Exact twelve original ZIP members reviewed against XML10-ed5 [23]; not P23 inference.
 # Literal filename, original-byte hash, expectation and bounded syntax rationale.
 XMLDECL_FIXTURES = (

@@ -165,6 +165,38 @@ Matrix observations remain untouched: no native acceptance or rejection is
 inferred from grammar relevance. The production-engine-only matrix guard
 is unchanged; this does not admit candidate/validation matrices.
 
+### Namespace NE08: PI, entity and notation names
+
+Three complete original members from the primary shared
+`corpus/w3c-20130923/original.zip` (archive pin above) have curated
+NS10-ed3 **[4] NCName** violations under
+[§7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance):
+
+| ID | Member under `xmlconf/eduni/namespaces/1.0/` | SHA-256 | Name context |
+| --- | --- | --- | --- |
+| rmt-ns10-042 | 042.xml | `2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2` | PI target `a:b` in the prolog, not a subset |
+| rmt-ns10-043 | 043.xml | `8adddafc4435c4303a3e0a6b823cc6aeffa9f6e1a4983a228f0a94ffb0734bc7` | Internal entity declaration `a:b` |
+| rmt-ns10-044 | 044.xml | `47555bc24bcb1b73f0c01d060614b4d994296ef9d225860ab8261748a7511ed2` | Internal NOTATION declaration `a:b` |
+
+The authenticated catalog `xmlconf/eduni/namespaces/1.0/rmt-ns10.xml`
+has exactly `RECOMMENDATION="NS1.0" SECTIONS="NE08" URI="042.xml"
+ID="rmt-ns10-042" TYPE="not-wf"` for 042; 043/044 substitute only
+URI and ID. These full per-case attributes and original hashes are pinned in
+`CURATED_PRODUCTIONS`. The 044 comment/catalog description says entity,
+but its actual declaration is NOTATION. Its `SYSTEM "notation"` literal
+is not an external subset or evidence of retrieval; no companion is required.
+
+The registry identifies `(NS10-ed3, production, 4)` as `NCName`, anchor
+`NT-NCName`, distinct from XML10-ed5 [4] `NameStartChar`. Section 7's
+colon-free requirement for these three name contexts is not its separate
+validity-only ID/IDREF requirement; 045/046 receive no new links.
+These entries use `Expectation=production-violated`, omit
+`RequiresValidation`, and route only to NS10-ed3. Raw NE08 stays section-only,
+with empty production/exact-rule keys: the catalog does **not** cite [4].
+Existing observations/counts, prior records, hash guards, null-input semantics
+and optional `--archive` binding are unchanged. This is curated relevance,
+not an execution verdict, parser diagnostic or source/readiness approval.
+
 ### IBM P32: standalone declaration VC
 
 Three originals, `ibm-invalid-P32-ibm32i01.xml`, `ibm-invalid-P32-ibm32i03.xml`
