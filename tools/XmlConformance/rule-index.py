@@ -776,6 +776,51 @@ for attrs, sha, size, companion_sha, links in (
     }
 
 
+# Original P54/P55: attribute declaration grammar, not value-validity credit.
+for production, suffix, sha, rationale, additional in (
+    ('54', 'n01', '9b38e4726dc336835316aec5a0f1dc0d324870baa6137b8a081f1789959d77f1',
+     'BOGUSATTR is none of StringType, TokenizedType or EnumeratedType; the unused a declaration still violates AttType.', ()),
+    ('54', 'n02', '70fb852eda97a9e4401efa67848cfbf88b638853cb16211037b051399bd2dfbc',
+     'Bare PCDATA is not an AttType. Mixed content uses #PCDATA in element declarations, not an attribute type; a is instantiated with att="23".', ()),
+    ('54', 'v01', 'dec5604c178f9f1bb6be67d72c6bd3d07cf555e1fa4d0a281cd19aed32472370',
+     'Declarations witness CDATA, all seven TokenizedType keywords ID/IDREF/IDREFS/ENTITY/ENTITIES/NMTOKEN/NMTOKENS, enumeration (good|bad), and one NOTATION attribute with singleton (UTF-8). ENTITY/ENTITIES instance values are unparsed entity names xmltech and IBMlogo, not resource retrieval. jattr2="good" and jattr3="fixed" are explicit; implied jattr4 is absent, so this is not evidence of default insertion.',
+     (('55', 'CDATA declarations on b and j.'), ('56', 'All seven tokenized type keywords occur in declarations.'), ('57', 'Enumeration and NotationType alternatives both occur.'), ('58', 'iattr1 is NOTATION (UTF-8), one notation alternative.'), ('59', 'battr2 is (good|bad), two Nmtokens.'))),
+    ('54', 'v02', 'cd31b75ac43ed938d93f8aa4ee85b6531663c192a91c0280e51fabaf9922c92f',
+     'x declares CDATA and is instantiated with Madhu; y declares NMTOKENS and has the single digit-leading Nmtoken 1.a.name.token.but.not.a.name, legal as Nmtoken but not Name. z declares enumeration (x|y) but is not instantiated.',
+     (('55', 'x attr is CDATA.'), ('56', 'y attr is NMTOKENS; value syntax is a separate question.'), ('57', 'Unused z attr declares the Enumeration alternative.'), ('59', 'Unused z attr declares (x|y), two Nmtokens.'))),
+    ('54', 'v03', '25e4290f9767e52f3c18d04a59073a945bca7fb879fda5c2be58b88c983070f6',
+     'a att declares CDATA and is instantiated with hello world.', (('55', 'The declaration uses the exact literal CDATA.'),)),
+    ('55', 'n01', '5b1eab0e52885db5e475184d76a40ffe675e675fa52237f5dce61430ec8ec8bd',
+     'Lowercase cdata does not match the exact StringType literal CDATA. The a declaration is unused.', ()),
+    ('55', 'n02', '7ba25ba4da1c3cd5839937181360916c22fba64c59bf46f0f2de3532f54fcd21',
+     '#CDATA is not the StringType literal CDATA, nor the Mixed marker #PCDATA. The a declaration is unused.', ()),
+    ('55', 'n03', '81bca19ba482a2bc2d139f6f43a4e80c202d2323d31ef708d54b0fb11242a3e0',
+     'Mixed-case CData does not match the exact StringType literal CDATA. The a declaration is unused.', ()),
+    ('55', 'v01', '11a182287d068fc8fec405244bc32be9cb951405eff07ec2baa2e82798e86b12',
+     'a att uses the exact StringType literal CDATA and is instantiated with Hello.', ()),
+):
+    category = 'not-wf' if suffix.startswith('n') else 'valid'
+    stem = f'ibm{production}{suffix}'
+    case_id = f'ibm-{category}-P{production}-{stem}.xml'
+    attrs = {'URI': f'{category}/P{production}/{stem}.xml', 'TYPE': category,
+             'ID': case_id, 'ENTITIES': 'none', 'SECTIONS': '3.3.1'}
+    # P54 v01 has an archived out member but NO explicit catalog OUTPUT.
+    if category == 'valid' and (production, suffix) != ('54', 'v01'):
+        attrs['OUTPUT'] = f'valid/P{production}/out/{stem}.xml'
+    CURATED_PRODUCTIONS[case_id] = {
+        'Member': 'xmlconf/ibm/' + attrs['URI'],
+        'Catalog': f'xmlconf/ibm/ibm_oasis_{category}.xml',
+        'CatalogAttributes': attrs, 'Sha256': sha, 'Profile': 'XML10-ed5',
+        'Kind': 'production', 'Key': production,
+        'Expectation': 'production-violated' if category == 'not-wf' else 'production-satisfied',
+        'Rationale': rationale + ' Static lexical relevance only, not validation, retrieval, output comparison or execution.',
+        'AdditionalRules': [
+            {'Kind': 'production', 'Key': key, 'Expectation': 'production-satisfied',
+             'Rationale': reason + ' Declaration grammar only, not value validity or full conformance.'}
+            for key, reason in additional]
+    }
+
+
 # Original P51: expanded Mixed syntax is separate from validation-only VCs.
 for suffix, sha, rationale in (
     ('n01', 'deca7aefd3dc593ee2be8beb68b1f6a22332a44e3ab873279e1a2d222c5dfff2', '(#pcdata)* has the wrong-case keyword; #PCDATA is exact.'),
