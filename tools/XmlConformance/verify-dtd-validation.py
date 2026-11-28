@@ -199,7 +199,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def result(row, identity, expected, errors=0, classification='schema-validity', status='pass'):
+def result(row, identity, expected, errors=0, classification='schema-validity', status='pass',
+           native_missing_location=False):
     for key, value in dict(Id=identity, Expected=expected, Status=status,
                            Stage='complete', Classification=classification,
                            Eof=True, ValidityErrors=errors, Detail='').items():
@@ -208,8 +209,15 @@ def result(row, identity, expected, errors=0, classification='schema-validity', 
     diagnostics = row['Diagnostics']
     require(len(diagnostics) == errors, f'{identity}: diagnostic count')
     for diagnostic in diagnostics:
+        # Only the original native E9b comparison admits this exact raw missing-location state.
+        # It is not positive diagnostic-location evidence; controls use the strict default.
+        missing = (native_missing_location and identity == 'rmt-e2e-9b' and errors == 1
+                   and diagnostic == dict(Severity='Error',
+                       Message="The default value of 'bar' attribute is invalid according to its datatype.",
+                       Line=0, Position=0)
+                   and type(diagnostic['Line']) is int and type(diagnostic['Position']) is int)
         require(diagnostic['Severity'] == 'Error' and diagnostic['Message']
-                and diagnostic['Line'] > 0 and diagnostic['Position'] > 0,
+                and ((diagnostic['Line'] > 0 and diagnostic['Position'] > 0) or missing),
                 f'{identity}: validity error diagnostic')
 
 
@@ -382,7 +390,8 @@ def validate_report(report, authentication, repaired_hashes, native_comparison=F
         native_miss = native_comparison and row['Id'] in NATIVE_MISSES and row['Status'] == 'fail'
         observed_errors = 0 if native_miss else errors
         result(row, row['Id'], 'invalid' if errors or native_miss else 'valid', observed_errors,
-               status='fail' if native_miss else 'pass')
+               status='fail' if native_miss else 'pass',
+               native_missing_location=native_comparison and row['Id'] == 'rmt-e2e-9b')
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
     require(rows[8]['Controls'] is None and rows[8]['Requests'] == [],
@@ -682,7 +691,7 @@ def main():
     for name in ('host', 'dll', 'zip', 'evidence'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--native-comparison', action='store_true',
-                        help='opt in to authenticated native E15g/E15h misses; comparison only')
+                        help='opt in to authenticated native E15g/E15h misses and exact original E9b missing location; comparison only')
     args = parser.parse_args()
     require(sys.flags.isolated, 'Run with python3 -I (isolated mode).')
     for name in ('host', 'dll', 'zip'):

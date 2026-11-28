@@ -94,8 +94,12 @@ nonseekable original-byte input capped at three bytes per read. Ordinary input i
 a read-only MemoryStream. Both call the actual public
 `XmlSerializerOptions.CreateEventReader(Stream)` with bounded internal DTDs,
 strict UTF8/UTF16, no native fallback and no external resolver. No fixture identity
-changes parser options, bytes or navigation. Overlay, baseline, historical,
-all-applicable, native/decoded and probe/other-engine switches are rejected.
+changes parser options, bytes or navigation. An explicit `--overlay` may name only
+the existing canonical nine-path misc correction: pinned manifest, exact from/to
+bases, reason and ordered IDs, applied through the existing bounded `CatalogOverlay`.
+It changes only in-memory catalog path resolution, never XML, attributes,
+expectations or applicability. Baseline, historical, all-applicable, native/decoded
+and probe/other-engine switches remain rejected.
 
 The existing twelve-row applicability, legacy selection, ordinal cache, execution
 reservations, archive/snapshot/resource guards, report bound and exclusive output
@@ -129,10 +133,18 @@ The opt-in report has `ProductionEventPolicy`, distinct transport/engine role an
 per-result `EventEvaluation`; it deliberately omits complete-value
 `ProductionPolicy`. Without this flag these fields are removed and existing
 complete-value, native and private decoded report schemas/behavior are unchanged.
-No golden, expectation or historical oracle changes are made. Actual report
-execution evidence is still absent: this is SOURCE ONLY, with no corpus access,
-test authorship, SDK/build/test execution or network use. Coordinator-authorized
-verification and fresh independent review remain required.
+No golden, expectation or historical oracle changes are made. The failed ordinary
+report at `/var/tmp/stx-p3-final-0edd78b-normative01/production/e13-ordinary.json`
+retains one actual XML10-ed5 E13 pass at true EOF; NS10-ed3 is not applicable.
+Its omitted overlay caused nine unrelated catalog path errors in each of twelve
+rows (108 total), not event-parser failures. The launcher now supplies the fixed
+tracked overlay and independently requires its exact byte pin and `AppliedOverlay`;
+it requires exactly that single XML observation and no harness errors elsewhere.
+Archive binding, ordered catalog fingerprint and ordinary/capped event equality
+remain required. This correction is SOURCE ONLY: retained report scalar inspection
+is not a corrected execution result. No corpus/payload content access, test authorship,
+SDK/build/test/verifier execution or network use was performed for this correction.
+Coordinator-authorized verification and fresh independent review remain required.
 
 ## Public production routing (#4 / #148, source only)
 

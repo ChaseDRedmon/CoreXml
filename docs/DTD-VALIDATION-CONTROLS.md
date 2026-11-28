@@ -234,26 +234,42 @@ requires equal actual XmlExceptions with an inner production ParserFailure and
 ExternalResource code on both transports, never an ID/message-derived denial.
 Producer booleans, statuses and summary counts must match these recomputations.
 
-The launcher also issues two original-only commands, with no overlay or repair:
+The launcher issues the production command and two original-only event commands.
+Event commands explicitly use the tracked canonical catalog-path overlay, never
+an input repair. `OVERLAY` below is the fixed sibling
+`tools/XmlConformance/overlays/w3c-20130923-paths.json`, not a caller/report-selected
+path; its raw SHA-256 must be
+`c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f`
+and its correction must match the independent exact expected fields:
 
 ```text
 HOST DLL --validate-production-dtd ZIP EVIDENCE/production-validation.json
-HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-ordinary.json --engine production --archive ZIP --case rmt-e3e-13 --production-event-reader --production-structured-outcomes
-HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-capped.json --engine production --archive ZIP --case rmt-e3e-13 --production-event-reader --production-structured-outcomes --production-short-read
+HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-ordinary.json --engine production --archive ZIP --overlay OVERLAY --case rmt-e3e-13 --production-event-reader --production-structured-outcomes
+HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-capped.json --engine production --archive ZIP --overlay OVERLAY --case rmt-e3e-13 --production-event-reader --production-structured-outcomes --production-short-read
 ```
 
 The event reports must be coherent with the same observed engine components,
 original-byte policies, independent manifest/catalog fingerprint, archive and
-fully authenticated selected snapshot. Exactly the two supported recommendation
-rows must retain the actual original E13 hash, accepted-to-EOF structured outcome,
-true EOF/EndOfFile and exactly one actual content EntityReference named ent2,
-no attribute context and positive actual coordinates. Both cached row observations
-and both transports must agree; no fixture ID alone supplies an observed event.
+fully authenticated selected snapshot, plus exact canonical `AppliedOverlay`
+(correction and ordered nine IDs). Exactly the XML10-ed5 row must retain the actual
+original E13 hash, accepted-to-EOF structured outcome, true EOF/EndOfFile and exactly
+one actual content EntityReference named ent2, no attribute context and positive
+actual coordinates. E13 remains not applicable to every namespace row, including
+NS10-ed3; other XML editions retain applicable, not-executed inventory records.
+Both transports must agree; no fixture ID alone supplies an observed event.
 Other executions or harness errors reject. This event evidence is nonvalidating
-syntax-only, never replacement text or validation credit. The existing event CLI
-forbids overlays and inventories all catalog paths: missing historical paths or
-other inventory failures therefore fail this gate, not permission to modify the
-shared extraction, relax errors or fabricate a successful event report.
+syntax-only, never replacement text or validation credit. The event CLI admits only
+the existing exact canonical misc path correction through bounded, manifest-bound
+`CatalogOverlay`; it still inventories all paths. No shared extraction, XML,
+expected outcomes, metadata fingerprint or applicability is changed. Missing paths
+or other inventory failures still fail this gate.
+
+The retained ordinary report at
+`/var/tmp/stx-p3-final-0edd78b-normative01/production/e13-ordinary.json` has the
+single XML10-ed5 E13 pass/true EOF and NS10-ed3 not-applicable, but lacks the overlay
+and has 108 unrelated path harness errors. Its producer exit is 1 and the retained
+comparison fails `event unexpected execution/error` after ProductionQualified=true.
+These failed artifacts are preserved, not reclassified as successful evidence.
 
 Each command has a 60-second timeout, closed stdin, direct argv (no shell),
 exclusive `.stdout`, `.stderr`, and `.command.json` files retaining exact argv,
@@ -303,7 +319,22 @@ A requires clean validating EOF; b requires exactly one actual validity error pl
 clean nonvalidating syntax and clean validating repair, or fails. Paired-original
 observations retain original input pins and catalog expectations independently.
 No external requests or Third Form are admitted. Native contradictions remain failures
-with actual diagnostics; they do not change the REC oracle. No execution is claimed.
+with actual diagnostics; they do not change the REC oracle.
+
+Only explicit `verify-dtd-validation.py --native-comparison` additionally admits the
+original E9b row's observed single Error with exact message
+`The default value of 'bar' attribute is invalid according to its datatype.` and
+integer Line=0, Position=0. This is missing-location comparison evidence, **not**
+positive diagnostic-location credit. Raw report text and coordinates are neither
+rewritten nor synthesized; paired validating originals must still exactly equal
+the legacy validating rows. The no-flag verifier and all syntax/repair controls
+retain the existing strict positive-location requirement, as do all other original
+rows. The current retained native `validation.json` under
+`/var/tmp/stx-p3-final-0edd78b-normative01/native/` confirms this exact scalar state;
+the task also identifies the same historical `d877620` dtd32 observation. No parser,
+original XML, expected errors or native-miss allowances change. This source-only
+correction has not been executed; fresh independent review and coordinator-authorized
+gates remain required.
 Inputs came only from the shared pinned archive documented below; no SDK, tests or
 build were run for this source addition.
 
