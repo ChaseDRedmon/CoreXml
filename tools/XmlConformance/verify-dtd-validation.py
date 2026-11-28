@@ -199,8 +199,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def result(row, identity, expected, errors=0, classification='schema-validity'):
-    for key, value in dict(Id=identity, Expected=expected, Status='pass',
+def result(row, identity, expected, errors=0, classification='schema-validity', status='pass'):
+    for key, value in dict(Id=identity, Expected=expected, Status=status,
                            Stage='complete', Classification=classification,
                            Eof=True, ValidityErrors=errors, Detail='').items():
         require(type(row[key]) is type(value) and row[key] == value,
@@ -351,7 +351,10 @@ def authenticate(path):
     return authentication, repaired_hashes
 
 
-def validate_report(report, authentication, repaired_hashes):
+NATIVE_MISSES = ('rmt-e2e-15g', 'rmt-e2e-15h')
+
+
+def validate_report(report, authentication, repaired_hashes, native_comparison=False):
     for key, value in dict(Mode='finite-pinned-dtd-validation', Stage='complete',
                            Failure=None, FailureClassification=None, Authenticated=True,
                            ArchiveSha256=ARCHIVE_HASH, Authentication=authentication).items():
@@ -376,7 +379,10 @@ def validate_report(report, authentication, repaired_hashes):
     for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2) + NEW_ERRORS):
         # P32 i04 has three direct element-content whitespace groups; the
         # three-error expectation remains subject to the compiled gate.
-        result(row, row['Id'], 'invalid' if errors else 'valid', errors)
+        native_miss = native_comparison and row['Id'] in NATIVE_MISSES and row['Status'] == 'fail'
+        observed_errors = 0 if native_miss else errors
+        result(row, row['Id'], 'invalid' if errors or native_miss else 'valid', observed_errors,
+               status='fail' if native_miss else 'pass')
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
     require(rows[8]['Controls'] is None and rows[8]['Requests'] == [],
@@ -647,7 +653,7 @@ def validate_report(report, authentication, repaired_hashes):
             f"{row['Id']}: invalid/derived Third Form must be excluded")
 
 
-def validate_paired_report(report, legacy, authentication, repaired_hashes):
+def validate_paired_report(report, legacy, authentication, repaired_hashes, native_comparison=False):
     require(report['Mode'] == 'finite-pinned-dtd-validation-paired-originals', 'Paired mode')
     require(len(report['Results']) == len(legacy['Results']) == 32, 'Exact paired row count')
     stripped = dict(report, Mode='finite-pinned-dtd-validation', Results=[])
@@ -667,7 +673,7 @@ def validate_paired_report(report, legacy, authentication, repaired_hashes):
         result(syntax, identity, original['Expected'], classification='nonvalidating-syntax')
         stripped['Results'].append({k: v for k, v in row.items() if k != 'NonvalidatingOriginal'})
     require(stripped == legacy, 'Legacy validating rows unchanged after removing only opt-in field')
-    validate_report(stripped, authentication, repaired_hashes)
+    validate_report(stripped, authentication, repaired_hashes, native_comparison)
 
 
 def main():
@@ -675,6 +681,8 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ('host', 'dll', 'zip', 'evidence'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--native-comparison', action='store_true',
+                        help='opt in to authenticated native E15g/E15h misses; comparison only')
     args = parser.parse_args()
     require(sys.flags.isolated, 'Run with python3 -I (isolated mode).')
     for name in ('host', 'dll', 'zip'):
@@ -704,15 +712,28 @@ def main():
             raise
         finally:
             (evidence / (label + '.command.json')).write_text(json.dumps(receipt, indent=2) + '\n')
-        require(completed.returncode == expected_exit, f'{label}: exit {completed.returncode}')
+        if expected_exit is not None:
+            require(completed.returncode == expected_exit, f'{label}: exit {completed.returncode}')
+        elif completed.returncode not in (0, 1):
+            raise RuntimeError(f'{label}: unexpected exit {completed.returncode}')
         require(report.stat().st_size <= 4 * 1024 * 1024, f'{label}: oversized report')
         return json.loads(report.read_bytes()) if parse_report else None
 
     report_path = evidence / 'validation.json'
-    report = run('validation', args.zip, report_path, 0)
-    validate_report(report, authentication, repaired_hashes)
-    paired = run('paired-originals', args.zip, evidence / 'paired-originals.json', 0, paired=True)
-    validate_paired_report(paired, report, authentication, repaired_hashes)
+    report = run('validation', args.zip, report_path, None if args.native_comparison else 0)
+    validate_report(report, authentication, repaired_hashes, args.native_comparison)
+    known_misses = [row['Id'] for row in report['Results'] if row['Status'] == 'fail']
+    require(all(identity in NATIVE_MISSES for identity in known_misses), 'Unexpected native comparison outcome')
+    actual_exit = 1 if known_misses else 0
+    require(json.loads((evidence / 'validation.command.json').read_bytes())['ExitCode'] == actual_exit,
+            'validation: producer exit does not match native comparison outcome')
+    paired = run('paired-originals', args.zip, evidence / 'paired-originals.json',
+                 None if args.native_comparison else 0, paired=True)
+    validate_paired_report(paired, report, authentication, repaired_hashes, args.native_comparison)
+    paired_misses = [row['Id'] for row in paired['Results'] if row['Status'] == 'fail']
+    require(paired_misses == known_misses and
+            json.loads((evidence / 'paired-originals.command.json').read_bytes())['ExitCode'] == actual_exit,
+            'paired-originals: native outcome/producer exit differs')
 
     # A one-byte archive drift must fail authentication, before any XML validation.
     drift_path = evidence / 'drift.zip'
@@ -742,7 +763,13 @@ def main():
         (evidence / (label + '.command.json')).write_text(json.dumps(dict(
             Command=command, TimeoutSeconds=60, ExitCode=completed.returncode), indent=2) + '\n')
         require(completed.returncode == 2 and not refused.exists(), label + ': CLI refusal/no output')
-    print('PASS: finite compiled --validate-dtd regression; evidence: ' + str(evidence))
+    if args.native_comparison:
+        misses = [row['Id'] for row in report['Results'] if row['Status'] == 'fail']
+        require(all(identity in NATIVE_MISSES for identity in misses), 'Unexpected native comparison outcome')
+        print(('COMPARISON ONLY: native misses ' + ', '.join(misses) if misses else
+               'COMPARISON ONLY: native matches all 32 cases') + '; evidence: ' + str(evidence))
+    else:
+        print('PASS: finite compiled --validate-dtd regression; evidence: ' + str(evidence))
 
 
 if __name__ == '__main__':
