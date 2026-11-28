@@ -29,7 +29,53 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
-## Bounded awaited transport prerequisite (#7, R-await-refill; source only)
+## Retained awaited comment slice (#7, R-comment-await; source only)
+
+Based on `2018bb8cb61d19a26c5ab6ca79c6754e102786f1`, this slice moves, rather than copies,
+ReadComment, ReadXmlCharacter and Expect (including its content-model parameter-reference guard)
+into shared ValueTask grammar cores. Existing synchronous signatures remain. The internal
+ReadCommentAsync entry awaits the same comment core with `asynchronous: true`; its compiler-retained
+continuation keeps the origin, nullable builder, delimiter progress and surrogate/EOL progress
+across actual physical refills. It starts at the two comment-opening hyphens, as the synchronous
+entry does; callers still own recognition of `<!` and the saved opening location.
+
+Source invariant proof (not compilation or execution evidence):
+
+- Every synchronous adapter passes false/default and consumes its ValueTask only through Complete.
+  Both Complete overloads check IsCompleted before GetAwaiter().GetResult(), including completed
+  faults. No incomplete operation is waited on. From the shared grammar, all character operations
+  carry the same explicit mode/token through ReadAsync, PeekAsync and RawPeekAsync. The only
+  potentially suspending leaf is RefillAsync, guarded by `if (asynchronous)`; false mode executes
+  the original bounded TextReader.Read request/callback/commit block instead. Thus, inductively,
+  every false-mode await sees a completed ValueTask, including faults, and cannot register a
+  continuation or reach async transport. ConfigureAwait(false) does not schedule completed awaits.
+- Raw acquisition still returns buffered characters first, does not pop entities and uses the
+  existing physical quotas and frame/state/count checks. Normalized Peek awaits RawPeek again
+  after suppressing an XML11 CR tail: a one-character LF/NEL tail can require a second refill.
+  Read alone advances location/capture/CR state, using the unchanged update block. Entity EOF,
+  replacement normalization and invocation provenance remain unchanged.
+- Expect retains the parameter-reference check before its actual-character check. Character
+  validation still consumes XML10 CRLF and split surrogate pairs via the same scanner; XML11
+  physical normalization and restricted-control provenance retain their existing conditions.
+  Comment syntax/errors and the nullable observer-dependent builder are shared, not cloned.
+  Publication occurs only after both closing hyphens and Expect('>') complete. Only an observed
+  comment enters InvokeComment, so discarded values allocate no builder, value string or callback
+  closure/delegate. Value conversion and callback remain inside InvokeCallback's fault fence.
+- Already-canceled ReadCommentAsync admission performs no grammar/I/O work and leaves input alone.
+  Once admitted, escaping failures/cancellation fault input. Tokens reach each raw peek and actual
+  refill; RefillAsync still awaits transport settlement before cancellation/commit and retains
+  late transport exception identity. Its existing pending-operation/callback fences and borrowed
+  memory/source lifetime rules are unchanged. No cancellation race abandons a pending read.
+
+Deferred dependencies: fresh independent exact-patch source review, coordinator-authorized compiler
+and synchronous regression gates, and dedicated split-refill/cancellation/late-fault/comment
+publication/allocation witnesses. None were authored or executed here. This is an internal,
+single-owner comment slice, not whole-grammar concurrency safety or a public async reader.
+CandidateXmlReader.ReadAsync, async document/DTD dispatch, remaining grammar continuations,
+serializer/host adoption and deployment/conformance evidence remain separate work. No replay,
+whole-document buffer, blocking wait, Task.Run, external resolution or guard relaxation is added.
+
+## Bounded awaited transport prerequisite (#7, R-await-refill; historical source only)
 
 XmlStreamTextReader explicitly overrides ReadAsync(Memory<char>, CancellationToken). Its awaited
 Stream.ReadAsync driver and synchronous Read driver share the same Span-based, no-await
@@ -42,8 +88,9 @@ ParserInput.RefillAsync is an internal, explicit refill only for an exhausted, n
 frame. It uses the existing remaining-quota-plus-one bounded request and count/state/frame/quota
 commit with TextReader.ReadAsync(Memory<char>, token). Entity frames and buffered physical frames
 reject and fault; terminal input rejects admission. Refill never pops an entity, consumes a character,
-normalizes EOLs, changes location or captures text. A zero count records physical document EOF. No current grammar
-caller invokes it; future use requires retained grammar continuation, not restarting synchronous Read.
+normalizes EOLs, changes location or captures text. A zero count records physical document EOF. At this
+prerequisite revision no grammar caller invoked it; the retained comment slice above now does so
+through its shared character cores, without restarting synchronous Read.
 
 Tokens are checked at admission and after awaited transport settlement, before publishing a read.
 There is no cancellation race/abandonment: a noncooperative source can delay completion indefinitely,

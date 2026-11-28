@@ -70,9 +70,11 @@ internal sealed class ParserInput : IDisposable
 
     // Normalize physical input before any grammar decisions, never reference results.
     // RawPeek still charges every decoded physical code unit, including suppressed CR tails.
-    internal int Peek()
+    internal int Peek() => Complete(PeekAsync(false, default));
+
+    internal async ValueTask<int> PeekAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        int value = RawPeek();
+        int value = await RawPeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (!Xml11 || value < 0 || InEntity) return value;
         var frame = _current!;
         if (frame.SkipXml11Lf)
@@ -81,7 +83,7 @@ internal sealed class ParserInput : IDisposable
             if (value == '\n' || (Xml11DeclarationComplete && value == '\u0085'))
             {
                 frame.Position++;
-                value = RawPeek();
+                value = await RawPeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             }
         }
         if (!Xml11DeclarationComplete && value is '\u0085' or '\u2028')
@@ -89,8 +91,10 @@ internal sealed class ParserInput : IDisposable
         return value == '\r' || (Xml11DeclarationComplete && value is '\u0085' or '\u2028') ? '\n' : value;
     }
 
-    private int RawPeek()
+    // False mode has only completed awaits: transport is selected before any async refill call.
+    private async ValueTask<int> RawPeekAsync(bool asynchronous, CancellationToken cancellationToken)
     {
+        if (asynchronous) cancellationToken.ThrowIfCancellationRequested();
         RejectReentrancy();
         if (State is ParserInputState.Error or ParserInputState.Closed or ParserInputState.EndOfInput) return -1;
         try
@@ -99,13 +103,18 @@ internal sealed class ParserInput : IDisposable
             if (frame.Position < frame.Length) return frame.Buffer.Span[frame.Position];
             if (!frame.SourceExhausted)
             {
-                int request = GetPhysicalReadRequest();
-                int count;
-                _inCallback = true;
-                try { count = _source.Read(_readBuffer, 0, request); }
-                finally { _inCallback = false; }
-                CommitPhysicalRead(frame, request, count);
-                if (count > 0) return frame.Buffer.Span[0];
+                if (asynchronous)
+                    await RefillAsync(cancellationToken).ConfigureAwait(false);
+                else
+                {
+                    int request = GetPhysicalReadRequest();
+                    int count;
+                    _inCallback = true;
+                    try { count = _source.Read(_readBuffer, 0, request); }
+                    finally { _inCallback = false; }
+                    CommitPhysicalRead(frame, request, count);
+                }
+                if (frame.Length > 0) return frame.Buffer.Span[0];
             }
             // Entity exhaustion is observable; only PopEntity may restore the suspended parent.
             if (!InEntity) State = ParserInputState.EndOfInput;
@@ -165,9 +174,25 @@ internal sealed class ParserInput : IDisposable
         frame.SourceExhausted = count == 0;
     }
 
-    internal int Read()
+    // IsCompleted includes faulted completion: GetResult preserves the original exception.
+    // These adapters never wait, and an incomplete operation is an invariant violation.
+    internal static T Complete<T>(ValueTask<T> operation)
     {
-        int value = Peek();
+        if (!operation.IsCompleted) throw new InvalidOperationException("Synchronous parser operation suspended.");
+        return operation.GetAwaiter().GetResult();
+    }
+
+    internal static void Complete(ValueTask operation)
+    {
+        if (!operation.IsCompleted) throw new InvalidOperationException("Synchronous parser operation suspended.");
+        operation.GetAwaiter().GetResult();
+    }
+
+    internal int Read() => Complete(ReadAsync(false, default));
+
+    internal async ValueTask<int> ReadAsync(bool asynchronous, CancellationToken cancellationToken)
+    {
+        int value = await PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (value < 0) return value;
         var frame = _current!;
         var location = frame.Location;
