@@ -10,8 +10,21 @@ public static partial class XmlSerializer
     /// <remarks>The stream remains open. The stream implementation determines whether its asynchronous reads are nonblocking. Cancellation awaits pending transport work, even when the transport ignores cancellation.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions? options = null,
-        CancellationToken cancellationToken = default)
+    public static ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        DeserializeAsyncCore<T>(xml, options, cancellationToken, useCandidate: false);
+
+    // Explicit private-backend qualification only; admission and binding remain shared.
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static ValueTask<T?> DeserializeCandidateAsync<T>(Stream xml, XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        DeserializeAsyncCore<T>(xml, options, cancellationToken, useCandidate: true);
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static async ValueTask<T?> DeserializeAsyncCore<T>(Stream xml, XmlSerializerOptions? options,
+        CancellationToken cancellationToken, bool useCandidate)
     {
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
@@ -27,10 +40,10 @@ public static partial class XmlSerializer
         XmlConvert.VerifyNCName(root.Name);
         if (root.Namespace == Xmlns)
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
-        var settings = options.ReaderSettings();
-        settings.Async = true;
-        using var transport = new AsyncReadStream(xml, cancellationToken);
-        using var reader = XmlReader.Create(transport, settings);
+        var settings = useCandidate ? null : options.ReaderSettings();
+        if (settings is not null) settings.Async = true;
+        using var transport = useCandidate ? null : new AsyncReadStream(xml, cancellationToken);
+        using var reader = useCandidate ? options.CreateCandidateReader(xml) : XmlReader.Create(transport!, settings!);
 
         ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken, transport);
         while (await ReadNode().ConfigureAwait(false) && reader.NodeType is XmlNodeType.XmlDeclaration or
@@ -56,6 +69,10 @@ public static partial class XmlSerializer
         CancellationToken cancellationToken, BomObservingStream? transport = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // The proven wrapper owns candidate publication checks. Do not apply native corrections
+        // or retry through native transport; forward this operation's token to the actual parser.
+        if (reader is DepthLimitedXmlReader { IsFactoryCandidateReader: true } candidate)
+            return await candidate.ReadAsync(cancellationToken).ConfigureAwait(false);
         bool read = await reader.ReadAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!read) return false;

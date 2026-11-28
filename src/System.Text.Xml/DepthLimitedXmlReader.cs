@@ -17,6 +17,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         _factoryCandidateReader = true;
     }
 
+    internal bool IsFactoryCandidateReader => _factoryCandidateReader;
     private bool FactoryReader => factoryNativeReader || _factoryCandidateReader;
     // DTD chunking remains excluded. Candidate chunks copy already materialized values.
     private bool FactoryValueChunks => FactoryReader && !trustedDtdSubset;
@@ -34,6 +35,13 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     }
 
     public override bool CanReadValueChunk => FactoryValueChunks;
+
+    // Only the proven candidate has fully materialized values: these operations do no I/O.
+    public override Task<string> GetValueAsync() => _factoryCandidateReader
+        ? Task.FromResult(Value) : base.GetValueAsync();
+
+    public override Task<int> ReadValueChunkAsync(char[] buffer, int index, int count) => _factoryCandidateReader
+        ? Task.FromResult(ReadValueChunk(buffer, index, count)) : base.ReadValueChunkAsync(buffer, index, count);
 
     public override int ReadValueChunk(char[] buffer, int index, int count)
     {
@@ -139,7 +147,21 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         }
     }
 
-    public override bool Read()
+    // False mode has no pending awaits; Complete rejects suspension rather than blocking.
+    public override bool Read() => Internal.Reader.ParserInput.Complete(ReadCoreAsync(false, default));
+
+    public override Task<bool> ReadAsync() => _factoryCandidateReader
+        ? ReadAsync(CancellationToken.None).AsTask() : base.ReadAsync();
+
+    internal ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (!_factoryCandidateReader)
+            throw new NotSupportedException("Token-bearing reads require the proven candidate factory reader.");
+        cancellationToken.ThrowIfCancellationRequested();
+        return ReadCoreAsync(true, cancellationToken);
+    }
+
+    private async ValueTask<bool> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         CheckFactoryOperationPending();
         if (_failure is not null) return false;
@@ -148,8 +170,11 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         try
         {
             if (_checkDtdNamespaces) RestoreNamespaceOverrides();
-            bool result = inner.Read();
+            bool result = asynchronous
+                ? await ((Internal.Reader.CandidateXmlReader)inner).ReadAsync(cancellationToken).ConfigureAwait(false)
+                : inner.Read();
             if (FactoryReader) ThrowIfFailed();
+            if (asynchronous) cancellationToken.ThrowIfCancellationRequested();
             if (!result) return false;
             RejectEntityReference();
             // Observe the document, not Settings: injected readers need not expose settings.

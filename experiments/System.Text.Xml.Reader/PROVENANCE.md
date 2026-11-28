@@ -4,7 +4,7 @@ The DTD/document-reader candidate is now shared source: Core explicitly links th
 reader/DTD .cs files under System.Text.Xml.Internal.Reader. The original nonpackable experimental
 project still compiles them under System.Text.Xml.Experimental.Reader with XML_EXPERIMENTAL_READER;
 tests and conformance tooling retain their original assembly references. Both placements remain
-internal and unwired into the System.Text.Xml serializer.
+internal and unselected by public/default System.Text.Xml serializer routes.
 The standalone UTF-8 token reader/writer and stream wrappers have moved to Core as public
 System.Text.Xml.Utf8XmlReader, Utf8XmlWriter, Utf8XmlStreamReader and Utf8XmlStreamWriter.
 Their XmlNamespaceScope helper also moved; XmlNameCharacters is maintained in Core and
@@ -28,6 +28,50 @@ Both MIT notices and all source headers remain unchanged.
 This is source placement only: no build, tests or execution were run for this candidate.
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
+
+## Private awaited serializer qualification (#7, R-private-async-route; source only)
+
+Exact base: `45689de2cdec1236cf49fdee0f9f2a63425640db`.
+The typed candidate-factory DepthLimitedXmlReader now forwards token-bearing
+ReadAsync directly to CandidateXmlReader.ReadAsync(token). Sync and candidate
+async reads share one guard/publication core, including element depth, complete
+attribute-event inspection, entity-reference rejection and sticky first failure.
+The synchronous adapter requires completed work and never waits. The operation
+fence stays acquired through awaited parser settlement and publication checks;
+cooperative cancellation is checked after settlement, without replacing an earlier
+guarded or escaping transport failure. Native declaration/DTD namespace corrections
+remain excluded for the proven candidate. Injected readers do not gain provenance.
+Native/injected async wrapper behavior remains inherited; their synchronous route
+retains its existing checks.
+
+Only the proven candidate gets GetValueAsync and ReadValueChunkAsync adapters:
+completed Tasks carry the actual guarded Value/chunk result from already-materialized
+content, without transport reads. Chunk admission still requires DTD-off, a published
+interactive node and a value. No inherited synchronous I/O is advertised as async.
+
+Internal DeserializeCandidateAsync<T> and DeserializeCandidateAsyncEnumerable<T>
+explicitly select the existing candidate factory. Each shares the public route's
+admission and binder, actual prepared options, root and typed conversion. Public
+entries select native before admission/effects; there is no catch/retry/backend
+fallback. ReadAsyncNode recognizes only the proven wrapper and directly forwards
+the operation token, bypassing native correction logic and AsyncReadStream. The
+list route retains cold single-use acquisition, linked method/enumerator tokens,
+overlap exclusion and cleanup only after the awaited move settles. Borrowed streams
+remain open; early disposal does not validate the unread tail.
+
+Finite limits: built-in scalars and List scalar items only, no custom converters,
+DTD prohibited and positive finite character quotas as on the public async routes.
+Values remain materialized; character quotas are not byte or total-memory bounds.
+The candidate factory's independent parser ceilings and existing encoding/profile
+limits still apply. This is not thread safety, public backend adoption, general
+async XmlReader helper support, host readiness, conformance or trim/AOT approval.
+The factory's older synchronous-only comment predates this explicit internal route;
+no public/default factory selection changes here.
+
+Source inspection and git diff checks only: no tests authored or run, SDK/build,
+runtime, network, exploit reproduction or old-oracle changes. Fresh independent
+exact-candidate review and coordinator-authorized behavioral/compilation gates
+remain required; historical evidence below does not verify this candidate.
 
 ## Retained awaited document graph (#7, R-document-await; source only)
 
