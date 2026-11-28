@@ -128,7 +128,23 @@ public sealed class RuntimeTypeSpanTests
         Encoding encoding = profile switch { "utf16le" => Encoding.Unicode, "utf16be" => Encoding.BigEndianUnicode, "latin1" => Encoding.Latin1, _ => new UTF8Encoding(profile == "utf8bom") };
         string xml = (profile == "latin1" ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "") + "<String>" + (profile is "utf16le" or "utf16be" ? "Ω😀" : "é") + "</String>";
         byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes(xml)).ToArray();
-        Assert.Equal(profile is "utf16le" or "utf16be" ? "Ω😀" : "é", S.Deserialize(bytes, typeof(string)));
+        Assert.Equal(profile is "utf16le" or "utf16be" ? "Ω😀" : "é", S.Deserialize(bytes, typeof(string), new XmlSerializerOptions { UseNativeReader = true }));
+    }
+
+    [Theory]
+    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    public void Default_span_accepts_supported_encoding_declarations(string declaration)
+    {
+        Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><String>éΩ😀</String>")).ToArray();
+        Assert.Equal("éΩ😀", S.Deserialize(bytes, typeof(string)));
+    }
+
+    [Fact]
+    public void Default_span_rejects_unsupported_Latin1_declaration()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>é</String>");
+        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string)));
     }
 
     [Theory]

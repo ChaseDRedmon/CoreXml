@@ -81,9 +81,33 @@ public sealed class UntypedMetadataIoTests
         string xml = encoding == 4 ? "<?xml version='1.0' encoding='iso-8859-1'?><r>é</r>" : "<r>" + value + "</r>";
         Encoding codec = encoding switch { 2 => Encoding.Unicode, 3 => Encoding.BigEndianUnicode, 4 => Encoding.Latin1, _ => Encoding.UTF8 };
         byte[] preamble = encoding is 1 or 2 or 3 ? codec.GetPreamble() : [];
-        byte[] bytes = preamble.Concat(codec.GetBytes(xml)).ToArray(); var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions();
+        byte[] bytes = preamble.Concat(codec.GetBytes(xml)).ToArray(); var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions { UseNativeReader = true };
         using var stream = new BorrowedStream(bytes); Assert.Equal(value, S.Deserialize(stream, options, info));
         Assert.False(stream.Closed); Assert.Equal(value, S.Deserialize(bytes.AsSpan(), options, info));
+    }
+
+    [Theory]
+    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    public void Default_stream_and_span_accept_supported_encoding_declarations(string declaration)
+    {
+        Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><r>éΩ😀</r>")).ToArray();
+        var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions();
+        using var stream = new BorrowedStream(bytes);
+        Assert.Equal("éΩ😀", S.Deserialize(stream, options, info));
+        Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
+        Assert.Equal("éΩ😀", S.Deserialize(bytes.AsSpan(), options, info));
+    }
+
+    [Fact]
+    public void Default_stream_and_span_reject_unsupported_Latin1_declaration()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><r>é</r>");
+        var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions();
+        using var stream = new BorrowedStream(bytes);
+        Assert.Throws<XmlException>(() => S.Deserialize(stream, options, info));
+        Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
+        Assert.Throws<XmlException>(() => S.Deserialize(bytes.AsSpan(), options, info));
     }
 
     [Fact]

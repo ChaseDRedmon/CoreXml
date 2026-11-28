@@ -107,6 +107,54 @@ public sealed class GeneratorTests
     }
 
     [Theory]
+    [InlineData("Default")][InlineData("Metadata")]
+    public void Implicit_Fifth_Edition_only_CLR_root_keeps_native_admission(string mode)
+    {
+        var (output, run) = Generate("public sealed class \u037F { public int Value { get; set; } }", registration: "\u037F",
+            contextDeclaration: "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")] public partial class Context : XmlSerializerContext");
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal("STXG002", diagnostic.Id);
+        Assert.Contains("root", diagnostic.GetMessage());
+        Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        using var pe = new MemoryStream();
+        Assert.False(output.Emit(pe).Success); Assert.Equal(0, pe.Length);
+    }
+
+    [Theory]
+    [InlineData("public bool UseNativeReader { get; set; }")]
+    [InlineData("public string UseNativeReader { get; set; }")]
+    [InlineData("public static bool UseNativeReader { get; set; }")]
+    [InlineData("public bool UseNativeReader { get; }")]
+    [InlineData("public bool UseNativeReader { get; init; }")]
+    public void Source_shadow_options_cannot_authorize_Fifth_Edition_names_even_with_capability_spelling(string declaration)
+    {
+        // This is a current-Core binding control, not an older-Core binary compatibility witness.
+        string source = "using System.Text.Xml.Serialization; " +
+            "namespace System.Text.Xml { public class XmlSerializerOptions { " + declaration + " } } " +
+            "[XmlRoot(\"\\u037F\")] public sealed class Model { public int Value { get; set; } } " +
+            "[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
+        var (output, run) = GenerateSources(source);
+        var core = output.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext")!.ContainingAssembly;
+        var genuine = core.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
+        var capability = Assert.Single(genuine.GetMembers("UseNativeReader").OfType<IPropertySymbol>());
+        Assert.Equal(SpecialType.System_Boolean, capability.Type.SpecialType);
+        Assert.False(capability.IsStatic); Assert.NotNull(capability.GetMethod); Assert.NotNull(capability.SetMethod);
+        var shadow = output.Assembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
+        Assert.False(SymbolEqualityComparer.Default.Equals(genuine, shadow));
+        Assert.True(shadow.Locations.Any(l => l.IsInSource));
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal("STXG002", diagnostic.Id); Assert.Contains("root", diagnostic.GetMessage());
+        Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        using var pe = new MemoryStream();
+        var emitted = output.Emit(pe);
+        Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+        Assert.DoesNotContain(emitted.Diagnostics, d => d.Id == "CS8785");
+        Assert.Contains(emitted.Diagnostics, d => d.Id == "CS0534");
+    }
+
+    [Theory]
     [InlineData("[XmlAttribute(\"v\")]")]
     [InlineData("[XmlText]")]
     public void Source_owned_Version_lookalikes_do_not_gain_scalar_mapping(string mapping)
