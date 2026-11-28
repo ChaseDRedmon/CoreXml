@@ -57,7 +57,10 @@ def main():
         command = ['dotnet', str(tool), '--edition-matrix', str(manifest), str(path),
                    '--overlay', str(overlay)]
         if execute:
-            command += ['--engine', 'production', *[arg for case in SELECTED for arg in ('--case', case)]]
+            # Preserve the historical native-control provenance-rejection smoke;
+            # normative candidate evidence has its own pinned-archive gate.
+            command += ['--engine', 'production', '--production-native-reader',
+                        *[arg for case in SELECTED for arg in ('--case', case)]]
         print(subprocess.list2cmdline(command), flush=True)
         result = subprocess.run(command, timeout=120, capture_output=True, text=True)
         (output / (name + '.log')).write_text(result.stdout + result.stderr)
@@ -113,9 +116,9 @@ def main():
     executions = run('selected-production', execute=True)
     (output / 'scope.json').write_text(json.dumps({
         'historicalOrderedMetadataSha256': HISTORICAL_METADATA_SHA256,
-        'scope': 'Every row matches independently pinned historical ordered IDs/effective attributes; input hashes describe local consumed bytes, not archive-authenticated bytes. CLI historical/archive verification remains false.',
+        'scope': 'Historical native-control smoke: every row matches independently pinned historical ordered IDs/effective attributes; input hashes describe local consumed bytes, not archive-authenticated bytes. CLI historical/archive verification remains false.',
         'selectedIds': SELECTED, 'executedRowResults': executions}, indent=2) + '\n')
-    print('Historical ordered metadata pin and bounded local production execution verified; archive authentication unverified.')
+    print('Historical ordered metadata pin and bounded local native-control execution verified; archive authentication unverified.')
 
 
 if __name__ == '__main__':
