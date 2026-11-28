@@ -34,24 +34,15 @@ public static partial class XmlSerializer
         return options;
     }
 
-    // Select before writer creation, without resolving metadata or probing converter Type/factory callbacks.
-    // Graph/nil/explicit-root output stays native pending ordinary-object wire qualification
-    // and resolution of the native cleanup-effects contract after terminal writer failures.
-    private static bool UseCandidateOwnedWriter(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
-    {
-        if (options.Converters.Count != 0 || rootInfo is not null || value is null) return false;
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        // Enums can introduce user-defined root names; memory scalars can invoke a user memory manager.
-        return !type.IsEnum && type != typeof(Memory<byte>) && type != typeof(ReadOnlyMemory<byte>) &&
-            Scalar.IsSupported(type) && value.GetType() == type;
-    }
-
-    private static XmlWriter CreateOwnedWriter(Stream output, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
-        => UseCandidateOwnedWriter(value, type, options, rootInfo)
+    // Select from the actual frozen registrations before writer creation: even unrelated converters
+    // and factories stay native. Do not probe metadata, converter callbacks or the object graph.
+    // Candidate writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
+    private static XmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)
+        => options.Converters.Count == 0
             ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
 
-    private static XmlWriter CreateOwnedWriter(TextWriter output, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
-        => UseCandidateOwnedWriter(value, type, options, rootInfo)
+    private static XmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
+        => options.Converters.Count == 0
             ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -69,7 +60,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(CreateOwnedWriter(text, value, typeof(T), options, typeInfo), value, typeof(T), options, typeInfo);
+        WriteRoot(CreateOwnedWriter(text, options), value, typeof(T), options, typeInfo);
         return buffer.ToString();
     }
 
@@ -85,7 +76,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(CreateOwnedWriter(text, value, type, options, typeInfo), value, type, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(text, options), value, type, options, typeInfo);
         return buffer.ToString();
     }
 
@@ -98,7 +89,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(CreateOwnedWriter(text, value, inputType, options), value, inputType, options);
+        WriteRoot(CreateOwnedWriter(text, options), value, inputType, options);
         return buffer.ToString();
     }
 
@@ -169,7 +160,7 @@ public static partial class XmlSerializer
             // instance as RootName/ResolveTypeInfo below, including misses/faults; never retry a resolver.
         }
         using var stream = new MemoryStream();
-        WriteRoot(CreateOwnedWriter(stream, value, type, options, rootInfo), value, type, options, rootInfo);
+        WriteRoot(CreateOwnedWriter(stream, options), value, type, options, rootInfo);
         return stream.ToArray();
     }
 
@@ -182,7 +173,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        WriteRoot(CreateOwnedWriter(utf8Xml, value, typeof(T), options, typeInfo), value, typeof(T), options, typeInfo);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM using metadata.Type as the root; leaves the stream open. Failure may leave partial output.</summary>
@@ -195,7 +186,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
-        WriteRoot(CreateOwnedWriter(utf8Xml, value, type, options, typeInfo), value, type, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, type, options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM; leaves the caller's stream open. Errors may leave partial output.</summary>
@@ -205,7 +196,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
-        WriteRoot(CreateOwnedWriter(utf8Xml, value, typeof(T), options), value, typeof(T), options);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options);
     }
 
     /// <summary>Writes UTF-8 without a BOM using the declared root type; leaves the caller's stream open.</summary>
@@ -218,7 +209,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
         options = Prepare(options);
-        WriteRoot(CreateOwnedWriter(utf8Xml, value, inputType, options), value, inputType, options);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -254,7 +245,7 @@ public static partial class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
-    /// <summary>Deserializes using metadata.Type as the declared root, with explicit options and native XML reader policies.</summary>
+    /// <summary>Deserializes using metadata.Type as the declared root, with explicit options and the selected decoded XML reader policy.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(string xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
@@ -305,7 +296,7 @@ public static partial class XmlSerializer
         return Deserialize(xml.ToString(), returnType, options);
     }
 
-    /// <summary>Honors BOMs and XML encoding declarations. Leaves the caller's stream open.</summary>
+    /// <summary>Reads using the selected byte-reader profile (strict UTF-8/UTF-16 by default with DTDs prohibited). Leaves the caller's stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerOptions? options = null)
@@ -316,7 +307,7 @@ public static partial class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options);
     }
 
-    /// <summary>Reads with explicit options and operation-local metadata, honoring native XML BOMs and declarations; leaves the caller's stream open.</summary>
+    /// <summary>Reads with explicit options and operation-local metadata using the selected byte-reader profile; leaves the caller's stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
@@ -329,7 +320,7 @@ public static partial class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
-    /// <summary>Reads using metadata.Type as the root and explicit options, honoring native XML BOMs/declarations; leaves the stream open.</summary>
+    /// <summary>Reads using metadata.Type as the root and explicit options, using the selected byte-reader profile; leaves the stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
@@ -343,7 +334,7 @@ public static partial class XmlSerializer
         return ReadRoot(reader, type, options, typeInfo);
     }
 
-    /// <summary>Reads a complete XML document using the declared type, honoring native BOMs and encoding declarations; leaves the stream open.</summary>
+    /// <summary>Reads a complete XML document using the declared type and selected byte-reader profile; leaves the stream open.</summary>
     /// <remarks>Null options use the shared defaults. Failures do not roll back input consumption or model effects.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -366,7 +357,7 @@ public static partial class XmlSerializer
         return Deserialize<T>(stream, options);
     }
 
-    /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and native XML encoding detection.</summary>
+    /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and selected byte-reader profile.</summary>
     /// <remarks>Null options use the shared defaults. No zero-copy or total-memory bound is implied; failures do not roll back model effects.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -378,7 +369,7 @@ public static partial class XmlSerializer
         return Deserialize(stream, returnType, options);
     }
 
-    /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using native XML encoding detection. No zero-copy or total-memory bound is implied.</summary>
+    /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
@@ -389,7 +380,7 @@ public static partial class XmlSerializer
         return Deserialize(stream, options, typeInfo);
     }
 
-    /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with native XML encoding detection. No zero-copy or total-memory bound is implied.</summary>
+    /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
