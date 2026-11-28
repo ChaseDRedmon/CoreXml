@@ -190,6 +190,26 @@ class OracleTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.verify(report)
 
+    def test_e9b_missing_location_is_native_comparison_only_and_exact(self):
+        report = copy.deepcopy(self.report)
+        e9b = next(r for r in report['Results'] if r['Id'] == 'rmt-e2e-9b')
+        e9b.update(Status='pass', ValidityErrors=1, Diagnostics=[dict(
+            Severity='Error', Message="The default value of 'bar' attribute is invalid according to its datatype.",
+            Line=0, Position=0)])
+        with self.assertRaises(RuntimeError):
+            v.validate_report(report, [], self.hashes)
+        v.validate_report(report, [], self.hashes, native_comparison=True)
+        e9b['Diagnostics'][0]['Position'] = 1
+        with self.assertRaises(RuntimeError):
+            v.validate_report(report, [], self.hashes, native_comparison=True)
+        e9b['Diagnostics'][0].update(Position=0, Message='different')
+        with self.assertRaises(RuntimeError):
+            v.validate_report(report, [], self.hashes, native_comparison=True)
+        e9b['Diagnostics'][0].update(Message="The default value of 'bar' attribute is invalid according to its datatype.")
+        e9b['Diagnostics'].append(copy.deepcopy(e9b['Diagnostics'][0]))
+        with self.assertRaises(RuntimeError):
+            v.validate_report(report, [], self.hashes, native_comparison=True)
+
     def test_new_rows_and_controls_reject_tampering(self):
         self.verify(self.report)
         self.assertEqual(len(self.report['Results']), 32)
