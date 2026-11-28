@@ -268,7 +268,7 @@ public sealed class P3PublicNativeClosureTests
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal IOException? Fault;
         internal int Active;
-        internal CancellationToken LastToken;
+        internal CancellationToken LastToken { get; private set; }
         public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("sync read");
         public override int Read(Span<byte> buffer) => throw new InvalidOperationException("sync read");
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
