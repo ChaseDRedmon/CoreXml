@@ -16,6 +16,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
+#if !XML_EXPERIMENTAL_WRITER
+    private readonly bool _literalLayout;
+#endif
     private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent, _splitCDataSections;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
@@ -62,7 +65,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool qualifiedNameContent, bool base64Content, bool binHexContent,
         bool nmTokenContent, bool nameContent, bool characterReferenceContent,
         bool predefinedEntityReferenceContent, bool splitCDataSections,
-        Action? flush, bool spaceBeforeEmptyClose)
+        Action? flush, bool spaceBeforeEmptyClose, bool literalLayout = false)
     {
         _flush = flush;
         _splitCDataSections = splitCDataSections;
@@ -92,6 +95,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true);
 #else
+        _literalLayout = literalLayout;
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
             maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose);
@@ -123,7 +127,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             qualifiedNameContent: false, base64Content: false, binHexContent: false,
             nmTokenContent: false, nameContent: false, characterReferenceContent: false,
             predefinedEntityReferenceContent: false, splitCDataSections: false,
-            flush: sink.Flush, spaceBeforeEmptyClose: true);
+            flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
     {
@@ -678,8 +682,27 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         Text(data); // Validated, escaped Core text only; never raw XML.
     }
 
+#if !XML_EXPERIMENTAL_WRITER
+    private void WriteLayoutWhitespace(string data)
+    {
+        NoAttribute();
+        ArgumentNullException.ThrowIfNull(data);
+        // Only immutable strings reach Core: char[] callers are snapshotted before callbacks.
+        _writer.LiteralElementWhitespace(data.AsSpan());
+        _startOpen = false;
+        _state = WriteState.Content;
+    }
+#endif
+
     public override void WriteRaw(string data) => Run(() =>
     {
+#if !XML_EXPERIMENTAL_WRITER
+        if (_literalLayout)
+        {
+            WriteLayoutWhitespace(data);
+            return;
+        }
+#endif
         RequireScalarTextContext();
         WriteScalarToken(data);
     });
@@ -699,6 +722,18 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     }
     public override void WriteRaw(char[] buffer, int index, int count) => Run(() =>
     {
+#if !XML_EXPERIMENTAL_WRITER
+        if (_literalLayout)
+        {
+            NoAttribute();
+            ArgumentNullException.ThrowIfNull(buffer);
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(index));
+            WriteLayoutWhitespace(new string(buffer.AsSpan(index, count)));
+            return;
+        }
+#endif
         RequireScalarTextContext();
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(index);

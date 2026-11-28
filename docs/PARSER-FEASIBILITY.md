@@ -48,7 +48,8 @@ defaults and opt-in behavior remain unchanged; its namespace, source link and he
 are preserved. The transport factories are excluded by `XML_EXPERIMENTAL_WRITER`.
 
 The Core-only factories enable namespace-aware ordinary element/attribute/text operations,
-automatic attribute prefixes and explicit namespace declarations. They use Core's internal
+automatic attribute prefixes, explicit namespace declarations and the narrow literal-layout
+capability described below. They use Core's internal
 `Utf8XmlWriter` empty-element spacing opt-in (` />`); the public token writer and experimental
 constructor retain their old spacing. Name/attribute limits are `int.MaxValue`; emitted-byte,
 pending-tag, namespace-work and staging limits use `long.MaxValue`, not a new finite policy
@@ -69,14 +70,45 @@ flush/output, including cleanup output; prior destination effects cannot be roll
 Existing `FencedSink` pre/post callback checks and primary escaping exceptions are retained.
 
 This deliberately smaller seam exposes no synthetic `Settings` (`XmlWriter.Settings` remains
-null), and does not install `WriterSettings` as an unsupported parity promise. It does not
-qualify layout/indentation, raw XML or serializer layout's raw whitespace primitive, document
+null), and does not install `WriterSettings` as an unsupported parity promise. Document
 declarations/DOCTYPE/EndDocument, implicit completion, native converter/DOM compatibility,
-async or all inherited XmlWriter helpers. Optional QName/name/reference/binary content modes
-remain off; ordinary comment/PI/CDATA retain the existing finite lexical behavior, including
-CDATA terminator rejection. Raw output remains rejected, with no bypass. No wider name
-admission is claimed; existing serializer/name guards are untouched. This is not full parity,
-backend adoption, readiness, bounded-allocation, performance, trimming or AOT evidence.
+async and all inherited XmlWriter helpers remain unqualified. Optional QName/name/reference/
+binary content modes remain off; ordinary comment/PI/CDATA retain the existing finite lexical
+behavior, including CDATA terminator rejection. No wider name admission is claimed; existing
+serializer/name guards are untouched. This is not full parity, backend adoption, readiness,
+bounded-allocation, performance, trimming or AOT evidence.
+
+### Private literal element-layout capability (#9/#7; source only)
+
+Only the Core private qualification factories opt into literal layout. In that mode the two
+`WriteRaw` overloads accept only a nonempty sequence of XML S (space, tab, CR, LF), inside an
+active element and with no open attribute. This supplies the primitive used by the existing
+serializer `GetLayout`/`WriteLayout` controller without changing it or routing any public
+serializer output to the candidate. No arbitrary raw markup, fragments, scalar tokens,
+empty input, attribute data or outside-root raw whitespace is admitted by this capability.
+The public adapter constructor signature/defaults and experimental `scalarRawText` disabled
+and enabled behavior are unchanged; the Core-only call is conditionally excluded from the
+experimental build.
+
+Core's internal `LiteralElementWhitespace(ReadOnlySpan<char>)` requires lexical mode and an
+active element, validates the entire nonempty span before closing/committing the current tag,
+and emits literal UTF-8 bytes, including CR rather than `&#xD;`. Core has no open-attribute
+state (attributes are whole-value operations); the adapter rejects open attributes before
+calling it. The char-array overload checks null and overflow-safe slice bounds before forming
+a span, then snapshots only that slice into an immutable string before any sink callbacks.
+No new raw-size cap is imposed; the existing serializer controller's largest temporary layout
+chunk remains 129923 UTF-16 units (`2 + 127 * 1023`), not a new adapter admission limit.
+The internal span must remain stable through callbacks; both adapter paths supply immutable
+strings. Normal tag validation, document-byte accounting, bounded encoding runs, callback
+fences, terminal failure and primary escaping exceptions remain in effect. Invalid whitespace
+cannot commit a pending tag; quota/sink failures can leave prior effects and never roll back.
+
+This does not implement native automatic indentation or give converters a general raw API.
+`Settings` remains null; converters expecting nonnull settings or raw fragments remain
+unsupported, as do the disabled document/QName/name/reference/binary operations above. Public
+token text/whitespace behavior, `DocumentWhitespace`, default compact output, full-end tags
+and existing experimental raw-token limits are unchanged. The capability is source-only,
+not executed layout qualification, converter parity or backend adoption.
 
 No tests were authored or run, and no build/runtime/network command was run for this slice.
 Fresh independent exact-patch source review and coordinator-authorized qualification remain

@@ -363,6 +363,31 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>
+    /// Writes nonempty literal XML S in element content for private layout qualification.
+    /// Input must remain stable throughout the call, including sink callbacks.
+    /// </summary>
+    internal void LiteralElementWhitespace(ReadOnlySpan<char> value)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Literal element whitespace requires an element.");
+            if (value.IsEmpty)
+                throw new ArgumentException("Nonempty XML whitespace is required.", nameof(value));
+            foreach (char character in value)
+            {
+                if (character is not (' ' or '\t' or '\r' or '\n'))
+                    throw new ArgumentException("Only XML S whitespace is allowed.", nameof(value));
+            }
+            CloseStart();
+            Write(value);
+        }
+        catch { _faulted = true; throw; }
+    }
+
     public void Comment(string value)
     {
         EnsureActive();
