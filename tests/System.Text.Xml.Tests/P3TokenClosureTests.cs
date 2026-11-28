@@ -468,6 +468,156 @@ public sealed class P3TokenClosureTests
         Assert.Equal("<>&'\"x]]>y]]>z", native.ReadElementContentAsString()); Assert.False(native.Read());
     }
 
+    [Theory]
+    [InlineData("lt", "&lt;", "<")]
+    [InlineData("gt", "&gt;", ">")]
+    [InlineData("amp", "&amp;", "&")]
+    [InlineData("apos", "&apos;", "'")]
+    [InlineData("quot", "&quot;", "\"")]
+    public async Task Each_predefined_reference_has_literal_wire_and_native_typed_readback(string name, string wire, string value)
+    {
+        byte[] expected = Encoding.UTF8.GetBytes("<r>" + wire + "</r>");
+        foreach (bool ns in new[] { false, true })
+        {
+            var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, ns, lexical: true);
+            writer.StartElement("r"); writer.PredefinedEntityReference(name); writer.EndElement(); writer.Complete();
+            Assert.Equal(expected, sink.WrittenSpan.ToArray());
+            using var stream = new MemoryStream(); var asynchronous = StreamWriter(stream, ns: ns, lexical: true);
+            await asynchronous.StartElementAsync("r"); await asynchronous.PredefinedEntityReferenceAsync(name);
+            await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
+            Assert.Equal(expected, stream.ToArray()); Assert.Equal(stream.Length, asynchronous.CompletedWriteBytes);
+            using var native = Native(stream.ToArray()); native.MoveToContent();
+            Assert.Equal(value, Assert.IsType<string>(native.ReadElementContentAs(typeof(string), null)));
+            Assert.True(native.EOF);
+        }
+    }
+
+    [Theory]
+    [InlineData("", "<![CDATA[]]>")]
+    [InlineData("a<&é", "<![CDATA[a<&é]]>")]
+    [InlineData("a]]>b]]>c", "<![CDATA[a]]]]><![CDATA[>b]]]]><![CDATA[>c]]>")]
+    public async Task Split_cdata_retains_lexical_sections_and_concatenated_content(string value, string wire)
+    {
+        byte[] expected = Encoding.UTF8.GetBytes("<r>" + wire + "</r>");
+        var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, lexical: true);
+        writer.StartElement("r"); writer.CDataSections(value); writer.EndElement(); writer.Complete();
+        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        using var stream = new MemoryStream(); var asynchronous = StreamWriter(stream, lexical: true);
+        await asynchronous.StartElementAsync("r"); await asynchronous.CDataSectionsAsync(value);
+        await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
+        Assert.Equal(expected, stream.ToArray());
+        var tokens = new R(lexicalMode: true).Feed(expected, true, out int consumed);
+        Assert.Equal(expected.Length, consumed);
+        Assert.Equal(R.TokenKind.StartElement, tokens[0].Kind); Assert.Equal(R.TokenKind.EndElement, tokens[^1].Kind);
+        Assert.All(tokens[1..^1], token => Assert.Equal(R.TokenKind.CData, token.Kind));
+        string[] sections = value == "a]]>b]]>c" ? new[] { "a]]", ">b]]", ">c" } : new[] { value };
+        Assert.Equal(sections, tokens[1..^1].Select(token => token.Value));
+        using var native = Native(expected); native.MoveToContent();
+        Assert.Equal(value, native.ReadElementContentAsString()); Assert.True(native.EOF);
+    }
+
+    [Fact]
+    public async Task Document_xml_s_is_literal_on_wire_and_normalized_only_when_preserved()
+    {
+        const string prolog = " \t\r\n\r", epilog = "\r\n\t ";
+        byte[] expected = Encoding.UTF8.GetBytes(prolog + "<r/>" + epilog);
+        var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, lexical: true);
+        writer.DocumentWhitespace(prolog); writer.StartElement("r"); writer.EndElement();
+        writer.DocumentWhitespace(epilog); writer.Complete();
+        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        using var output = new MemoryStream(); var asynchronous = StreamWriter(output, lexical: true);
+        await asynchronous.DocumentWhitespaceAsync(prolog); await asynchronous.StartElementAsync("r");
+        await asynchronous.EndElementAsync(); await asynchronous.DocumentWhitespaceAsync(epilog); await asynchronous.CompleteAsync();
+        Assert.Equal(expected, output.ToArray());
+        var reader = new R(null, false, true, false, true);
+        var tokens = new List<R.Token>();
+        for (int i = 0; i < expected.Length; i++)
+        {
+            tokens.AddRange(reader.Feed(expected.AsSpan(i, 1), i == expected.Length - 1, out int consumed));
+            Assert.Equal(1, consumed);
+        }
+        Assert.Equal(new[] { R.TokenKind.DocumentWhitespace, R.TokenKind.StartElement,
+            R.TokenKind.EndElement, R.TokenKind.DocumentWhitespace }, tokens.Select(token => token.Kind));
+        Assert.Equal(" \t\n\n", tokens[0].Value); Assert.Equal("\n\t ", tokens[^1].Value);
+        Assert.All(tokens.Where(token => token.Kind == R.TokenKind.DocumentWhitespace), token =>
+        { Assert.Equal("", token.Name); Assert.Equal("", token.NamespaceUri); });
+        Assert.Equal((long)expected.Length, reader.BytesProcessed);
+        Assert.Equal(new[] { R.TokenKind.StartElement, R.TokenKind.EndElement },
+            new R(lexicalMode: true).Feed(expected, true, out _).Select(token => token.Kind));
+        Assert.Equal(9, (int)R.TokenKind.DocumentWhitespace);
+        Assert.Throws<ArgumentException>(() => new R(null, false, false, false, true));
+        var constructor = typeof(R).GetConstructor(new[] { typeof(R.Limits), typeof(bool), typeof(bool), typeof(bool), typeof(bool) });
+        Assert.NotNull(constructor); Assert.All(constructor!.GetParameters(), parameter => Assert.False(parameter.IsOptional));
+        using var input = new ShortReads(expected);
+        using (var streamed = new Utf8XmlStreamReader(input, 7, null, false, true, false, true))
+        {
+            var actual = new List<R.Token>(); R.Token[]? last = null;
+            while (await streamed.ReadAsync() is { } batch) { last = batch; actual.AddRange(batch); }
+            Assert.Equal(tokens.ToArray(), actual.ToArray());
+            Assert.NotNull(last); Assert.Equal(R.TokenKind.DocumentWhitespace, last![^1].Kind);
+            Assert.Null(streamed.Read()); Assert.Equal((long)expected.Length, streamed.BytesProcessed);
+        }
+        Assert.True(input.CanRead);
+    }
+
+    [Fact]
+    public void Namespace_aliases_default_attributes_and_delayed_tokens_keep_owned_identity()
+    {
+        var reader = new R(namespaceAware: true);
+        Assert.Empty(reader.Feed("<p:r a='v' q:id='7' xmlns='d' xmlns:p='u'"u8, false, out _));
+        var first = reader.Feed(" xmlns:q='u'>"u8, false, out _);
+        var rest = reader.Feed("<q:c xmlns:q='v'/><q:c/></p:r>"u8, true, out _);
+        Assert.Equal(new[] { R.TokenKind.StartElement, R.TokenKind.Attribute, R.TokenKind.Attribute,
+            R.TokenKind.NamespaceDeclaration, R.TokenKind.NamespaceDeclaration, R.TokenKind.NamespaceDeclaration }, first.Select(token => token.Kind));
+        Assert.True(first[0].HasExpandedName("r", "u"));
+        Assert.True(first[1].HasExpandedName("a", "")); Assert.False(first[1].HasExpandedName("a", "d"));
+        Assert.True(first[2].HasExpandedName("id", "u"));
+        Assert.True(first[3].HasExpandedName("xmlns", "http://www.w3.org/2000/xmlns/"));
+        Assert.True(first[4].HasExpandedName("p", "http://www.w3.org/2000/xmlns/"));
+        Assert.True(first[5].HasExpandedName("q", "http://www.w3.org/2000/xmlns/"));
+        Assert.Equal(new[] { "v", "v", "u", "u", "u" },
+            rest.Where(token => token.Kind is R.TokenKind.StartElement or R.TokenKind.EndElement).Select(token => token.NamespaceUri));
+        Assert.True(first[2].HasExpandedName("!id!".AsSpan(1, 2), "!u!".AsSpan(1, 1)));
+        Assert.False(first[2].HasExpandedName("ID", "u")); Assert.False(first[2].HasExpandedName("id", "U"));
+    }
+
+    [Theory]
+    [InlineData("<!DOCTYPE r><r/>", true)]
+    [InlineData("<r><!DOCTYPE c></r>", false)]
+    [InlineData("<r/><!DOCTYPE r>", false)]
+    public void Normal_doctype_placement_distinguishes_prolog_policy_from_document_grammar(string xml, bool prolog)
+    {
+        var reader = new R(lexicalMode: true);
+        if (prolog)
+        {
+            var error = Assert.Throws<R.PolicyException>(() => reader.Feed(Encoding.UTF8.GetBytes(xml), true, out _));
+            Assert.Equal(R.FailureKind.Unsupported, error.Kind);
+        }
+        else Assert.Throws<FormatException>(() => reader.Feed(Encoding.UTF8.GetBytes(xml), true, out _));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Ordinary_short_reads_preserve_legacy_requests_and_optional_quota_eof_probe(bool asynchronous, bool limited)
+    {
+        byte[] bytes = "<r/>"u8.ToArray();
+        using var stream = new ShortReads(bytes);
+        using (var reader = new Utf8XmlStreamReader(stream, 7, new(MaxDocumentBytes: bytes.Length), false, false, false, false, limited))
+        {
+            var tokens = new List<R.Token>();
+            while ((asynchronous ? await reader.ReadAsync() : reader.Read()) is { } batch) tokens.AddRange(batch);
+            Assert.Equal(new[] { R.TokenKind.StartElement, R.TokenKind.EndElement }, tokens.Select(token => token.Kind));
+            Assert.Equal(limited ? new[] { 5, 4, 3, 2, 1 } : new[] { 7, 7, 7, 7, 7 }, stream.Requests);
+            Assert.Equal(4L, reader.BytesProcessed); Assert.Equal(4UL, reader.CompletedReadBytes);
+            int reads = stream.Requests.Count;
+            Assert.Null(reader.Read()); Assert.Null(await reader.ReadAsync()); Assert.Equal(reads, stream.Requests.Count);
+        }
+        Assert.True(stream.CanRead);
+    }
+
     private static XmlReader Native(byte[] bytes) => XmlReader.Create(new MemoryStream(bytes, writable: false),
         new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, CloseInput = true });
 
