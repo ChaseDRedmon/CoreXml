@@ -521,6 +521,36 @@ public sealed class AsyncStreamContractTests
     }
 
     [Theory]
+    [InlineData(27, false)]
+    [InlineData(28, true)]
+    public async Task Ordinary_root_tag_plus_layout_selects_at_the_4096_staging_bound(int width, bool native)
+    {
+        // Four Int32 attributes: each worst-case contribution is 4 + 1000 + 11 bytes.
+        // rootTag = 1 + 4 + 4060 + 3; LF + 27 spaces reaches exactly 4096.
+        Assert.Equal(native ? 4097 : 4096, 1 + 4 + 4 * (4 + 1000 + 11) + 3 + 1 + width);
+        var effects = new List<string>();
+        var members = new List<XmlPropertyInfo>();
+        string attributes = "";
+        for (int i = 0; i < 4; i++)
+        {
+            string name = new string('a', 999) + (char)('a' + i);
+            members.Add(new(name, typeof(int), _ => { effects.Add(name); return int.MinValue; }, null, XmlMemberKind.Attribute));
+            attributes += " " + name + "=\"-2147483648\"";
+        }
+        members.Add(new("value", typeof(int), _ => { effects.Add("value"); return 1; }, null));
+        var info = new XmlTypeInfo<Flat>("root", () => new(), members);
+        var options = new XmlSerializerOptions { WriteIndented = true, NewLine = "\n", IndentSize = width };
+        using var stream = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
+        Assert.Equal("<root" + attributes + ">\n" + new string(' ', width) + "<value>1</value>\n</root>", stream.Text);
+        Assert.Equal(members.Select(p => p.Name), effects);
+        // The closing layout is submitted separately from the end tag.
+        Assert.Equal(native ? 1 : 5, stream.Writes);
+        Assert.Equal(1, stream.Flushes); Assert.Equal(0, stream.Active); Assert.False(stream.Closed);
+        Assert.True(options.IsReadOnly);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("before")]
     [InlineData("get:id")]

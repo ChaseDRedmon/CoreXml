@@ -191,7 +191,23 @@ public sealed class RuntimeTypeContextSpanTests
         string value = profile is "utf16le" or "utf16be" ? "Ω😀" : profile == "latin1" ? "é" : "Ω😀";
         string decl = profile == "latin1" ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "";
         byte[] bytes = (profile is "utf8bom" or "utf16le" or "utf16be" ? encoding.GetPreamble() : []).Concat(encoding.GetBytes(decl + $"<String>{value}</String>")).ToArray();
-        Assert.Equal(value, S.Deserialize(bytes, typeof(string), new ProbeContext()));
+        Assert.Equal(value, S.Deserialize(bytes, typeof(string), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true })));
+    }
+
+    [Theory]
+    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    public void Default_context_span_accepts_supported_encoding_declarations(string declaration)
+    {
+        Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><String>éΩ😀</String>")).ToArray();
+        Assert.Equal("éΩ😀", S.Deserialize(bytes, typeof(string), new ProbeContext()));
+    }
+
+    [Fact]
+    public void Default_context_span_rejects_unsupported_Latin1_declaration()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>é</String>");
+        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext()));
     }
 
     [Theory]

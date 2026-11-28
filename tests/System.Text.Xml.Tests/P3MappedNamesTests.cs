@@ -29,6 +29,27 @@ public sealed class P3MappedNamesTests
             value => { Assert.Equal(7, value.Value); Assert.Equal(4, value.Id); });
     }
 
+    [Fact]
+    public void Default_handler_and_Metadata_fallback_emit_the_same_ordinary_mapped_wire()
+    {
+        var value = new P3HandlerMappedName { Value = 7 };
+        var direct = P3NamesDefault.Default.P3HandlerMappedName;
+        var metadata = P3NamesMetadata.Default.P3HandlerMappedName;
+        Assert.NotNull(direct.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        const string literal = "<\u037F><\U00010000>7</\U00010000></\u037F>";
+        foreach (var context in new XmlSerializerContext[] { P3NamesDefault.Default, P3NamesMetadata.Default })
+        {
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));
+            Assert.Equal(literal, S.Serialize(value, context));
+            using var sink = new MemoryStream();
+            S.Serialize(sink, value, context);
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), sink.ToArray());
+            Assert.True(sink.CanWrite);
+            Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(literal, context)!.Value);
+        }
+    }
+
     private static void Check<T>(T value, string name, XmlTypeInfo<T> explicitInfo, XmlTypeInfo<T> generated, XmlSerializerContext context, Action<T> assertValue)
     {
         string literal = $"<{name} {name}=\"4\"><{name}>7</{name}></{name}>";
@@ -77,12 +98,20 @@ public sealed class P3SupplementaryMappedName
     [XmlElement("\U00010000")] public int Value { get; set; }
 }
 
+[XmlRoot("\u037F")]
+public sealed class P3HandlerMappedName
+{
+    [XmlElement("\U00010000")] public int Value { get; set; }
+}
+
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Default)]
+[XmlSerializable(typeof(P3HandlerMappedName))]
 [XmlSerializable(typeof(P3BmpMappedName))]
 [XmlSerializable(typeof(P3SupplementaryMappedName))]
 public partial class P3NamesDefault : XmlSerializerContext;
 
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(P3HandlerMappedName))]
 [XmlSerializable(typeof(P3BmpMappedName))]
 [XmlSerializable(typeof(P3SupplementaryMappedName))]
 public partial class P3NamesMetadata : XmlSerializerContext;
