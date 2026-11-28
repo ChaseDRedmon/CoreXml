@@ -29,7 +29,7 @@ public sealed class ContextDefaultFactoryTests
         var options = context.Options;
         Assert.Equal(1, context.Calls); Assert.Equal(0, context.Queries); Assert.Same(options, context.Options);
         Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
-        Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues); Assert.False(options.AllowDtd);
+        Assert.False(options.UseNativeReader); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues); Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth); Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities); Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling); Assert.Empty(options.Converters);
         Assert.NotSame(options, new FactoryContext(() => null).Options);
@@ -39,16 +39,16 @@ public sealed class ContextDefaultFactoryTests
     public void Returned_options_are_adopted_by_identity_with_settings_and_collaborators_then_frozen()
     {
         var converter = new OffsetConverter();
-        var returned = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 5,
+        var returned = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, UseNativeReader = true, AllowDtd = true, MaxDepth = 5,
             MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         returned.Converters.Add(converter); var context = new FactoryContext(() => returned);
         Assert.False(returned.IsReadOnly); Assert.Null(returned.TypeInfoResolver); Assert.Equal(0, context.Calls);
         Assert.Same(returned, context.Options); Assert.True(returned.IsReadOnly); Assert.Same(context, returned.TypeInfoResolver); Assert.Equal(1, context.Calls);
-        Assert.True(returned.WriteIndented); Assert.True(returned.IgnoreNullValues); Assert.True(returned.AllowDtd); Assert.Equal(5, returned.MaxDepth);
+        Assert.True(returned.UseNativeReader); Assert.True(returned.WriteIndented); Assert.True(returned.IgnoreNullValues); Assert.True(returned.AllowDtd); Assert.Equal(5, returned.MaxDepth);
         Assert.Equal(4096, returned.MaxCharactersInDocument); Assert.Equal(128, returned.MaxCharactersFromEntities);
         Assert.Equal(XmlUnmappedMemberHandling.Disallow, returned.UnmappedMemberHandling); Assert.Same(converter, Assert.Single(returned.Converters));
         Action[] mutations = [() => returned.WriteIndented = false, () => returned.IgnoreNullValues = false, () => returned.AllowDtd = false,
-            () => returned.MaxDepth = 6, () => returned.MaxCharactersInDocument = 5000, () => returned.MaxCharactersFromEntities = 200,
+            () => returned.UseNativeReader = false, () => returned.MaxDepth = 6, () => returned.MaxCharactersInDocument = 5000, () => returned.MaxCharactersFromEntities = 200,
             () => returned.UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip, () => returned.TypeInfoResolver = null,
             () => returned.Converters.Add(converter), () => returned.Converters.Insert(0, converter), () => returned.Converters[0] = converter,
             () => returned.Converters.RemoveAt(0), () => returned.Converters.Remove(converter), () => returned.Converters.Clear()];
@@ -164,7 +164,7 @@ public sealed class ContextDefaultFactoryTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Factory_options_preserve_bounded_native_reader_security_and_source_ownership(string policy)
     {
-        var options = new XmlSerializerOptions(); string xml, message;
+        var options = new XmlSerializerOptions { UseNativeReader = true }; string xml, message;
         switch (policy) {
             case "dtd": xml = "<!DOCTYPE r [<!ENTITY x 'value'>]><r>&x;</r>"; message = "DTD"; break;
             case "depth": options.MaxDepth = 1; xml = "<r><c/></r>"; message = "XML depth exceeds the limit of 1"; break;

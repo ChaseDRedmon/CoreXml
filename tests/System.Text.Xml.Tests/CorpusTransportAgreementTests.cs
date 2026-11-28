@@ -198,7 +198,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
 
     private static XmlSerializerOptions SecureOptions() => new()
     {
-        AllowDtd = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16
+        UseNativeReader = true, AllowDtd = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16
     };
 
     private static string Observe(Func<XmlReader> create)

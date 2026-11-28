@@ -44,7 +44,7 @@ public sealed class ContextOptionsTests
         var options = context.Options; Assert.Same(options, context.Options); Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
         Assert.Equal(0, context.Queries);
         Assert.Equal(64, options.MaxDepth); Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument); Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities);
-        Assert.False(options.AllowDtd); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues);
+        Assert.False(options.UseNativeReader); Assert.False(options.AllowDtd); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues);
         Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling); Assert.Empty(options.Converters);
         Assert.NotSame(options, new ManualContext().Options);
     }
@@ -53,18 +53,18 @@ public sealed class ContextOptionsTests
     public void Supplied_options_are_retained_by_identity_preserve_settings_and_freeze_every_mutation_surface()
     {
         var converter = new OffsetIntConverter();
-        var options = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 3,
+        var options = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, UseNativeReader = true, AllowDtd = true, MaxDepth = 3,
             MaxCharactersInDocument = 512, MaxCharactersFromEntities = 64, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         options.Converters.Add(converter);
         var context = new ManualContext(options);
         Assert.Equal(0, context.Queries);
         Assert.Same(options, context.Options); Assert.Same(options, context.Options); Assert.Equal(0, context.Queries);
         Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
-        Assert.True(options.WriteIndented); Assert.True(options.IgnoreNullValues); Assert.True(options.AllowDtd);
+        Assert.True(options.UseNativeReader); Assert.True(options.WriteIndented); Assert.True(options.IgnoreNullValues); Assert.True(options.AllowDtd);
         Assert.Equal(3, options.MaxDepth); Assert.Equal(512, options.MaxCharactersInDocument); Assert.Equal(64, options.MaxCharactersFromEntities);
         Assert.Equal(XmlUnmappedMemberHandling.Disallow, options.UnmappedMemberHandling); Assert.Same(converter, Assert.Single(options.Converters));
         Action[] mutations = [() => options.WriteIndented = false, () => options.IgnoreNullValues = false, () => options.AllowDtd = false,
-            () => options.MaxDepth = 4, () => options.MaxCharactersInDocument = 600, () => options.MaxCharactersFromEntities = 70,
+            () => options.UseNativeReader = false, () => options.MaxDepth = 4, () => options.MaxCharactersInDocument = 600, () => options.MaxCharactersFromEntities = 70,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip, () => options.TypeInfoResolver = null,
             () => options.Converters.Add(converter), () => options.Converters.Insert(0, converter), () => options.Converters[0] = converter,
             () => options.Converters.RemoveAt(0), () => options.Converters.Remove(converter), () => options.Converters.Clear()];
@@ -148,7 +148,7 @@ public sealed class ContextOptionsTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Context_reader_options_preserve_default_and_configured_native_security_limits(string policy)
     {
-        var inputOptions = new XmlSerializerOptions(); string xml; string message;
+        var inputOptions = new XmlSerializerOptions { UseNativeReader = true }; string xml; string message;
         switch (policy)
         {
             case "dtd": xml = "<!DOCTYPE r [<!ENTITY x 'value'>]><r>&x;</r>"; message = "DTD"; break;

@@ -194,7 +194,7 @@ public sealed class NativeDtdExternalNameTests
         {
             if (production)
             {
-                var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 8 };
+                var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 8 };
                 return route == 0 ? options.CreateReader(text) : options.CreateReader(stream);
             }
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null, CloseInput = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 };
