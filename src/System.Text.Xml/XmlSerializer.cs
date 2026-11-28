@@ -34,6 +34,26 @@ public static partial class XmlSerializer
         return options;
     }
 
+    // Select before writer creation, without resolving metadata or probing converter Type/factory callbacks.
+    // Graph/nil/explicit-root output stays native: candidate namespace ordering and strict failure close
+    // do not preserve the existing ordinary-object wire and cleanup contracts.
+    private static bool UseCandidateOwnedWriter(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    {
+        if (options.Converters.Count != 0 || rootInfo is not null || value is null) return false;
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        // Enums can introduce user-defined root names; memory scalars can invoke a user memory manager.
+        return !type.IsEnum && type != typeof(Memory<byte>) && type != typeof(ReadOnlyMemory<byte>) &&
+            Scalar.IsSupported(type) && value.GetType() == type;
+    }
+
+    private static XmlWriter CreateOwnedWriter(Stream output, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+        => UseCandidateOwnedWriter(value, type, options, rootInfo)
+            ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
+
+    private static XmlWriter CreateOwnedWriter(TextWriter output, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+        => UseCandidateOwnedWriter(value, type, options, rootInfo)
+            ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
@@ -49,7 +69,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(XmlWriter.Create(text, options.WriterSettings()), value, typeof(T), options, typeInfo);
+        WriteRoot(CreateOwnedWriter(text, value, typeof(T), options, typeInfo), value, typeof(T), options, typeInfo);
         return buffer.ToString();
     }
 
@@ -65,7 +85,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(XmlWriter.Create(text, options.WriterSettings()), value, type, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(text, value, type, options, typeInfo), value, type, options, typeInfo);
         return buffer.ToString();
     }
 
@@ -78,7 +98,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(XmlWriter.Create(text, options.WriterSettings()), value, inputType, options);
+        WriteRoot(CreateOwnedWriter(text, value, inputType, options), value, inputType, options);
         return buffer.ToString();
     }
 
@@ -149,7 +169,7 @@ public static partial class XmlSerializer
             // instance as RootName/ResolveTypeInfo below, including misses/faults; never retry a resolver.
         }
         using var stream = new MemoryStream();
-        WriteRoot(XmlWriter.Create(stream, options.WriterSettings()), value, type, options, rootInfo);
+        WriteRoot(CreateOwnedWriter(stream, value, type, options, rootInfo), value, type, options, rootInfo);
         return stream.ToArray();
     }
 
@@ -162,7 +182,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, typeof(T), options, typeInfo);
+        WriteRoot(CreateOwnedWriter(utf8Xml, value, typeof(T), options, typeInfo), value, typeof(T), options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM using metadata.Type as the root; leaves the stream open. Failure may leave partial output.</summary>
@@ -175,7 +195,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, type, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(utf8Xml, value, type, options, typeInfo), value, type, options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM; leaves the caller's stream open. Errors may leave partial output.</summary>
@@ -185,7 +205,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, typeof(T), options);
+        WriteRoot(CreateOwnedWriter(utf8Xml, value, typeof(T), options), value, typeof(T), options);
     }
 
     /// <summary>Writes UTF-8 without a BOM using the declared root type; leaves the caller's stream open.</summary>
@@ -198,7 +218,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, inputType, options);
+        WriteRoot(CreateOwnedWriter(utf8Xml, value, inputType, options), value, inputType, options);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
