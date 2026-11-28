@@ -344,7 +344,7 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             contentModelDepthLimit: CandidateContentModelDepthLimit);
-        return new DepthLimitedXmlReader(candidate, MaxDepth, AllowDtd);
+        return new DepthLimitedXmlReader(candidate, this);
     }
 
     internal XmlReader CreateCandidateReader(TextReader input)
@@ -355,7 +355,7 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             contentModelDepthLimit: CandidateContentModelDepthLimit);
-        return new DepthLimitedXmlReader(candidate, MaxDepth, AllowDtd);
+        return new DepthLimitedXmlReader(candidate, this);
     }
 
     internal XmlReaderSettings ReaderSettings() => new()
