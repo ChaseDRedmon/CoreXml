@@ -4,6 +4,64 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 This combined branch stages public candidate selection for decoded TextReader and strict UTF-8/UTF-16 byte input, including the bounded internal-DTD profile and DTD-prohibited asynchronous byte-reader routes (see reader PROVENANCE.md), and the ordinary synchronous output dispatch below. Explicit `UseNativeReader` input compatibility and registered-converter output retain System.Xml. These source changes are unqualified, not merged or released.
 
+## P-E13-event-factory: bounded public event observation (source only)
+
+Based on `d877620d85bd65bc786fb5dee04314646f95ce59`, the additive
+`XmlSerializerOptions.CreateEventReader(Stream/TextReader)` selects only the
+existing nonvalidating candidate. `UseNativeReader=true` rejects before input,
+with no fallback, replay or resolver. Both overloads freeze the actual options,
+borrow input and reuse bounded physical priming, public parser-failure normalization,
+operation exclusion and the existing document/entity/depth/content-model limits.
+Bytes retain strict UTF-8/UTF-16 decoding; decoded characters are not re-decoded.
+`AllowDtd` is still required for the bounded internal-DTD profile. External subset,
+external entity and namespace/XML-context exclusions are unchanged.
+
+Only this explicit entry permits already representable unresolved reference events
+through the facade. Existing parser eligibility (including its standalone and
+parameter-reference conditions), reference names, source coordinates, pending content
+ordering, explicit/default attribute segments and namespace/context processing are
+unchanged. There is no new expansion, retrieval, fixture-ID exception or eligibility
+rule. `Read`/`ReadAsync`, attribute navigation and `ReadAttributeValue` expose
+observations, not complete replacement values. EOF is not normative DTD validation
+or a general XML conformance result. Internal-DTD normative validation remains later
+work; this entry does not resolve that obligation or establish backend adoption.
+
+An incomplete attribute's flattened `Value`, `GetValueAsync`, all `GetAttribute`
+overloads and inherited indexers reject with `NotSupportedException`. Attribute
+names, metadata and individual text/reference segments remain navigable after that
+refusal. Complete attributes and individual text segments retain their existing
+values. No placeholder spelling is presented as a complete attribute value.
+DTD-enabled value chunks remain unsupported, as before.
+
+This bounded event-only entry also rejects composite string/object/typed content
+and element-content helpers, legacy `ReadString`/`ReadElementString`, fragment
+materializers and `ReadSubtree`, including their asynchronous variants, even when a
+particular value would be complete. Refusal does not navigate or terminally fault
+an otherwise healthy reader. This avoids inherited collectors returning a prefix
+at an unresolvable reference, and prevents a subtree wrapper from reintroducing
+those collectors. It does not add a second content collector or serialize missing
+replacement text. Event consumers must explicitly navigate and interpret events;
+ordinary skip/search helpers still deliberately skip events, not produce values.
+
+Source review traced the retained v10.0.8 `XmlReader.cs` at
+`/var/tmp/stx-p3-native-v10.0.8-materialization22/XmlReader.cs` (SHA-256
+`7cb6339ea7710ffe3ba785967d91e74f42fcd94a7f030f65ea219b6d1672cf72`):
+content collectors, named element overload dispatch, indexer delegation, legacy
+string helpers, fragment copying and subtree wrapping. Named element-content
+helpers dispatch to the guarded unnamed overrides. Binary Base64/BinHex helpers
+retain the facade's inherited unsupported behavior. Async composite entry points
+are explicitly refused rather than relying on inherited collection. Existing
+`CreateReader` and every serializer factory still construct complete-value readers
+with event observation off; their unresolved-reference rejection and native
+compatibility selection are unchanged. Raw qualification defaults also remain off.
+
+No tests were authored or run, and no build, runtime, corpus read or network access
+was performed for this slice. Compilation, actual E13 event order/coordinates,
+ordinary helper/attribute refusal and continued navigation, ownership/failure and
+unchanged complete-value/native behavior require fresh independent review and the
+coordinator-authorized execution gate. This is SOURCE authorship only, not
+execution/readiness approval or general conformance.
+
 ## Public mapped Fifth Edition metadata (#7/#9/#148; source only)
 
 N-public-metadata is based on `096e576306a82ee313cb1cfd7452110ec5dcf083`.

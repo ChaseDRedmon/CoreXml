@@ -179,8 +179,59 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         }
     }
 
+    private bool EventObservation => _factoryCandidateReader && ((Internal.Reader.CandidateXmlReader)inner).EventObservation;
+
+    private void CheckEventValueOperation()
+    {
+        if (!EventObservation) return;
+        CheckFactoryOperationPending();
+        ThrowIfFailed();
+        CheckCandidateNavigation();
+        throw new NotSupportedException("Composite value operations are unsupported by the event reader; use Read and ReadAttributeValue.");
+    }
+
+    // Framework collectors may stop at an unresolvable reference and return a prefix.
+    // Refuse them before navigation; a subtree wrapper would reintroduce those collectors.
+    public override object ReadContentAsObject() { CheckEventValueOperation(); return base.ReadContentAsObject(); }
+    public override object ReadElementContentAsObject() { CheckEventValueOperation(); return base.ReadElementContentAsObject(); }
+    public override string ReadContentAsString() { CheckEventValueOperation(); return base.ReadContentAsString(); }
+    public override string ReadElementContentAsString() { CheckEventValueOperation(); return base.ReadElementContentAsString(); }
+    public override bool ReadContentAsBoolean() { CheckEventValueOperation(); return base.ReadContentAsBoolean(); }
+    public override bool ReadElementContentAsBoolean() { CheckEventValueOperation(); return base.ReadElementContentAsBoolean(); }
+    public override DateTime ReadContentAsDateTime() { CheckEventValueOperation(); return base.ReadContentAsDateTime(); }
+    public override DateTime ReadElementContentAsDateTime() { CheckEventValueOperation(); return base.ReadElementContentAsDateTime(); }
+    public override DateTimeOffset ReadContentAsDateTimeOffset() { CheckEventValueOperation(); return base.ReadContentAsDateTimeOffset(); }
+    public override double ReadContentAsDouble() { CheckEventValueOperation(); return base.ReadContentAsDouble(); }
+    public override double ReadElementContentAsDouble() { CheckEventValueOperation(); return base.ReadElementContentAsDouble(); }
+    public override float ReadContentAsFloat() { CheckEventValueOperation(); return base.ReadContentAsFloat(); }
+    public override float ReadElementContentAsFloat() { CheckEventValueOperation(); return base.ReadElementContentAsFloat(); }
+    public override decimal ReadContentAsDecimal() { CheckEventValueOperation(); return base.ReadContentAsDecimal(); }
+    public override decimal ReadElementContentAsDecimal() { CheckEventValueOperation(); return base.ReadElementContentAsDecimal(); }
+    public override int ReadContentAsInt() { CheckEventValueOperation(); return base.ReadContentAsInt(); }
+    public override int ReadElementContentAsInt() { CheckEventValueOperation(); return base.ReadElementContentAsInt(); }
+    public override long ReadContentAsLong() { CheckEventValueOperation(); return base.ReadContentAsLong(); }
+    public override long ReadElementContentAsLong() { CheckEventValueOperation(); return base.ReadElementContentAsLong(); }
+    public override object ReadElementContentAs(Type returnType, IXmlNamespaceResolver namespaceResolver)
+    { CheckEventValueOperation(); return base.ReadElementContentAs(returnType, namespaceResolver); }
+    public override string ReadString() { CheckEventValueOperation(); return base.ReadString(); }
+    public override string ReadElementString() { CheckEventValueOperation(); return base.ReadElementString(); }
+    public override string ReadElementString(string name) { CheckEventValueOperation(); return base.ReadElementString(name); }
+    public override string ReadElementString(string localname, string ns) { CheckEventValueOperation(); return base.ReadElementString(localname, ns); }
+    public override XmlReader ReadSubtree() { CheckEventValueOperation(); return base.ReadSubtree(); }
+    public override Task<object> ReadContentAsObjectAsync() { CheckEventValueOperation(); return base.ReadContentAsObjectAsync(); }
+    public override Task<string> ReadContentAsStringAsync() { CheckEventValueOperation(); return base.ReadContentAsStringAsync(); }
+    public override Task<object> ReadContentAsAsync(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    { CheckEventValueOperation(); return base.ReadContentAsAsync(returnType, namespaceResolver); }
+    public override Task<object> ReadElementContentAsObjectAsync() { CheckEventValueOperation(); return base.ReadElementContentAsObjectAsync(); }
+    public override Task<string> ReadElementContentAsStringAsync() { CheckEventValueOperation(); return base.ReadElementContentAsStringAsync(); }
+    public override Task<object> ReadElementContentAsAsync(Type returnType, IXmlNamespaceResolver namespaceResolver)
+    { CheckEventValueOperation(); return base.ReadElementContentAsAsync(returnType, namespaceResolver); }
+    public override Task<string> ReadInnerXmlAsync() { CheckEventValueOperation(); return base.ReadInnerXmlAsync(); }
+    public override Task<string> ReadOuterXmlAsync() { CheckEventValueOperation(); return base.ReadOuterXmlAsync(); }
+
     public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
     {
+        CheckEventValueOperation();
         if (inner is not Internal.Reader.CandidateXmlReader candidate)
             return base.ReadContentAs(returnType, namespaceResolver);
 
@@ -259,7 +310,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                 if (inner.Prefix == "xmlns")
                     throw new XmlException("Element names must not have the reserved 'xmlns' prefix.", null, LineNumber, LinePosition);
                 // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
-                if (inner.MoveToFirstAttribute())
+                if (!EventObservation && inner.MoveToFirstAttribute())
                 {
                     do
                     {
@@ -294,6 +345,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     }
     public override string ReadInnerXml()
     {
+        CheckEventValueOperation();
         if (!_normalizeParserFailures || !_factoryCandidateReader ||
             ReadState != ReadState.Interactive || NodeType != XmlNodeType.Element)
             return base.ReadInnerXml();
@@ -349,6 +401,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     public override string ReadOuterXml()
     {
+        CheckEventValueOperation();
         if (!_normalizeParserFailures || !_factoryCandidateReader ||
             ReadState != ReadState.Interactive || NodeType != XmlNodeType.Element)
             return base.ReadOuterXml();
@@ -508,7 +561,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     private void RejectEntityReference()
     {
-        if (inner.NodeType == XmlNodeType.EntityReference)
+        if (!EventObservation && inner.NodeType == XmlNodeType.EntityReference)
             throw new XmlException("Unexpanded XML entity references cannot be consumed as complete values.", null, LineNumber, LinePosition);
     }
 
@@ -540,6 +593,12 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         {
             CheckFactoryOperationPending();
             if (!FactoryReader) return inner.Value;
+            if (EventObservation)
+            {
+                ThrowIfFailed();
+                CheckCandidateNavigation();
+                ((Internal.Reader.CandidateXmlReader)inner).CheckCompleteAttributeValue();
+            }
             // Native Value can finish partial text; both factories retain operation exclusion.
             ThrowIfFailed();
             _factoryOperationPending = true;

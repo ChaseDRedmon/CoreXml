@@ -25,6 +25,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         get
         {
+            CheckCompleteAttributeValue();
             string value = CurrentValue;
             if (_valueOffset == 0) return value;
             if (_namespaceLookupPending) GuardNavigation();
@@ -35,6 +36,21 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
             _valueOffset = 0;
             return value;
         }
+    }
+
+    // Incomplete attributes have navigable segments, never a complete flattened value.
+    // This observation refusal is nonterminal: callers can still inspect those segments.
+    internal void CheckCompleteAttributeValue()
+    {
+        if (EventObservation && _attributeIndex >= 0 && _attributeValueNode is null)
+            _ = CompleteAttributeValue(CurrentAttribute);
+    }
+
+    private string CompleteAttributeValue(AttributeNode attribute)
+    {
+        if (EventObservation && attribute.ValueParts is not null)
+            throw new NotSupportedException("An attribute containing unresolved references has no complete value; use ReadAttributeValue.");
+        return attribute.Value;
     }
 
     internal void CheckTypedContentConversion()
@@ -126,6 +142,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
         if (ReadState != ReadState.Interactive) return 0;
+        CheckCompleteAttributeValue();
         // ponytail: values are already materialized; incremental token scanning is needed to reduce peak memory.
         string value = CurrentValue;
         int read = Math.Min(count, value.Length - _valueOffset);
@@ -164,7 +181,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         ArgumentNullException.ThrowIfNull(name);
         foreach (var attribute in _node.Attributes)
-            if (attribute.Name == name) return attribute.Value;
+            if (attribute.Name == name) return CompleteAttributeValue(attribute);
         return null;
     }
 
@@ -172,7 +189,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         ArgumentNullException.ThrowIfNull(name);
         foreach (var attribute in _node.Attributes)
-            if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return attribute.Value;
+            if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return CompleteAttributeValue(attribute);
         return null;
     }
 
@@ -180,7 +197,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         ArgumentOutOfRangeException.ThrowIfNegative(i);
         if (i >= _node.Attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
-        return _node.Attributes[i].Value;
+        return CompleteAttributeValue(_node.Attributes[i]);
     }
 
     public override bool MoveToAttribute(string name)
