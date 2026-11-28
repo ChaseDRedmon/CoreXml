@@ -137,19 +137,36 @@ internal sealed partial class InternalSubsetReader
     internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts, bool retain = true)
     {
         parts = null;
+        var result = ParserInput.Complete(ReadAttributeLiteralCoreAsync(tokenized, context, retain, false, default));
+        parts = result.Parts;
+        return result.Value;
+    }
+
+    internal async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts)> ReadAttributeLiteralAsync(
+        bool tokenized, EntityReferenceContext context, bool retain = true, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadAttributeLiteralCoreAsync(tokenized, context, retain, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts)> ReadAttributeLiteralCoreAsync(
+        bool tokenized, EntityReferenceContext context, bool retain, bool asynchronous, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<AttributeValuePart>? parts = null;
         List<(int Offset, UnresolvedEntityReference Reference)>? references = null;
-        int quote = _input.Peek();
+        int quote = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (quote is not ('\'' or '"'))
         {
             if (quote < 0) Truncated("Truncated attribute default.");
             _input.Throw(ParserErrorCode.MalformedSubset, "Quoted attribute value required.");
         }
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         long openingId = _input.Location.EntityId;
         var value = retain ? new StringBuilder() : null;
         while (true)
         {
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0)
             {
                 if (_input.Location.EntityId != openingId) { _input.PopEntity(); continue; }
@@ -157,8 +174,8 @@ internal sealed partial class InternalSubsetReader
             }
             if (_input.Location.EntityId == openingId && ch == quote)
             {
-                _input.Read();
-                if (value is null) return string.Empty;
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (value is null) return (string.Empty, null);
                 string result = tokenized ? NormalizeTokenized(value, references) : value.ToString();
                 if (references is not null)
                 {
@@ -174,12 +191,12 @@ internal sealed partial class InternalSubsetReader
                     if (start < result.Length) segments.Add(new(result[start..]));
                     parts = segments.AsReadOnly();
                 }
-                return result;
+                return (result, parts);
             }
             if (ch == '<') _input.Throw(ParserErrorCode.MalformedSubset, "'<' is not permitted in an attribute value.");
             if (ch == '&')
             {
-                if (ReadValueReference(value, context) is { } reference && value is not null)
+                if ((await ReadValueReferenceCoreAsync(value, context, asynchronous, cancellationToken).ConfigureAwait(false)) is { } reference && value is not null)
                 {
                     (references ??= []).Add((value.Length, reference));
                     value.Append('&').Append(reference.Name).Append(';');
@@ -189,11 +206,11 @@ internal sealed partial class InternalSubsetReader
             bool normalized = _input.EolNormalized;
             if (ch is ' ' or '\t' or '\r' or '\n')
             {
-                _input.Read();
-                if (ch == '\r' && !normalized && _input.Peek() == '\n') _input.Read();
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (ch == '\r' && !normalized && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '\n') await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 value?.Append(' ');
             }
-            else ReadXmlCharacter(value);
+            else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
     }
 
