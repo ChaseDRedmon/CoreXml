@@ -1975,16 +1975,37 @@ and graph-discovered unregistered types retain the existing metadata emitter. It
 profile is a public sealed top-level nongeneric ordinary direct-object non-enumerable
 class with an ordinary public zero-argument creator, no mapped fields, callbacks,
 unmapped override, constructor plans, required/init construction, creation policies or
-omission predicates, and at least one empty-namespace nonnullable int/bool Element;
-local Never is harmless. Root namespace must also be empty. It writes the complete
-root and elements in the runtime metadata's stable ascending Order (discovery order
-on ties), evaluating each getter once before its element and using the actual BCL
-`XmlConvert.ToString(int/bool)` lexical formatters. It does not call `Complete`.
-The selected Core constructor, writer operations, framework delegate and formatter
-identities must bind semantically; missing, older, ambiguous or shadowed optional
-capabilities silently retain metadata, without weakening existing admission/binding
-diagnostics or STXG004. The carrier's actual runtime dispatch guards remain authoritative;
-this source-only slice is not execution, deployment, backend or performance approval.
+omission predicates, and at least one empty-namespace int/bool/string Element
+(nonnullable int/bool, ordinary string or string?); local Never is harmless.
+Root namespace must also be empty. It writes the complete root and elements in the
+runtime metadata's stable ascending Order (discovery order on ties), evaluating each
+getter once before its element and using the actual BCL `XmlConvert.ToString(int/bool)`
+lexical formatters. Nonnull strings call `Text` even when empty, preserving full end tags.
+Null strings call `Attribute("xsi:nil", "true")`, then
+`Attribute("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")`, then `EndElement`,
+preserving native attribute order and the spaced empty close. It does not call `Complete`.
+The selected Core constructor, writer operations (including exact `Attribute(string,string)`
+when strings are present), framework delegate and formatter identities must bind semantically;
+missing, ambiguous or shadowed optional capabilities (including older Core without the
+handler constructor) silently retain metadata, without weakening existing admission/binding
+diagnostics or STXG004. Mixing the string-capable generator with the unpublished int/bool-only
+intermediate carrier of this milestone is unsupported; that same-signature intermediate
+capability is not version-negotiated.
+
+The carrier is trusted executable metadata, not a proof of getter/handler equivalence.
+The serializer uses the actually selected metadata and frozen operation options, only for
+owned synchronous byte output with a nonnull exact-type root, no converters, compact layout,
+default omission/cycle policy and MaxDepth at least two. If the selected metadata contains any
+string members, `RespectNullableAnnotations` must be false: ordinary `ShouldWriteMember` may
+otherwise reject a null getter result. Int/bool-only eligibility is unchanged. No getter pre-scan
+or retry is permitted. String-capable dispatch enables namespace mode, allows two attributes,
+and derives the name limit from root/member names and at least `"xmlns:xsi".Length`; both document
+and pending-tag byte limits are `long.MaxValue`, with only the internal spaced-empty-close flag
+enabled. These are compatibility settings, not new arbitrary output limits or a bounded-memory
+promise. Public token-writer defaults and string/stream/async routes are unchanged. Other member
+types, mapped namespaces, omission/predicates, callbacks, construction plans and broader profiles
+remain excluded. Wrapping metadata does not inherit the handler. Runtime dispatch guards remain
+authoritative; this source-only slice is not execution, deployment, backend or performance approval.
 
 Current UTF-8 stream output and copying span deserialization do not implement these token APIs.
 [Parser feasibility](PARSER-FEASIBILITY.md) already shows reader-only changes cannot provide whole-library
