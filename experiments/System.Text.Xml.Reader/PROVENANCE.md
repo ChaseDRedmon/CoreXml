@@ -29,6 +29,44 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Private candidate settings observation (#7, R-reader-settings; source only)
+
+Exact base: `bd235a99294c4ac18122f3a56aa093482209735b`.
+Both private CreateCandidateReader factories freeze their actual options before constructing
+CandidateXmlReader and pass that same options instance to the typed DepthLimitedXmlReader
+constructor. The seam still requires the actual internal candidate type; neither settings
+nor an arbitrary XmlReader can confer candidate provenance. The general wrapper constructor
+and its injected-reader callers are unchanged.
+
+Only this private factory wrapper exposes Settings. It captures document/entity character
+limits and DTD Parse/Prohibit from those frozen options, with Document conformance,
+CheckCharacters=true and CloseInput=false (borrowed Stream/TextReader). Async=true describes
+the existing ReadAsync/token-bearing read path and completed-value GetValueAsync and
+ReadValueChunkAsync adapters; synchronous Read remains supported. It is not a promise that
+every inherited async/compound helper is implemented. DTD-on value chunks remain excluded;
+the private async serializer routes still require DTD-off and their existing finite contracts.
+Each Settings access returns a fresh mutable Clone, including during pending operations or
+terminal states. Mutating it cannot reconfigure the parser, guards, ownership or later snapshots;
+observation performs no source reads and does not alter pending/first-failure handling.
+
+MaxDepth still comes from the same options and is enforced by both parser and wrapper;
+XmlReaderSettings has no element-depth property. Independent entity/content-model depth
+ceilings remain 64. Character accounting, encoding support, restricted internal DTD handling,
+external-resource denial and all parser limitations are unchanged: these observations do not
+claim native quota-boundary, DTD, helper or backend parity. No native resolver is installed
+or advertised as the candidate's resolver; candidate external denial remains intrinsic.
+The remaining framework defaults on the detached settings object are not new configurable
+candidate features. Arbitrary XmlReaderSettings input is not accepted.
+
+Source tracing found two public native factory wrapper calls and two private typed candidate
+factory calls, plus general-constructor injection in tests. Before this change the wrapper
+inherited XmlReader.Settings (null), rather than forwarding inner.Settings. Native and injected
+wrappers retain that exact null behavior even if the inner reader exposes native settings;
+raw Core/experimental CandidateXmlReader still inherits null. Native ReaderSettings creation
+and direct native async serializer settings are unchanged. No tests, build, SDK/runtime,
+network or exploit reproduction was run. This is source authorship only; fresh independent
+exact-candidate review and coordinator-authorized verification remain required.
+
 ## Private awaited serializer qualification (#7, R-private-async-route; source only)
 
 Exact base: `45689de2cdec1236cf49fdee0f9f2a63425640db`.

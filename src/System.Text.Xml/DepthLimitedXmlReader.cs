@@ -9,13 +9,29 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 {
     private ExceptionDispatchInfo? _failure;
     private readonly bool _factoryCandidateReader;
+    private readonly XmlReaderSettings? _candidateSettings;
 
-    // Only this typed seam proves candidate provenance; injected readers keep prior behavior.
-    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, int maxDepth, bool allowDtd)
-        : this(candidate, maxDepth, trustedDtdSubset: allowDtd)
+    // Only this typed seam proves candidate provenance; factories pass the same frozen
+    // options used to construct the parser. Injected readers keep prior behavior.
+    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options)
+        : this(candidate, options.MaxDepth, trustedDtdSubset: options.AllowDtd)
     {
         _factoryCandidateReader = true;
+        _candidateSettings = new XmlReaderSettings
+        {
+            Async = true,
+            DtdProcessing = options.AllowDtd ? DtdProcessing.Parse : DtdProcessing.Prohibit,
+            MaxCharactersInDocument = options.MaxCharactersInDocument,
+            MaxCharactersFromEntities = options.MaxCharactersFromEntities,
+            ConformanceLevel = ConformanceLevel.Document,
+            CheckCharacters = true,
+            CloseInput = false
+        };
     }
+
+    // Observation only: each mutable snapshot is detached from parser policy and other callers.
+    // Native/injected wrappers retain XmlReader's inherited null Settings, not inner.Settings.
+    public override XmlReaderSettings? Settings => _candidateSettings?.Clone() ?? base.Settings;
 
     internal bool IsFactoryCandidateReader => _factoryCandidateReader;
     private bool FactoryReader => factoryNativeReader || _factoryCandidateReader;
