@@ -42,13 +42,20 @@ def vc_links(id):
     links = [('VC', key) for key in VC_FIXTURES[id][1]]
     # IDREFS "d36 ee38" satisfies Names [6]; only ee38 lacks an ID target.
     # REC 2.3/3.3.1 makes this a validation-only value grammar, not a WFC.
-    return links + ([('production', '6')] if id == 'id09' else [])
+    if id == 'id09':
+        links.append(('production', '6'))
+    # The P60 fixture declares a legal #FIXED default [60], independently of
+    # the violating explicit value. DefaultDecl is local declaration syntax.
+    if id == 'ibm-invalid-P60-ibm60i02.xml':
+        links.append(('production', '60'))
+    return links
 
 
 def vc_rules():
     return [dict(Kind='VC', Key=key, Anchor=key, Name=key)
             for key in ('id-default', 'elementvalid', 'idref', 'FixedAttr')] + [
-                dict(Kind='production', Key='6', Anchor='NT-Names', Name='Names')]
+                dict(Kind='production', Key='6', Anchor='NT-Names', Name='Names'),
+                dict(Kind='production', Key='60', Anchor='NT-DefaultDecl', Name='DefaultDecl')]
 
 
 class RuleIndexTests(unittest.TestCase):
@@ -188,11 +195,16 @@ class RuleIndexTests(unittest.TestCase):
                     self.assertEqual([(e['Kind'], e['Key']) for e in evidence], vc_links(id))
                     self.assertEqual(case, before)
                     for e in evidence:
-                        self.assertTrue(e['RequiresValidation'])
+                        requires_validation = (e['Kind'] == 'VC' or
+                                               (id == 'id09' and e['Kind'] == 'production' and e['Key'] == '6'))
+                        self.assertEqual(e.get('RequiresValidation', False), requires_validation)
                         self.assertEqual(e['Expectation'],
                                          'production-satisfied' if e['Kind'] == 'production' else 'constraint-violated')
                         if e['Kind'] == 'production':
-                            self.assertEqual(e['Claim'], 'Reviewed fixture relevance only; nonvalidating observations cannot prove validity.')
+                            self.assertEqual(e['Claim'],
+                                'Reviewed fixture relevance only; nonvalidating observations cannot prove validity.'
+                                if requires_validation else
+                                'Reviewed fixture relevance only; not general rule conformance or an execution verdict.')
                         self.assertEqual(e['InputHashMatched'], status != 'not-run')
                         self.assertEqual(e['CatalogAttributes'], before['Attributes'])
                         self.assertNotIn('Status', e)
