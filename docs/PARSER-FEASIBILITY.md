@@ -164,8 +164,9 @@ Git blob `da153709c854bdb1cc08ac115ec7df208194a96a`, SHA-256
 `e0a9117f0f31c02de7dd8d074ccce7bd977dc9f6f284147ad38837c5077a9168`.
 The coordinator verified that source: at element-content start, pending implicit bindings
 are emitted from the namespace-stack top down, while explicit declarations mark their slots
-written. This establishes source ordering, not identical native output. Generated-prefix
-spelling/selection and all namespace suppression/rebinding combinations remain unqualified.
+written. This establishes source ordering, not identical native output. The private prefix
+selection source repair below follows the same authority; namespace suppression/rebinding
+combinations still require exact-candidate qualification.
 This source repair does not address native cleanup-on-model-failure effects or unlock broad
 ordinary backend adoption. Existing tests and byte oracles are untouched. No tests, build
 or candidate runtime execution accompanied this change; fresh independent exact-diff review
@@ -347,6 +348,102 @@ name/token attribute content, CDATA split/readback, mixed helpers, namespace sta
 sink/completion failures.
 No tests, build or runtime checks were authored/run for this slice; prior gates do not qualify it.
 
+### Private ordinary generated prefixes and alias selection (#9; source only)
+
+Only nonnull-settings Core factory instances select this repair; the experimental constructor,
+public token writer, default/direct-handler policy and public graph dispatch are unchanged.
+Authority is the retained exact v10.0.8 `XmlWellFormedWriter.cs` at
+`/var/tmp/stx-p3-native-v10.0.8-source-authority18/XmlWellFormedWriter.cs`, SHA-256
+`e0a9117f0f31c02de7dd8d074ccce7bd977dc9f6f284147ad38837c5077a9168`:
+`WriteStartElement` (423), `WriteStartAttribute` (599), `LookupPrefix` (1227),
+`PushNamespaceImplicit` (1585), `PushNamespaceExplicit` (1665),
+`LookupLocalNamespace` (1999) and `GeneratePrefix` (2011). The local hash was checked;
+no network or runtime oracle was used.
+
+The private adapter retains an ordered binding history alongside its per-element dictionaries.
+Every new local implicit use, including a same-URI inherited use and an empty default use,
+adds a slot. A new explicit binding also adds a slot; confirming an existing local binding
+neither adds nor moves it. Element end restores the previous history length. Native special
+`xml:lang`/`xml:space` calls skip the namespace push and update their contexts, but that branch
+is selected from the prefix after null-prefix lookup, before empty-prefix URI inference
+(native lines 654–730). An explicit empty prefix that later infers `xml` remains an ordinary
+call: it records an implicit use and does not update XmlLang/XmlSpace. The private adapter
+captures that branch separately from the final QName and clears it on attribute completion
+or terminal failure. History shares immutable prefix/URI strings, retains only active scopes
+and is not a whole-document namespace cache. Existing dictionaries still fence conflicting
+uses on a tag.
+
+Private URI-to-prefix lookup walks newest slot first. Like the pinned native implementation,
+it stops at the newest URI match and returns null if that prefix has subsequently been
+shadowed, rather than searching for an older alternative alias. Thus most-recent alias use,
+not dictionary enumeration order, determines subsequent ordinary names. Special `xml`,
+`xmlns` and initial empty-default bindings supply the native baseline slots. A namespaced
+attribute uses the selected alias only if nonempty: a selected default or missing match
+requires generation, even if an older nonempty alias exists. Generation starts at
+`p{active-history-count}` (native `_nsTop - 2`), then tries that stem with decimal suffixes
+`0`, `1`, etc. on collision with any active prefix. It is not a document-global counter;
+popped child scopes do not permanently consume numbers. Explicit attribute prefixes that
+conflict with an already-used local binding generate a fresh prefix; inherited-only bindings
+may be rebound. Expanded-name duplicates still fail in Core before tag bytes are published.
+
+Actual ordinary call forms were traced through `XmlSerializer.Candidate.cs` to
+`XmlSerializer.cs:WriteElement`: `WriteStartElement(name, ns)`, mapped
+`WriteAttributeString(p.Name, p.NamespaceUri, value)`, the same prefixless discriminator
+attribute form, explicit `xsi:nil`, and ordinary `xml:space`/`xml:lang`. The private element
+path distinguishes null prefix (look up an alias for a supplied URI) from explicit empty
+prefix (use the default); null element URI resolves the chosen prefix, whereas explicit
+empty URI does not inherit a default. Prefixless namespaced attributes infer an alias for
+both null and empty prefix. Null attribute URI resolves a supplied prefix; an explicitly
+empty URI leaves ordinary attributes unqualified. Reserved names/URIs remain validated.
+This is not full native malformed/reserved-argument or exception-timing parity: for example,
+explicit `xml:lang`/`xml:space` with an empty supplied URI still reject rather than normalize.
+The existing strict lexical-value policy also remains: every resolved `xml:space`, including
+an ordinary empty-prefix call, must trim to `default` or `preserve` and is emitted as that
+trimmed token. Native ordinary calls do not apply that special-value validation/trimming;
+this intentional stricter limit does not authorize updating the adapter's XmlSpace context.
+
+Source trace, not new execution: `FifthEditionGeneratedPrefixTests` retains its experimental
+`p1`/`p2` sequence and declaration-before-attribute bytes unchanged. Its analogous private
+root-default/attributes sequence starts with one history slot, chooses `p1`, then `p2`,
+reuses `p1`, and emits attributes before reverse-order automatic declarations. A child
+records its element binding even when inherited, so allocation counts those uses; closing
+it restores the parent's count. A root binding `p1` followed by a new-URI namespaced attribute
+collides at stem `p1` and chooses `p10`, not the experimental global-counter `p2`.
+For the source-derived sequence `WriteStartElement("", "r", "")`,
+`WriteAttributeString("", "lang", XmlNamespace, "en")`, then
+`WriteAttributeString("", "a", "urn:a", "v")`, the root records one empty-default slot;
+the explicitly empty `lang` prefix infers `xml` on the ordinary branch and records the second
+slot, leaving XmlLang unchanged. The last attribute therefore generates `p2`, not `p1`.
+A null-prefix `lang` call with XmlNamespace instead resolves `xml` before branch selection,
+skips Bind and updates XmlLang only after Core accepts the completed value. Explicit
+`xmlns:xml` records a slot when no local xml use exists, but merely confirms an ordinary
+local xml use without adding another slot; declarations never update language/space contexts.
+Child scopes inherit contexts and bindings, record their own ordinary uses, then restore
+parent history and contexts on close. Prefix clearing remains restricted to ordinary
+nonreserved supplied prefixes with an empty URI; namespace-inferred `xml` is not cleared.
+Invalid reserved bindings, lexical values, duplicates, quotas or Core failures remain inside
+Run's sticky failure fence: attribute/branch/context state clears, and retained history cannot
+be reused by a later call. Context publication still follows Core acceptance, not value staging.
+`FormattingOptionsTests` still pins `xsi:nil="true" xmlns:xsi="..."`, and
+`ByteMemoryScalarTests` pins `<blob xmlns="urn:bytes">AAEC/f7/</blob>`; neither oracle was
+edited. The deferred Core declaration ordering and scope validation remain unchanged.
+
+URI bounds precede comparisons; history/collision scans and comparisons charge the shared
+namespace-work budget. Inferred QNames still pass complete name validation; URI staging,
+attribute count/duplicates, pending escaped-byte reservations, failure/reentry fences and
+borrowed-sink ownership remain in the existing paths. Private factory quotas remain the
+previous compatibility maxima, not a new bounded-resource guarantee. No arbitrary raw XML,
+missing-binding QName declaration, namespace suppression policy, converter/DOM generality,
+automatic cleanup/completion or broader public selection is added. Bound QName helpers use
+the repaired lookup but retain their pre-existing attribute-use recording; mixed helper and
+ordinary generation sequences are not claimed as native stack/byte parity.
+
+No tests were authored or run, and no build/runtime check was run. Source authorship does
+not establish native byte parity, conformance certification, readiness or execution approval.
+Fresh independent exact-candidate review and coordinator-authorized differential/regression
+checks remain required, including alias shadowing, inherited-use counts, collision suffixes,
+null/empty forms, explicit promotion, xml contexts, duplicates and scope restoration.
+
 ### Private bound qualified-name content (#9; source only)
 
 The Core-only transport factory now enables the existing `qualifiedNameContent` helper.
@@ -364,8 +461,9 @@ This does not undeclare that default or promise no-namespace typed QName readbac
 A nonempty namespace must already have a visible binding (including the implicit `xml`
 binding or an active default). Missing bindings and the namespace-declaration URI reject
 inside `Run` before content is appended. A shadowed ancestor binding is not eligible.
-The existing lookup selects one visible alias; exact native prefix/byte selection when several
-aliases bind the same URI is not qualified. No new alias generator or namespace cache is added.
+The private lookup now follows the pinned native history selection described above, including
+its shadowed-match null result. Experimental lookup remains unchanged. Exact-candidate runtime
+prefix/byte qualification is still required; the bound helper does not generate missing bindings.
 Attribute QName content records its selected nonempty-URI binding with existing `Bind`, so a
 later conflicting declaration on that tag rejects instead of silently changing the QName's
 meaning. This records an already-visible use, not a new declaration. Name/token/QName
@@ -378,12 +476,13 @@ Ordinary serializer namespace paths were traced in `XmlSerializer.Candidate.cs` 
 `WriteStartElement(name, ns)`; ordinary attributes reach `WriteAttributeString(p.Name,
 p.NamespaceUri, formattedValue)`. The root discriminator uses `WriteAttributeString("type",
 XmlTypeInfo.DiscriminatorNamespace, discriminator)` (`urn:system-text-xml:polymorphism:v1`),
-and nil uses the explicit `xsi` prefix. The adapter's existing `NamespaceName`,
-`AttributePrefix`, `Bind` and explicit-declaration paths are unchanged: unprefixed element
-names bind the default, namespaced attributes infer/reuse a nonempty prefix, and unqualified
+and nil uses the explicit `xsi` prefix. The subsequent private prefix-selection repair above
+changes alias inference/history, not serializer name admission: null-prefix element calls
+can reuse an alias, namespaced attributes infer/reuse a nonempty prefix, and unqualified
 attributes remain unqualified. Scalar/Text/member/discriminator values still use ordinary
-formatted escaped strings, not QName helpers. This slice does not change those bytes,
-generated/default/async routes, namespace inference or serializer name admission.
+formatted escaped strings, not QName helpers. The bound-helper slice alone did not change
+those bytes; the subsequent private prefix repair remains source-only and does not broaden
+generated/default/async routes or serializer name admission.
 
 Native missing-binding attribute-value auto-declaration is not implemented: this finite helper
 requires a binding rather than inventing one. Core accepts whole escaped attribute values,
