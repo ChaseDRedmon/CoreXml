@@ -81,7 +81,9 @@ public sealed class P3MappedNamesTests
             Assert.False(options.UseNativeReader);
             // Broader public metadata does not authorize native output or native name validation.
             var native = P3PublicWriterProfileTests.NativeOptions();
-            Assert.Throws<XmlException>(() => S.Serialize(value, native, info));
+            var error = Assert.Throws<NotSupportedException>(() => S.Serialize(value, native, info));
+            Assert.Equal("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error.Message);
+            Assert.IsType<XmlException>(error.InnerException);
         }
         Assert.Equal(literal, S.Serialize(value, context));
         Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));
