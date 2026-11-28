@@ -53,6 +53,7 @@ internal sealed class DtdContentValidator
                 DtdDeclarationRule.DuplicateNotation => ("UniqueNotationName", "A notation name is declared more than once."),
                 DtdDeclarationRule.DuplicateMixedName => ("NoDuplicateTypes", "A mixed content model repeats an element type."),
                 DtdDeclarationRule.DuplicateEnumerationToken => ("NoDuplicateTokens", "An attribute token list repeats a token."),
+                DtdDeclarationRule.EntityDeclared => ("EntityDeclared", "An entity declaration contains an undeclared entity reference."),
                 _ => ("", "")
             };
             if (rule.Length == 0) { IsComplete = false; return; }

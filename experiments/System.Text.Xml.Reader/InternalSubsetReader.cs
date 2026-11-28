@@ -113,9 +113,17 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
         // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
         foreach (var reference in _entityValueReferences)
-            if (_entities.TryGetValue((reference.Name, false), out var target) && target.IsUnparsed)
+        {
+            bool declared = _entities.TryGetValue((reference.Name, false), out var target);
+            if (declared && target!.IsUnparsed)
                 _input.Throw(ParserErrorCode.UnparsedEntityInEntityValue,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
+            // XML §4.1 Entity Declared ([9]/[67]/[68]): adjudicate actual raw
+            // references against final bindings, including unused/losing declarations.
+            // Observation only: no expansion, generated-ampersand rescan or parse-policy change.
+            if (!declared && PredefinedCharacter(reference.Name) is null)
+                _validationEvidence?.Observe(DtdDeclarationRule.EntityDeclared, reference.Location);
+        }
         if (!retainEntityValueReferences) _entityValueReferences.Clear();
         return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences, _validationEvidence);
     }

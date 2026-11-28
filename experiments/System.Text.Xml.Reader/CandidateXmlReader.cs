@@ -45,6 +45,19 @@ internal sealed partial class CandidateXmlReader
         _observeChildrenContent = true;
     }
 
+    private bool _observeDtdValidation;
+    internal SourceLocation ValidationLocation => CurrentLocation;
+
+    // Whole-document validator only; does not alter expansion or event-reader policy.
+    internal void EnableDtdValidationObservation()
+    {
+        EnableChildrenContentObservation();
+        if (!EventObservation)
+            throw new InvalidOperationException("DTD validation requires event observation.");
+        _lexer.EnableDeclarationEvidence();
+        _observeDtdValidation = true;
+    }
+
     private void ObserveChildrenContent(ChildrenContentViolationKind kind, SourceLocation location)
     {
         if (FirstChildrenContentViolation is not null || _elements.Count == 0 || Dtd is null) return;
@@ -567,7 +580,10 @@ internal sealed partial class CandidateXmlReader
                 binding.Origin?.Location ?? origin);
         }
         if (Standalone == true && model is not null) _lexer.RequireDeclaredEntityValueReferences();
-        Dtd = model ?? new DtdModel(new(), new(), new(), new(), false);
+        // A header without '[' still supplies a complete, empty declaration set.
+        // Keep ordinary readers' historical evidence-free model unchanged.
+        Dtd = model ?? new DtdModel(new(), new(), new(), new(), false,
+            _observeDtdValidation ? new DtdValidationEvidence() : null);
         _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         _doctypeSeen = true;
         _node = new Node(XmlNodeType.DocumentType, Atom(name), Atom(name), Value: subset, Location: origin);

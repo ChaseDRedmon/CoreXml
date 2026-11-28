@@ -55,6 +55,115 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         finally { _factoryOperationPending = false; }
     }
 
+    // A private whole-document consumer, not a new reader mode or serializer path.
+    // Every parse step goes through this same public event facade and its failure boundary.
+    internal XmlDtdValidationResult ValidateInternalDtd()
+    {
+        if (!_factoryCandidateReader || !_normalizeParserFailures || !trustedDtdSubset || !EventObservation)
+            throw new InvalidOperationException("Internal-DTD validation requires the public candidate event facade.");
+        var candidate = (Internal.Reader.CandidateXmlReader)inner;
+        candidate.EnableDtdValidationObservation();
+        PrimeDecodedInput();
+        Internal.Reader.DtdContentValidator? content = null;
+        Internal.Reader.DtdAttributeValidator? attributes = null;
+        (string Rule, string Message, Internal.Reader.SourceLocation Location)? first = null;
+        string? documentTypeName = null;
+        bool contentAvailable = true;
+        bool attributeValuesAvailable = true;
+        while (Read())
+        {
+            var location = candidate.ValidationLocation;
+            if (NodeType == XmlNodeType.DocumentType)
+            {
+                documentTypeName = Name;
+                var model = candidate.Dtd!; // Published together with the actual DOCTYPE event.
+                content = new(model, documentTypeName, candidate.Standalone == true);
+                attributes = new(model, candidate.Standalone == true);
+            }
+            else if (NodeType == XmlNodeType.EntityReference)
+            {
+                // An actual missing-declaration event, never inferred replacement text.
+                // Unknown replacement content could satisfy a later child sequence or IDREF.
+                // Stop those observations/reconciliation, but keep parsing to true EOF.
+                if (candidate.UnresolvedReference is { } reference &&
+                    candidate.Dtd is { } model && !model.Entities.ContainsKey((reference.Name, false)))
+                    first ??= ("EntityDeclared", "Content contains an undeclared entity reference.", reference.Location);
+                contentAvailable = false;
+            }
+            else if (contentAvailable && content is not null && attributes is not null)
+            {
+                switch (NodeType)
+                {
+                    case XmlNodeType.Element:
+                        content.ObserveElement(Name, IsEmptyElement, location);
+                        // Empty starts close themselves in the content helper. Attributes
+                        // use actual event navigation/default flags, never GetAttribute/Value.
+                        attributes.ObserveElement(this);
+                        break;
+                    case XmlNodeType.EndElement:
+                        content.ObserveEndElement(Name, location);
+                        break;
+                    case XmlNodeType.Text:
+                    case XmlNodeType.Whitespace:
+                    case XmlNodeType.SignificantWhitespace:
+                    case XmlNodeType.CDATA:
+                    case XmlNodeType.Comment:
+                    case XmlNodeType.ProcessingInstruction:
+                        content.ObserveContent(NodeType, Value, location);
+                        break;
+                }
+            }
+            RetainDiagnostics();
+            // A helper can stop on its own evidence/work ceiling before navigating
+            // attributes. Still inspect actual missing-reference events, even after
+            // unknown content; never flatten a value or infer a replacement.
+            if (NodeType == XmlNodeType.Element &&
+                (!contentAvailable || attributes is not { IsComplete: true }))
+            {
+                try
+                {
+                    for (int i = 0; i < AttributeCount; i++)
+                    {
+                        MoveToAttribute(i);
+                        while (ReadAttributeValue())
+                        {
+                            if (NodeType != XmlNodeType.EntityReference) continue;
+                            attributeValuesAvailable = false;
+                            if (candidate.UnresolvedReference is { } reference &&
+                                candidate.Dtd is { } model && !model.Entities.ContainsKey((reference.Name, false)))
+                                first ??= ("EntityDeclared", "An attribute contains an undeclared entity reference.", reference.Location);
+                        }
+                    }
+                }
+                finally { MoveToElement(); }
+            }
+        }
+        // Read=false is not itself EOF (a faulted facade also returns false).
+        ThrowIfFailed();
+        bool eof = EOF && ReadState == ReadState.EndOfFile;
+        if (eof && contentAvailable)
+        {
+            content?.Finish();
+            attributes?.Finish();
+        }
+        RetainDiagnostics();
+        bool complete = eof && documentTypeName is not null && contentAvailable && attributeValuesAvailable &&
+            !candidate.ChildrenContentEvidenceIncomplete && content is { IsComplete: true } &&
+            attributes is { IsComplete: true };
+        return new XmlDtdValidationResult(eof, complete, documentTypeName, candidate.Standalone, first);
+
+        void RetainDiagnostics()
+        {
+            // Deterministic observation order: declarations/ordinary content, attributes,
+            // then parser-site E15. This is not a source-position sort across entities.
+            first ??= content?.FirstDiagnostic;
+            if (first is null && attributes?.FirstDiagnostic is { } attribute)
+                first = (attribute.Rule.Replace(" ", "", StringComparison.Ordinal), attribute.Message, attribute.Location);
+            if (candidate.FirstChildrenContentViolation is { } violation)
+                first ??= ("ElementValid", "A children content model contains character data from a reference, non-whitespace text or CDATA.", violation.Location);
+        }
+    }
+
     // Observation only: each mutable snapshot is detached from parser policy and other callers.
     // Native/injected wrappers retain XmlReader's inherited null Settings, not inner.Settings.
     public override XmlReaderSettings? Settings => _candidateSettings?.Clone() ?? base.Settings;

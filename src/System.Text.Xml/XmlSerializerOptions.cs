@@ -367,6 +367,37 @@ public sealed class XmlSerializerOptions
         return reader;
     }
 
+    /// <summary>Consumes a whole document and reports supported internal-DTD validity. Leaves input open; freezes these options.</summary>
+    /// <remarks>Requires AllowDtd=true and UseNativeReader=false before input is read. Uses the strict
+    /// UTF-8/UTF-16 candidate event facade, with the same bounded initial fill, namespaces and quotas.
+    /// No DTD or unavailable evidence yields Incomplete unless a definite violation is observed.
+    /// Parsing, syntax, policy, resource and I/O failures throw; there is no retry or fallback.</remarks>
+    public XmlDtdValidationResult ValidateInternalDtd(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        AdmitInternalDtdValidation();
+        using var reader = CreatePublicByteReader(input, eventObservation: true);
+        return reader.ValidateInternalDtd();
+    }
+
+    /// <summary>Consumes a whole decoded document and reports supported internal-DTD validity. Leaves input open; freezes these options.</summary>
+    /// <remarks>Has the same validation and failure contract as ValidateInternalDtd(Stream).
+    /// Encoding declarations cannot change the TextReader's decoding.</remarks>
+    public XmlDtdValidationResult ValidateInternalDtd(TextReader input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        AdmitInternalDtdValidation();
+        using var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true), this, normalizeParserFailures: true);
+        return reader.ValidateInternalDtd();
+    }
+
+    private void AdmitInternalDtdValidation()
+    {
+        MakeReadOnly();
+        if (!AllowDtd || UseNativeReader)
+            throw new NotSupportedException("Internal-DTD validation requires AllowDtd=true and UseNativeReader=false.");
+    }
+
     // Callers select from these actual frozen options, never from decoder/input failure.
     // No initial fill here: awaited serializer construction must never perform synchronous I/O.
     internal DepthLimitedXmlReader CreatePublicByteReader(Stream input, bool eventObservation = false)

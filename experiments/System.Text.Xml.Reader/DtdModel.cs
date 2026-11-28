@@ -78,7 +78,7 @@ internal sealed record DtdAttributeDeclarationEvidence(string ElementName, strin
     IReadOnlyList<AttributeValuePart>? ValueParts, IReadOnlyList<string> AllowedValues,
     bool IsFirstBinding, SourceLocation Location);
 // DuplicateEnumerationToken covers both enumeration and NOTATION token lists.
-internal enum DtdDeclarationRule { DuplicateElement, DuplicateNotation, DuplicateMixedName, DuplicateEnumerationToken }
+internal enum DtdDeclarationRule { DuplicateElement, DuplicateNotation, DuplicateMixedName, DuplicateEnumerationToken, EntityDeclared }
 internal sealed record DtdDeclarationDiagnostic(DtdDeclarationRule Rule, SourceLocation Location);
 
 // Optional observations, not a validity verdict or evidence of external eligibility.

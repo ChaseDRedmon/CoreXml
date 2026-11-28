@@ -4,6 +4,54 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 This combined branch stages public candidate selection for decoded TextReader and strict UTF-8/UTF-16 byte input, including the bounded internal-DTD profile and DTD-prohibited asynchronous byte-reader routes (see reader PROVENANCE.md), and the ordinary synchronous output dispatch below. Explicit `UseNativeReader` input compatibility and registered-converter output retain System.Xml. These source changes are unqualified, not merged or released.
 
+## P-DTD-public-validator-api: whole-document validity (source only)
+
+Based on `e7faef236faca8b5257fb13ab7a3e084021b2729`, the additive
+`XmlSerializerOptions.ValidateInternalDtd(Stream/TextReader)` consumes the actual
+candidate event facade through clean EOF. Admission freezes the actual options
+and requires `AllowDtd=true`, `UseNativeReader=false` before input. It reuses
+strict UTF-8/UTF-16 byte decoding or already decoded text, bounded physical
+priming, borrowed input ownership, namespaces, all existing limits and public
+parser-failure normalization. It does not select a different expansion profile,
+fetch resources, retry, materialize typed values or change ordinary readers and
+serializer routes.
+
+Before priming/parsing, the private consumer enables the existing lexer declaration
+evidence and parser-site children-content observation. Helpers receive actual
+DOCTYPE name, model and standalone provenance, actual start/content/end events,
+and actual attribute segments/default flags. Empty starts close only once.
+An empty subset (or a DOCTYPE with no bracketed subset) is a complete empty
+model, so an undeclared root is invalid. No DOCTYPE explicitly yields incomplete.
+Actual parser-site E15 observations establish `ElementValid`; actual missing
+entity events establish `EntityDeclared`, never invented replacement text.
+After missing content, content/attribute helper observation is suspended and
+neither helper is finished: later unknown sequence completion and IDREF
+reconciliation cannot create guessed errors. Parsing still continues through EOF.
+Incomplete attributes are handled by the existing attribute helper, which
+suppresses its own IDREF reconciliation when value evidence is unavailable.
+If helper observation is suspended or incomplete, the consumer still navigates
+actual attribute segments to retain definite missing-declaration events; it does
+not guess lexical, fixed-value, identity or content-model validity from them.
+
+The public result contract is `XmlDtdValidity.Valid/Invalid/Incomplete` and an
+immutable `XmlDtdValidationResult` with `Validity`, `ReachedEndOfFile`,
+`IsComplete`, `DocumentTypeName`, nullable `Standalone`, and nullable first
+`Rule`, `Message`, `BaseUri`, `LineNumber`, `LinePosition`. It projects the existing
+`SourceLocation`; anonymous URI is empty, not synthesized. Rule identifiers remove
+spaces from the attribute helper's existing rule labels. First means deterministic
+observation order (content/declarations, attributes, parser-site E15 per step),
+not source-position sorting across entities. Valid requires complete supported
+evidence through EOF; a definite Invalid may retain `IsComplete=false`.
+Parser/syntax/policy/resource/I/O exceptions remain exceptions, never validity
+results. Normative status is distinct from event availability and EOF.
+
+No tests were authored/run, corpus content read, SDK/build/runtime or network
+used. This is SOURCE authorship, not execution/readiness approval. Compilation,
+actual EOF/event order/coordinates, empty/absent-DTD distinctions, E13/E15 and
+incomplete-IDREF behavior, resource/ownership failures and unchanged ordinary
+routes require fresh independent review and coordinator-authorized gates.
+Existing finite oracles are unchanged; no certification or general DTD parity.
+
 ## P-E13-event-factory: bounded public event observation (source only)
 
 Based on `d877620d85bd65bc786fb5dee04314646f95ce59`, the additive
@@ -23,8 +71,9 @@ ordering, explicit/default attribute segments and namespace/context processing a
 unchanged. There is no new expansion, retrieval, fixture-ID exception or eligibility
 rule. `Read`/`ReadAsync`, attribute navigation and `ReadAttributeValue` expose
 observations, not complete replacement values. EOF is not normative DTD validation
-or a general XML conformance result. Internal-DTD normative validation remains later
-work; this entry does not resolve that obligation or establish backend adoption.
+or a general XML conformance result. The separate opt-in validator above adds
+bounded normative reporting; this event-only entry remains nonvalidating and
+does not establish backend adoption.
 
 An incomplete attribute's flattened `Value`, `GetValueAsync`, all `GetAttribute`
 overloads and inherited indexers reject with `NotSupportedException`. Attribute

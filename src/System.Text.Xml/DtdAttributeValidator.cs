@@ -38,13 +38,21 @@ internal sealed class DtdAttributeValidator
             return;
         }
         if (evidence.FirstDiagnostic is { } diagnostic)
-            Report(diagnostic.Rule switch
+        {
+            string rule = diagnostic.Rule switch
             {
                 DtdDeclarationRule.DuplicateElement => "Unique Element Type Declaration",
                 DtdDeclarationRule.DuplicateNotation => "Unique Notation Name",
                 DtdDeclarationRule.DuplicateMixedName => "No Duplicate Types",
-                _ => "No Duplicate Tokens"
-            }, "The DTD contains a duplicate declaration or token.", diagnostic.Location);
+                DtdDeclarationRule.DuplicateEnumerationToken => "No Duplicate Tokens",
+                DtdDeclarationRule.EntityDeclared => "EntityDeclared",
+                _ => ""
+            };
+            if (rule.Length == 0) { IsComplete = false; return; }
+            Report(rule, diagnostic.Rule == DtdDeclarationRule.EntityDeclared
+                ? "An entity declaration contains an undeclared entity reference."
+                : "The DTD contains a duplicate declaration or token.", diagnostic.Location);
+        }
 
         foreach (var declaration in evidence.Attributes)
         {
