@@ -71,7 +71,7 @@ public sealed class P3OwnedByteCarrierTests
         {
             var primary = new InvalidOperationException("ordinary getter failure");
             var value = new P3OwnedPayload { Failure = primary };
-            Assert.Same(primary, Record.Exception(() => Write(route, value, context.Options, info, context)));
+            Assert.Same(primary, Xunit.Record.Exception(() => Write(route, value, context.Options, info, context)));
             Assert.Equal(new[] { "Number", "Flag", "Text" }, value.Calls);
             Assert.True(context.Options.IsReadOnly);
         }

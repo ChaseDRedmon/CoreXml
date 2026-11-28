@@ -548,7 +548,7 @@ public sealed class P3PublicReaderProfileTests
         private readonly MemoryStream inner = new(bytes, writable: false);
         internal int Reads, AsyncReads, ActiveReads, Disposals;
         internal CancellationTokenSource? CancelOnSecondRead;
-        internal CancellationToken LastToken;
+        internal CancellationToken LastToken { get; private set; }
         public override bool CanRead => Disposals == 0;
         public override bool CanSeek => false;
         public override bool CanWrite => false;

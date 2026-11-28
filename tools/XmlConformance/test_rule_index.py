@@ -70,7 +70,7 @@ class RuleIndexTests(unittest.TestCase):
             ('rmt-e2e-15h', 'a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003', 'elementvalid', 'constraint-violated'),
         ]
         for identity, sha, key, expectation in fixtures:
-            pin = index.CURATED_NAMED[identity]
+            pin = index.CURATED_NAMED.get(identity) or index.CURATED_PRODUCTIONS[identity]
             self.assertEqual(pin['Sha256'], sha)
             rules = [dict(Kind=r['Kind'], Key=r['Key']) for r in [pin, *pin.get('AdditionalRules', [])]]
             for status, digest in (('pass', sha), ('fail', sha), ('not-run', None)):
