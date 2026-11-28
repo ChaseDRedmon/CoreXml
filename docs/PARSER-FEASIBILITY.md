@@ -96,7 +96,22 @@ must already be explicitly balanced and no attribute may remain open. It complet
 repetition or later content is terminally rejected. Flush remains allowed after completion,
 and Close skips a second completion and flushes the borrowed destination. **Unlike native
 WriteEndDocument/Close, neither operation implicitly closes attributes or elements.** This
-strict-close discrepancy remains unqualified; no auto-close compatibility is claimed.
+strict-close discrepancy is deliberately retained; no auto-close compatibility is claimed.
+`XmlSerializer.WriteRoot` disposes its writer both on success and in its exception handler,
+which suppresses cleanup errors to preserve the primary exception. A model/converter failure
+outside an adapter `Run` does not fault the adapter. Auto-closing there could commit a pending
+tag/attribute, emit end tags and flush after that failure, changing the strict candidate's
+partial-effect ordering. These two owned files cannot distinguish successful disposal from
+exception cleanup; native auto-close is therefore not adopted. Empty/prolog-only documents
+and open attributes/elements still fail completion, without cleanup output or flush.
+
+For ordinary explicitly balanced documents, the private writer requires neither an explicit
+`WriteStartDocument` nor an explicit `WriteEndDocument`: starting the root directly is allowed,
+and `Close` performs the strict completion check and flush. With an explicit omitted start,
+no declaration bytes are emitted; with an explicit end, Close only flushes. The root end leaves
+Content; private epilog whitespace/comments/PIs now preserve Content rather than reporting
+Prolog. Before the root those operations report Prolog; inside it they report Content.
+These are source corrections, not an executed native differential or wider state-machine claim.
 DOCTYPE, native converter/DOM compatibility, async and all inherited XmlWriter helpers remain
 unqualified. Optional QName/name/reference/binary content modes remain off; ordinary
 comment/PI/CDATA retain the existing finite lexical
@@ -133,13 +148,15 @@ This does not implement native automatic indentation or give converters a genera
 Private settings/declaration-transition/balanced-document support is limited to the policy
 above; it does not qualify converters or general raw fragments. QName/name/reference/binary
 modes remain disabled. Private `WriteWhitespace` at depth zero reuses existing
-`DocumentWhitespace`: only nonempty XML S (space/tab/CR/LF) is accepted, literally, in prolog
-or epilog before completion. Null normalizes to empty and is rejected there; inside elements
-and attributes the existing ordinary text/whitespace behavior (including empty input) remains.
+`DocumentWhitespace` for nonempty XML S (space/tab/CR/LF), emitted literally in prolog
+or epilog before completion. Null normalizes to empty; private empty document whitespace
+now consumes the same state transition without a Core call or destination output. It still
+runs inside the adapter failure/reentry/completion fence. Inside elements and attributes the
+existing ordinary text/whitespace behavior (including empty input) remains.
 This is not outside-root `WriteRaw` permission: both raw overloads still require an active
-element for literal layout and reject arbitrary fragments. The existing lexical adapter's
-Prolog state reporting for depth-zero whitespace/comments/PIs remains, even in the epilog;
-that is not native state parity. Public token text/whitespace behavior, `DocumentWhitespace`,
+element for literal layout and reject arbitrary fragments. Experimental-constructor instances
+retain their old nonempty document-whitespace admission and depth-zero lexical Prolog reporting,
+including in the epilog. Public token text/whitespace behavior, `DocumentWhitespace`,
 default compact output, full-end tags and existing experimental raw-token limits are unchanged.
 The capability is source-only, not executed layout qualification, converter parity or backend adoption.
 
