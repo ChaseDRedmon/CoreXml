@@ -3,7 +3,11 @@
 
 using System.Xml;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 internal enum ParserInputState { Active, EndOfInput, Error, Closed }
 internal enum ParserErrorCode
