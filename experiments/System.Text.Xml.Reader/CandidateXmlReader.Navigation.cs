@@ -37,15 +37,28 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         }
     }
 
-    public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    internal void CheckTypedContentConversion()
     {
         if (_namespaceLookupPending) GuardNavigation();
+    }
+
+    public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    {
+        CheckTypedContentConversion();
         if (returnType != typeof(XmlQualifiedName) && returnType != typeof(XmlQualifiedName[]))
             return base.ReadContentAs(returnType, namespaceResolver);
 
-        // Use the inherited node checks and content collection exactly once. Inherited
+        return ReadQNameContentAs(returnType, namespaceResolver,
+            contentType => base.ReadContentAs(contentType, namespaceResolver));
+    }
+
+    internal object ReadQNameContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver, Func<Type, object> collectContent)
+    {
+        // Reject resolver reentry before even the guarded wrapper collects content.
+        CheckTypedContentConversion();
+        // The caller supplies inherited node checks/collection, not compound inner navigation.
         // ReadElementContentAs dispatches here before leaving the element's scope.
-        object content = base.ReadContentAs(returnType == typeof(XmlQualifiedName) ? typeof(string) : typeof(string[]), namespaceResolver);
+        object content = collectContent(returnType == typeof(XmlQualifiedName) ? typeof(string) : typeof(string[]));
         try
         {
             if (content is string value)
