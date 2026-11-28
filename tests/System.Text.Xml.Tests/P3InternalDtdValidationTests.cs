@@ -1,0 +1,266 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Xml;
+using System.Xml;
+using XmlConformance;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed class P3InternalDtdValidationTests
+{
+    // Literal XML 1.0 validity expectations, not native-parser or catalog-result comparisons.
+    [Theory]
+    [InlineData("EMPTY", "<r/>", null)]
+    [InlineData("EMPTY", "<r></r>", null)]
+    [InlineData("EMPTY", "<r> </r>", "ElementValid")]
+    [InlineData("EMPTY", "<r><!--note--></r>", "ElementValid")]
+    [InlineData("EMPTY", "<r><?note data?></r>", "ElementValid")]
+    [InlineData("EMPTY", "<r><![CDATA[]]></r>", "ElementValid")]
+    [InlineData("ANY", "<r>text<a/><b/></r>", null)]
+    [InlineData("ANY", "<r><unknown/></r>", "ElementValid")]
+    [InlineData("(#PCDATA)", "<r>ordinary text</r>", null)]
+    [InlineData("(#PCDATA)", "<r><a/></r>", "ElementValid")]
+    [InlineData("(#PCDATA|a|b)*", "<r>before<a/>between<b/>after</r>", null)]
+    [InlineData("(#PCDATA|a)*", "<r><b/></r>", "ElementValid")]
+    [InlineData("(a,b)", "<r><a/><b/></r>", null)]
+    [InlineData("(a,b)", "<r><b/><a/></r>", "ElementValid")]
+    [InlineData("(a,b)", "<r><a/></r>", "ElementValid")]
+    [InlineData("(a|b)", "<r><b/></r>", null)]
+    [InlineData("(a|b)", "<r><a/><b/></r>", "ElementValid")]
+    [InlineData("(a?,b*,c+)", "<r><c/></r>", null)]
+    [InlineData("(a?,b*,c+)", "<r><a/><b/><b/><c/><c/></r>", null)]
+    [InlineData("(a?,b*,c+)", "<r><a/><b/></r>", "ElementValid")]
+    [InlineData("(a?,b*,c+)", "<r><a/><a/><c/></r>", "ElementValid")]
+    [InlineData("((a,b)|(c,b))", "<r><c/><b/></r>", null)]
+    [InlineData("((a,b)|(a,c))", "<r><a/><b/></r>", "DeterministicContentModel")]
+    [InlineData("(a*,a)", "<r><a/></r>", "DeterministicContentModel")]
+    [InlineData("(a)", "<r> \t\n<a/>\r\n</r>", null)]
+    [InlineData("(a)", "<r>text<a/></r>", "ElementValid")]
+    public void Ordinary_content_models_have_independent_validity_expectations(string model, string body, string? rule)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r " + model + "><!ELEMENT a EMPTY><!ELEMENT b EMPTY><!ELEMENT c EMPTY>]>" + body;
+        foreach (bool bytes in new[] { false, true }) AssertVerdict(Validate(xml, bytes), rule);
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT r EMPTY><!ELEMENT s EMPTY>", "<s/>", "RootElementType")]
+    [InlineData("", "<r/>", "ElementValid")]
+    [InlineData("<!ELEMENT r EMPTY><!ELEMENT r ANY>", "<r/>", "UniqueElementTypeDeclaration")]
+    [InlineData("<!ELEMENT r (#PCDATA|a|a)*><!ELEMENT a EMPTY>", "<r/>", "NoDuplicateTypes")]
+    [InlineData("<!ELEMENT r EMPTY><!NOTATION image PUBLIC 'image'><!NOTATION image PUBLIC 'image'>", "<r/>", "UniqueNotationName")]
+    [InlineData("<!ELEMENT r EMPTY><!ATTLIST r mode (one|one) #IMPLIED>", "<r/>", "NoDuplicateTokens")]
+    [InlineData("<!ELEMENT r ANY><!NOTATION image PUBLIC 'image'><!ATTLIST r kind NOTATION (image|image) #IMPLIED>", "<r/>", "NoDuplicateTokens")]
+    [InlineData("<!ELEMENT r EMPTY><!ATTLIST r mode CDATA 'first'><!ATTLIST r mode CDATA 'second'>", "<r/>", null)]
+    public void Root_and_declaration_rules_are_not_well_formedness_results(string subset, string body, string? rule)
+    {
+        foreach (bool bytes in new[] { false, true })
+            AssertVerdict(Validate("<!DOCTYPE r [" + subset + "]>" + body, bytes), rule);
+    }
+
+    [Theory]
+    [InlineData("<!ATTLIST r a CDATA #REQUIRED>", "<r a='value'/>", null)]
+    [InlineData("<!ATTLIST r a CDATA #REQUIRED>", "<r/>", "RequiredAttribute")]
+    [InlineData("<!ATTLIST r a CDATA #FIXED 'value'>", "<r/>", null)]
+    [InlineData("<!ATTLIST r a CDATA #FIXED 'value'>", "<r a='value'/>", null)]
+    [InlineData("<!ATTLIST r a CDATA #FIXED 'value'>", "<r a='other'/>", "FixedAttributeDefault")]
+    [InlineData("<!ATTLIST r a CDATA 'default'>", "<r/>", null)]
+    [InlineData("", "<r a='undeclared'/>", "AttributeValueType")]
+    [InlineData("<!ATTLIST r a NMTOKEN #IMPLIED>", "<r a='7:a'/>", null)]
+    [InlineData("<!ATTLIST r a NMTOKEN #IMPLIED>", "<r a='two words'/>", "AttributeValueType")]
+    [InlineData("<!ATTLIST r a NMTOKENS #IMPLIED>", "<r a=' one  two '/>", null)]
+    [InlineData("<!ATTLIST r a NMTOKENS #IMPLIED>", "<r a=''/>", "AttributeValueType")]
+    [InlineData("<!ATTLIST r a (one|two) #IMPLIED>", "<r a='two'/>", null)]
+    [InlineData("<!ATTLIST r a (one|two) #IMPLIED>", "<r a='three'/>", "Enumeration")]
+    [InlineData("<!ATTLIST r id ID #IMPLIED>", "<r id='root'/>", null)]
+    [InlineData("<!ATTLIST r id ID #IMPLIED>", "<r id='7root'/>", "AttributeValueType")]
+    [InlineData("<!ATTLIST item id ID #IMPLIED>", "<r><item id='first'/><item id='second'/></r>", null)]
+    [InlineData("<!ATTLIST item id ID #IMPLIED>", "<r><item id='same'/><item id='same'/></r>", "ID")]
+    [InlineData("<!ATTLIST r id ID #IMPLIED other ID #IMPLIED>", "<r/>", "OneIDperElementType")]
+    [InlineData("<!ATTLIST r id ID 'root'>", "<r/>", "IDAttributeDefault")]
+    [InlineData("<!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #IMPLIED>", "<r ref='later'><item id='later'/></r>", null)]
+    [InlineData("<!ATTLIST r ref IDREF #IMPLIED>", "<r ref='absent'/>", "IDREF")]
+    [InlineData("<!ATTLIST r refs IDREFS #IMPLIED><!ATTLIST item id ID #IMPLIED>", "<r refs='first second'><item id='first'/><item id='second'/></r>", null)]
+    [InlineData("<!ATTLIST r refs IDREFS #IMPLIED><!ATTLIST item id ID #IMPLIED>", "<r refs='first second'><item id='first'/></r>", "IDREF")]
+    [InlineData("<!NOTATION image PUBLIC 'image'><!ATTLIST r kind NOTATION (image) #IMPLIED>", "<r kind='image'/>", null)]
+    [InlineData("<!NOTATION image PUBLIC 'image'><!ATTLIST r kind NOTATION (image) #IMPLIED>", "<r kind='other'/>", "NotationAttributes")]
+    [InlineData("<!ATTLIST r kind NOTATION (image) #IMPLIED>", "<r/>", "NotationAttributes")]
+    [InlineData("<!NOTATION image PUBLIC 'image'><!ATTLIST item kind NOTATION (image) #IMPLIED>", "<r/>", "NoNotationonEmptyElement")]
+    [InlineData("<!NOTATION image PUBLIC 'image'><!ATTLIST r first NOTATION (image) #IMPLIED second NOTATION (image) #IMPLIED>", "<r/>", "OneNotationPerElementType")]
+    public void Ordinary_attributes_enforce_defaults_lexical_types_identity_and_notation(string declarations, string body, string? rule)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r ANY><!ELEMENT item EMPTY>" + declarations + "]>" + body;
+        foreach (bool bytes in new[] { false, true }) AssertVerdict(Validate(xml, bytes), rule);
+    }
+
+    [Theory]
+    [InlineData("ENTITY 'ordinary'", null)]
+    [InlineData("ENTITY 'two words'", "AttributeValueType")]
+    [InlineData("ENTITIES 'one two'", null)]
+    [InlineData("ENTITIES '7wrong'", "AttributeValueType")]
+    [InlineData("NMTOKEN '7token'", null)]
+    [InlineData("NMTOKEN 'two words'", "AttributeValueType")]
+    [InlineData("IDREF 'ordinary'", null)]
+    [InlineData("IDREF '7wrong'", "AttributeValueType")]
+    public void E9_unused_defaults_require_lexical_syntax_not_effective_identity_binding(string declaration, string? rule)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r EMPTY><!ELEMENT unused EMPTY><!ATTLIST unused a " + declaration + ">]><r/>";
+        foreach (bool bytes in new[] { false, true }) AssertVerdict(Validate(xml, bytes), rule);
+    }
+
+    [Theory]
+    [InlineData("<r/>", null)]
+    [InlineData("<?xml version='1.0' standalone='no'?><r/>", false)]
+    [InlineData("<?xml version='1.0' standalone='yes'?><r/>", true)]
+    public void No_doctype_is_incomplete_even_after_clean_EOF(string xml, bool? standalone)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            var result = Validate(xml, bytes);
+            Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
+            Assert.True(result.ReachedEndOfFile); Assert.False(result.IsComplete);
+            Assert.Null(result.DocumentTypeName); Assert.Equal(standalone, result.Standalone);
+            AssertNoDiagnostic(result);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Validation_retains_standalone_and_works_with_representative_capped_input(bool bytes)
+    {
+        const string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ELEMENT r (item+)><!ELEMENT item EMPTY><!ATTLIST item id ID #REQUIRED>]><r>\n<item id='first'/><item id='second'/></r>";
+        var result = Validate(xml, bytes, 1);
+        AssertVerdict(result, null); Assert.True(result.Standalone);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void Definite_validity_diagnostic_retains_the_actual_root_location_and_still_reaches_EOF(bool bytes)
+    {
+        const string xml = "<!DOCTYPE r [<!ELEMENT r EMPTY><!ELEMENT s EMPTY>]>\n<s/>";
+        var result = Validate(xml, bytes);
+        AssertVerdict(result, "RootElementType");
+        Assert.Null(result.Standalone);
+        Assert.Equal(2, result.LineNumber); Assert.Equal(1, result.LinePosition);
+    }
+
+    [Theory]
+    [InlineData("<!DOCTYPE r [<!ELEMENT r EMPTY>]><r>")]
+    [InlineData("<!DOCTYPE r [<!ELEMENT r EMPTY>]><r></s>")]
+    [InlineData("<!DOCTYPE r [<!ELEMENT r EMPTY>]><r/><s/>")]
+    public void Syntax_failures_throw_instead_of_returning_validity(string xml)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            var error = Assert.Throws<XmlException>(() => Validate(xml, bytes));
+            Assert.IsType<XmlException>(error);
+            Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)]
+    [InlineData(true, false)] [InlineData(true, true)]
+    public void Unsupported_validation_configuration_rejects_before_input(bool bytes, bool native)
+    {
+        using var text = new BorrowedText("<r/>");
+        using var stream = new BorrowedStream(Encoding.UTF8.GetBytes("<r/>"));
+        var options = new XmlSerializerOptions { AllowDtd = native, UseNativeReader = native };
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            if (bytes) options.ValidateInternalDtd(stream); else options.ValidateInternalDtd(text);
+        });
+        Assert.True(options.IsReadOnly); Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
+        Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
+    }
+
+    [CorpusFact]
+    public void Original_E9_and_E15_controls_keep_their_independent_ordinary_validity_expectations()
+    {
+        // Existing pinned originals only; no derived payloads or native validation substitution.
+        foreach (var (id, rule) in new (string, string?)[]
+        {
+            ("rmt-e2e-9a", null), ("rmt-e2e-9b", "AttributeValueType"),
+            ("rmt-e2e-15e", null), ("rmt-e2e-15f", null),
+            ("rmt-e2e-15g", "ElementValid"), ("rmt-e2e-15h", "ElementValid")
+        })
+        {
+            byte[] original = ReadOriginal(DtdValidationOracle.Cases.Single(p => p.Id == id));
+            foreach (bool bytes in new[] { false, true })
+            {
+                using var stream = new BorrowedStream(original, 7);
+                // Decode the authenticated UTF-8 original with BOM detection.
+                using var decoder = new StreamReader(new MemoryStream(original, writable: false), Encoding.UTF8, true);
+                using var text = new BorrowedText(decoder.ReadToEnd(), 7);
+                var options = new XmlSerializerOptions { AllowDtd = true };
+                var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
+                AssertVerdict(result, rule, documentType: null);
+                Assert.False(string.IsNullOrEmpty(result.DocumentTypeName));
+                Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            }
+        }
+    }
+
+    private static XmlDtdValidationResult Validate(string xml, bool bytes, int chunk = int.MaxValue)
+    {
+        using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
+        using var text = new BorrowedText(xml, chunk);
+        var options = new XmlSerializerOptions { AllowDtd = true };
+        try { return bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text); }
+        finally
+        {
+            Assert.True(options.IsReadOnly);
+            Assert.Throws<InvalidOperationException>(() => options.AllowDtd = false);
+            Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            if (bytes) Assert.True(stream.CanRead); else _ = text.Peek();
+        }
+    }
+
+    internal static void AssertVerdict(XmlDtdValidationResult result, string? rule, string? documentType = "r")
+    {
+        Assert.Equal(rule is null ? XmlDtdValidity.Valid : XmlDtdValidity.Invalid, result.Validity);
+        Assert.True(result.ReachedEndOfFile); Assert.True(result.IsComplete);
+        if (documentType is not null) Assert.Equal(documentType, result.DocumentTypeName);
+        Assert.Equal(rule, result.Rule);
+        if (rule is null) AssertNoDiagnostic(result);
+        else
+        {
+            Assert.False(string.IsNullOrWhiteSpace(result.Message)); Assert.Equal("", result.BaseUri);
+            Assert.True(result.LineNumber > 0); Assert.True(result.LinePosition > 0);
+        }
+    }
+
+    private static void AssertNoDiagnostic(XmlDtdValidationResult result)
+    {
+        Assert.Null(result.Rule); Assert.Null(result.Message); Assert.Null(result.BaseUri);
+        Assert.Null(result.LineNumber); Assert.Null(result.LinePosition);
+    }
+
+    internal static byte[] ReadOriginal(DtdCasePin pin)
+    {
+        Assert.Empty(pin.Dependencies);
+        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string path = LocalCatalogResolver.CheckedPath(root, new Uri(Path.Combine(root, pin.Input.Path["xmlconf/".Length..])));
+        byte[] original = File.ReadAllBytes(path);
+        Assert.Equal(pin.Input.Length, original.Length);
+        Assert.Equal(pin.Input.Sha256, Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant());
+        return original;
+    }
+
+    internal sealed class BorrowedText(string text, int chunk = int.MaxValue) : StringReader(text)
+    {
+        internal int Reads, Disposals;
+        public override int Read() { Reads++; return base.Read(); }
+        public override int Read(char[] buffer, int index, int count) { Reads++; return base.Read(buffer, index, Math.Min(count, chunk)); }
+        public override int Read(Span<char> buffer) { Reads++; return base.Read(buffer[..Math.Min(buffer.Length, chunk)]); }
+        protected override void Dispose(bool disposing) { Disposals++; base.Dispose(disposing); }
+    }
+
+    internal sealed class BorrowedStream(byte[] bytes, int chunk = int.MaxValue) : MemoryStream(bytes, writable: false)
+    {
+        internal int Reads, Disposals;
+        public override int Read(byte[] buffer, int offset, int count) { Reads++; return base.Read(buffer, offset, Math.Min(count, chunk)); }
+        public override int Read(Span<byte> buffer) { Reads++; return base.Read(buffer[..Math.Min(buffer.Length, chunk)]); }
+        protected override void Dispose(bool disposing) { Disposals++; base.Dispose(disposing); }
+    }
+}
