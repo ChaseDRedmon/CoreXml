@@ -55,6 +55,43 @@ async host compatibility is implemented or claimed. Caller TextReader/Stream own
 fault/close behavior are unchanged. No tests, builds or runtime verification were performed
 for this source-only refactor; independent review and coordinator-authorized gates remain due.
 
+## Guarded QName conversion seam (#7, R-qname; source only)
+
+The candidate's existing exact QName/QName[] conversion now accepts a private-assembly
+content collector. Its direct override still uses its own inherited ReadContentAs;
+DepthLimitedXmlReader selects the seam only when its immediate inner reader is Core's
+actual sealed Internal.Reader.CandidateXmlReader and the requested type is exactly
+XmlQualifiedName or XmlQualifiedName[]. The wrapper collects once through its own
+base.ReadContentAs(string/string[]), retaining wrapper Read/Value/attribute checks rather
+than delegating compound navigation to the inner reader. Non-QName candidate conversions
+retain inherited collection/conversion with the same candidate fence and guarded failure
+checks. Native and injected noncandidate readers retain the original inherited base path. The public factory
+remains native; no flag, new public API or general backend adoption is introduced.
+
+The same ParseQName and framework XML-list splitting retain XML-S scalar trimming,
+Fifth Edition NCNames, namespace lookup and cursor/scope timing. Null/candidate-self
+resolvers remain self lookups; an explicit wrapper-self resolver is mapped to candidate
+self for conversion only. Other explicit resolvers remain unchanged. The existing
+candidate resolver-navigation fence is checked before any typed-content dispatch,
+including inherited non-QName conversion, and still surrounds only caller LookupNamespace
+callbacks; no navigation guard or fault bypass is added.
+Collection remains outside the typed lexical-error catch. The wrapper rethrows its first
+recorded failure before accepting a result or a replacement exception, and records a
+terminal candidate error (including resolver-navigation failure) without making ordinary
+lexical/conversion errors sticky. A resolver cannot publish success after swallowing a
+recorded fence failure. This preserves synchronous failure identity, not recovery,
+rollback, thread safety or a guard for every inherited compound helper.
+
+Placement is finite: only the existing typed ReadContentAs dispatch and nonempty
+ReadElementContentAs dispatch reaching it participate. Empty-element nondispatch,
+other compound APIs, native behavior and experimental assembly identity are not widened.
+The pinned XmlReader source cited below (hash rechecked) collects through virtual
+Read/ReadAttributeValue/Value and dispatches element conversion before leaving scope.
+No tests, builds, runtime or network operations were run for this change. This is SOURCE
+authorship only; independent exact-candidate review and coordinator-authorized behavioral
+verification remain due. The exact final tracked diff digest is supplied in the worker
+receipt (not embedded here, which would make it self-referential).
+
 ## QName resolver callback fence (source candidate; verification pending)
 
 Scalar and list QName conversion share ParseQName. Only a caller-supplied resolver's
