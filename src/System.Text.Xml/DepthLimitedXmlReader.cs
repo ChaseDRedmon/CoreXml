@@ -98,6 +98,36 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     internal void ThrowIfFailed() => _failure?.Throw();
 
+    public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    {
+        if (inner is not Internal.Reader.CandidateXmlReader candidate)
+            return base.ReadContentAs(returnType, namespaceResolver);
+
+        CheckNativeOperationPending();
+        ThrowIfFailed();
+        try
+        {
+            candidate.CheckTypedContentConversion();
+            object result = returnType == typeof(XmlQualifiedName) || returnType == typeof(XmlQualifiedName[])
+                ? candidate.ReadQNameContentAs(returnType,
+                    ReferenceEquals(namespaceResolver, this) ? candidate : namespaceResolver,
+                    contentType => base.ReadContentAs(contentType, namespaceResolver))
+                : base.ReadContentAs(returnType, namespaceResolver);
+            ThrowIfFailed();
+            return result;
+        }
+        catch (Exception error)
+        {
+            // Collection may wrap a source error; preserve the first guarded failure.
+            ThrowIfFailed();
+            // Lexical/conversion errors are nonterminal. Resolver-navigation failures
+            // fault the candidate even when the callback swallowed the initial error.
+            if (candidate.ReadState == ReadState.Error)
+                _failure = ExceptionDispatchInfo.Capture(error);
+            throw;
+        }
+    }
+
     public override bool Read()
     {
         CheckNativeOperationPending();
