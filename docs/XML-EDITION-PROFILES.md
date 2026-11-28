@@ -850,6 +850,83 @@ values remain unchanged. No complete profile or broader conformance follows.
 Source authorship only: no SDK, test, harness or engine execution was performed.
 Fresh independent review and coordinator-authorized verification remain pending.
 
+## Public production decoded TextReader opt-in (#4 / #7 / #148, source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-archive.zip> --case <exact-id> --production-decoded-text-reader
+```
+
+This separate single-use flag requires production, the pinned archive, and 1–32
+unique explicit IDs. It rejects inventory, `--all-applicable`, short-read, both
+probes, baseline/historical comparison and other engine feature switches before
+input access. Existing applicability/legacy selection and inventory-only rows
+remain unchanged: selecting an excluded or unresolved case does not execute it.
+There is no whole-matrix decoded production mode.
+
+At the existing execution point, exact retained original bytes are decoded once
+with `UTF8Encoding(false, true)` and supplied through `StringReader` to the actual
+public `XmlSerializerOptions.CreateReader(TextReader)` with `AllowDtd=false`.
+No fixture is synthesized, stripped or reconstructed. Decoding is fixed UTF8,
+not XML encoding detection: no BOM stripping (a UTF8 BOM remains U+FEFF), no
+UTF16/32 detection, no declaration-based codec switching and no normalization.
+A declaration cannot change this decoding. Invalid UTF8 is `policy-excluded`
+with actual DecoderFallbackException evidence, never an XML rejection/pass.
+Successful fixed UTF8 decoding does not establish original transport equivalence:
+a UTF8 BOM becomes U+FEFF, UTF16/32 ASCII bytes can decode to NUL-containing text,
+and a non-UTF8 declaration does not select its codec. Thus **no selected decoded
+execution is scored against original catalog TYPE**, even if decoding or parsing
+succeeds. There is no expected matching or stream encoding conformance credit.
+
+The public facade's DTD-prohibited Core decoded parser, not the native System.Xml
+byte parser or experimental decoded Stream route, consumes through EOF. DTD
+prohibition and known quotas use existing `Selection.PolicyReason` classification:
+`policy-excluded`, not a successful negative syntax case. Actual accepted-to-EOF
+and rejected decoded executions are `unverified` with ExecutionStatus
+`indeterminate`, never TYPE-based pass/fail. The existing status classification,
+ordinal cache and structured outcomes are reused. Structured evidence is
+automatically enabled for this route; an explicit single
+`--production-structured-outcomes` is also allowed. ProductionEvaluation.Outcome
+retains the actual `accepted-to-eof`, `rejected` or `policy-excluded` observation.
+Reason retains the actual parser exception message or EOF observation, and
+exception types and coordinates remain intact, not inferred from IDs or rewritten.
+Decoding failures remain policy exclusions, not XML syntax rejections.
+
+The report uses distinct top-level and ProcessingAxes transport labels and
+`Dtd=prohibited-public-decoded-text-reader`. Opt-in-only `ProductionDecodedPolicy`
+records the public factory, fixed decoding, `AllowDtd=false`, no encoding credit
+and bounded selected-only scope. Component identity retains observed assembly
+metadata/hashes but labels Core `production-public-decoded-reader` and System.Xml
+`System.Xml-support-not-production-parser`; these are not authenticated loaded
+images. Limits are 4 MiB original bytes, 16 MiB document characters, 1 MiB entity
+characters, element depth 1024, entity/content-model depths 64 and buffer 4096.
+Existing snapshot/report/global work bounds, pinned archive verification and
+original byte hashes remain in force. This explicit opt-in returns **exit 1 for
+report-only/nonacceptance**, including accepted decoded observations, exclusions
+and no executions; **exit 2 for errors**, including reported harness errors.
+It never returns exit 0 or claims whole-matrix acceptance. Default byte-production,
+token and decoded engines, exit thresholds and serialized schemas remain unchanged
+when this flag is absent.
+
+The existing `compare-production-transports.py` explicitly admits only `Stream`
+versus original-byte short-read transport, `Dtd=internal-allowed` and their exact
+processing axes. Both strict and status/location modes therefore reject this
+route as invalid/uncomparable (exit 2), rather than claiming equivalence. No
+comparator file change is needed to enforce refusal. Admitting decoded-versus-byte
+comparison would require a separately authorized change to that file with an
+explicit different-policy contract; this source addition does not authorize it.
+
+Source authorship only: no synthetic fixtures, tests, build, harness/runtime or
+network execution. Fresh independent source review and coordinator-authorized
+qualification remain required: fixed UTF8/BOM/declaration behavior (including
+UTF16/32 NUL-containing decoded text and non-UTF8 declarations), invalid UTF8,
+positive/negative EOF observations across valid/invalid/not-wf catalog TYPEs
+without any pass/fail scoring, retained raw Outcome/Reason and exception locations,
+DTD/quota exclusions, report-only exit 1 (including no executions) versus error
+exit 2, incompatible CLI combinations, archive/member identity, exact component
+roles, comparator refusal and unchanged default schemas, exits and old oracles.
+This is ordinary bounded conformance observation tooling, not certification,
+backend adoption, broader encoding support or execution/readiness approval.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles
