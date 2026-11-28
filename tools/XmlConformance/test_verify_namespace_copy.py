@@ -163,6 +163,84 @@ class NamespaceOracleTests(unittest.TestCase):
             v.verify(report, self.sources)
 
 
+class PublicReportShapeTests(unittest.TestCase):
+    def report(self, stream=False, sync=False):
+        token = dict(Matched=True, Detail=None, EOF=True, Tokens=[], BytesProcessed=7,
+                     CompletedReadBytes=7, HasUtf8Preamble=False)
+        route = dict(Route='stream', OutputBase64='PHJvb3QvPg==', Matched=True, Detail=None,
+                     SourceEvents=[], OutputEvents=[])
+        if stream:
+            route['StreamOutput'] = dict(OutputBase64=route['OutputBase64'], Matched=True,
+                Detail=None, OutputEvents=[], BytesWritten=7, CompletedWriteBytes=7,
+                DestinationLength=7, TokenReread=token)
+            if sync:
+                route['StreamOutput']['SyncTokenReread'] = copy.deepcopy(token)
+        return dict(Mode='namespace-copy', Schema='namespace-copy-public-v1',
+                    Profile='public-default-reader', CatalogSha256=v.CATALOG_HASH,
+                    Projection='finite fixture', Limitations=['not execution evidence'],
+                    Results=[dict(Id='fixture', InputSha256='a' * 64, Routes=[route])])
+
+    def test_public_synthetic_report_semantics_and_flag_binding(self):
+        # One literal root, not a substitute for the ten authenticated originals.
+        events = [dict(Kind=kind, Name='root', LocalName='root', Prefix='', Namespace='',
+                       Value='', Depth=0, DefaultBinding='', ABinding=None,
+                       XmlBinding='http://www.w3.org/XML/1998/namespace',
+                       XmlnsBinding='http://www.w3.org/2000/xmlns/') for kind in ('element', 'end')]
+        for stream, sync in ((False, False), (True, False), (True, True)):
+            report = self.report(stream, sync)
+            row = report['Results'][0]
+            row['InputSha256'] = v.hashlib.sha256(b'<root/>').hexdigest()
+            route = row['Routes'][0]
+            route.update(SourceEvents=events, OutputEvents=events)
+            if stream:
+                output = route['StreamOutput']
+                output['OutputEvents'] = events
+                tokens = [dict(Kind=kind, Name='root', Value='', NamespaceUri='', HasExpandedName=True)
+                          for kind in ('StartElement', 'EndElement')]
+                output['TokenReread']['Tokens'] = tokens
+                if sync:
+                    output['SyncTokenReread']['Tokens'] = tokens
+            row['Routes'] = [dict(copy.deepcopy(route), Route=name) for name in
+                             ('stream', 'nonseekable-short-read', 'text-reader-strict-utf8')]
+            sources = {'fixture': b'<root/>'}
+            v.verify(report, sources, stream, sync, True)
+            changed = copy.deepcopy(report)
+            changed['Results'][0]['Routes'][0]['SourceEvents'][0]['LocalName'] = 'wrong'
+            with self.assertRaisesRegex(ValueError, 'named events'):
+                v.verify(changed, sources, stream, sync, True)
+            if stream:
+                with self.assertRaises(ValueError):
+                    v.verify(report, sources, False, False, True)
+
+    def test_actual_public_optional_shapes_are_exact(self):
+        # Shape-only controls deliberately do not claim authenticated input semantics.
+        for stream, sync in ((False, False), (True, False), (True, True)):
+            report = self.report(stream, sync)
+            v.public_shape(report, stream, sync)
+            objects = [report, report['Results'][0], report['Results'][0]['Routes'][0]]
+            if stream:
+                output = objects[-1]['StreamOutput']
+                objects.extend([output, output['TokenReread']])
+                if sync:
+                    objects.append(output['SyncTokenReread'])
+            for target in objects:
+                for key in tuple(target):
+                    value = target.pop(key)
+                    with self.subTest(stream=stream, sync=sync, key=key), self.assertRaises(ValueError):
+                        v.public_shape(report, stream, sync)
+                    target[key] = value
+                target['Unexpected'] = None
+                with self.assertRaises(ValueError):
+                    v.public_shape(report, stream, sync)
+                del target['Unexpected']
+        report = self.report()
+        report['Profile'] = 'native-reader'
+        with self.assertRaisesRegex(ValueError, 'profile identity'):
+            v.public_shape(report, False, False)
+        with self.assertRaisesRegex(ValueError, 'Mode/schema/catalog'):
+            v.verify(self.report(), {}, public_reader=False)
+
+
 class ReportBoundaryTests(unittest.TestCase):
     def test_bounded_read_before_json(self):
         stream = mock.MagicMock()
@@ -187,6 +265,21 @@ class ReportBoundaryTests(unittest.TestCase):
         for flags in (['--sync-token-reread'], ['--stream-output', '--stream-output'],
                       ['--sync-token-reread', '--stream-output'],
                       ['--stream-output', '--sync-token-reread', '--sync-token-reread']):
+            with mock.patch.object(v.sys, 'argv', ['verifier', 'report.json', '--archive', 'archive.zip',
+                                                 '--corpus', 'corpus', *flags]), \
+                    mock.patch.object(v, 'read_report') as read, mock.patch('sys.stderr'), \
+                    self.assertRaises(SystemExit) as error:
+                v.main()
+            self.assertEqual(error.exception.code, 2)
+            read.assert_not_called()
+
+    def test_public_order_and_duplicates_refused_before_input(self):
+        for flags in (['--public-reader', '--public-reader'],
+                      ['--stream-output', '--public-reader'],
+                      ['--public-reader', '--sync-token-reread'],
+                      ['--public-reader', '--sync-token-reread', '--stream-output'],
+                      ['--public-reader', '--stream-output', '--stream-output'],
+                      ['--public-reader', '--stream-output', '--sync-token-reread', '--sync-token-reread']):
             with mock.patch.object(v.sys, 'argv', ['verifier', 'report.json', '--archive', 'archive.zip',
                                                  '--corpus', 'corpus', *flags]), \
                     mock.patch.object(v, 'read_report') as read, mock.patch('sys.stderr'), \
