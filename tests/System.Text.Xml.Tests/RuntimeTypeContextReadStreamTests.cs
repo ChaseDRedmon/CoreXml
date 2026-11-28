@@ -321,10 +321,10 @@ public sealed class RuntimeTypeContextReadStreamTests
     {
         byte[] bytes = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
         using var shallow = new SpyStream(bytes);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(shallow, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(shallow, typeof(Record), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
         AssertOpenReadOnly(shallow);
         using var deep = new SpyStream(bytes);
-        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(deep, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 64 }))).Children).Name); AssertOpenReadOnly(deep);
+        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(deep, typeof(Record), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 64 }))).Children).Name); AssertOpenReadOnly(deep);
     }
 
     [Fact]
