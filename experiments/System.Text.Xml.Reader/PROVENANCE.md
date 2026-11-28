@@ -15,7 +15,114 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
-## Public strict byte profile (#7/#148, R-public-byte-profile; source only)
+## Public bounded internal-DTD selection (#7/#148, R-public-internal-dtd; source only)
+
+Base: `8970856adb3ffe364be5765dc97d34c71a268b07`. This section supersedes the
+routing claims in the earlier public byte, decoded and initial-fill sections below;
+those sections retain their historical scope and evidence, not current selection.
+
+The single runtime-only public option is now `UseNativeReader` (default false),
+renaming the unreleased branch-only `UseNativeByteReader` without an alias. It selects
+the **whole native parser for both Stream and TextReader input**, before any input.
+Its mutability-first setter, options copy, shared Default=false and exact supplied
+context-options binding/freezing are retained; there is no generated-default DTO or
+attribute. Existing synchronous byte/character span, string, metadata and context
+binders inherit their existing factory selection. No automatic fallback, seek,
+replay, second decode or second parser is introduced, including on profile rejection.
+
+With `UseNativeReader=false`, both public factories now use the actual Core candidate
+also when `AllowDtd=true`, passing the same frozen document/entity quotas, MaxDepth
+and independent entity/content-model depth ceilings (64 each). Byte input still uses
+only the strict UTF-8/UTF-16 policy below, including with DTDs enabled. TextReader
+encoding declarations remain grammar, not authority to change caller decoding.
+`AllowDtd=false` still prohibits DTDs. This adopts only the existing XML 1.0 bounded
+internal-subset profile, not opt-in XML 1.1, general DTD/native parity or validation.
+
+Residual policy, unchanged from the existing Core candidate and facade:
+
+- Internal declarations, defaults, tokenized normalization and context-sensitive
+  general/parameter inclusion use the existing first-binding, grammar, reference,
+  recursion, entity-boundary, aggregate character and depth guards. This change adds
+  no expansion capability or permission. External DOCTYPEs and actual external
+  entity/PE use remain denied before resolution; inert external declaration metadata
+  is not a fetch permission. The native route retains RejectingXmlResolver and its
+  original declaration/name/namespace/encoding guards.
+- The Core standalone=yes PE profile still permits only empty actual PE inclusions;
+  unused nonempty internal bindings do not themselves exclude it, but actual nonempty
+  inclusion and effective external PE metadata with admitted PE history retain their
+  UnsupportedDtdProfile gates. Raw EntityValue final-binding checks, unused/losing
+  declaration checks, generated-ampersand non-rescanning and all other unsupported
+  cases remain unchanged. This is not a standalone-validity classifier.
+- Raw preceding-PE unresolved-reference representation remains unchanged, including
+  namespace/xml-context exclusions. The public facade still rejects EntityReference
+  nodes in content and every attribute/default value before publishing an element;
+  unresolved spellings cannot silently become complete serializer values. Private
+  qualification and the raw experiment retain their own original failure contracts.
+- Candidate declaration parsing is reference-driven, not native eager validation of
+  every unused entity replacement as document content. Native original DTD, eager
+  failure timing/messages, old provider/encoding and DOM/materialization controls must
+  explicitly select `UseNativeReader=true`; they are not candidate parity oracles.
+  The inherited native materializer/name and PI ceilings documented below remain.
+- Public candidate ParserFailure normalization stays exact XmlException with the
+  original failure/cause/location, one location suffix and sticky first identity.
+  Arbitrary transport/user failures are not translated. No diagnostic is rewritten
+  to imitate native messages. Native construction and correction paths are unchanged.
+
+Synchronous DTD-enabled candidate construction now uses the same bounded forward-only
+physical fill as DTD-prohibited construction, without parsing a declaration/subset,
+consuming characters, normalizing EOLs or publishing a node. The facade explicitly
+opts its initial-fill hook into DTD-enabled admission under the existing operation and
+normalization fences; the raw/default hook admission and lazy private factories are
+unchanged. Text input requests at most min(4096, remaining document quota + 1) once;
+byte bootstrap and first-scalar bounds remain as documented below. Input stays borrowed.
+This does not promise native read-ahead, quota timing, cursor context or failure timing.
+
+Actual public async scalar and List-scalar entry points use `!UseNativeReader` for
+candidate selection from their frozen options and retain lazy/no-sync-I/O construction.
+Both still reject AllowDtd=true before transport work, including with native selected.
+Their original cancellation/settlement, EOF, cold/single-use and no-drain behavior and
+private/raw selection are unchanged.
+
+Exact deferred coordinator-owned API/test migrations (not performed here):
+
+- Replace every branch-only UseNativeByteReader API/snapshot/fixture reference with
+  UseNativeReader, without retaining both public names. Extend ApiInventoryTests,
+  OptionsCopyTests, DefaultOptionsTests, ContextOptionsTests,
+  ContextDefaultFactoryTests and GeneratedOptionsConstructorTests for false default,
+  both values, copy/freeze and exact context ownership on both input kinds. No new
+  generated-default property is authorized.
+- The coordinated production matrix must explicitly set UseNativeReader=true for
+  native and false for candidate, with AllowDtd=true on both internal-DTD profiles.
+  Preserve original corpus bytes, expected outcomes, native exact diagnostics and
+  private/raw ParserFailure oracles. Qualify policy exclusions separately from syntax
+  results; tools/XmlConformance/Program.cs diagnostic classification is a separate
+  migration, not permission to relabel unsupported cases as conformance passes.
+- Preserve original native DTD/eager/name/namespace controls in NativeDtdVisibilityTests,
+  NativeDtdExternalNameTests, NativeEntityFrameCapabilityTests,
+  P3PublicNativeClosureTests and PublicReaderNamespaceTests by explicit native selection
+  before freezing/input, including its exact initial-quota native message control.
+  Preserve old provider/encoding controls in WideBomDeclarationTests and
+  tools/XmlConformance/OptionalEncodingProbe.cs, and existing native DOM/materializer
+  controls; add distinct candidate witnesses, never replace or weaken old assertions.
+- Keep exact XmlException assertions in ReaderConformanceTests, ConformanceTests,
+  ConverterTerminalFailureTests and context tests. Native-message comparisons must
+  explicitly select native; candidate expectations need separately approved exact
+  messages, location/cause/sticky identity and candidate Error-context expectations.
+  Add public DTD-enabled Stream/TextReader and inherited string/span/metadata/context
+  witnesses for defaults/entities, PE/profile/unresolved exclusions, external denial,
+  quotas/depth, bounded initial fill, no fallback/extra I/O and borrowed lifetime.
+  Preserve strict byte-profile witnesses with DTDs enabled. Add actual async selection
+  witnesses and effect-free DTD rejection for both values of UseNativeReader.
+- Source/PE/public API, warning, package, finite deployment and final regression/build
+  gates must qualify the integrated routing. No prior native-only receipt qualifies
+  this candidate, and no general AOT, backend readiness or certification is claimed.
+
+Only source inspection and diff whitespace/scope checks accompany this assignment.
+No tests authored/run, SDK/build/runtime/network, commits or publication. Fresh
+independent exact-candidate review and coordinator-authorized gates remain due.
+This is SOURCE authorship, not execution/readiness approval.
+
+## Public strict byte profile (#7/#148, R-public-byte-profile; historical source only)
 
 Base: `54193fbac3e0d59bf53ff58e91d80501933441da`. The actual public
 `XmlSerializerOptions.CreateReader(Stream)` now selects the existing guarded Core

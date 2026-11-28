@@ -144,13 +144,14 @@ internal sealed partial class CandidateXmlReader
     internal bool? HasExternalSubset { get; private set; } = false;
     internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
 
-    // Public DTD-prohibited factory admission only. XML 1.0 Peek is a nonconsuming
-    // physical fill: byte input selects a signature/strict decoder but parses no grammar.
+    // Public factory admission only. XML 1.0 Peek is a nonconsuming physical fill:
+    // byte input selects a signature/strict decoder but parses no grammar, including DTDs.
     // No normalization, location change or node publication; async factories never call this.
-    internal void PrimeDecodedInput()
+    // The public facade explicitly admits DTD-enabled priming; raw/default admission is unchanged.
+    internal void PrimeDecodedInput(bool allowDtd = false)
     {
         GuardNavigation();
-        if (_state != ReadState.Initial || _allowDtd || _input.Xml11)
+        if (_state != ReadState.Initial || (_allowDtd && !allowDtd) || _input.Xml11)
             throw new InvalidOperationException("Initial fill requires an XML 1.0 DTD-prohibited reader.");
         _reading = true;
         try { _input.Peek(); }

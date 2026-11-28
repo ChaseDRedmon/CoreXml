@@ -2,7 +2,7 @@
 
 Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following80416d1.
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
-This combined branch stages public candidate selection for DTD-prohibited decoded TextReader and strict UTF-8/UTF-16 byte input (see reader PROVENANCE.md), including the bounded asynchronous byte-reader routes, and the ordinary synchronous output dispatch below. Explicit native byte compatibility, DTD-enabled input and registered-converter output retain System.Xml. These source changes are unqualified, not merged or released.
+This combined branch stages public candidate selection for decoded TextReader and strict UTF-8/UTF-16 byte input, including the bounded internal-DTD profile and DTD-prohibited asynchronous byte-reader routes (see reader PROVENANCE.md), and the ordinary synchronous output dispatch below. Explicit `UseNativeReader` input compatibility and registered-converter output retain System.Xml. These source changes are unqualified, not merged or released.
 
 ## Public owned synchronous writer dispatch — ordinary graphs (#9; source only)
 

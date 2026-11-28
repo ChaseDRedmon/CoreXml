@@ -40,7 +40,7 @@ public static partial class XmlSerializer
         XmlConvert.VerifyNCName(root.Name);
         if (root.Namespace == Xmlns)
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
-        bool publicCandidate = !useCandidate && options.UsesCandidateByteReader;
+        bool publicCandidate = !useCandidate && !options.UseNativeReader;
         bool candidateRoute = useCandidate || publicCandidate;
         var settings = candidateRoute ? null : options.ReaderSettings();
         if (settings is not null) settings.Async = true;
