@@ -36,6 +36,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Finite decoded UTF-16 replacement bound, checked for losing declarations too.
     private const int TextEntityReplacementLimit = 1024;
     private bool _read, _hasParameterEntityReferences, _inContentModel;
+#if !XML_EXPERIMENTAL_READER
+    // Successful PushEntity admission proves an internal, charged replacement, not just a binding.
+    internal bool HasNonemptyParameterEntityInclusion { get; private set; }
+#endif
 
     // Only the whole-document reader can establish the supported non-standalone profile.
     internal bool AllowUnresolvedReferences { get; set; }
@@ -366,6 +370,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MissingPriorParameterEntityBinding, $"Undefined parameter entity '{name}'.");
         _input.PushEntity(entity);
         _hasParameterEntityReferences = true;
+#if !XML_EXPERIMENTAL_READER
+        HasNonemptyParameterEntityInclusion |= entity.Text.Length != 0;
+#endif
     }
 
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
