@@ -103,7 +103,7 @@ public sealed class ContextSerializerOverloadsTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Context_deserialization_preserves_reader_policy_on_every_input_route(string policy)
     {
-        var options = new XmlSerializerOptions(); string xml, expected;
+        var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entities" }; string xml, expected;
         switch (policy)
         {
             case "dtd": xml = "<!DOCTYPE String [<!ENTITY x 'value'>]><String>&x;</String>"; expected = "DTD"; break;
