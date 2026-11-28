@@ -1968,6 +1968,24 @@ values, but not XML whitespace before or after the root. Numeric references reta
 U+FEFF as character data. This source contract is not verification or approval of
 the public token APIs or a replacement backend.
 
+The #9/#3 generated direct-handler source slice optionally uses the existing five-argument
+`XmlTypeInfo<T>(root, Func<T>?, members, namespaceUri, Action<Utf8XmlWriter,T>)`
+carrier for explicitly registered, normalized Default=0 requests only. Metadata requests
+and graph-discovered unregistered types retain the existing metadata emitter. Its finite
+profile is a public sealed top-level nongeneric ordinary direct-object non-enumerable
+class with an ordinary public zero-argument creator, no mapped fields, callbacks,
+unmapped override, constructor plans, required/init construction, creation policies or
+omission predicates, and at least one empty-namespace nonnullable int/bool Element;
+local Never is harmless. Root namespace must also be empty. It writes the complete
+root and elements in the runtime metadata's stable ascending Order (discovery order
+on ties), evaluating each getter once before its element and using the actual BCL
+`XmlConvert.ToString(int/bool)` lexical formatters. It does not call `Complete`.
+The selected Core constructor, writer operations, framework delegate and formatter
+identities must bind semantically; missing, older, ambiguous or shadowed optional
+capabilities silently retain metadata, without weakening existing admission/binding
+diagnostics or STXG004. The carrier's actual runtime dispatch guards remain authoritative;
+this source-only slice is not execution, deployment, backend or performance approval.
+
 Current UTF-8 stream output and copying span deserialization do not implement these token APIs.
 [Parser feasibility](PARSER-FEASIBILITY.md) already shows reader-only changes cannot provide whole-library
 Fifth Edition name support; native writers and metadata validation also need coordinated work.
