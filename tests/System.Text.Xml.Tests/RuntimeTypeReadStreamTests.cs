@@ -191,10 +191,10 @@ public sealed class RuntimeTypeReadStreamTests
         byte[] bytes = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
         using var input = new Input(bytes);
         Assert.Contains("depth", Assert.Throws<XmlException>(() =>
-            S.Deserialize(input, typeof(Record), new XmlSerializerOptions { MaxDepth = 2 })).Message, StringComparison.OrdinalIgnoreCase);
+            S.Deserialize(input, typeof(Record), new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 })).Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(input.CanRead); Assert.False(input.Closed);
         using var relaxed = new Input(bytes);
-        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(relaxed, typeof(Record), new XmlSerializerOptions { MaxDepth = 64 })).Children).Name);
+        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(relaxed, typeof(Record), new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 64 })).Children).Name);
         Assert.False(relaxed.Closed);
     }
 
