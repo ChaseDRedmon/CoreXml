@@ -23,6 +23,8 @@ internal static class NameDependencyPaths
         public Observation? LinqViaCandidateReader { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Observation? ProductionTextReader { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Report? NativeControls { get; init; }
     }
     internal sealed record Root(string? Name, string LocalName, string? Prefix, string NamespaceUri);
     internal sealed record Error(string Type, string Message, int? Line, int? Column);
@@ -31,24 +33,25 @@ internal static class NameDependencyPaths
     internal sealed record Observation(string Classification, string Stage, bool? ReaderEOF,
         Root? Root, string? PolicyReason, Error? Exception);
 
-    internal static Report Observe(byte[] original, bool linqPaths = false, bool textReader = false)
+    internal static Report Observe(byte[] original, bool linqPaths = false, bool textReader = false, bool publicDefault = false)
     {
         ArgumentNullException.ThrowIfNull(original);
         if (original.Length > FileLimit)
             throw new ArgumentOutOfRangeException(nameof(original), "Input exceeds 1 MiB.");
         // The caller must not mutate the authenticated byte array during these synchronous passes.
-        return new(ObservePath(original, Tree.None, false), ObservePath(original, Tree.Dom, false),
-            ObservePath(original, Tree.Dom, true))
+        return new(ObservePath(original, Tree.None, false, native: !publicDefault),
+            ObservePath(original, Tree.Dom, false, native: !publicDefault), ObservePath(original, Tree.Dom, true))
         {
-            LinqViaProductionReader = linqPaths ? ObservePath(original, Tree.Linq, false) : null,
+            LinqViaProductionReader = linqPaths ? ObservePath(original, Tree.Linq, false, native: !publicDefault) : null,
             LinqViaCandidateReader = linqPaths ? ObservePath(original, Tree.Linq, true) : null,
-            ProductionTextReader = textReader ? ObservePath(original, Tree.None, false, true) : null
+            ProductionTextReader = textReader ? ObservePath(original, Tree.None, false, true, !publicDefault) : null,
+            NativeControls = publicDefault ? Observe(original, linqPaths, textReader) : null
         };
     }
 
     private enum Tree { None, Dom, Linq }
 
-    private static Observation ObservePath(byte[] original, Tree tree, bool candidate, bool textReader = false)
+    private static Observation ObservePath(byte[] original, Tree tree, bool candidate, bool textReader = false, bool native = true)
     {
         string stage = textReader ? "decode-original-utf8" : "create-reader";
         bool readerCreated = false;
@@ -61,7 +64,7 @@ internal static class NameDependencyPaths
             using var input = textReader ? null : new MemoryStream(original, writable: false);
             var options = candidate ? null : new XmlSerializerOptions
             {
-                AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
+                UseNativeReader = native, AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
                 MaxCharactersFromEntities = FileLimit
             };
             using XmlReader reader = candidate
