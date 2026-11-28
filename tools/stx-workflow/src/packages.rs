@@ -764,6 +764,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         ("runtime-source", root.join("src").join(RUNTIME), true, true),
         // Linked runtime inputs live outside src/System.Text.Xml; fence their whole tree too.
         ("reader-source", root.join("experiments/System.Text.Xml.Reader"), true, true),
+        ("writer-source", root.join("experiments/System.Text.Xml.Writer"), true, true),
         ("generator-source", root.join("src").join(GENERATOR), true, true),
     ] {
         required_package_input(&path, directory)?;
@@ -789,6 +790,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
         "experiments/System.Text.Xml.Reader/PROVENANCE.md",
         "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+        "experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs",
+        "experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj",
         "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
         "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
         "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
