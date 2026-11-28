@@ -63,13 +63,13 @@ jobs:
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
       - name: Verify generated UTF-8 writes against native bytes and model values
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --verify-generated-utf8
-      - name: Compare selected XML diagnostics on nonseekable short reads
+      - name: Compare selected native-control XML diagnostics on nonseekable short reads
         run: >-
           dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
           --diagnostics corpus/w3c-20130923/xmlconf/xmlconf.xml "$RUNNER_TEMP/diagnostic-transport.json"
           --transport-parity --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
           --case rmt-ns10-043 --case rmt-ns10-044 --case rmt-ns10-012
-      - name: Verify namespace semantics across production copy routes
+      - name: Verify namespace semantics across native-control copy routes
         run: >-
           dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
           --namespace-copy "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/namespace-copy.json"
@@ -81,10 +81,17 @@ jobs:
           --corpus "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" --zip "$RUNNER_TEMP/stx-original.zip"
           --overlay "$GITHUB_WORKSPACE/tools/XmlConformance/overlays/w3c-20130923-paths.json"
           --evidence "$RUNNER_TEMP/stx-diagnostic-transport"
-      - name: Verify compiled DTD validation against the retained original archive
+      - name: Gate normative production internal DTD validity and E13 event evidence
         if: matrix.configuration == 'Release'
         run: >-
-          python3 -I -S -B tools/XmlConformance/verify-dtd-validation.py
+          python3 -I -S -B tools/XmlConformance/verify-production-dtd-validation.py
+          --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
+          --zip "$RUNNER_TEMP/stx-original.zip" --corpus "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf"
+          --evidence "$RUNNER_TEMP/stx-production-dtd-validation"
+      - name: Verify independent native DTD comparison evidence (not normative acceptance)
+        if: matrix.configuration == 'Release'
+        run: >-
+          python3 -I -S -B tools/XmlConformance/verify-dtd-validation.py --native-comparison
           --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
           --zip "$RUNNER_TEMP/stx-original.zip" --evidence "$RUNNER_TEMP/stx-dtd-validation"
       - name: Verify edition matrix identity and bounded execution offline
@@ -93,6 +100,7 @@ jobs:
       - name: Verify rule-tool unit tests and offline smoke provenance boundary
         if: matrix.configuration == 'Release'
         run: |
+          export STX_NAMESPACE_COPY_ARCHIVE="$RUNNER_TEMP/stx-original.zip"
           python3 -m unittest discover -s tools/XmlConformance -p test_rule_index.py
           python3 -m unittest discover -s tools/XmlConformance -p test_verify_rule_ci.py
           python3 -m unittest discover -s tools/XmlConformance -p test_verify_canonical_corpus.py
