@@ -180,6 +180,101 @@ migration is authorized. This addition is source-only: no corpus content access,
 tests, build, runtime or network verification. A fresh independent verifier owns
 tests and coordinator-authorized execution; this source is not gate approval.
 
+## P-production-DTD-verifier: independent offline launcher (source only)
+
+`tools/XmlConformance/verify-production-dtd-validation.py` is a separate,
+standard-library-only launcher for a **trusted, previously compiled** producer.
+It does not change the native verifier, native comparison-only opt-in, oracle,
+producer, parser or any historical report. No tests are authored by this slice.
+The following is the deferred invocation contract, **not an executed receipt**:
+
+```text
+python3 -I tools/XmlConformance/verify-production-dtd-validation.py \
+  --host /absolute/dotnet --dll /absolute/XmlConformance.dll \
+  --zip /absolute/shared/original.zip --evidence /absolute/new-evidence \
+  --corpus /absolute/shared/xmlconf
+```
+
+`--host`, `--dll`, `--zip`, `--evidence` are required. `--corpus` is also
+required by this complete gate, for the existing public event-reader route;
+it names the shared read-only extraction, not another extraction or download.
+All operands are absolute. The evidence parent must exist and the evidence
+directory must not exist. Python isolation is mandatory; option abbreviation
+is disabled. No build, restore, network, derived fixture, dependency supply,
+resolver, adversarial control or native validating invocation is performed.
+
+The independent oracle comes from the existing Python `verify-dtd-validation.py`
+original `PINS`, historical ordered expected-error metadata (zero means valid),
+and `NEW_ERRORS`; Required2 expectations/pins come from `rule-index.py`
+`CURATED_PRODUCTIONS`; E13 expectation/hash/member come from `CURATED_NAMED`,
+with its independently documented 252-byte length. Nothing expected is imported
+from producer C# or inferred from a producer verdict. Ordered historical32,
+Required2 valid-then-invalid and E13 yield 35 rows, 28 normative candidates,
+seven exact exclusions and all 43 ordered input/dependency authentications.
+The launcher hashes the bounded archive snapshot before ZIP parsing, verifies
+its exact length/hash and layout, then each selected original/dependency length
+and hash. Dependencies remain authentication inventory only.
+
+The exact producer schema above is checked, including nulls, policy, limits,
+complete stage, authentication inventory and engine-role/provenance limitations.
+JSON duplicate keys and nonfinite numbers reject; booleans cannot replace
+integers. The supplied DLL hash must equal the report's on-disk tool hash;
+this is not clean-source or loaded-image authentication. Ordinary/capped
+Status, every actual verdict field and every recursive exception field except
+Raw are compared independently. Raw is neither discarded from the original
+report nor used as a transport oracle. Supported qualification requires returned
+true EOF and an observed DOCTYPE; ordinary supported verdicts must be complete.
+Actual Valid has null diagnostics; actual Invalid has nonempty Rule/Message,
+anonymous BaseUri and positive integer line/position. The exact authenticated
+E13 alone requires actual Invalid/EntityDeclared, explicitly incomplete evidence,
+true EOF, absent standalone and actual diagnostics. Only then is independent
+valid/invalid expectation agreement scored. Equal throws, errors, Incomplete,
+other incompleteness or exclusions cannot earn normative pass. Separate denial
+requires equal actual XmlExceptions with an inner production ParserFailure and
+ExternalResource code on both transports, never an ID/message-derived denial.
+Producer booleans, statuses and summary counts must match these recomputations.
+
+The launcher also issues two original-only commands, with no overlay or repair:
+
+```text
+HOST DLL --validate-production-dtd ZIP EVIDENCE/production-validation.json
+HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-ordinary.json --engine production --archive ZIP --case rmt-e3e-13 --production-event-reader --production-structured-outcomes
+HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-capped.json --engine production --archive ZIP --case rmt-e3e-13 --production-event-reader --production-structured-outcomes --production-short-read
+```
+
+The event reports must be coherent with the same observed engine components,
+original-byte policies, independent manifest/catalog fingerprint, archive and
+fully authenticated selected snapshot. Exactly the two supported recommendation
+rows must retain the actual original E13 hash, accepted-to-EOF structured outcome,
+true EOF/EndOfFile and exactly one actual content EntityReference named ent2,
+no attribute context and positive actual coordinates. Both cached row observations
+and both transports must agree; no fixture ID alone supplies an observed event.
+Other executions or harness errors reject. This event evidence is nonvalidating
+syntax-only, never replacement text or validation credit. The existing event CLI
+forbids overlays and inventories all catalog paths: missing historical paths or
+other inventory failures therefore fail this gate, not permission to modify the
+shared extraction, relax errors or fabricate a successful event report.
+
+Each command has a 60-second timeout, closed stdin, direct argv (no shell),
+exclusive `.stdout`, `.stderr`, and `.command.json` files retaining exact argv,
+cwd, UTC start/end, exit code (null if not returned), timeout/error and log paths.
+Production JSON is bounded to 4 MiB; each event report to 64 MiB before parsing.
+No evidence output is overwritten. Original reports/logs remain untouched;
+`comparison.json` is new, comparison-only schema 1, with Mode
+`independent-production-dtd-comparison`, Qualified, StartedUtc/EndedUtc, Failure,
+Claim, report SHA-256 receipts and recomputed per-row observations (Raw excluded
+only from comparison), ProductionQualified/ProducerExitCode and the separate
+EventObservation/EventReportSha256 when reached. Failure preserves available
+partial comparison evidence without upgrading it to acceptance.
+
+Launcher exit 0 requires all 28 qualified normative agreements, seven separate
+denials, producer exit 0 and both qualified original event reports with exit 0.
+Producer exit 1 is accepted only as an accurately reported failing comparison,
+never launcher success; other exits, timeout, missing/oversized report or failed
+authentication reject. Launcher failure exits 1 (argparse invocation errors exit 2).
+This source was not run: Python/runtime/tests/build/corpus-content access remain
+deferred to independent source review and coordinator-authorized verification.
+
 ## E9 unused ENTITY defaults (source only)
 
 Append `rmt-e2e-9a` (valid) and `rmt-e2e-9b` (invalid) at ordinals 30..31,
