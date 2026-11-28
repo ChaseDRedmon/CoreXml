@@ -81,6 +81,59 @@ rows never become passing or mismatching solely through selection. Existing
 harness errors, not parser mismatches. No catalog IDs or attributes are rewritten;
 the existing 309 unresolved attributions remain unresolved without new evidence.
 
+## Public event-reader observation (P-E13-event-report, source only)
+
+Against base `4d9d24510a23889ec8c9b0c7df8907ef6edb38b4`, opt in with:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-zip> --production-event-reader --case <exact-original-id>
+```
+
+Select 1–32 unique original IDs; optionally add `--production-short-read` for
+nonseekable original-byte input capped at three bytes per read. Ordinary input is
+a read-only MemoryStream. Both call the actual public
+`XmlSerializerOptions.CreateEventReader(Stream)` with bounded internal DTDs,
+strict UTF8/UTF16, no native fallback and no external resolver. No fixture identity
+changes parser options, bytes or navigation. Overlay, baseline, historical,
+all-applicable, native/decoded and probe/other-engine switches are rejected.
+
+The existing twelve-row applicability, legacy selection, ordinal cache, execution
+reservations, archive/snapshot/resource guards, report bound and exclusive output
+creation remain in force. Before event evaluation, consumed catalog/input bytes
+are authenticated against the pinned archive. No content is reconstructed.
+`ProductionStructuredOutcomes` is enabled automatically. `EventEvaluation` retains
+actual reference nodes and all attribute-value segments as node type, name,
+navigation context (`content` or `attribute-value`), owning attribute name and
+nullable public IXmlLineInfo coordinates. It never reads composite attribute Value,
+resolves references, supplies replacement text or retains text values. Each list
+is capped at 1,024 observations and names at 4,096 characters; exhaustion is a
+policy exclusion. True EOF requires Read returning false, EOF=true and
+ReadState.EndOfFile. Failures retain earlier observations and actual structured
+exception outcomes; error detail is capped at 2,048 characters.
+
+Only exact archive-bound ID `rmt-e3e-13`, member
+`xmlconf/eduni/errata-3e/E13.xml`, 252 bytes, SHA-256
+`40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`
+is eligible for the existing [qualified XML 1.0 nonvalidating syntax interpretation](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only).
+It additionally requires true EOF and exactly one actual content EntityReference
+named `ent2`, no attribute reference or other reference, and positive observed
+line/position. Missing/dropped events cannot earn credit. PE history, absent
+external subset and absent standalone are facts of that authenticated exact
+original, **not** metadata observed through the public facade. Catalog TYPE alone
+is never scored. Other EOF/rejection/incomplete observations remain `unverified`;
+positively identified policy failures remain `policy-excluded`. No replacement,
+validity, encoding-conformance, complete-value, serializer, native/private-reader
+or broad conformance credit follows.
+
+The opt-in report has `ProductionEventPolicy`, distinct transport/engine role and
+per-result `EventEvaluation`; it deliberately omits complete-value
+`ProductionPolicy`. Without this flag these fields are removed and existing
+complete-value, native and private decoded report schemas/behavior are unchanged.
+No golden, expectation or historical oracle changes are made. Actual report
+execution evidence is still absent: this is SOURCE ONLY, with no corpus access,
+test authorship, SDK/build/test execution or network use. Coordinator-authorized
+verification and fresh independent review remain required.
+
 ## Public production routing (#4 / #148, source only)
 
 This routing update is authored against `8970856adb3ffe364be5765dc97d34c71a268b07`
