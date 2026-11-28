@@ -9,7 +9,7 @@ namespace System.Text.Xml.Experimental.Reader;
 namespace System.Text.Xml.Internal.Reader;
 #endif
 
-// Decoded experimental document reader. Not wired into production factories.
+// Shared candidate document reader; the Core decoded public selection is staged in XmlSerializerOptions.
 internal sealed partial class CandidateXmlReader
 {
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
@@ -142,6 +142,23 @@ internal sealed partial class CandidateXmlReader
     // Header fact, available even when a subset fails before Dtd can be published.
     internal bool? HasExternalSubset { get; private set; } = false;
     internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
+
+    // Public decoded, DTD-prohibited factory admission only. XML 1.0 Peek is a raw,
+    // nonconsuming fill: no grammar, normalization, location change or node publication.
+    internal void PrimeDecodedInput()
+    {
+        GuardNavigation();
+        if (_state != ReadState.Initial || _allowDtd || _input.Xml11 || _streamInput is not null)
+            throw new InvalidOperationException("Initial fill requires a decoded XML 1.0 DTD-prohibited reader.");
+        _reading = true;
+        try { _input.Peek(); }
+        catch
+        {
+            FaultReader();
+            throw;
+        }
+        finally { _reading = false; }
+    }
 
     public override bool Read() => ParserInput.Complete(ReadCoreAsync(false, default));
 

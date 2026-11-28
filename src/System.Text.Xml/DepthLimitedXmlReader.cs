@@ -31,6 +31,30 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         };
     }
 
+    // Called only before the actual public decoded factory publishes this facade.
+    // Keep physical admission inside the same callback/failure boundary as later reads.
+    internal void PrimeDecodedInput()
+    {
+        CheckFactoryOperationPending();
+        ThrowIfFailed();
+        if (!_normalizeParserFailures)
+            throw new InvalidOperationException("Initial fill requires the public decoded reader facade.");
+        _factoryOperationPending = true;
+        try
+        {
+            ((Internal.Reader.CandidateXmlReader)inner).PrimeDecodedInput();
+            ThrowIfFailed();
+        }
+        catch (Exception error)
+        {
+            ThrowIfFailed();
+            _failure ??= CaptureFailure(error);
+            _failure.Throw();
+            throw;
+        }
+        finally { _factoryOperationPending = false; }
+    }
+
     // Observation only: each mutable snapshot is detached from parser policy and other callers.
     // Native/injected wrappers retain XmlReader's inherited null Settings, not inner.Settings.
     public override XmlReaderSettings? Settings => _candidateSettings?.Clone() ?? base.Settings;
