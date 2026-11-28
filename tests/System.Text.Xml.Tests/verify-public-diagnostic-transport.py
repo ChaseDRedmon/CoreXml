@@ -169,7 +169,9 @@ def observation(value):
         require(value['Outcome'] in ('accepted-to-eof', 'policy-excluded'), 'error-free outcome')
         policy = 'unresolved-entity-policy' if value['Outcome'] == 'policy-excluded' else None
     elif raw['ExceptionType'] == 'System.Xml.XmlException':
-        require(raw['Line'] is not None and raw['SourceUri'] is not None, 'XmlException properties')
+        # Base-less XML errors can have a null actual SourceUri; retain it as-is.
+        # error() already requires paired, bounded coordinates and a null/string URI.
+        require(raw['Line'] is not None, 'XmlException properties')
         policy = public_policy(raw)
         require(value['Outcome'] == ('policy-excluded' if policy else 'rejected'), 'XmlException outcome')
         if policy is None:
