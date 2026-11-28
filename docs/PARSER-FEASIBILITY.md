@@ -39,11 +39,13 @@ existing collection/metadata lookup timing. Ordinary fallback adds no such looku
 
 ### Concrete broad-switch blockers retained before effects
 
-- Native nil bytes place `xsi:nil` before the implicit `xmlns:xsi`; the candidate's `Bind`
-  stages the declaration first. `RuntimeTypeBytesTests` pins the former, and
-  `SafeIndentedWritingTests`/`FormattingOptionsTests` pin it inside literal layout.
-  Ordinary namespaced attributes likewise pass through candidate `Bind` before attribute
-  staging. Namespace-equivalent XML is not an excuse to change these byte oracles.
+- Native nil bytes place `xsi:nil` before the implicit `xmlns:xsi`.
+  `RuntimeTypeBytesTests` pins that order, and `SafeIndentedWritingTests`/
+  `FormattingOptionsTests` pin it inside literal layout. The private ordinary factory now
+  defers automatic declarations at emission, as detailed below; `Bind` still stages and
+  validates them before ordinary attributes. This is a bounded source-only repair, not
+  full native namespace-order qualification or permission to switch object graphs.
+  Namespace-equivalent XML is not an excuse to change these byte oracles.
 - Candidate `Close` requires balanced elements and cannot auto-close a pending root on
   model failure. `ContextSerializerOverloadsTests.Stream_failures_leave_callers_open_and_writer_may_leave_partial_output`
   requires nonempty output when MaxDepth=1 fails before the first child. A candidate root
@@ -128,6 +130,46 @@ cap or the reader-only character quotas. The adapter's private constructor accep
 byte bound and its shared staging counter is widened to long; the existing public constructor
 still takes the same int byte quota. Active scopes/current-tag attribute staging remain;
 these limits are not a resource bound or native acceptance/accounting parity claim.
+
+### Private ordinary namespace wire ordering (#9; source only)
+
+Only Core factory instances (the private constructor's nonnull settings snapshot) select
+`Utf8XmlWriter`'s internal deferred-automatic-declaration mode. Public token constructors,
+the experimental adapter and Core's default direct writer handlers retain staging-order
+output. No public graph dispatch, raw input or converter fallback is added.
+
+`Bind` still checks/records scope use and reserves the URI before staging the automatic
+`xmlns` attribute in Core. Core still validates/reserves the complete escaped attribute at
+that point. The pending validation list is unchanged: namespace push, reserved binding,
+lexical/expanded duplicate checks and close-byte reservations still precede the first
+current-tag sink callback. Only emission changes: ordinary attributes and explicit
+namespace declarations follow their call order, followed by remaining automatic declarations
+in reverse binding order.
+Thus the single new `xsi` binding emits `xsi:nil="true" xmlns:xsi="..."`, matching the retained
+literal nil oracles rather than the old candidate's reversed pair.
+
+If an explicit declaration confirms an already staged automatic binding, the adapter first
+performs its existing URI/reserved/conflict checks, then promotes that existing Core slot to
+the current explicit call position. It is emitted exactly once, without a second byte/value
+reservation. Inherited redundant explicit declarations still stage normally. The adapter's
+explicit-name duplicate fence is unchanged. Scope publication/pop, URI-work and UTF-16
+staging charges, byte/name/attribute quotas, failure/reentry fences and commit timing are
+unchanged. Private per-tag index bookkeeping retains at most one entry per staged attribute;
+lookup/promotion does not scan scopes, compare URIs or duplicate value strings. It is cleared
+only after successful attribute emission, alongside the pending validation list.
+
+Native ordering authority: .NET runtime v10.0.8
+[`XmlWellFormedWriter.cs`, `PushNamespaceImplicit`, `PushNamespaceExplicit`, `StartElementContent`](https://github.com/dotnet/runtime/blob/v10.0.8/src/libraries/System.Private.Xml/src/System/Xml/Core/XmlWellFormedWriter.cs#L1585-L1972),
+Git blob `da153709c854bdb1cc08ac115ec7df208194a96a`, SHA-256
+`e0a9117f0f31c02de7dd8d074ccce7bd977dc9f6f284147ad38837c5077a9168`.
+The coordinator verified that source: at element-content start, pending implicit bindings
+are emitted from the namespace-stack top down, while explicit declarations mark their slots
+written. This establishes source ordering, not identical native output. Generated-prefix
+spelling/selection and all namespace suppression/rebinding combinations remain unqualified.
+This source repair does not address native cleanup-on-model-failure effects or unlock broad
+ordinary backend adoption. Existing tests and byte oracles are untouched. No tests, build
+or candidate runtime execution accompanied this change; fresh independent exact-diff review
+and coordinator-authorized gates remain required.
 
 A reusable `ArrayBufferWriter<byte>` supplies only the current committed UTF-8 run. Each
 `Advance(count)` synchronously writes exactly that run to the borrowed Stream, or strictly

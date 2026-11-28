@@ -101,7 +101,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _settings = settings is null ? null : CloneSettings(settings);
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
-            maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose);
+            maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose,
+            deferAutomaticDeclarations: settings is not null);
 #endif
         _namespaceAware = namespaceAware;
         _maxNameLength = maxNameLength;
@@ -336,7 +337,12 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
         if (inherited is not null && SameUri(inherited, uri)) return;
         Reserve(uri.Length);
-        _writer.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
+        string name = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null) _writer.AutomaticNamespaceDeclaration(name, uri);
+        else
+#endif
+            _writer.Attribute(name, uri);
         if (_explicitNamespaceDeclarations) _generatedDeclarations.Add(prefix);
     }
 
@@ -370,6 +376,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         // An automatic declaration is already pending in Core. An inherited use is not:
         // explicit redundant declarations must still be preserved on this tag.
         if (!_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
+#if !XML_EXPERIMENTAL_WRITER
+        else if (_settings is not null) _writer.MakeNamespaceDeclarationExplicit(_attribute!);
+#endif
         current[prefix] = uri;
     }
 
