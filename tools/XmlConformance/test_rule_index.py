@@ -59,6 +59,35 @@ def vc_rules():
 
 
 class RuleIndexTests(unittest.TestCase):
+    def test_finite_required_and_e15_links_never_award_validity(self):
+        # Independent finite pins; metadata relevance does not adjudicate a runtime report.
+        fixtures = [
+            ('ibm-valid-P60-ibm60v02.xml', 'c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5', 'RequiredAttr', 'constraint-satisfied'),
+            ('ibm-invalid-P60-ibm60i01.xml', '49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe', 'RequiredAttr', 'constraint-violated'),
+            ('rmt-e2e-15e', '05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b', 'elementvalid', 'constraint-satisfied'),
+            ('rmt-e2e-15f', '2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e', 'elementvalid', 'constraint-satisfied'),
+            ('rmt-e2e-15g', '5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc', 'elementvalid', 'constraint-violated'),
+            ('rmt-e2e-15h', 'a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003', 'elementvalid', 'constraint-violated'),
+        ]
+        for identity, sha, key, expectation in fixtures:
+            pin = index.CURATED_NAMED[identity]
+            self.assertEqual(pin['Sha256'], sha)
+            rules = [dict(Kind=r['Kind'], Key=r['Key']) for r in [pin, *pin.get('AdditionalRules', [])]]
+            for status, digest in (('pass', sha), ('fail', sha), ('not-run', None)):
+                case = dict(Id=identity, Attributes=copy.deepcopy(pin['CatalogAttributes']),
+                            InputSha256=digest, Status=status)
+                before = copy.deepcopy(case)
+                evidence = index.curated(case, 'XML10-ed5', rules)
+                constraint, = [e for e in evidence if e['Kind'] == 'VC' and e['Key'] == key]
+                self.assertEqual(constraint['Expectation'], expectation)
+                self.assertTrue(constraint['RequiresValidation'])
+                self.assertEqual(constraint['InputHashMatched'], digest is not None)
+                self.assertNotIn('Status', constraint)
+                self.assertNotIn('Adjudication', constraint)
+                self.assertEqual(case, before)
+                with self.assertRaisesRegex(ValueError, 'rule missing'):
+                    index.curated(case, 'XML10-ed5', [r for r in rules if (r['Kind'], r['Key']) != ('VC', key)])
+
     def test_strict_brackets(self):
         self.assertEqual(index.references('2.3 [4a][10] [77, 78]'), ['4a', '10', '77', '78'])
         for raw in ('[4-8]', '[E2]', '[04]', '[[4]]', '[4', '[4,]', '[4 5]'):
