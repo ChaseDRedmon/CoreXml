@@ -65,7 +65,19 @@ def validate(report, short, structured=False):
     if structured:
         require(report['ProductionStructuredOutcomes'] is True, 'both reports must opt in to structured outcomes')
     require(report['Mode'] == 'edition-matrix' and report['Engine'] == 'production', 'mode/engine')
-    exact(report['Transport'], 'Original-byte nonseekable Stream (maximum 3 bytes/read)' if short else 'Stream', 'transport')
+    candidate = 'ProductionPolicy' in report
+    require('ProductionDecodedPolicy' not in report, 'decoded observer is not a byte transport profile')
+    if candidate:
+        exact(report['ProductionPolicy'], dict(
+            Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False, AllowDtd=True,
+            Parser='Core candidate behind public production facade; not System.Xml byte parser',
+            Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
+            ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
+            ContentModelDepthLimit=64, BufferSize=4096, CompleteProfile=False), 'candidate policy')
+    transport = ('Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16'
+                 if short else 'Public candidate original-byte Stream; strict UTF8/UTF16') if candidate else (
+                 'Original-byte nonseekable Stream (maximum 3 bytes/read)' if short else 'Stream')
+    exact(report['Transport'], transport, 'transport')
     axes = dict(Xml='XML10-ed5', Namespaces='NS10-ed3', PairingAuthority='harness-choice-not-w3c-required',
                 NamespaceProcessing='aware', NamespaceDisabled='not-implemented', Validation='nonvalidating',
                 Validating='not-implemented', Dtd='internal-allowed', ExternalResolution='denied',
@@ -74,6 +86,10 @@ def validate(report, short, structured=False):
                 SourceByteLimit=4194304, DocumentCharacterLimit=16777216, OutputCharacterLimit=None,
                 ElementDepthLimit=1024, EntityCharacterLimit=1048576, EntityDepthLimit=None,
                 ContentModelDepthLimit=None, CompleteProfile=False)
+    if candidate:
+        axes.update(Dtd='bounded-internal-public-candidate', EntityDepthLimit=64, ContentModelDepthLimit=64,
+                    Transport='public-candidate-original-byte-nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16'
+                    if short else 'public-candidate-original-byte-stream-strict-utf8-utf16')
     exact(report['ProcessingAxes'], axes, 'processing axes/limits')
     for key in ('DecodedPolicy', 'OptionalEncodingProbe', 'InternalDtdValidityProbe', 'HistoricalEditionAdjudication'):
         require(report[key] is None, 'unsupported option: ' + key)
@@ -122,7 +138,9 @@ def validate(report, short, structured=False):
             and identity['BuildAssertion']['Status'] == 'unverified-build-assertion', 'engine assertion')
     require(identity['Runtime']['Framework'] == report['Runtime'] and all(isinstance(v, str) and v for v in identity['Runtime'].values()), 'runtime')
     components = [identity['Tool'], *identity['Components']]
-    exact([c['Role'] for c in components], ['XmlConformance', 'production-secure-wrapper', 'System.Xml-parser'], 'component roles')
+    roles = ['XmlConformance', 'production-public-candidate-reader', 'System.Xml-support-not-production-parser'] if candidate else [
+             'XmlConformance', 'production-secure-wrapper', 'System.Xml-parser']
+    exact([c['Role'] for c in components], roles, 'component roles')
     for c in components:
         require(sha(c['Sha256']) and c['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image', 'component hash')
         require(all(isinstance(c[k], str) and c[k] for k in ('Name', 'AssemblyVersion', 'InformationalVersion', 'FileVersion', 'SourceRevisionBuildAssertion')), 'component shape')
@@ -210,6 +228,8 @@ def compare(left, right, equivalence='strict', archive=None):
     structured = equivalence == 'status-location'
     require(not structured or archive is not None, 'status-location requires --archive authentication')
     counts = [validate(left, False, structured), validate(right, True, structured)]
+    exact('ProductionPolicy' in left, 'ProductionPolicy' in right, 'cross production profile')
+    exact(left.get('ProductionPolicy'), right.get('ProductionPolicy'), 'incompatible production policy')
     # Everything except the explicit transport and original outcomes must agree.
     keys = ('EngineIdentity', 'Runtime', 'ManifestSha256', 'AppliedOverlay', 'Provenance', 'Baseline',
             'BehaviorSelection', 'SelectedCases', 'SnapshotBytes', 'Executions', 'ReservedWork')

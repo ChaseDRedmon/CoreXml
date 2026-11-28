@@ -12,9 +12,14 @@ if (args.Length > 0 && args[0] == "--schema-matrix") return SchemaValidationMatr
 if (args.Length > 0 && args[0] == "--diagnostics") return SelectedDiagnostics.Run(args);
 if (args.Length > 0 && args[0] is "--validate-dtd" or "--probe-children-content-rule") return DtdValidationComparison.Run(args);
 
-if (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay"))
+// The ordinary corpus runner uses the same public default route as the matrix.
+// Retain the historical whole-native control explicitly; never infer it from AllowDtd.
+int nativeFlags = args.Count(a => a == "--production-native-reader");
+bool productionNativeReader = nativeFlags == 1;
+if (productionNativeReader) args = args.Where(a => a != "--production-native-reader").ToArray();
+if (nativeFlags > 1 || (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay")))
 {
-    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json> [--overlay <paths.json>]");
+    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json> [--overlay <paths.json>] [--production-native-reader]");
     return 2;
 }
 string manifest = Path.GetFullPath(args[0]);
@@ -30,7 +35,7 @@ using var catalogReader = XmlReader.Create(manifest, catalogSettings);
 var catalog = XDocument.Load(catalogReader);
 var cases = Catalog.Validate(catalog);
 var overlay = args.Length == 4 ? CatalogOverlay.Apply(catalog, manifest, args[3]) : null;
-var options = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 };
+var options = new XmlSerializerOptions { AllowDtd = true, UseNativeReader = productionNativeReader, MaxDepth = 1024 };
 var results = new List<CaseResult>();
 foreach (var test in cases)
 {
@@ -70,14 +75,23 @@ var counts = results.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Coun
 var report = new
 {
     Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
-    Profile = "XML1.0 edition5 / NS1.0 edition3; namespace-aware nonvalidating; internal DTD only",
+    Profile = productionNativeReader
+        ? "XML1.0 edition5 / NS1.0 edition3; namespace-aware nonvalidating; internal DTD only"
+        : "XML1.0 edition5 / NS1.0 edition3; public candidate; namespace-aware nonvalidating; bounded internal DTD; strict UTF8/UTF16",
     Manifest = manifest,
     Counts = counts,
     AppliedOverlay = overlay,
     Limitations = "No canonical output/DTD validity check; not-run is not pass; rejection reason not certified. No XML1.1, external resources, or namespace-disabled profile.",
     Results = results
 };
-File.WriteAllText(args[1], JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+var reportNode = JsonSerializer.SerializeToNode(report)!;
+if (!productionNativeReader)
+{
+    reportNode["EngineIdentity"] = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production"));
+    reportNode["ProductionPolicy"] = JsonSerializer.SerializeToNode(EditionMatrix.CandidateProductionPolicy());
+    reportNode["Transport"] = "Public candidate original-byte Stream; strict UTF8/UTF16";
+}
+File.WriteAllText(args[1], reportNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(counts));
 Console.WriteLine("Report: " + Path.GetFullPath(args[1]));
 return results.Any(r => r.Status is "fail" or "harness-error") ? 1 : 0;
@@ -98,6 +112,23 @@ namespace XmlConformance
                 || string.Equals(message, new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
                     StringComparison.Ordinal);
             if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
+            if (KnownDiagnostic("Unexpanded XML entity references cannot be consumed as complete values."))
+                return "unresolved-entity-policy";
+            if (KnownDiagnostic("Unresolved references in namespace or XML context attributes are unsupported."))
+                return "unsupported-dtd-profile-policy";
+            // Only the XML 1.0 candidate's known standalone/PE profile diagnostic.
+            // Binding labels are bounded by Core; compare the whole raw/rendered diagnostic,
+            // not a broad 'unsupported', 'DTD' or malformed-syntax substring.
+            foreach (string kind in new[] { "external", "nonempty internal" })
+            {
+                string prefix = $"Standalone documents with parameter entity references exclude the {kind} parameter binding '";
+                if (!message.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                int end = message.IndexOf("'.", prefix.Length, StringComparison.Ordinal);
+                if (end > prefix.Length && end - prefix.Length <= 65
+                    && message.AsSpan(prefix.Length, end - prefix.Length).IndexOfAny('\r', '\n', '\'') < 0
+                    && KnownDiagnostic(message[..(end + 2)]))
+                    return "unsupported-dtd-profile-policy";
+            }
             if (KnownDiagnostic("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.")
                 || KnownDiagnostic("Unsupported XML byte signature/order.")) return "encoding-profile-policy";
             if (KnownDiagnostic("XML document character limit exceeded.")
