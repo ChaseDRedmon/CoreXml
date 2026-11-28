@@ -552,9 +552,17 @@ class OracleTests(unittest.TestCase):
                 self.verify(report)
 
     def test_positive_report(self):
-        # Frozen ordered 30-record authentication identity of the former 22-row gate.
-        self.assertEqual(v.digest(json.dumps(v.PINS[:30], separators=(',', ':')).encode()),
-                         '19e7c0c50c0d86969300ccbc6972268692e57c125163ebe351bfd08769811430')
+        # Former 22-case gate: 30 ordered input/dependency tuples, unchanged from
+        # dc861157194636df640a67982bbdd43fd723977d. Independently checked against
+        # the pinned ZIP and DtdValidationOracle's input-then-dependencies order.
+        # The former 19e7c0... literal did not fingerprint these historical tuples.
+        legacy = v.PINS[:30]
+        self.assertEqual(len(legacy), 30)
+        self.assertEqual(len({pin[0] for pin in legacy}), 22)
+        wire = json.dumps(legacy, separators=(',', ':')).encode('ascii')
+        self.assertEqual(len(wire), 3963)
+        self.assertEqual(v.digest(wire),
+                         '5cbadbcaef857adc66039bbb0d23d94a8eaf3895c3259daced44bcd2d3599cc2')
         self.verify(self.report)
         for witness in (self.report['Results'][17],
                         self.report['Results'][17]['Controls']['Syntax'],
