@@ -1,6 +1,11 @@
 """Report-only controls; not archive, parser or execution authentication."""
 import copy
 import importlib.util
+import io
+from collections import Counter
+from contextlib import ExitStack
+import hashlib
+import json
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -156,6 +161,407 @@ class ComparisonTests(unittest.TestCase):
         left, _ = self.reports()
         with self.assertRaises((ValueError, KeyError)):
             v.validate(left, False)
+
+
+class CompleteSyntheticMatrixTests(unittest.TestCase):
+    """Schema controls only: 12 x 2585 invented metadata rows, never corpus runs.
+
+    Only the catalog fingerprint trust anchor is replaced by the independent
+    synthetic roster's hash. validate/compare/status/summary checks remain real;
+    no archive binding or empirical execution/acceptance is claimed.
+    """
+    def reports(self, candidate=False):
+        def summary(cases):
+            return dict(Total=len(cases), Attempted=sum(c['InputSha256'] is not None for c in cases),
+                        Mismatch=sum(c['ExecutionStatus'] == 'mismatch' for c in cases),
+                        Unverified=sum(c['Status'] in ('unverified', 'unresolved') or c['ExecutionStatus'] == 'indeterminate' for c in cases),
+                        Excluded=sum(c['Status'] == 'policy-excluded' for c in cases),
+                        NotRun=sum(c['ExecutionStatus'] == 'not-run' for c in cases), HarnessErrors=0,
+                        CountsOverlap=True, Completeness='unverified', CompleteProfile=False,
+                        ExitCodeIsAcceptance=False, CountUnit='recommendation-row-observations-may-share-execution',
+                        Acceptance='mismatch-or-harness-error' if any(c['ExecutionStatus'] == 'mismatch' for c in cases) else
+                                   'bounded-observations-only' if any(c['InputSha256'] for c in cases) else 'not-run')
+
+        catalog = [dict(Id=f'synthetic-{i:04d}', Attributes=dict(ID=f'synthetic-{i:04d}',
+                       TYPE='valid', RECOMMENDATION='NS1.0' if i == 2 else 'XML1.0')) for i in range(2585)]
+        # Deliberately independent serialization, not comparator.encode/digest.
+        fingerprint = hashlib.sha256(json.dumps([[c['Id'], c['Attributes']] for c in catalog],
+            ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        selected = [catalog[i]['Id'] for i in range(3)]
+        rows = []
+        profiles = [
+            ('XML10-ed1', '1998/REC-xml-19980210'), ('XML10-ed2', '2000/REC-xml-20001006'),
+            ('XML10-ed3', '2004/REC-xml-20040204/'), ('XML10-ed4', '2006/REC-xml-20060816/'),
+            ('XML10-ed5', '2008/REC-xml-20081126/'), ('XML11-ed1', '2004/REC-xml11-20040204/'),
+            ('XML11-ed2', '2006/REC-xml11-20060816/'), ('NS10-ed1', '1999/REC-xml-names-19990114/'),
+            ('NS10-ed2', '2006/REC-xml-names-20060816/'), ('NS10-ed3', '2009/REC-xml-names-20091208/'),
+            ('NS11-ed1', '2004/REC-xml-names11-20040204/'), ('NS11-ed2', '2006/REC-xml-names11-20060816/')]
+        refs = {'NS10-ed1': ['XML10-ed1'], 'NS10-ed2': ['XML10-ed4'],
+                'NS10-ed3': ['XML1.0-edition-unspecified'], 'NS11-ed1': ['XML10-ed3', 'XML11-ed1'],
+                'NS11-ed2': ['XML10-ed4', 'XML11-ed2']}
+        for pid, date in profiles:
+            supported = pid in ('XML10-ed5', 'NS10-ed3')
+            profile = dict(Id=pid, RecommendationUri='https://www.w3.org/TR/' + date,
+                Status='unsupported' if '11' in pid else 'unverified',
+                Availability='supported-processing-combination' if supported else
+                             'unsupported-deferred' if '11' in pid else 'historical-no-selectable-mode',
+                CompleteConformance='unverified', HistoricalBinarySupport='unverified',
+                RecommendationFamily='namespaces' if pid.startswith('NS') else 'xml',
+                Version='1.1' if '11' in pid else '1.0', Edition=pid[-1],
+                PairingAuthority='harness-choice-not-w3c-required',
+                ExecutionPolicy='explicit-selection-and-legacy-policy-only' if supported else 'inventory-only',
+                ProcessingCombination='XML10-ed5/NS10-ed3' if supported else None,
+                AvailabilityReason='Synthetic schema control, not execution.', NormativeXmlReferences=refs.get(pid, []))
+            cases = []
+            for i, identity in enumerate(catalog):
+                executed = supported and ((pid == 'XML10-ed5' and i in (0, 1)) or (pid == 'NS10-ed3' and i == 2))
+                status = ('fail' if i == 1 else 'pass') if executed else 'not-run'
+                evidence = None
+                if executed:
+                    evidence = dict(Outcome='rejected' if i == 1 else 'accepted-to-eof',
+                        ExceptionType='System.Xml.XmlException' if i == 1 else None,
+                        LineNumber=2 if i == 1 else None, LinePosition=3 if i == 1 else None,
+                        SourceUri='file:///synthetic.xml' if i == 1 else None)
+                cases.append(dict(copy.deepcopy(identity), Ordinal=i + 1, Status=status,
+                    ExecutionStatus='mismatch' if status == 'fail' else 'pass' if executed else 'not-run',
+                    CoverageStatus='applicable', CoverageReason='synthetic', Reason='synthetic rejected' if status == 'fail' else 'synthetic',
+                    InputSha256='a' * 64 if executed else None, OriginalCoverageStatus=None,
+                    OriginalCoverageReason=None, ProductionEvaluation=evidence))
+            rows.append(dict(Profile=profile, Results=cases, Total=2585,
+                             Counts=dict(Counter(c['Status'] for c in cases)), ReportAcceptance=summary(cases)))
+        component = dict(Name='synthetic', AssemblyVersion='1', InformationalVersion='1', FileVersion='1',
+                         SourceRevisionBuildAssertion='unverified', Sha256='b' * 64,
+                         HashStatus='observed-on-disk-file-not-verified-loaded-image')
+        roles = ('production-public-candidate-reader', 'System.Xml-support-not-production-parser') if candidate else (
+                 'production-secure-wrapper', 'System.Xml-parser')
+        ordinary = 'Public candidate original-byte Stream; strict UTF8/UTF16' if candidate else 'Stream'
+        axes = dict(Xml='XML10-ed5', Namespaces='NS10-ed3', PairingAuthority='harness-choice-not-w3c-required',
+                    NamespaceProcessing='aware', NamespaceDisabled='not-implemented', Validation='nonvalidating',
+                    Validating='not-implemented', Dtd='bounded-internal-public-candidate' if candidate else 'internal-allowed',
+                    ExternalResolution='denied', Source='retained-local-snapshot-bytes',
+                    Transport='public-candidate-original-byte-stream-strict-utf8-utf16' if candidate else 'original-byte-stream-bom-and-declaration',
+                    SourceByteLimit=4194304, DocumentCharacterLimit=16777216, OutputCharacterLimit=None,
+                    ElementDepthLimit=1024, EntityCharacterLimit=1048576, EntityDepthLimit=64 if candidate else None,
+                    ContentModelDepthLimit=64 if candidate else None, CompleteProfile=False)
+        report = dict(Mode='edition-matrix', Engine='production', Transport=ordinary, ProcessingAxes=axes,
+            DecodedPolicy=None, OptionalEncodingProbe=None, InternalDtdValidityProbe=None, HistoricalEditionAdjudication=None,
+            CaseCharacters=16777216, ExecutionLimit=10000, WorkLimit=167772160000, FileLimit=4194304,
+            TotalLimit=67108864, AttributeLimit=1048576, ReportLimit=67108864,
+            ManifestSha256='a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52',
+            Baseline=dict(ExpectedCases=2585, ActualCases=2585, CountMatches=True, IdentityVerified=False,
+                          HistoricalIdentity=None, TransitionLedger=None), AppliedOverlay=None,
+            Provenance=dict(ArchiveSha256='f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb',
+                MatchesPinnedArchive=True, SelectedSnapshotVerified=True, ExtractedCorpusVerified=False,
+                SelectedSnapshot=dict(Verified=True, ArchiveMemberPrefix='xmlconf/', OverlayControlExcluded=True,
+                    ArchiveLimit=67108864, MemberLimit=100000, ExpandedLimit=268435456,
+                    Members=[dict(Member='xmlconf/synthetic.xml', Bytes=9, Sha256='a' * 64)],
+                    Files=1, Bytes=9, ArchiveMembers=3697)),
+            EngineIdentity=dict(Engine='production', VerifiedSourceBinaryProvenance=False,
+                BuildAssertion=dict(Status='unverified-build-assertion'), Runtime=dict(Framework='synthetic-runtime'),
+                Tool=dict(component, Role='XmlConformance'), Components=[dict(component, Role=r) for r in roles]),
+            Runtime='synthetic-runtime', BehaviorSelection='selected-ids', SelectedCases=selected,
+            SnapshotBytes=9, Executions=3, ReservedWork=50331648, Rows=rows,
+            ProductionStructuredOutcomes=True, ReportAcceptance=summary([c for row in rows for c in row['Results']]))
+        if candidate:
+            report['ProductionPolicy'] = dict(Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False,
+                AllowDtd=True, Parser='Core candidate behind public production facade; not System.Xml byte parser',
+                Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only', ExternalResolution='denied',
+                UnresolvedValues='denied', EntityDepthLimit=64, ContentModelDepthLimit=64, BufferSize=4096, CompleteProfile=False)
+        short = copy.deepcopy(report)
+        short['Transport'] = ('Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16'
+                              if candidate else 'Original-byte nonseekable Stream (maximum 3 bytes/read)')
+        short['ProcessingAxes']['Transport'] = ('public-candidate-original-byte-nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16'
+                                               if candidate else 'original-byte-nonseekable-stream-max-3-bytes-per-read-bom-and-declaration')
+        return report, short, fingerprint
+
+    def test_complete_native_and_candidate_ordinary_capped_schema(self):
+        for candidate in (False, True):
+            left, right, fingerprint = self.reports(candidate)
+            with self.subTest(candidate=candidate), mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                for report, short in ((left, False), (right, True)):
+                    counts = v.validate(report, short, True)
+                    self.assertEqual(counts, {'not-run': 31017, 'pass': 2, 'fail': 1})
+                result = v.compare(left, right)
+                self.assertTrue(result['Agreement'])
+                self.assertEqual(result['ObservationCount'], 31020)
+                self.assertEqual(result['OrdinaryCounts']['fail'], 1)
+                self.assertIn('not pass', result['Claim'])
+
+    def test_complete_raw_mismatch_is_not_agreement(self):
+        for candidate in (False, True):
+            left, right, fingerprint = self.reports(candidate)
+            right['Rows'][4]['Results'][1]['Reason'] = 'different synthetic raw wording'
+            with mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                result = v.compare(left, right)
+            self.assertFalse(result['Agreement'])
+            self.assertEqual(result['DifferenceCount'], 1)
+            self.assertIn('Reason', result['Differences'][0]['Fields'])
+
+    def test_complete_schema_negative_controls(self):
+        for candidate in (False, True):
+            left, right, fingerprint = self.reports(candidate)
+            for mutate in (
+                lambda r: r.update(Transport='decoded observer'),
+                lambda r: r.update(ProductionDecodedPolicy={}),
+                lambda r: r['Rows'].pop(),
+                lambda r: r['Rows'][4]['Results'].pop(),
+                lambda r: r['Rows'][4]['Counts'].update(fail=0),
+                lambda r: r['ProcessingAxes'].update(EntityDepthLimit=True),
+                lambda r: r['Provenance']['SelectedSnapshot']['Members'][0].update(Member='xmlconf/../bad'),
+                lambda r: r['Rows'][4]['Results'][1]['ProductionEvaluation'].update(LineNumber=True),
+                lambda r: r['ReportAcceptance'].update(ExitCodeIsAcceptance=True),
+                lambda r: r.update(Executions=0)):
+                changed = copy.deepcopy(right)
+                mutate(changed)
+                with self.subTest(candidate=candidate, mutation=mutate), mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                    with self.assertRaises(ValueError):
+                        v.validate(changed, True, True)
+        native, _, native_fp = self.reports(False)
+        _, candidate, _ = self.reports(True)
+        with mock.patch.object(v.index, 'FINGERPRINT', native_fp), self.assertRaisesRegex(ValueError, 'cross production profile'):
+            v.compare(native, candidate)
+
+
+class PublicDiagnosticReportSchemaTests(unittest.TestCase):
+    """Synthetic report metadata only; no XML, parser or normative verdict."""
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[2] / 'tests/System.Text.Xml.Tests/verify-public-diagnostic-transport.py'
+        spec = importlib.util.spec_from_file_location('public_diagnostic_verifier', path)
+        cls.verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.verifier)
+
+    def fixture(self, capped):
+        cause = dict(ExceptionType='Synthetic.ParserFailure', HResult=-1, Message='raw inner cause',
+                     Line=None, Column=None, SourceUri=None, Cause=None)
+        observation = dict(Engine='public-candidate-original-byte-stream-strict-utf8-utf16', Outcome='rejected',
+                           PolicyReason=None, Category=None, DiagnosticBasis=None,
+                           Error=dict(ExceptionType='System.Xml.XmlException', HResult=-2, Message='raw outer message',
+                                      Line=2, Column=3, SourceUri='file:///synthetic', Cause=cause))
+        return dict(Observation=observation,
+                    Transports=[dict(MaxReadSize=cap, BytesDelivered=7, ReadCalls=7,
+                                     Observation=copy.deepcopy(observation), MatchesOutcomeLocation=True, MatchesWording=True)
+                                for cap in (1, 7)] if capped else None,
+                    Gate='report-only-missing-rule-evidence',
+                    MissingEvidence=['Fresh independent review and coordinator-authorized runtime qualification.',
+                                     'No accessible exact rule diagnostic evidence; expected category is not observation evidence.'] +
+                                    ([] if capped else ['Capped public-candidate transports were not requested.']))
+
+    def test_ordinary_capped_cause_retention_without_acceptance(self):
+        for capped in (False, True):
+            value = self.fixture(capped)
+            before = copy.deepcopy(value)
+            self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), capped)
+            self.assertEqual(value, before)
+            self.assertEqual(value['Observation']['Error']['Cause']['Message'], 'raw inner cause')
+            self.assertEqual(value['Gate'], 'report-only-missing-rule-evidence')
+
+    def test_raw_mismatches_retained_and_flags_recomputed(self):
+        value = self.fixture(True)
+        route = value['Transports'][0]
+        route['Observation']['Error']['Cause']['Message'] = 'different raw cause'
+        route['MatchesWording'] = False
+        self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), True)
+        route['MatchesWording'] = True
+        with self.assertRaisesRegex(ValueError, 'match flags'):
+            self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), True)
+        route['MatchesWording'] = False
+        route['Observation']['Error']['Cause']['ExceptionType'] = 'Synthetic.OtherFailure'
+        route['MatchesOutcomeLocation'] = False
+        value['Gate'] = 'report-only-transport-outcome-location-mismatch'
+        self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), True)
+
+    def test_owned_rule_evidence_is_outer_diagnostic_not_labels_or_cause(self):
+        for capped in (False, True):
+            value = self.fixture(capped)
+            observations = [value['Observation']] + [t['Observation'] for t in value['Transports'] or []]
+            for item in observations:
+                item.update(Category='invalid-version-number',
+                            DiagnosticBasis='exact-owned-public-diagnostic: Invalid XML version.')
+                item['Error']['Message'] = 'Invalid XML version. Line 2, position 3.'
+            value['Gate'] = 'report-only-rule-corroborated'
+            value['MissingEvidence'].remove('No accessible exact rule diagnostic evidence; expected category is not observation evidence.')
+            self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), capped)
+            for mutate in (
+                lambda o: o.update(Category='invented-rule'),
+                lambda o: o.update(DiagnosticBasis='invented-basis'),
+                lambda o: o['Error'].update(Message='different raw wording'),
+                lambda o: o['Error'].update(Message='Invalid XML version. Line 9, position 3.'),
+                lambda o: (o['Error'].update(Message='unclassified outer'),
+                           o['Error']['Cause'].update(Message='Invalid XML version.'))):
+                changed = copy.deepcopy(value)
+                mutate(changed['Observation'])
+                with self.assertRaisesRegex(ValueError, 'producer rule evidence'):
+                    self.verifier.candidate(changed, dict(Length=38, Category='invalid-version-number'), capped)
+
+    def outcome_fixture(self, capped, outcome):
+        value = self.fixture(capped)
+        observations = [value['Observation']] + [t['Observation'] for t in value['Transports'] or []]
+        for item in observations:
+            item.update(Outcome=outcome)
+            if outcome == 'policy-excluded':
+                item['PolicyReason'] = 'dtd-prohibited-policy'
+                item['Error']['Message'] = 'DTD processing is prohibited.'
+            else:
+                item['Error'].update(ExceptionType='System.IO.IOException', Line=None, Column=None, SourceUri=None)
+        value['Gate'] = 'report-only-policy-excluded' if outcome == 'policy-excluded' else 'report-only-noncorroborating-outcome'
+        if outcome == 'policy-excluded':
+            value['MissingEvidence'].append('Policy exclusion, including unresolved DTD policy or unsupported encoding families (#249/#250), is not syntax credit.')
+        return value
+
+    def test_policy_and_harness_never_supply_rule_credit(self):
+        for outcome in ('policy-excluded', 'harness-error'):
+            for capped in (False, True):
+                value = self.outcome_fixture(capped, outcome)
+                self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), capped)
+                value['Observation'].update(Category='invalid-version-number', DiagnosticBasis='arbitrary')
+                with self.assertRaisesRegex(ValueError, 'producer rule evidence'):
+                    self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), capped)
+        value = self.outcome_fixture(False, 'policy-excluded')
+        value['Observation']['PolicyReason'] = 'invented-policy'
+        with self.assertRaisesRegex(ValueError, 'producer policy reason'):
+            self.verifier.observation(value['Observation'])
+
+    def report_pair(self):
+        # Independently specified report metadata and inert byte markers only.
+        # No XML payload, ZIP generation, real corpus access or parser invocation.
+        attrs = dict(ID='ordinary-control', TYPE='not-wf')
+        sha = lambda raw: hashlib.sha256(raw).hexdigest()
+        member = b'ordinary member identity marker'
+        manifest = b'ordinary manifest identity marker'
+        archive = b'ordinary archive identity marker'
+        pin = dict(Id='ordinary-control', RelativePath='ordinary-control', Sha256=sha(member),
+                   Length=len(member), AttributesSha256=sha(b'ID=ordinary-control\nTYPE=not-wf\n'),
+                   Rule='ordinary-rule', Category='invalid-version-number', Offset=0, SpanLength=0,
+                   Rationale='Synthetic report binding, not execution.')
+        observations = [dict(Engine=engine, Outcome='opaque-historical-outcome', Category=None,
+            ExceptionType=None, Code=None, HResult=None, Message=None, Line=None, Column=None,
+            SourceUri=None, EntityId=None) for engine in ('production-secure', 'decoded-experimental')]
+        ordinary = dict(Mode='selected-original-diagnostics-with-public-candidate', Manifest='ordinary metadata',
+            ManifestSha256=sha(manifest), Overlay=None, OverlaySha256=None, Runtime='synthetic-runtime',
+            ExtractedCorpusVerified=False, Limitations='Report control only.', Results=[dict(Oracle=pin,
+                InputPath='ordinary-control', InputSha256=sha(member), Attributes=attrs,
+                Observations=observations, PublicCandidate=self.fixture(False))])
+        capped = copy.deepcopy(ordinary)
+        capped['Results'][0]['PublicCandidate'] = self.fixture(True)
+        source = mock.MagicMock()
+        source.namelist.return_value = ['xmlconf/xmlconf.xml', 'xmlconf/ordinary-control']
+        source.infolist.return_value = [None] * 3697
+        source.getinfo.return_value = mock.Mock(file_size=len(member))
+        source.read.side_effect = lambda key: manifest if key == 'xmlconf/xmlconf.xml' else member
+        return ordinary, capped, {pin['Id']: pin}, source, archive, sha(archive), sha(manifest)
+
+    def verify_reports(self, left, right, pins, source, archive, archive_sha, manifest_sha):
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(self.verifier, 'definitions', return_value=(pins, 'd' * 64)))
+            stack.enter_context(mock.patch.object(self.verifier, 'read', return_value=archive))
+            stack.enter_context(mock.patch.object(self.verifier, 'ARCHIVE', archive_sha))
+            stack.enter_context(mock.patch.object(self.verifier, 'MANIFEST', manifest_sha))
+            stack.enter_context(mock.patch.object(self.verifier.zipfile, 'ZipFile', return_value=source))
+            source.__enter__.return_value = source
+            return self.verifier.verify(left, right, Path('unused-control'))
+
+    def test_complete_report_binding_and_final_indeterminate(self):
+        data = self.report_pair()
+        before = copy.deepcopy(data[:3])
+        result = self.verify_reports(*data)
+        self.assertEqual(result['Status'], 'report-consistency-only')
+        self.assertEqual(result['Acceptance'], 'unverified')
+        self.assertEqual(result['NormativeAcceptance'], 'not-assessed-separate-gate')
+        self.assertEqual(result['Results'][0]['ObservationStatus'], 'unverified')
+        self.assertEqual(data[:3], before)
+        for outcome in ('policy-excluded', 'harness-error'):
+            for index in (0, 1):
+                data = self.report_pair()
+                data[index]['Results'][0]['PublicCandidate'] = self.outcome_fixture(index == 1, outcome)
+                result = self.verify_reports(*data)
+                self.assertEqual(result['Acceptance'], 'unverified')
+                self.assertEqual(result['Results'][0]['ObservationStatus'],
+                                 'indeterminate' if outcome == 'harness-error' else 'unverified')
+        data = self.report_pair()
+        route = data[1]['Results'][0]['PublicCandidate']['Transports'][0]
+        route['Observation'] = self.outcome_fixture(False, 'harness-error')['Observation']
+        route['Observation']['Error']['Message'] = 'different harness wording'
+        route.update(MatchesOutcomeLocation=False, MatchesWording=False)
+        data[1]['Results'][0]['PublicCandidate']['Gate'] = 'report-only-transport-outcome-location-mismatch'
+        self.assertEqual(self.verify_reports(*data)['Results'][0]['ObservationStatus'], 'indeterminate')
+
+    def test_report_archive_manifest_case_and_historical_shape_controls(self):
+        mutations = (
+            lambda d: d[0].update(ManifestSha256='0' * 64),
+            lambda d: d[0]['Results'][0].update(InputSha256='0' * 64),
+            lambda d: d[0]['Results'][0]['Oracle'].update(Length=999),
+            lambda d: d[0]['Results'][0]['Attributes'].update(TYPE='valid'),
+            lambda d: d[0]['Results'][0].pop('Observations'),
+            lambda d: d[0]['Results'][0].update(Observations=[]),
+            lambda d: d[0]['Results'][0]['Observations'][0].pop('Outcome'),
+            lambda d: d[0]['Results'][0]['Observations'][0].update(Line=True),
+            lambda d: d[1]['Results'][0]['Observations'][0].update(Message='different historical raw text'),
+            lambda d: d[3].namelist.configure_mock(return_value=['xmlconf/xmlconf.xml']),
+            lambda d: d[3].infolist.configure_mock(return_value=[]),
+            lambda d: d[3].getinfo.configure_mock(return_value=mock.Mock(file_size=999)),
+            lambda d: d[3].read.configure_mock(side_effect=None, return_value=b'different identity marker'),
+        )
+        for mutate in mutations:
+            data = self.report_pair()
+            # Avoid aliasing the independent trusted pins and reported oracle.
+            data[0]['Results'][0]['Oracle'] = copy.deepcopy(data[0]['Results'][0]['Oracle'])
+            mutate(data)
+            with self.subTest(mutation=mutate), self.assertRaises((ValueError, KeyError)):
+                self.verify_reports(*data)
+        data = list(self.report_pair())
+        data[5] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'archive pin'):
+            self.verify_reports(*data)
+
+    def test_load_duplicate_nonfinite_and_digest_controls(self):
+        for raw in (b'{"ordinary":1,"ordinary":2}', b'{"ordinary":NaN}', b'{"ordinary":Infinity}'):
+            path = mock.Mock()
+            path.open.return_value = io.BytesIO(raw)
+            with self.assertRaises(ValueError):
+                self.verifier.load(path)
+        raw = b'{"ordinary":"metadata"}'
+        path = mock.Mock()
+        path.open.return_value = io.BytesIO(raw)
+        value, sha = self.verifier.load(path)
+        self.assertEqual(value, {'ordinary': 'metadata'})
+        self.assertEqual(sha, hashlib.sha256(raw).hexdigest())
+
+    def test_selected_definition_source_and_shape_controls(self):
+        # Real fixed repository metadata only; no selected input access.
+        pins, sha = self.verifier.definitions()
+        path = Path(__file__).with_name('DiagnosticOracle.cs')
+        self.assertEqual(sha, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertTrue(pins)
+        producer = Path(__file__).with_name('SelectedDiagnostics.cs').read_text()
+        table = producer.split('foreach (var rule in new (string Message, string Category)[] {', 1)[1].split('})', 1)[0]
+        # Independently compare the exact ordered producer table, not just count.
+        import re
+        self.assertEqual(tuple(re.findall(r'\("([^"]+)", "([^"]+)"\)', table)), self.verifier.PUBLIC_RULES)
+        source = ('new DiagnosticCase("ordinary-control", "ordinary-control", "' + 'a' * 64 +
+                  '", 38, "' + 'b' * 64 + '", "ordinary-rule", "invalid-version-number", 0, 0, "ordinary rationale")')
+        with mock.patch.object(Path, 'read_bytes', return_value=source.encode()):
+            selected, _ = self.verifier.definitions()
+            self.assertEqual(selected['ordinary-control']['Length'], 38)
+        for raw in ('', source + source, source + 'new DiagnosticCase('):
+            with mock.patch.object(Path, 'read_bytes', return_value=raw.encode()), self.assertRaises(ValueError):
+                self.verifier.definitions()
+
+    def test_malformed_public_reports_refused(self):
+        for mutate in (
+            lambda r: r.update(Gate='accepted'),
+            lambda r: r.update(Transports=None),
+            lambda r: r['Transports'][0].update(MaxReadSize=True),
+            lambda r: r['Transports'][0].update(BytesDelivered=39),
+            lambda r: r['Transports'][0].update(ReadCalls=0),
+            lambda r: r['Observation'].update(Engine='decoded-experimental'),
+            lambda r: r['Observation']['Error'].update(Line=True),
+            lambda r: r['Observation']['Error']['Cause'].pop('Cause'),
+            lambda r: r.update(MissingEvidence=[])):
+            value = self.fixture(True)
+            mutate(value)
+            with self.assertRaises((ValueError, KeyError)):
+                self.verifier.candidate(value, dict(Length=38, Category='invalid-version-number'), True)
 
 
 if __name__ == '__main__':
