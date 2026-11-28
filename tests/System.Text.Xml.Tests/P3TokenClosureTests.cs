@@ -487,7 +487,7 @@ public sealed class P3TokenClosureTests
             await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
             Assert.Equal(expected, stream.ToArray()); Assert.Equal(stream.Length, asynchronous.CompletedWriteBytes);
             using var native = Native(stream.ToArray()); native.MoveToContent();
-            Assert.Equal(value, Assert.IsType<string>(native.ReadElementContentAs(typeof(string), null)));
+            Assert.Equal(value, Assert.IsType<string>(native.ReadElementContentAs(typeof(string), null!)));
             Assert.True(native.EOF);
         }
     }

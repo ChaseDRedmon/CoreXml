@@ -287,7 +287,7 @@ public sealed class P3CoreWriterContractTests
         writer.WriteString("before");
         var failure = new IOException("ordinary destination failure");
         sink.Failure = failure;
-        Assert.Same(failure, Record.Exception(() =>
+        Assert.Same(failure, Xunit.Record.Exception(() =>
         {
             if (flush) writer.Flush();
             else writer.WriteString("next");
