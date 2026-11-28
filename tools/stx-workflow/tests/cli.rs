@@ -138,7 +138,7 @@ case "$1" in
     if [ "$MOCK_LEAK" = opposite ]; then case "$configuration" in Release) other=Debug;; *) other=Release;; esac; /bin/mkdir -p "$directory/bin/$other/net10.0"; printf control > "$directory/bin/$other/net10.0/Consumer.dll"; fi
     case "$directory" in
      *missing-analyzer)
-      for entry in '609 PackageContext' '619 PackageNamedDefaultContext' '622 PackageNamedMetadataContext' '640 PackageLayoutDefaultContext' '643 PackageLayoutMetadataContext' '647 PackageFormatDefaultContext' '650 PackageFormatMetadataContext'; do
+      for entry in '631 PackageContext' '641 PackageNamedDefaultContext' '644 PackageNamedMetadataContext' '662 PackageLayoutDefaultContext' '665 PackageLayoutMetadataContext' '669 PackageFormatDefaultContext' '672 PackageFormatMetadataContext'; do
        set -- $entry
        printf "%s/Program.cs(%s,22): error CS0534: '%s' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)' [%s/Consumer.csproj]\n" "$directory" "$1" "$2" "$directory"
       done;;

@@ -584,10 +584,10 @@ fn negative_causes(name: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut causes = Vec::new();
     let contexts: Vec<(&str, usize)> = match name {
         "missing-analyzer-build" => vec![
-            ("PackageContext", 609), ("PackageNamedDefaultContext", 619),
-            ("PackageNamedMetadataContext", 622), ("PackageLayoutDefaultContext", 640),
-            ("PackageLayoutMetadataContext", 643), ("PackageFormatDefaultContext", 647),
-            ("PackageFormatMetadataContext", 650),
+            ("PackageContext", 631), ("PackageNamedDefaultContext", 641),
+            ("PackageNamedMetadataContext", 644), ("PackageLayoutDefaultContext", 662),
+            ("PackageLayoutMetadataContext", 665), ("PackageFormatDefaultContext", 669),
+            ("PackageFormatMetadataContext", 672),
         ],
         "invalid-setting-build" => {
             causes.push(json!({"id":"STXG005","line":5,"column":29,
@@ -1187,7 +1187,7 @@ fn command_with_evidence(
         require(project.file_name().is_some_and(|n| n == "Consumer.csproj"), "Wrong negative project")?;
         let dir = project.parent().ok_or("Missing negative directory")?;
         let (fixture, expected_hash) = if name == "missing-analyzer-build" {
-            (CONSUMER, "dd5fae289b57d3d70830df97273a836ba47ce7cefde8cc1d620d1de1e9500a5a")
+            (CONSUMER, "2b2cfda87c31f553e8664458ea24a5c9a22e5aebe5ce5ad09b48c6a2127c45c1")
         } else {
             (INVALID, "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8")
         };
