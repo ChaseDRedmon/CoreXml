@@ -20,6 +20,7 @@ internal sealed partial class InternalSubsetReader
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
 
         bool retain = !_notations.ContainsKey(name);
+        if (!retain) _validationEvidence?.Observe(DtdDeclarationRule.DuplicateNotation, origin.Location);
         string? publicId = null;
         string? systemId = null;
         string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
