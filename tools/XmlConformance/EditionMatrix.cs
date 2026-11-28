@@ -121,10 +121,10 @@ internal static class EditionMatrix
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
             if (productionEventReader && (engine != "production" || archivePath is null
                 || selected.Count == 0 || allApplicable || productionNativeReader || productionDecodedTextReader
-                || overlayPath is not null || baselinePath is not null || historicalEditions
+                || baselinePath is not null || historicalEditions
                 || probeOptionalEncodings || probeInternalDtdValidity || tokenXml10VersionNumbers
                 || simpleAttributes || contentModels || textEntities))
-                throw new ArgumentException("--production-event-reader requires production, pinned --archive and 1–32 explicit --case IDs; native, decoded, overlay, baseline, historical, all-applicable and probe/other-engine switches are incompatible.");
+                throw new ArgumentException("--production-event-reader requires production, pinned --archive and 1–32 explicit --case IDs; native, decoded, baseline, historical, all-applicable and probe/other-engine switches are incompatible; only the canonical misc overlay is admitted.");
             if (productionEventReader) productionStructuredOutcomes = true;
             if (productionNativeReader && (engine != "production" || productionDecodedTextReader))
                 throw new ArgumentException("--production-native-reader requires production behavior and is incompatible with the decoded observer.");
@@ -221,7 +221,7 @@ internal static class EditionMatrix
                 snapshot.Charge(checked((int)size));
             }
             var overlay = overlayPath is null ? null : CatalogOverlay.Apply(document, manifest, overlayPath);
-            if (probeInternalDtdValidity)
+            if (probeInternalDtdValidity || productionEventReader)
             {
                 const string canonicalManifest = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
                 string[] canonicalIds = { "hst-bh-001", "hst-bh-002", "hst-bh-003", "hst-bh-004", "hst-bh-005", "hst-bh-006", "hst-lhs-007", "hst-lhs-008", "hst-lhs-009" };
@@ -229,10 +229,11 @@ internal static class EditionMatrix
                     || (overlay is not null && (!overlay.Correction.ManifestSha256.Equals(canonicalManifest, StringComparison.OrdinalIgnoreCase)
                         || overlay.Correction.FromBaseUri != "eduni/namespaces/misc/"
                         || overlay.Correction.ToBaseUri != "eduni/misc/"
-                        || !overlay.CaseIds.SequenceEqual(canonicalIds, StringComparer.Ordinal))))
-                    throw new InvalidDataException("Validity probes require the pinned consumed manifest and only the canonical misc correction/ordered IDs (or no overlay).");
+                        || !overlay.CaseIds.SequenceEqual(canonicalIds, StringComparer.Ordinal)
+                        || (productionEventReader && overlay.Correction.Reason != "The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, but the eduni-misc entity and all nine inputs reside in eduni/misc/. Change only xml:base in memory."))))
+                    throw new InvalidDataException("Validity probes and event observations require the pinned consumed manifest and only the canonical misc correction/ordered IDs (or no overlay).");
                 var profile = EditionProfiles.All.Single(p => p.Id == "XML10-ed5");
-                foreach (var test in cases.Where(t => selected.Contains((string)t.Attribute("ID")!)))
+                foreach (var test in cases.Where(t => probeInternalDtdValidity && selected.Contains((string)t.Attribute("ID")!)))
                     if (EditionProfiles.Classify(profile, test).Status != "applicable"
                         || (string?)test.Attribute("TYPE") is not ("valid" or "invalid")
                         || (string?)test.Attribute("ENTITIES") != "none")

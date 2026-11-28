@@ -31,6 +31,14 @@ index = sibling('rule-index')
 ARCHIVE = legacy.ARCHIVE_HASH
 LIMIT = 4194304
 EVENT_LIMIT = 67108864
+OVERLAY_SHA256 = 'c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f'
+OVERLAY = dict(Correction=dict(
+    ManifestSha256=index.MANIFEST,
+    FromBaseUri='eduni/namespaces/misc/', ToBaseUri='eduni/misc/',
+    Reason='The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, '
+           'but the eduni-misc entity and all nine inputs reside in eduni/misc/. '
+           'Change only xml:base in memory.'),
+    CaseIds=[f'hst-bh-{i:03d}' for i in range(1, 7)] + [f'hst-lhs-{i:03d}' for i in range(7, 10)])
 IDS = [*(f'XML10-ed{i}' for i in range(1, 6)), 'XML11-ed1', 'XML11-ed2',
        'NS10-ed1', 'NS10-ed2', 'NS10-ed3', 'NS11-ed1', 'NS11-ed2']
 # The historical independent validating oracle's ordered errors, not observed
@@ -295,7 +303,7 @@ def verify_events(report, capped, archive_raw, production):
     for key, expected in dict(Mode='edition-matrix', Engine='production',
             SelectedCases=['rmt-e3e-13'], BehaviorSelection='selected-ids',
             ProductionStructuredOutcomes=True, ManifestSha256=index.MANIFEST,
-            AppliedOverlay=None).items():
+            AppliedOverlay=OVERLAY).items():
         exact(report[key], expected, 'event ' + key)
     require('ProductionPolicy' not in report and 'ProductionDecodedPolicy' not in report,
             'event route omits complete-value/decoded policies')
@@ -356,8 +364,14 @@ def verify_events(report, capped, archive_raw, production):
               index.FINGERPRINT, 'event independent ordered catalog fingerprint')
         for ordinal, case in enumerate(cases, 1):
             exact(case['Ordinal'], ordinal, 'event ordinal')
-            executed = row['Profile']['Id'] in ('XML10-ed5', 'NS10-ed3') and case['Id'] == 'rmt-e3e-13'
+            executed = row['Profile']['Id'] == 'XML10-ed5' and case['Id'] == 'rmt-e3e-13'
             if not executed:
+                exact(case['ExecutionStatus'], 'not-run', 'event unexecuted row')
+                if case['Id'] == 'rmt-e3e-13':
+                    expected = 'not-applicable' if row['Profile']['Id'].startswith('NS') else 'applicable'
+                    exact(case['CoverageStatus'], expected, 'event E13 original applicability')
+                    exact(case['Status'], 'not-applicable' if expected == 'not-applicable' else 'not-evaluated',
+                          'event E13 inventory status')
                 require(case['InputSha256'] is None and case['EventEvaluation'] is None and
                         case['ProductionEvaluation'] is None and
                         case['Status'] not in ('pass', 'fail', 'harness-error') and
@@ -384,8 +398,7 @@ def verify_events(report, capped, archive_raw, production):
             exact(event['AttributeSegments'], [], 'event no attribute segments')
             require(nonempty(event['Attribution']), 'event attribution')
             retained.append(event)
-    require(len(retained) == 2, 'event exact two supported row observations')
-    exact(retained[0], retained[1], 'event cached observation agreement')
+    require(len(retained) == 1, 'event exact single applicable supported row observation')
     exact(report['Executions'], 1, 'event execution count')
     return retained[0]
 
@@ -442,6 +455,11 @@ def main():
         # The manifest is only an input to the existing event CLI, never an oracle path from a report.
         manifest = args.corpus / 'xmlconf.xml'
         require(digest(read_bounded(manifest, LIMIT)) == index.MANIFEST, 'shared manifest pin')
+        # Fixed tracked control, never a corpus/report-selected overlay or a generated copy.
+        overlay_path = Path(__file__).resolve().parent / 'overlays' / 'w3c-20130923-paths.json'
+        overlay, overlay_sha = load(overlay_path, LIMIT)
+        exact(overlay_sha, OVERLAY_SHA256, 'tracked canonical overlay byte pin')
+        exact(overlay, OVERLAY['Correction'], 'tracked canonical overlay correction')
         path, code = run(args, 'production-validation', ['--validate-production-dtd', str(args.zip)])
         report, sha = load(path, LIMIT)
         comparison['ProductionReportSha256'] = sha
@@ -456,7 +474,8 @@ def main():
         for capped in (False, True):
             label = 'e13-capped' if capped else 'e13-ordinary'
             options = ['--edition-matrix', str(manifest)]
-            tail = ['--engine', 'production', '--archive', str(args.zip), '--case', 'rmt-e3e-13',
+            tail = ['--engine', 'production', '--archive', str(args.zip), '--overlay', str(overlay_path),
+                    '--case', 'rmt-e3e-13',
                     '--production-event-reader', '--production-structured-outcomes']
             if capped:
                 tail.append('--production-short-read')
