@@ -235,6 +235,19 @@ def compare(left, right, equivalence='strict', archive=None):
             'BehaviorSelection', 'SelectedCases', 'SnapshotBytes', 'Executions', 'ReservedWork')
     for key in keys:
         exact(left[key], right[key], 'incompatible ' + key)
+    bound = None
+    bound_inputs = set()
+    if structured:
+        # Authenticate only after proving both reports describe the same ordered inputs,
+        # and before any observation can earn status/location agreement.
+        for a, b in zip(left['Rows'], right['Rows']):
+            exact(a['Profile'], b['Profile'], 'profile identity')
+            for x, y in zip(a['Results'], b['Results']):
+                for key in ('Ordinal', 'Id', 'Attributes', 'InputSha256'):
+                    exact(x[key], y[key], 'case identity ' + key)
+        bound = index.bind_archive(left, archive)
+        bound_inputs = {(profile['Id'], item['Ordinal'], item['Id'], item['Sha256'])
+                        for profile in bound['Profiles'] for item in profile['Bindings']}
     differences = []
     raw_reason_differences = []
     outcome_agreements = Counter()
@@ -257,13 +270,18 @@ def compare(left, right, equivalence='strict', archive=None):
                                       for c in (x, y))
                 if x['InputSha256'] is not None:
                     attempted += 1
+                    # validate proved the exact supported base-less original-byte policies.
+                    # A null URI is an actual value, not a URI inferred from archive paths.
+                    original_bound = a['Profile']['Id'] in ('XML10-ed5', 'NS10-ed3') and (
+                        a['Profile']['Id'], x['Ordinal'], x['Id'], x['InputSha256']) in bound_inputs
                     # Equal missing/unknown evidence cannot earn equivalence, even for equal failures.
                     located = all(e is not None and (e['Outcome'] != 'rejected' or
                                   (type(e['LineNumber']) is int and e['LineNumber'] > 0 and
                                    type(e['LinePosition']) is int and e['LinePosition'] > 0 and
-                                   isinstance(e['SourceUri'], str))) for e in (p, q))
-                    if not located or harness_failure:
-                        changed['InsufficientEvidence'] = 'Harness/indeterminate outcome or rejection without known positive coordinates and SourceUri.'
+                                   (isinstance(e['SourceUri'], str) or
+                                    (e['SourceUri'] is None and original_bound)))) for e in (p, q))
+                    if not original_bound or not located or harness_failure:
+                        changed['InsufficientEvidence'] = 'Harness/indeterminate outcome, unbound input or rejection without known positive coordinates and an admissible actual SourceUri.'
                     elif all(e['Outcome'] != 'policy-excluded' for e in (p, q)):
                         changed.pop('Reason', None)
                     if not changed:
@@ -285,7 +303,8 @@ def compare(left, right, equivalence='strict', archive=None):
                       EqualExpectationMismatchCount=equal_mismatches,
                       RawReasonDifferenceCount=len(raw_reason_differences), RawReasonDifferences=raw_reason_differences)
     if archive is not None:
-        bound = index.bind_archive(left, archive)
+        if bound is None:  # Strict mode retains its existing binding and comparison behavior.
+            bound = index.bind_archive(left, archive)
         # Validation/comparison proved both snapshots and ordered input identities equal.
         result['ArchiveBinding'] = dict(ArchiveSha256=bound['ArchiveSha256'],
                                         BoundProfiles={profile['Id']: len(profile['Bindings'])
