@@ -115,7 +115,7 @@ originals with empty dependency allowlists. Their full statuses/diagnostics are
 retained; native disagreement does not redefine local expectations. In particular,
 i01 has no derived attribution control, so the existing native Validate routine
 cannot grant it attributed-invalid pass status; that status is not relabeled.
-As in the E15 local-rule mode, exit zero requires qualified local agreements,
+This Required Attribute mode still requires qualified local agreements for exit zero,
 clean native nonvalidating EOF, native validating EOF with schema-validity
 classification, and zero requests on both native routes, not native validity
 agreement. Syntax, policy/resource, harness or incomplete local evidence fails
@@ -190,7 +190,7 @@ source authorship only, not execution, readiness, certification or backend adopt
 fresh independent review and coordinator-authorized verification remain due.
 No new payloads, attack inputs or vulnerability/exploit work are included.
 
-### Separate finite local-rule report (source only)
+### Separate finite combined-rule adjudication report (source only)
 
 `XmlConformance --probe-children-content-rule <pinned-archive> <new-report.json>`
 selects exactly E15e/f/g/h, in that order, from the existing oracle and authenticates
@@ -201,15 +201,14 @@ new payload, external dependency, extraction or retrieval is added. The existing
 
 The separate `finite-pinned-children-content-rule` report contains original `Id`,
 `Expected` (valid/valid/invalid/invalid), `Rule` and `Input` path/hash/length,
-plus `LocalRule`, `NativeValidation` and `NonvalidatingOriginal`. Native validation
-uses the existing original/control path, including the already-defined g/h repairs;
-those controls remain labeled derived, never originals. All native statuses and
-diagnostics are retained without relabeling, replacing expectations or manufacturing
-validity errors. Native validity disagreement does not decide `LocalRule.RuleAgreement`
-or fail this mode by itself. Actual native nonvalidating syntax completion and native
-validating completion with schema-validity classification and zero resolver requests
-remain required infrastructure evidence. Native syntax, policy or harness failures
-cannot earn exit zero. No additional repairs are introduced.
+plus `LocalRule`, `NativeValidation`, `NonvalidatingOriginal` and `Adjudication`.
+Native validation uses the existing original/control path, including the already-defined
+g/h repairs; those controls remain labeled derived, never originals. All native statuses,
+classifications, validity-error counts and diagnostics are retained without relabeling,
+replacing expectations or manufacturing validity errors. Native validity disagreement
+does not decide `LocalRule.RuleAgreement` or fail this mode by itself. No additional
+repairs are introduced; the original 32-case comparison and expected bytes, default
+DTD32 report, paired report, their schemas, expectations and exit rules remain untouched.
 
 `LocalRule` enables the candidate observation before reading. Passing independently
 requires exception-free completion including capture/disposal, a successful read loop
@@ -223,23 +222,61 @@ violation. Missing evidence or a different observation fails, never a synthetic
 pass. No local observation is **not** general validity, even with successful EOF:
 this does not validate child order/cardinality or other validity constraints.
 
-The new gate returns 0 only for four qualified local agreements with complete
-independent native syntax/infrastructure evidence, 1 for missing or failed required
-evidence/authentication, and 2 for usage/report-write failure. Reports
-use the existing output byte bound and exclusive `CreateNew` writer; existing
-reports are never overwritten. The report has a separate mode/schema, not an
-extension or reinterpretation of paired native results.
+`LocalRule.Qualified` records the expectation-independent completeness predicate
+above, separately from local status/agreement. `Adjudication` has `Qualified`,
+`Outcome` (`valid`, `invalid` or `unknown`), `NativeOutcome` (the same vocabulary),
+`Basis`, `ExpectedAgreement` and `Detail`. Only after deriving the actual combined
+outcome does `ExpectedAgreement` compare it with the unchanged original expectation.
+Neither Expected, native Status nor local Status supplies the actual outcome.
+
+The narrow combined-rule authority is **only these four authenticated originals**:
+
+- Native observation must reach validating EOF with Stage complete, Classification
+  schema-validity, empty Detail, zero resolver requests, only Error diagnostics and
+  an actual validity-error count equal to the diagnostic count. Zero errors means
+  actual native `valid`; one or more means actual native `invalid`. Warnings,
+  syntax, policy/resource, harness failures or incomplete EOF mean native `unknown`.
+- Independent nonvalidating original syntax must reach clean complete EOF with
+  complete dependencies and no diagnostics, validity errors or resolver requests.
+  Existing derived syntax and validating-repair controls, when present, must retain
+  passing complete EOF and their respective classifications. Failure withholds
+  adjudication, even if a local violation was already observed.
+- Complete qualified local evidence with an actual supported violation under the
+  observed root establishes combined `invalid` independently of a native missed
+  error. Basis is `local-children-content-violation`; raw NativeValidation can still
+  have Status fail against Expected invalid while NativeOutcome is valid.
+- With no local violation, an actual native validity error establishes `invalid`
+  (`native-validity-error`). Only actual successful native validity plus no local
+  violation establishes finite `valid`
+  (`native-validity-success-and-no-local-violation`). Absence of a local violation
+  alone never establishes validity or a general content-model validator.
+- Missing qualified local EOF (including later read/disposal failure), incomplete
+  evidence, unsupported violation evidence or any required infrastructure failure
+  gives Qualified false, Outcome unknown, Basis none and ExpectedAgreement false.
+  NativeOutcome still reports the actual native observation independently. No
+  synthetic native success, validity error or fallback adjudication is supplied.
+
+The gate returns 0 only for four qualified local agreements **and** four qualified
+combined outcomes agreeing with the unchanged expectations; 1 for missing/failed
+required evidence, unknown outcomes, disagreements or authentication failure; and
+2 for usage/report-write failure. Reports use the existing output byte bound and
+exclusive `CreateNew` writer; existing reports are never overwritten. This separate
+mode/schema neither reinterprets paired native results nor claims general validation,
+certification, backend readiness or external resolver authority.
 
 Deferred acceptance evidence: fresh independent exact-diff review, then only at
 the coordinator-authorized gate compile and invoke this mode against the shared
 pinned ZIP with a fresh report path. Retain exact revision, command, exit, report
-hash, all four identities and raw native results; check both local expectations,
-actual EOF/EndOfFile, Children declaration and completeness fields. Retain any
-native contradiction as native failure, independently of a successful local gate.
-Verify the old default/paired schemas, expectations and exits are unchanged and
-report reuse rejects without overwriting. Source authorship is not runtime
-acceptance, general DTD validation, certification or backend readiness. No tests,
-build or execution were performed for this source-only addition.
+hash, all four identities, raw native results and combined adjudications. Check local
+expectations, actual EOF/EndOfFile, Children declaration and completeness fields;
+verify combined valid/valid/invalid/invalid is derived from observations, including
+native-success-plus-local-violation for a missed error. Retain every native contradiction
+as native failure, even if the combined gate succeeds. Verify native infrastructure
+failure and incomplete local EOF yield unknown/failing gate, and no-local-violation
+alone cannot produce valid. Verify old default/paired report schemas, expectations,
+bytes and exits remain unchanged and report reuse rejects without overwriting.
+Source authorship is not runtime acceptance. No tests, build or execution were
+performed for this source-only adjudication change.
 
 All paths below are under `xmlconf/eduni/errata-2e/`; each original and
 nonvalidating original retains its own ID, input metadata and catalog expectation.
