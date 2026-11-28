@@ -58,6 +58,49 @@ and h's entity replacement text containing a character reference do not match S.
 This distinction was checked against the local REC
 `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`.
 
+### Finite candidate children-content observation (#4/#148; source only)
+
+`CandidateXmlReader.EnableChildrenContentObservation()` is internal, opt-in,
+XML 1.0 `allowDtd:true` only, and callable only before the first `Read`.
+It changes no constructor, parsing/acceptance decision, native report, original,
+expectation or existing E15 control. The normative source is XML 1.0 Fifth
+Edition **§3 VC: Element Valid**, children clause (`#elementvalid`), with §3.2.1
+children models and production [3] S. The dated local REC above has SHA-256
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`,
+matching the existing XML10-ed5 registry pin.
+
+For the current lexical parent name in existing `Dtd.Elements` whose
+`ContentKind` is `Children`, `FirstChildrenContentViolation` retains at most
+one record: parent lexical name, parent start location, offending source location
+(including entity identity), and kind. It records only:
+
+- `NonWhitespaceLiteral`: a non-S literal character successfully consumed by
+  the existing character lexer, including in an existing replacement frame.
+- `ReferenceCharacterData`: the existing reference lexer successfully appended
+  characters without pushing a replacement frame. Reference-produced whitespace
+  is included; literal S read from a pushed replacement frame is not. This keeps
+  the documented E15e/f versus E15g/h distinction, without rescanning values.
+- `CData`: a completely consumed CDATA section, even empty or all whitespace.
+
+An unresolved content reference sets the finite
+`ChildrenContentEvidenceIncomplete` flag, irrespective of parent declaration;
+its unknown replacement is neither a synthetic violation nor evidence of
+validity. The flag can coexist with a definitive local violation. No reference
+list, character payload, extra entity access or external access is introduced.
+Opt-out performs no observation allocation, declaration lookup, location capture
+or extra lexer/input operation; only disabled observation guards are added.
+
+The record and incomplete flag are raw observations retained across later
+failure/close, not qualified results. A later consumer must independently require
+successful document EOF before using them as rule evidence; failure, early stop
+or close is not EOF. No record never means valid, even at EOF with the incomplete
+flag clear: child ordering/cardinality, undeclared elements, EMPTY/mixed/ANY,
+other validity constraints and general content-model validation are out of scope.
+Normal events, limits, guard and callback behavior remain unchanged. This is
+source authorship only, not execution, readiness, certification or backend adoption;
+fresh independent review and coordinator-authorized verification remain due.
+No new payloads, attack inputs or vulnerability/exploit work are included.
+
 All paths below are under `xmlconf/eduni/errata-2e/`; each original and
 nonvalidating original retains its own ID, input metadata and catalog expectation.
 All forms have zero dependencies and require zero resolver requests.

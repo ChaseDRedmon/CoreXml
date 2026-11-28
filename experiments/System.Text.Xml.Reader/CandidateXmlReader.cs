@@ -28,6 +28,31 @@ internal sealed partial class CandidateXmlReader
     }
     private sealed record ElementFrame(Node Start, long EntityId, string Lang, XmlSpace Space);
 
+    internal enum ChildrenContentViolationKind { NonWhitespaceLiteral, ReferenceCharacterData, CData }
+    internal sealed record ChildrenContentViolation(string ParentName, SourceLocation ParentLocation,
+        SourceLocation Location, ChildrenContentViolationKind Kind);
+    private bool _observeChildrenContent;
+    internal ChildrenContentViolation? FirstChildrenContentViolation { get; private set; }
+    internal bool ChildrenContentEvidenceIncomplete { get; private set; }
+
+    // Raw local evidence only: a consumer must first qualify successful EOF, never infer validity.
+    internal void EnableChildrenContentObservation()
+    {
+        if (_reading || _state != ReadState.Initial)
+            throw new InvalidOperationException("Children-content observation must be enabled before the first Read.");
+        if (!_allowDtd || _input.Xml11)
+            throw new InvalidOperationException("Children-content observation requires XML 1.0 with allowDtd enabled.");
+        _observeChildrenContent = true;
+    }
+
+    private void ObserveChildrenContent(ChildrenContentViolationKind kind, SourceLocation location)
+    {
+        if (FirstChildrenContentViolation is not null || _elements.Count == 0 || Dtd is null) return;
+        var parent = _elements.Peek().Start;
+        if (Dtd.Elements.TryGetValue(parent.Name, out var declaration) && declaration.ContentKind == DtdContentKind.Children)
+            FirstChildrenContentViolation = new(parent.Name, parent.Location, location, kind);
+    }
+
     private readonly ParserInput _input;
     private readonly XmlStreamTextReader? _streamInput;
     private readonly InternalSubsetReader _lexer;
@@ -274,8 +299,11 @@ internal sealed partial class CandidateXmlReader
             {
                 if (_elements.Count == 0) Error("References are not allowed outside the document element.");
                 long previousId = _input.Location.EntityId;
+                var referenceLocation = _observeChildrenContent ? _input.Location : default;
+                int previousLength = _observeChildrenContent ? value.Length : 0;
                 if (_lexer.ReadValueReference(value, EntityReferenceContext.Content) is { } reference)
                 {
+                    if (_observeChildrenContent) ChildrenContentEvidenceIncomplete = true;
                     var node = ReferenceNode(reference, _elements.Count);
                     if (value.Length == 0) { _node = node; return; }
                     _pendingReference = node;
@@ -283,12 +311,20 @@ internal sealed partial class CandidateXmlReader
                 }
                 if (_input.Location.EntityId != previousId)
                     _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
+                else if (_observeChildrenContent && value.Length > previousLength)
+                    ObserveChildrenContent(ChildrenContentViolationKind.ReferenceCharacterData, referenceLocation);
                 brackets = 0;
                 continue;
             }
             if (ch == '>' && brackets >= 2) Error("']]>' is forbidden in character data.");
             brackets = ch == ']' ? Math.Min(brackets + 1, 2) : 0;
-            _lexer.ReadXmlCharacter(value);
+            if (_observeChildrenContent && FirstChildrenContentViolation is null && ch is not (' ' or '\t' or '\r' or '\n'))
+            {
+                var location = _input.Location;
+                _lexer.ReadXmlCharacter(value);
+                ObserveChildrenContent(ChildrenContentViolationKind.NonWhitespaceLiteral, location);
+            }
+            else _lexer.ReadXmlCharacter(value);
         }
         if (value.Length == 0) return;
         ReadOnlySpan<char> xmlWhitespace = [' ', '\t', '\r', '\n'];
@@ -586,6 +622,7 @@ internal sealed partial class CandidateXmlReader
             brackets = 0;
             _lexer.ReadXmlCharacter(value);
         }
+        if (_observeChildrenContent) ObserveChildrenContent(ChildrenContentViolationKind.CData, origin);
         _node = ValueNode(XmlNodeType.CDATA, value.ToString(), origin);
     }
 
