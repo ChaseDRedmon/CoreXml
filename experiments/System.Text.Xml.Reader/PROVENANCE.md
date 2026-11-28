@@ -29,6 +29,47 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Retained awaited name/PI slice (#7, R-name-PI-await; source only)
+
+Based on `7f54bff17f816e558476899a81f3a48ac3bbdef0`, this slice moves the existing
+Name/NCName/Nmtoken scanner, shared QName helper and processing-instruction grammar into
+single maintained ValueTask cores. Shared RequireWhitespace and SkipWhitespace now carry the
+same explicit mode/token. All old synchronous signatures remain and use the unchanged
+ParserInput.Complete adapters (IsCompleted before GetAwaiter().GetResult()). Internal
+ReadNameAsync, ReadProcessingInstructionTargetAsync, ReadQNameAsync and
+ReadProcessingInstructionAsync provide awaited entries for a later actual root dispatcher;
+CandidateXmlReader and all existing dispatch remain synchronous and unchanged.
+
+Source invariants (not compiler, runtime or allocation evidence):
+
+- The shared cores propagate mode/token through every peek/read, content-model guard, Expect
+  and XML-character scan. False mode reaches only the existing synchronous acquisition branch;
+  its awaits are structurally completed, including faults. True mode reaches the retained
+  ParserInput awaited acquisition, without blocking, replay, Task.Run or document buffering.
+- Name context diagnostics, colon handling, Nmtoken colon admission, NCName start/continuation
+  predicates and surrogate consumption/validation order are unchanged. The name builder,
+  consumed high surrogate and QName prefix/local progress survive actual refills. No entity
+  is popped by these scanners. EOF and error locations still come from the same acquisition
+  and consumption sequence; the existing Complete implementation is untouched.
+- PI target acquisition still occurs only when target is null. The existing explicit-target
+  path is retained without rescanning or adding target validation; reserved case-insensitive
+  xml rejection remains before data scanning. Immediate ?>, required/stripped separator
+  whitespace, question marks in data, character/EOL validation and unterminated-input errors
+  follow the same order. The saved origin and nullable builder survive suspension. Publication
+  remains after the full closing delimiter, through the unchanged callback fence. A null
+  observer still allocates no PI data builder/string or publication closure/delegate.
+- Already-canceled internal async admission performs no grammar/I/O work or input faulting.
+  Once admitted, escaping failures/cancellation fault input. Every acquisition receives the
+  same token; the existing transport still settles before cancellation/commit, observes late
+  failures and retains its memory/source lifetime and pending-operation fences unchanged.
+
+No tests were authored or executed; no .NET, build, runtime or network gate was run. Fresh
+independent exact-patch source review and coordinator-authorized compilation, synchronous
+regression, split-refill/name/PI/callback/cancellation/late-fault and allocation witnesses remain
+outstanding. Other DTD/document grammar, CandidateXmlReader.ReadAsync, public wiring, backend
+adoption, host acceptance and conformance/deployment claims remain outside this source slice.
+This is not general concurrent grammar safety or execution/readiness approval.
+
 ## Retained awaited comment slice (#7, R-comment-await; source only)
 
 Based on `2018bb8cb61d19a26c5ab6ca79c6754e102786f1`, this slice moves, rather than copies,

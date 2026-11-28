@@ -107,10 +107,13 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         finally { _entityValueReferences.Clear(); }
     }
 
-    private void SkipWhitespace()
+    private void SkipWhitespace() => ParserInput.Complete(SkipWhitespaceAsync(false, default));
+
+    private async ValueTask SkipWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        while (_input.Peek() is ' ' or '\t' or '\r' or '\n') _input.Read();
-        RejectContentModelParameterReference();
+        while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n')
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
     }
 
     private void ReadDeclaration()
@@ -344,17 +347,35 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
     internal string ReadName() => ReadNameToken(false);
 
+    internal async ValueTask<string> ReadNameAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadNameTokenAsync(false, NameTokenContext.Ordinary, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
     internal string ReadProcessingInstructionTarget() => ReadNameToken(false, NameTokenContext.ProcessingInstructionTarget);
+
+    internal async ValueTask<string> ReadProcessingInstructionTargetAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadNameTokenAsync(false, NameTokenContext.ProcessingInstructionTarget, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
 
     private enum NameTokenContext { Ordinary, ProcessingInstructionTarget, Declaration, NDataNotation, NotationAttributeMember, GeneralEntityReference }
 
-    private string ReadNameToken(bool nmtoken, NameTokenContext context = NameTokenContext.Ordinary)
+    private string ReadNameToken(bool nmtoken, NameTokenContext context = NameTokenContext.Ordinary) =>
+        ParserInput.Complete(ReadNameTokenAsync(nmtoken, context, false, default));
+
+    private async ValueTask<string> ReadNameTokenAsync(bool nmtoken, NameTokenContext context,
+        bool asynchronous, CancellationToken cancellationToken)
     {
         var name = new System.Text.StringBuilder();
         while (true)
         {
-            RejectContentModelParameterReference();
-            int scalar = _input.Peek();
+            await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            int scalar = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (scalar < 0)
             {
                 if (name.Length == 0) Truncated("Truncated XML name.");
@@ -389,8 +410,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             int high = -1;
             if (scalar is >= 0xD800 and <= 0xDBFF)
             {
-                high = _input.Read();
-                int low = _input.Peek();
+                high = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                int low = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (low < 0) Truncated("Truncated XML name surrogate pair.");
                 if (!char.IsLowSurrogate((char)low))
                     _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name surrogate pair.");
@@ -404,16 +425,18 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name character.");
                 return name.ToString();
             }
-            if (high >= 0) name.Append((char)high).Append((char)_input.Read());
-            else name.Append((char)_input.Read());
+            if (high >= 0) name.Append((char)high).Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
+            else name.Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
         }
     }
 
-    private void RequireWhitespace()
+    private void RequireWhitespace() => ParserInput.Complete(RequireWhitespaceAsync(false, default));
+
+    private async ValueTask RequireWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        if (_input.Peek() is not (' ' or '\t' or '\r' or '\n'))
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is not (' ' or '\t' or '\r' or '\n'))
         {
-            if (_input.Peek() < 0) Truncated("Truncated entity declaration.");
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated entity declaration.");
             _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required in entity declaration.");
         }
     }
