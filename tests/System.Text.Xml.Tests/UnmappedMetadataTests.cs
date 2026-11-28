@@ -24,7 +24,16 @@ public sealed class UnmappedMetadataTests
         Check(typeof(XmlTypeInfo<Model>), common); Check(typeof(XmlTypeInfo), untyped);
         void Check(Type type, Type[] original)
         {
-            var ctors = type.GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(5, ctors.Length);
+            var publicCtors = type.GetConstructors(); Assert.Equal(type.IsGenericType ? 6 : 5, publicCtors.Length);
+            var handlerSignature = original.Append(type.IsGenericType ? typeof(Action<Utf8XmlWriter, Model>) : typeof(Action<Utf8XmlWriter, object>)).ToArray();
+            var handlerCtor = type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, handlerSignature, null);
+            Assert.NotNull(handlerCtor);
+            Assert.Equal(type.IsGenericType, handlerCtor.IsPublic);
+            Assert.Equal(!type.IsGenericType, handlerCtor.IsFamilyAndAssembly);
+            Assert.All(handlerCtor.GetParameters(), p => Assert.False(p.IsOptional));
+            Assert.Equal(NullabilityState.Nullable, new NullabilityInfoContext().Create(handlerCtor.GetParameters()[type.IsGenericType ? 1 : 2]).ReadState);
+            // Remove only the exact additive handler signature; retain the five legacy signature oracles below.
+            var ctors = publicCtors.Where(c => !c.Equals(handlerCtor)).OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(5, ctors.Length);
             Assert.Equal(original, ctors[0].GetParameters().Select(p => p.ParameterType));
             Assert.Equal(original.Concat(actions), ctors[1].GetParameters().Select(p => p.ParameterType));
             Assert.Equal(original.Concat(actions).Append(typeof(XmlUnmappedMemberHandling?)), ctors[2].GetParameters().Select(p => p.ParameterType));
