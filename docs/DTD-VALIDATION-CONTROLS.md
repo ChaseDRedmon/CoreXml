@@ -41,6 +41,95 @@ with actual diagnostics; they do not change the REC oracle. No execution is clai
 Inputs came only from the shared pinned archive documented below; no SDK, tests or
 build were run for this source addition.
 
+## Separate Required Attribute local-rule cohort (#4/#148; source only)
+
+`XmlConformance --validate-dtd --probe-required-attribute-rule <pinned-archive> <new-report.json>`
+selects only the following two unchanged originals, positive then negative. This
+secondary option reuses the existing command dispatch without changing the
+historical 32-case `Cases` list, default/paired results, E15 mode or their exits.
+The separate `RequiredAttributeCases` oracle records the local expectation
+independently of catalog TYPE. No repair, mutation, OUTPUT/OUTPUT3 comparison,
+external dependency or general validator is introduced.
+
+Normative rule: XML 1.0 Fifth Edition §3.3.2
+[VC: Required Attribute](https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr):
+an attribute declared #REQUIRED must be specified on every occurrence of its
+element type. Both actual internal subsets declare Java ANY, one/two EMPTY,
+and one.chapter/two.chapter CDATA #REQUIRED. The original v02 instance supplies
+`one chapter="Introduction"` and `two chapter="JavaApplets"`; i01 supplies the
+same one.chapter but contains `<two></two>`. Thus v02 has no local violation;
+i01 has exactly the missing two.chapter observation. This judgment follows
+those declarations and inputs, not a blanket mapping from valid/invalid TYPE.
+
+| ID | Member | Bytes | SHA-256 | Local expectation |
+|---|---|---:|---|---|
+| `ibm-valid-P60-ibm60v02.xml` | `xmlconf/ibm/valid/P60/ibm60v02.xml` | 477 | `c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5` | `no-local-violation` |
+| `ibm-invalid-P60-ibm60i01.xml` | `xmlconf/ibm/invalid/P60/ibm60i01.xml` | 472 | `49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe` | `missing:two.chapter` |
+
+Selection used only the primary checkout's shared read-only
+`corpus/w3c-20130923/original.zip`, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Catalog provenance is `xmlconf/xmlconf.xml` (3,505 bytes,
+`a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52`),
+whose IBM XML 1.0 wrapper uses `xml:base="ibm/"` and the ibm-valid/ibm-invalid
+entities. `xmlconf/ibm/ibm_oasis_valid.xml` (42,070 bytes,
+`821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`)
+and `xmlconf/ibm/ibm_oasis_invalid.xml` (18,805 bytes,
+`1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b`)
+give the exact IDs above, TYPE valid/invalid, ENTITIES none, SECTIONS 3.3.2,
+URIs `valid/P60/ibm60v02.xml` / `invalid/P60/ibm60i01.xml` and corresponding
+`out/` OUTPUT members. Those catalogs and OUTPUTs are not reader dependencies.
+Both original byte streams were inspected without extraction or rewriting.
+
+The `finite-pinned-required-attribute-rule` report reuses bounded archive/member
+authentication and exclusive CreateNew output. Both originals authenticate before
+any reader is created. Each row retains original Id, Expected, Rule and Input,
+plus independent LocalRule, NativeValidation and NonvalidatingOriginal evidence.
+LocalRule uses the actual candidate `DtdModel` and published element attributes:
+
+- Every element occurrence is checked against actual matching lexical
+  `Dtd.Attributes` declarations with `DefaultKind.Required`. Attribute presence
+  uses ordinal full `reader.Name`, not LocalName or expanded namespace identity.
+  Prefix aliases are not interchangeable in a DTD; an unprefixed attribute cannot
+  satisfy a prefixed declaration. There is no namespace rewriting.
+- Checks retain element/attribute names, actual element start line/position,
+  presence and actual IsDefault (null when absent), plus the first missing
+  attribute. No value or default is fabricated. Attribute-value navigation also
+  checks unresolved EntityReference evidence before restoring the element cursor.
+- Passing requires exception-free read/capture/disposal, successful EOF and
+  EndOfFile, HasExternalSubset=false, no unresolved content/attribute reference,
+  and the complete finite internal declaration shape. Exactly Java/one/two at
+  depths 0/1/1 and the two actual chapter checks are required. PE references,
+  entity/notation declarations, external-markup origins, missing declarations,
+  mismatched declaration types/defaults or default-supplied required attributes
+  make evidence incomplete, never a local pass. Missing declarations are not
+  reported as missing-attribute violations; only actual #REQUIRED declarations
+  authorize such an observation. Failure cannot be waived by an earlier violation.
+- v02 requires both attributes explicitly present and no violation; i01 requires
+  explicit one.chapter and absent two.chapter, with that actual first violation.
+  Neither decision consults native diagnostics or catalog TYPE. No violation
+  establishes only this finite rule agreement, not general XML validity.
+
+The native validating and nonvalidating readers consume the same unchanged
+originals with empty dependency allowlists. Their full statuses/diagnostics are
+retained; native disagreement does not redefine local expectations. In particular,
+i01 has no derived attribution control, so the existing native Validate routine
+cannot grant it attributed-invalid pass status; that status is not relabeled.
+As in the E15 local-rule mode, exit zero requires qualified local agreements,
+clean native nonvalidating EOF, native validating EOF with schema-validity
+classification, and zero requests on both native routes, not native validity
+agreement. Syntax, policy/resource, harness or incomplete local evidence fails
+closed. Returns are 0 for the complete two-row gate, 1 for missing/failed evidence,
+and 2 for usage/report-write failure. No candidate resolver is installed.
+
+This is SOURCE authorship only. No tests, build or XML runtime execution were
+performed. Fresh independent exact-candidate review and coordinator-authorized
+compilation/execution remain due. At that gate retain revision, command, exit,
+report digest, both input pins, actual checks/first violation, EOF/read state and
+completeness, native diagnostics/requests, and unchanged historical DTD32 output.
+Verify missing/unsupported evidence fails and report reuse cannot overwrite an
+existing report. No readiness, general validation, certification or backend claim.
+
 ## E15 children-model whitespace controls (source only)
 
 Append `rmt-e2e-15e`, `rmt-e2e-15f`, `rmt-e2e-15g`, then

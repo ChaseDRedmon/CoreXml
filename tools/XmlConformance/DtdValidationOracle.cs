@@ -10,6 +10,26 @@ internal sealed record DtdCasePin(string Id, string Expected, string Rule, DtdFi
 // Original ZIP and catalog provenance: docs/DTD-VALIDATION-CONTROLS.md.
 internal static class DtdValidationOracle
 {
+    // Separate local-rule cohort: never appended to or substituted for the historical DTD32.
+    // Both originals declare one.chapter and two.chapter CDATA #REQUIRED internally.
+    // v02 supplies both; i01 supplies only one.chapter. TYPE is provenance, not the rule oracle.
+    internal sealed record RequiredAttributeRulePin(DtdCasePin Original, string ExpectedLocalObservation);
+    internal static readonly IReadOnlyList<RequiredAttributeRulePin> RequiredAttributeCases = System.Array.AsReadOnly(new[]
+    {
+        new RequiredAttributeRulePin(new DtdCasePin(
+            "ibm-valid-P60-ibm60v02.xml", "valid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Required Attribute (https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr)",
+            new DtdFilePin("xmlconf/ibm/valid/P60/ibm60v02.xml",
+                "c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5", 477), []),
+            "no-local-violation"),
+        new RequiredAttributeRulePin(new DtdCasePin(
+            "ibm-invalid-P60-ibm60i01.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Required Attribute (https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr)",
+            new DtdFilePin("xmlconf/ibm/invalid/P60/ibm60i01.xml",
+                "49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe", 472), []),
+            "missing:two.chapter")
+    });
+
     internal static readonly IReadOnlyList<DtdCasePin> Cases = System.Array.AsReadOnly(new[]
     {
         new DtdCasePin(
