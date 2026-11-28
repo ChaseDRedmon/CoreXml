@@ -2,78 +2,140 @@
 
 Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following80416d1.
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
-This branch stages public candidate selection for DTD-prohibited decoded TextReader input (see reader PROVENANCE.md) and the bounded scalar output dispatch below. Byte/DTD input and other ordinary output remain native System.Xml. These source changes are unqualified, not merged or released.
+This combined branch stages public candidate selection for DTD-prohibited decoded TextReader and strict UTF-8/UTF-16 byte input (see reader PROVENANCE.md), including the bounded asynchronous byte-reader routes, and the ordinary synchronous output dispatch below. Explicit native byte compatibility, DTD-enabled input and registered-converter output retain System.Xml. These source changes are unqualified, not merged or released.
 
-## Public owned synchronous writer dispatch — bounded scalar stage (#9; source only)
+## Public owned synchronous writer dispatch — ordinary graphs (#9; source only)
 
-`XmlSerializer.cs` now selects the existing candidate transport before writer creation in
-all three owned synchronous output families: string, borrowed Stream, and the owned-byte
-fallback after the unchanged generated fast path. Every route still calls `WriteRoot`.
-Selection uses the actual `Prepare`-frozen options, including shared defaults or the exact
-`context.Options`; it does not copy options, resolve metadata, inspect a contract graph,
-format values, or call converter `Type`, `CanConvert` or `CreateConverter`.
+W-public-ordinary-graph broadens the bounded scalar stage at base
+`54193fbac3e0d59bf53ff58e91d80501933441da`. The owner approved candidate terminal
+failure semantics: **after an adapter/Core/sink fault, no later sink write or flush**.
+That is an explicit difference from native buffered/error cleanup, not native parity and
+not permission to delete or weaken the old native assertions.
 
-**Actual candidate selection is bounded:** no registered converters, no explicit root
-metadata, a nonnull supported built-in scalar, and an exact runtime type (underlying type
-for Nullable). Enums remain native to avoid widening user-defined root-name admission.
-Memory<byte>/ReadOnlyMemory<byte> remain native because `Scalar.Format` may invoke a custom
-memory manager before text reaches the writer. Null, mismatched values, explicit metadata,
-all object/collection/dictionary graphs and polymorphic roots remain native. This is a
-public scalar stage, **not a broad ordinary-object switch**. All formatting options remain
-those of the actual frozen instance; scalar roots have no serializer-owned internal layout.
-No new public selector, wrapper, binder, name rule, graph preflight or after-effect retry is
-introduced. Explicit metadata/root/self authority and reached dependency precedence are
-unchanged on their retained native route. Async output remains native.
+### Selection and retained authority
 
-Converter registration was traced through `XmlSerializerOptions.Converters`, its copy
-constructor, context `BindOptions`/`CreateGeneratedOptions` in `Serialization/Attributes.cs`,
-and `FindConverter`/`ResolveConverter`. The options list is the only registration source;
-metadata has no independent converter slot/attribute. Any nonempty registration list retains
-the native writer for the entire operation, even an unrelated converter or a factory that
-would miss. The list count is not a converter probe. Factory results are cached from that
-list, so a frozen empty list cannot conceal a previously resolved factory converter.
-Supplied context options bypass generated defaults; custom generated-options hooks and
-copied registrations are covered by inspecting the actual frozen operation options.
-The existing byte-handler admission and invocation remain untouched, including their
-existing collection/metadata lookup timing. Ordinary fallback adds no such lookup.
+`XmlSerializer.cs:CreateOwnedWriter` selects the existing candidate transport for an
+actually empty frozen `options.Converters` list. All three owned synchronous output
+families use it: string, borrowed Stream, and owned-byte fallback. Generic, runtime-Type,
+typed/base explicit metadata and context facades still reach the same `WriteRoot`.
+Null/nil, enums, memory scalars, ordinary reflected/generated metadata, nested objects,
+supported collections/dictionaries, cycles and registered root polymorphism are no longer
+excluded by the old scalar-only selector. This changes transport selection, not binder
+admission: unsupported runtime types, contracts and values still fail where reached.
 
-### Concrete broad-switch blockers retained before effects
+Selection reads only the count on the actual `Prepare`-frozen options, including the exact
+`context.Options` or shared defaults. It does not inspect values or metadata, walk a graph,
+resolve dependencies, invoke getters/callbacks/ShouldSerialize/default predicates, enumerate,
+format scalars, inspect destination capabilities, or call converter `Type`, `CanConvert`
+or `CreateConverter`. No catch/retry, alternate owner, pre-effect resolver miss probe or
+after-effect fallback is introduced. Explicit metadata remains operation-local and authoritative
+for root/self references, never cached into options; other reached types retain actual-options
+resolver/converter precedence and failure caching.
 
-- Native nil bytes place `xsi:nil` before the implicit `xmlns:xsi`.
-  `RuntimeTypeBytesTests` pins that order, and `SafeIndentedWritingTests`/
-  `FormattingOptionsTests` pin it inside literal layout. The private ordinary factory now
-  defers automatic declarations at emission, as detailed below; `Bind` still stages and
-  validates them before ordinary attributes. This is a bounded source-only repair, not
-  full native namespace-order qualification or permission to switch object graphs.
-  Namespace-equivalent XML is not an excuse to change these byte oracles.
-- Settings-backed candidate `Close` now finalizes a healthy pending attribute/root/element
-  stack, including cleanup after a model failure outside the adapter. The source contract
-  below addresses that former strict-close gap, not broad-switch approval.
-  `ContextSerializerOverloadsTests.Stream_failures_leave_callers_open_and_writer_may_leave_partial_output`
-  and `WriterPrimaryFailureTests` retain their original partial-output and primary-failure
-  oracles. Actual adapter character/lexical/depth/sink faults still prohibit cleanup I/O;
-  conflicting native character-error cleanup/flush expectations remain an owner decision.
-  No model delegate or metadata is probed ahead of its existing precedence.
+The generated UTF-8 `SerializeHandler` admission, metadata lookup timing, invocation and
+`Complete` are unchanged. Only its ordinary fallback writer changes. A handler failure
+does not fall back. String/Stream output does not acquire that byte-only fast path.
 
-The bounded stage avoids model callbacks, namespace declarations and user-defined names;
-`WriteRoot` still owns writer completion/disposal and preserves primary failures. Successful
-scalar output is BOMless escaped UTF-8 (decoded through the candidate TextWriter sink for
-strings), with no declaration and no indentation added to scalar content, including empty
-text and CR entitization. Borrowed streams stay open at their current position. Candidate
-sink writes are incremental rather than native-buffered, and successful close flushes once,
-not a promise of native write/flush counts. Lexical or transport failure can leave partial
-output; terminal candidate errors prevent cleanup output, and there is no rollback or retry.
-Invalid-character and write-error exception/ownership assertions were inspected in
-`RuntimeTypeStreamTests`; they do not require an exact failed-scalar byte prefix. The
-stronger graph cleanup and literal-layout oracles remain on the native route unchanged.
+### Opaque converter residual, selected before effects
 
-Only source inspection was performed. No tests were authored/run, and no build, runtime or
-network command was run. Fresh independent exact-candidate review and coordinator-authorized
-public-route qualification remain required, including normal/empty/escaped scalar bytes,
-nullable/context options, frozen registrations/factory precedence, generated fast-path
-retention, failure identity, partial output, final flush and borrowed ownership. Historical
-receipts below do not verify this dispatch. No broad converter/helper, namespace/layout,
-backend readiness, performance, AOT, merge or release qualification is claimed.
+Every nonempty registered list selects native for the entire operation, including unrelated,
+nested-only and factory registrations that would miss. The count test itself is not a probe.
+The source trace is `XmlSerializerOptions.Converters`/its guarded collection, copy constructor,
+`InitializeConverterCache`, `FindConverter` and `ResolveConverter`, plus context
+`BindOptions`/`CreateGeneratedOptions` in `Serialization/Attributes.cs`. Supplied context
+options bypass generated defaults; custom generated-options hooks and copied registrations
+are covered by using the actual frozen instance. Factory results originate only in that list;
+a frozen empty list cannot conceal an earlier resolved factory converter.
+
+`XmlConverter<T>.WriteCore` is dispatched by `WriteElement` at roots, members and collection/
+dictionary values. `RootName`, `ValidateRootContract`, selected-polymorphic validation and
+`IsDefaultMemberValue` also consult the same options converter lookup; none supplies a second
+registration source. Metadata has no converter slot or converter attribute; there is no
+implicit IXmlSerializable/DOM writer dispatch. Trusted executable SerializeHandler metadata is
+the separate unchanged byte path above, not an XmlWriter converter. Arbitrary native helpers,
+raw fragments, modal Base64, missing-binding QName declaration and DOM writer assumptions are
+therefore not admitted to the public candidate through an opaque converter. This is a narrow
+registration-based native residual, not graph compatibility inferred by executing user code.
+
+### Ordinary wire, completion and concrete remaining differences
+
+All admitted ordinary output reuses `WriteRoot`/`RootName`/`WriteElement` and the existing
+candidate factory, not a second binder. The prior private source repairs below supply healthy
+Close finalization, reverse automatic namespace-declaration emission after ordinary attributes,
+native-style alias/history/prefix inference, spaced empty closes, full empty-text closes,
+escaping/CR entitization and literal serializer-controlled layout. In particular
+`xsi:nil="true" xmlns:xsi="..."` order must remain literal, not namespace-equivalent.
+The shared binder still normalizes xml:space before the candidate sees it; inherited
+preserve/default state suppresses layout through the existing controller. No metadata name
+admission is widened: public XmlTypeInfo/XmlPropertyInfo and generated/reflected contracts
+retain their native name validation. Private Fifth Edition name capability is not a new
+public metadata contract.
+
+Concrete source differences still requiring distinct assertions:
+- Native buffering can defer the first destination write until after callbacks, getters,
+  predicates, enumeration and key policies. Candidate writes are incremental: a sink fault
+  can stop those later effects earlier. An effect already observed is never replayed or
+  rolled back. A custom memory manager invoked by Scalar.Format retains the same binder
+  call site, but may now observe an already-written root prefix.
+- A model/contract/depth failure outside the writer leaves a healthy candidate eligible for
+  best-effort finalization of its open elements and one final flush. Cleanup cannot replace
+  the primary operation exception. No serializer close-layout is synthesized during cleanup.
+  A character/name/namespace/Core/sink fault inside the writer instead makes it terminal:
+  Dispose adds no close bytes, flush or retry. These two failure classes must not be conflated.
+- Native exact buffered prefixes, one-write/two-flush traces and character-error cleanup
+  attempts are not candidate contracts. Candidate healthy Close flushes once, and a failing
+  final flush is primary on an otherwise successful operation. Incremental partial bytes,
+  earlier sink-failure precedence and no later sink effects are intentional, not a promise
+  of the same failed prefix, delivery atomicity or full diagnostic/exception-timing parity.
+- Candidate private-factory compatibility maxima are not output-byte/total-memory bounds.
+  Native malformed/reserved-argument/helper generality remains outside this ordinary profile;
+  ordinary mapped attributes cannot introduce xmlns declarations (metadata already rejects
+  them). No additional successful ordinary binder shape requiring a separate pre-effect
+  residual was identified in this source trace. Do not infer general XmlWriter parity from
+  that finite observation or add effectful graph probes to seek it.
+
+Borrowed destinations remain open at their current position. Options freeze and user/model/
+collaborator effects remain observable on failure. Async output is untouched. There is no
+backend readiness, performance, AOT, XML certification, merge or release approval.
+
+### Mandatory deferred test migrations and qualification
+
+No tests are changed in this source-only assignment. At the coordinator-authorized final
+test phase, retain each old oracle and make its native provenance explicit **before** adding
+separate candidate expectations:
+- Preserve `WriterPrimaryFailureTests.Other_primary_failures_are_not_replaced_by_cleanup`
+  including its character-error/secondary-cleanup assertions. Select native with an unrelated
+  registered converter that misses every reached type, without changing metadata, payload,
+  sink, exact exception/cleanup expectations or primary identity assertions. The existing
+  converter-bearing route tests already remain native; retain them unchanged.
+- Preserve `SafeIndentedWritingTests.AssertRoutes`' exact two-flush native assertion and
+  `Reached_callback_enumerator_and_key_policy_failures_preserve_primary_without_close_layout_or_replay`'s
+  exact buffered bytes, one-write/two-flush counts and trace order as native residual controls,
+  likewise via unrelated nonmatching registration on the actual options before freezing.
+  Shared uses from `SafeIndentedGenerationTests` need explicit native controls too, while
+  separate converter-free generated Default/Metadata cases exercise actual public fallback.
+  Keep converter-bearing `Borrowed_sink_prefix_IO_primary_cleanup_final_flush_and_callback_phase_do_not_claim_transactionality`
+  and all its old exact native assertions; do not globally change two flushes to one.
+- Add separate empty-list candidate tests, across generic/runtime-Type/context/typed/base
+  metadata string/Stream/byte fallback routes, for literal graph/collection/dictionary/nil,
+  namespace alias/prefix/order, empty/escaped text and compact/controlled layout bytes.
+  Preserve existing `RuntimeTypeBytesTests`, `FormattingOptionsTests`,
+  `ByteMemoryScalarTests` and generated-handler literal oracles. Include actual generated
+  fast-path retention and fallback, explicit root/self authority, dependency misses/wrong
+  types, no speculative resolver/getter/predicate/converter effects and no retry.
+- Distinguish healthy model-failure Close from terminal character/namespace/Core/write/flush
+  faults. Use Stream sinks observing **both** byte-array and span Write overloads; assert
+  zero later sink calls after the first terminal fault, unchanged borrowed ownership,
+  chronological failure identity, no later getters/callbacks after a sink failure, and no
+  replay of earlier effects. Test successful one-flush completion and failing final flush
+  independently; do not require the old native failed prefix from the candidate.
+  Retain the original `ContextSerializerOverloadsTests.Stream_failures_leave_callers_open_and_writer_may_leave_partial_output`
+  ownership/partial-output oracle and runtime stream/context primary-failure checks.
+
+Only source inspection and diff checks are performed here: no tests authored/run, build,
+runtime or network command. Fresh independent exact-candidate review precedes coordinator-
+authorized differential/regression qualification and the separate build. Historical receipts
+below are not evidence for this dispatch.
 
 ## Current private shared-source placement (#7; source only)
 
