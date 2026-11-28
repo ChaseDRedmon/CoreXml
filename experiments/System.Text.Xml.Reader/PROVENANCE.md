@@ -29,6 +29,32 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Synchronous refill seams (#7, R-refill; source only)
+
+ParserInput now separates the I/O-free bounded physical-character request and commit from
+RawPeek's existing TextReader.Read callback. The request is still buffer size or remaining
+quota plus one; commit still checks active state and frame identity, then count, then quota
+before publishing the buffer/physical EOF. The callback fence and enclosing fault boundary
+stay in RawPeek. Refill does not advance location, normalize text, capture characters or pop
+entities; entity exhaustion remains distinct from document EOF.
+
+XmlStreamTextReader.Read now drives one I/O-free TryReadBuffered stage. False means raw input
+is needed with zero output; true completes that character read, including zero at physical EOF.
+Signature selection runs there only after four bootstrap bytes or EOF. Only the synchronous
+driver calls ReadRaw: bootstrap still requests the missing portion of four bytes, then reads
+one byte before encoding commit or up to the existing 4096-byte buffer afterward. ReadRaw's
+post-callback state/count/EOF checks and CompleteEncoding's declaration commit are unchanged.
+The stage drains staged characters first, checks a saved decoding error before requesting input,
+and returns any produced prefix before another acquisition. Conversion still offers at most
+one byte, uses the same two-character staging/flush/progress rules and catches only decoder
+fallback; valid-prefix publication and failure ordering are not batched or replayed.
+
+These are private extraction seams, not asynchronous APIs or a resumable grammar. No awaited
+driver, cancellation/concurrency/lifetime policy, serializer wiring, ownership transfer or
+async host compatibility is implemented or claimed. Caller TextReader/Stream ownership and
+fault/close behavior are unchanged. No tests, builds or runtime verification were performed
+for this source-only refactor; independent review and coordinator-authorized gates remain due.
+
 ## QName resolver callback fence (source candidate; verification pending)
 
 Scalar and list QName conversion share ParseQName. Only a caller-supplied resolver's
