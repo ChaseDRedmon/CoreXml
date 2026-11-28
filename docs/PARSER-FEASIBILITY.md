@@ -4,6 +4,93 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 This combined branch stages public candidate selection for decoded TextReader and strict UTF-8/UTF-16 byte input, including the bounded internal-DTD profile and DTD-prohibited asynchronous byte-reader routes (see reader PROVENANCE.md), and the ordinary synchronous output dispatch below. Explicit `UseNativeReader` input compatibility and registered-converter output retain System.Xml. These source changes are unqualified, not merged or released.
 
+## Public mapped Fifth Edition metadata (#7/#9/#148; source only)
+
+N-public-metadata is based on `096e576306a82ee313cb1cfd7452110ec5dcf083`.
+The actual public `XmlTypeInfo` and `XmlPropertyInfo` constructor chains now admit
+XML 1.0 Fifth Edition NCNames through the existing scalar-aware `XmlNameCharacters`.
+This includes explicit U+037F and U+10000 mapped roots, Elements and Attributes;
+there is no private-factory requirement or alternative metadata owner. Invalid,
+null and empty mapped names fall back to `XmlConvert.VerifyNCName` at the original
+validation point, preserving native exception types and ordering. Text still skips
+name validation. Null collaborators, enum values, namespace/reserved-name checks,
+duplicates, scalar Attribute/Text, mixed content, type/activation/constructor plans,
+ordering, predicates, nullability, omission, callbacks and handler invariants are
+unchanged. The two unreleased internal `CreateFifthEdition` factories had no source
+callers and have been consolidated into those public constructors. The private
+factory witness described in NEXT-DESIGN-STAGE.md is superseded by this source slice.
+
+Derived registration keys and incoming discriminator tokens retain native NCName
+validation. Implicit CLR root names retain their existing `EncodeLocalName` paths;
+this does not silently change their wire spelling. Finite XSD projection retains
+its separate native name check, 256-unit bound and surrogate rejection, plus its
+existing shape/namespace limits. Broader serializer metadata is not broader XSD.
+The parallel generator assignment owns generated admission and the genuine public
+`UseNativeReader` capability guard for older Core; this patch does not implement
+or certify that guard. Shared public constructors themselves are now broader.
+
+### Actual native residual checks, not graph preflight
+
+Synchronous output still selects native for **any** registered converter, even an
+unrelated registration or factory. Actual writer identity, not registration count
+or a guessed graph, controls the binding-time checks: the emitted root NCName is
+checked immediately after `RootName`, before markup or selected-root model effects;
+each emitted element name is checked before its layout/start tag. Only when ordinary
+object binding actually resolves a nonopaque contract are its non-Text mapped member
+names checked, before callbacks/getters. Native input (`UseNativeReader`) checks the
+expected root before moving to content, then actual reached object-contract member
+names before object creation, constructor gathering, callbacks or member effects.
+The proven private/public candidate reader skips these native checks. A native-only
+name rejection is a clear `NotSupportedException` retaining the native `XmlException`
+as its inner exception. Names already admitted by native retain the existing source
+effect order; these added checks invoke no model or collaborator code.
+
+These checks neither resolve dependencies early nor walk object graphs, probe
+converters/resolvers, alter self/root/dependency authority, insert metadata into a
+cache, retry misses/faults, or change backend selection. Opaque converter metadata
+members, nil/skipped/unreached object contracts and unused nested implicit root names
+are not scanned. A nested contract's `RootName` is not its emitted member/Item/Value
+name. A later reached contract may still fail after earlier parent effects/output;
+this is not document-wide preflight, atomicity, rollback or replay.
+
+Public flat async candidate output now accepts Fifth-only names within the existing
+1024 UTF-16-unit **and** UTF-8-byte name bounds and 4096-byte staging calculation.
+Its supported scalar shapes, empty namespaces, numeric/bool-only Attributes,
+string Elements, nil ordering and layout policy remain unchanged. Residual native
+shapes (including Text, mapped namespaces, string Attributes, converters or exceeded
+bounds) check the actual root and non-Text members before writer creation, output,
+callbacks or getters. Unsupported async contracts retain their earlier admission
+checks; there is no fallback after candidate/model/sink effects.
+
+### Deferred public witnesses and approved migration
+
+No tests are modified or run here. At the authorized gate, migrate only the obsolete
+public-constructor rejection assertions in
+`FifthEditionXmlWriterTests.Native_metadata_rejects_names_that_token_routes_preserve`
+to positive public metadata construction and distinct native-residual rejection
+witnesses with the same literal names. Retain its direct `XmlConvert`/native writer
+negative controls and experimental/token positive oracles unchanged. Update the
+historical private-factory witness plan to use genuine public typed/base metadata,
+reflection mappings and the separately integrated generator routes; do not reintroduce
+an internal factory or pretend old-Core admission is supplied by a broader constructor.
+
+Add separate literal-wire/typed-value witnesses for mapped Fifth-only roots and
+Element/Attribute members, synchronous string/Stream/byte and decoded/byte readers,
+explicit root/self/dependency authority, flat async eligibility/bounds and residual
+native rejection before effects. Retain invalid/null/empty exception-order and Text,
+namespace/reserved/duplicate/type/constructor/callback oracles, native discriminator
+controls, implicit CLR encoding and finite XSD exclusions. Verify unrelated-converter
+native selection, opaque unused metadata, nested unused root names, reached nested
+failures, no speculative dependency selection/cache changes and no retry. Existing
+buffered-native vs incremental-candidate effect/cleanup migrations below still apply;
+none is weakened by name admission.
+
+Only scoped source inspection and diff checks accompany this change. No test,
+build, runtime or network operation is authorized or performed. Fresh independent
+exact-candidate review and coordinator-authorized regression then separate build
+remain required. This is ordinary XML compatibility source authorship, not general
+XML 1.1/name parity, conformance certification, execution/readiness or release approval.
+
 ## Public owned synchronous writer dispatch — ordinary graphs (#9; source only)
 
 W-public-ordinary-graph broadens the bounded scalar stage at base
@@ -66,10 +153,10 @@ native-style alias/history/prefix inference, spaced empty closes, full empty-tex
 escaping/CR entitization and literal serializer-controlled layout. In particular
 `xsi:nil="true" xmlns:xsi="..."` order must remain literal, not namespace-equivalent.
 The shared binder still normalizes xml:space before the candidate sees it; inherited
-preserve/default state suppresses layout through the existing controller. No metadata name
-admission is widened: public XmlTypeInfo/XmlPropertyInfo and generated/reflected contracts
-retain their native name validation. Private Fifth Edition name capability is not a new
-public metadata contract.
+preserve/default state suppresses layout through the existing controller. This writer
+slice alone did not widen metadata name admission; the subsequent N-public-metadata
+slice above broadens the actual public constructors and adds reached-native residual
+checks. Generator integration is separately owned.
 
 Concrete source differences still requiring distinct assertions:
 - Native buffering can defer the first destination write until after callbacks, getters,

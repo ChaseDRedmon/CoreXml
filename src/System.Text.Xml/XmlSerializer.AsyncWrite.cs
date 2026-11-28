@@ -105,12 +105,9 @@ public static partial class XmlSerializer
 
         static bool BoundedOrdinaryName(string name)
         {
-            if (name.Length is 0 or > AsyncFlatMaxNameLength ||
-                !Internal.XmlNameCharacters.IsNCName(name) ||
-                Encoding.UTF8.GetByteCount(name) > AsyncFlatMaxNameLength) return false;
-            // Private Fifth Edition metadata is not authority to widen this public route.
-            try { XmlConvert.VerifyNCName(name); return true; }
-            catch (XmlException) { return false; }
+            return name.Length is > 0 and <= AsyncFlatMaxNameLength &&
+                Internal.XmlNameCharacters.IsNCName(name) &&
+                Encoding.UTF8.GetByteCount(name) <= AsyncFlatMaxNameLength;
         }
     }
 
@@ -135,7 +132,14 @@ public static partial class XmlSerializer
                     maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
                     namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true);
             }
-            else writer = XmlWriter.Create(output, settings);
+            else
+            {
+                // Residual namespaces/Text/string attributes or exceeded staging bounds stay native.
+                // Broader public metadata is not native name support; fail before output/model effects.
+                VerifyNativeName(info.RootName.Name);
+                VerifyNativeMemberNames(info);
+                writer = XmlWriter.Create(output, settings);
+            }
             if (0 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
             await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
