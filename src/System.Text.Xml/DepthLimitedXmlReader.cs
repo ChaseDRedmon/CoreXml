@@ -292,6 +292,104 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             if (FactoryReader) _factoryOperationPending = false;
         }
     }
+    public override string ReadInnerXml()
+    {
+        if (!_normalizeParserFailures || !_factoryCandidateReader ||
+            ReadState != ReadState.Interactive || NodeType != XmlNodeType.Element)
+            return base.ReadInnerXml();
+
+        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        using (var writer = new CandidateFragmentWriter(output))
+        {
+            // Match XmlReader's private inner-element loop, including quote selection
+            // and the final read past the enclosing end tag. All reads use this facade.
+            int depth = Depth;
+            while (Read() && depth < Depth)
+            {
+                switch (NodeType)
+                {
+                    case XmlNodeType.Element:
+                        writer.WriteStartElement(Prefix, LocalName, NamespaceURI);
+                        writer.QuoteChar = QuoteChar;
+                        writer.WriteAttributes(this, false);
+                        if (IsEmptyElement) writer.WriteEndElement();
+                        break;
+                    case XmlNodeType.Text:
+                        writer.WriteString(Value);
+                        break;
+                    case XmlNodeType.Whitespace:
+                    case XmlNodeType.SignificantWhitespace:
+                        writer.WriteWhitespace(Value);
+                        break;
+                    case XmlNodeType.CDATA:
+                        writer.WriteCData(Value);
+                        break;
+                    case XmlNodeType.EntityReference:
+                        writer.WriteEntityRef(Name);
+                        break;
+                    case XmlNodeType.XmlDeclaration:
+                    case XmlNodeType.ProcessingInstruction:
+                        writer.WriteProcessingInstruction(Name, Value);
+                        break;
+                    case XmlNodeType.DocumentType:
+                        writer.WriteDocType(Name, GetAttribute("PUBLIC"), GetAttribute("SYSTEM"), Value);
+                        break;
+                    case XmlNodeType.Comment:
+                        writer.WriteComment(Value);
+                        break;
+                    case XmlNodeType.EndElement:
+                        writer.WriteFullEndElement();
+                        break;
+                }
+            }
+            if (depth == Depth && NodeType == XmlNodeType.EndElement) Read();
+        }
+        return output.ToString();
+    }
+
+    public override string ReadOuterXml()
+    {
+        if (!_normalizeParserFailures || !_factoryCandidateReader ||
+            ReadState != ReadState.Interactive || NodeType != XmlNodeType.Element)
+            return base.ReadOuterXml();
+
+        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        using (var writer = new CandidateFragmentWriter(output))
+            writer.WriteNode(this, false);
+        return output.ToString();
+    }
+
+    // Keep the legacy fragment writer's namespace, quote, empty-element and name
+    // behavior. This private typed PI hook is the only generated-markup projection.
+    private sealed class CandidateFragmentWriter(TextWriter output) : XmlTextWriter(output)
+    {
+        public override void WriteProcessingInstruction(string name, string? text)
+        {
+            bool legacyName;
+            // Candidate PI targets are NCNames. Select before writer effects; never
+            // retry a native write that may already have emitted part of a PI.
+            try { XmlConvert.VerifyNCName(name); legacyName = true; }
+            catch (XmlException) { legacyName = false; }
+            if (legacyName)
+            {
+                base.WriteProcessingInstruction(name, text);
+                return;
+            }
+
+            var bytes = new System.Buffers.ArrayBufferWriter<byte>();
+            var pi = new Utf8XmlWriter(bytes, maxDepth: 1, maxNameLength: int.MaxValue,
+                maxAttributes: 0, maxDocumentBytes: long.MaxValue, lexicalMode: true);
+            pi.ProcessingInstruction(name, text ?? string.Empty);
+            string validated = Encoding.UTF8.GetString(bytes.WrittenSpan);
+            // Native always emits the separator, even for empty data. Only insert
+            // that fixed separator into a fully validated, generated PI token.
+            if (string.IsNullOrEmpty(text)) validated = validated.Insert(validated.Length - 2, " ");
+            // RawData closes a pending native start tag and enters content state.
+            // Formatting remains None; no arbitrary caller/source markup reaches it.
+            base.WriteRaw(validated);
+        }
+    }
+
     private void RestoreNamespaceOverrides()
     {
         if (_scopeExitDepth < 0) return;
