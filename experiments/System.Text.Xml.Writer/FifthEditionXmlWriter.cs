@@ -18,6 +18,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
 #if !XML_EXPERIMENTAL_WRITER
     private readonly bool _literalLayout;
+    private readonly XmlWriterSettings? _settings;
 #endif
     private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent, _splitCDataSections;
     private readonly byte[] _base64Carry;
@@ -65,7 +66,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool qualifiedNameContent, bool base64Content, bool binHexContent,
         bool nmTokenContent, bool nameContent, bool characterReferenceContent,
         bool predefinedEntityReferenceContent, bool splitCDataSections,
-        Action? flush, bool spaceBeforeEmptyClose, bool literalLayout = false)
+        Action? flush, bool spaceBeforeEmptyClose, bool literalLayout = false,
+        XmlWriterSettings? settings = null)
     {
         _flush = flush;
         _splitCDataSections = splitCDataSections;
@@ -96,6 +98,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true);
 #else
         _literalLayout = literalLayout;
+        _settings = settings is null ? null : CloneSettings(settings);
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
             maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose);
@@ -108,26 +111,43 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 
 #if !XML_EXPERIMENTAL_WRITER
     // Transport qualification only; no serializer route selects this factory.
-    internal static FifthEditionXmlWriter Create(Stream output, int maxDepth)
+    internal static FifthEditionXmlWriter Create(Stream output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
-        return Create(new BorrowedSink(output, null), maxDepth);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        return Create(new BorrowedSink(output, null), options.MaxDepth, options.WriterSettings());
     }
 
-    internal static FifthEditionXmlWriter Create(TextWriter output, int maxDepth)
+    internal static FifthEditionXmlWriter Create(TextWriter output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
-        return Create(new BorrowedSink(null, output), maxDepth);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        var settings = options.WriterSettings();
+        // TextWriter owns encoding; expose its actual encoding, not the stream UTF-8 policy.
+        settings.Encoding = output.Encoding;
+        return Create(new BorrowedSink(null, output), options.MaxDepth, settings);
     }
 
-    private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth) =>
+    // Detached, mutable observations, not native read-only Settings identity/parity.
+    private static XmlWriterSettings CloneSettings(XmlWriterSettings settings)
+    {
+        var clone = settings.Clone();
+        clone.Encoding = (Encoding)settings.Encoding.Clone();
+        return clone;
+    }
+
+    public override XmlWriterSettings? Settings => _settings is null ? null : CloneSettings(_settings);
+
+    private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth, XmlWriterSettings settings) =>
         new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
-            namespaceAware: true, autoAttributePrefixes: true, documentOperations: false,
+            namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
             qualifiedNameContent: false, base64Content: false, binHexContent: false,
             nmTokenContent: false, nameContent: false, characterReferenceContent: false,
             predefinedEntityReferenceContent: false, splitCDataSections: false,
-            flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true);
+            flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
     {
@@ -610,11 +630,33 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         if (!_documentOperations)
             throw new NotSupportedException("Document operations are not enabled.");
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && _state != WriteState.Start)
+            throw new InvalidOperationException("The declaration must be the first operation.");
+#endif
         _writer.Xml10Declaration(version, true, standalone);
         _state = WriteState.Prolog;
     });
-    public override void WriteStartDocument() => WriteXml10StartDocument("1.0");
-    public override void WriteStartDocument(bool standalone) => WriteXml10StartDocument("1.0", standalone);
+    private void StartDocument(bool? standalone)
+    {
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings?.OmitXmlDeclaration == true)
+        {
+            Run(() =>
+            {
+                NoAttribute();
+                if (_state != WriteState.Start)
+                    throw new InvalidOperationException("The document must start before any content.");
+                // Consume the declaration transition, but emit no encoding/standalone bytes.
+                _state = WriteState.Prolog;
+            });
+            return;
+        }
+#endif
+        WriteXml10StartDocument("1.0", standalone);
+    }
+    public override void WriteStartDocument() => StartDocument(null);
+    public override void WriteStartDocument(bool standalone) => StartDocument(standalone);
     public override void WriteEndDocument() => Run(() =>
     {
         if (!_documentOperations)
