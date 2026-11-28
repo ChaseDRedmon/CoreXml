@@ -19,7 +19,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 #if !XML_EXPERIMENTAL_WRITER
     private readonly bool _literalLayout;
     private readonly XmlWriterSettings? _settings;
-    private bool _nativeSpecialAttribute;
+    private bool _nativeSpecialAttribute, _rootStarted;
     // Native pushes even inherited uses; explicit confirmation does not move a slot.
     private readonly List<(string Prefix, string Uri)> _namespaceHistory = new();
     private readonly List<int> _namespaceScopeStarts = new();
@@ -410,6 +410,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 #endif
         Name(prefix, localName, ns, false);
         _writer.StartElement(QName(prefix, localName));
+#if !XML_EXPERIMENTAL_WRITER
+        _rootStarted = true;
+#endif
         _depth++;
         _attributes.Clear();
         if (_explicitNamespaceDeclarations) _generatedDeclarations.Clear();
@@ -427,7 +430,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = WriteState.Element;
     });
 
-    private void End(bool full) => Run(() =>
+    private void End(bool full) => Run(() => EndCore(full), allowBase64: true);
+
+    // Called only inside Run; finalization must not reenter the public operations.
+    private void EndCore(bool full)
     {
         NoAttribute();
         if (_base64Active && _base64CarryCount != 0)
@@ -452,7 +458,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         _startOpen = false;
         _state = WriteState.Content;
-    }, allowBase64: true);
+    }
     public override void WriteEndElement() => End(false);
     public override void WriteFullEndElement() => End(true);
 
@@ -586,7 +592,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _stagedCharacters += count;
     }
 
-    public override void WriteEndAttribute() => Run(() =>
+    public override void WriteEndAttribute() => Run(EndAttributeCore);
+
+    private void EndAttributeCore()
     {
         if (_attribute is null) throw new InvalidOperationException("No attribute is open.");
         string value = _value!.ToString();
@@ -628,7 +636,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         ClearAttribute();
         _state = WriteState.Element;
-    });
+    }
 
     private void Text(string? text)
     {
@@ -717,13 +725,36 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         {
             Run(() =>
             {
-                NoAttribute();
-                if (!_completed) _writer.Complete();
+#if !XML_EXPERIMENTAL_WRITER
+                if (_settings is not null) FinishDocumentCore(requireRoot: false);
+                else
+#endif
+                {
+                    NoAttribute();
+                    if (!_completed) _writer.Complete();
+                }
                 _flush?.Invoke();
             }, allowCompleted: true);
         }
         finally { ClearAttribute(); _contexts.Clear(); _closed = true; }
     }
+
+#if !XML_EXPERIMENTAL_WRITER
+    private void FinishDocumentCore(bool requireRoot)
+    {
+        if (_completed) return;
+        if (_attribute is not null) EndAttributeCore();
+        while (_depth != 0) EndCore(full: false);
+        // Disposal before a root (including model admission failures) may still flush.
+        // Explicit WriteEndDocument must instead reject the incomplete document.
+        if (_rootStarted || requireRoot)
+        {
+            _writer.Complete();
+            _completed = true;
+            _state = WriteState.Content;
+        }
+    }
+#endif
 
     private void Unsupported() => Run(() => throw new NotSupportedException("Operation is outside the experimental writer contract."));
     public override string? LookupPrefix(string ns)
@@ -804,8 +835,15 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         if (!_documentOperations)
             throw new NotSupportedException("Document operations are not enabled.");
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null)
+        {
+            FinishDocumentCore(requireRoot: true);
+            return;
+        }
+#endif
         NoAttribute();
-        _writer.Complete(); // Requires an explicitly balanced root; never closes elements.
+        _writer.Complete(); // Experimental instances require an explicitly balanced root.
         _completed = true;
         _state = WriteState.Content;
     });

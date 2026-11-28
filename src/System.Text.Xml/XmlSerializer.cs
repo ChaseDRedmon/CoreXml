@@ -35,8 +35,8 @@ public static partial class XmlSerializer
     }
 
     // Select before writer creation, without resolving metadata or probing converter Type/factory callbacks.
-    // Graph/nil/explicit-root output stays native: candidate namespace ordering and strict failure close
-    // do not preserve the existing ordinary-object wire and cleanup contracts.
+    // Graph/nil/explicit-root output stays native pending ordinary-object wire qualification
+    // and resolution of the native cleanup-effects contract after terminal writer failures.
     private static bool UseCandidateOwnedWriter(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         if (options.Converters.Count != 0 || rootInfo is not null || value is null) return false;
