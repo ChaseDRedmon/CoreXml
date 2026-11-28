@@ -648,6 +648,106 @@ class PublicDiagnosticReportSchemaTests(unittest.TestCase):
         data[1]['Results'][0]['PublicCandidate']['Gate'] = 'report-only-transport-outcome-location-mismatch'
         self.assertEqual(self.verify_reports(*data)['Results'][0]['ObservationStatus'], 'indeterminate')
 
+    def test_null_uri_report_retention_without_normative_acceptance(self):
+        for outcome in ('rejected', 'policy-excluded', 'harness-error'):
+            for coordinates in ((None, None), (0, 0), (2147483647, 2147483647)):
+                with self.subTest(outcome=outcome, coordinates=coordinates):
+                    data = self.report_pair()
+                    for index, report in enumerate(data[:2]):
+                        value = (self.fixture(index == 1) if outcome == 'rejected' else
+                                 self.outcome_fixture(index == 1, outcome))
+                        report['Results'][0]['PublicCandidate'] = value
+                        for item in [value['Observation']] + [t['Observation'] for t in value['Transports'] or []]:
+                            item['Error']['SourceUri'] = None
+                            item['Error']['Cause'].update(Line=coordinates[0], Column=coordinates[1], SourceUri=None)
+                    before = copy.deepcopy(data[:3])
+                    result = self.verify_reports(*data)
+                    self.assertEqual(data[:3], before)
+                    self.assertEqual(result['Status'], 'report-consistency-only')
+                    self.assertEqual(result['Acceptance'], 'unverified')
+                    self.assertEqual(result['NormativeAcceptance'], 'not-assessed-separate-gate')
+                    row = result['Results'][0]
+                    self.assertEqual(row['ObservationStatus'],
+                                     'indeterminate' if outcome == 'harness-error' else 'unverified')
+                    self.assertTrue(row['OrdinaryBaselineRawAgreement'])
+                    self.assertEqual(row['Ordinary'], before[0]['Results'][0]['PublicCandidate'])
+                    self.assertEqual(row['Capped'], before[1]['Results'][0]['PublicCandidate'])
+                    self.assertIsNone(row['Ordinary']['Observation']['Error']['SourceUri'])
+                    self.assertEqual(row['Ordinary']['Observation']['Error']['Cause'],
+                                     dict(ExceptionType='Synthetic.ParserFailure', HResult=-1,
+                                          Message='raw inner cause', Line=coordinates[0], Column=coordinates[1],
+                                          SourceUri=None, Cause=None))
+                    self.assertIsNone(row['Ordinary']['Observation']['Category'])
+                    self.assertIsNone(row['Ordinary']['Observation']['DiagnosticBasis'])
+                    self.assertEqual(row['Ordinary']['Gate'],
+                                     'report-only-missing-rule-evidence' if outcome == 'rejected' else
+                                     'report-only-policy-excluded' if outcome == 'policy-excluded' else
+                                     'report-only-noncorroborating-outcome')
+
+    def test_null_uri_report_coordinates_remain_paired_and_bounded(self):
+        for report_index, route_index in ((0, None), (1, None), (1, 0), (1, 1)):
+            for cause in (False, True):
+                invalid = [dict(Line=x) for x in (True, -1, 2147483648, 1.5, '2')]
+                invalid += [dict(Column=x) for x in (True, -1, 2147483648, 1.5, '3')]
+                invalid += [dict(Line=None, Column=3), dict(Line=2, Column=None), dict(SourceUri=7)]
+                if not cause:
+                    invalid.append(dict(Line=None, Column=None))
+                for change in invalid + [None]:
+                    with self.subTest(report=report_index, route=route_index, cause=cause, change=change):
+                        data = self.report_pair()
+                        value = data[report_index]['Results'][0]['PublicCandidate']
+                        item = value['Observation'] if route_index is None else value['Transports'][route_index]['Observation']
+                        item['Error']['SourceUri'] = None
+                        error = item['Error']['Cause'] if cause else item['Error']
+                        error.update(Line=2, Column=3, SourceUri=None)
+                        if change is None:
+                            error.pop('SourceUri')
+                        else:
+                            error.update(change)
+                        with self.assertRaises(ValueError):
+                            self.verify_reports(*data)
+
+    def test_null_and_string_uri_report_differences_and_match_flags(self):
+        # Empty is a raw string, not an invented replacement URI for null.
+        for cause in (False, True):
+            for baseline_uri, route_uri in ((None, ''), ('', None)):
+                with self.subTest(cause=cause, baseline=baseline_uri, route=route_uri):
+                    data = self.report_pair()
+                    for report in data[:2]:
+                        value = report['Results'][0]['PublicCandidate']
+                        for item in [value['Observation']] + [t['Observation'] for t in value['Transports'] or []]:
+                            item['Error']['SourceUri'] = None
+                            error = item['Error']['Cause'] if cause else item['Error']
+                            error['SourceUri'] = baseline_uri
+                    value = data[1]['Results'][0]['PublicCandidate']
+                    route = value['Transports'][0]
+                    error = route['Observation']['Error']['Cause'] if cause else route['Observation']['Error']
+                    error['SourceUri'] = route_uri
+                    with self.assertRaisesRegex(ValueError, 'match flags'):
+                        self.verify_reports(*data)
+                    route['MatchesOutcomeLocation'] = False
+                    value['Gate'] = 'report-only-transport-outcome-location-mismatch'
+                    before = copy.deepcopy(data[:3])
+                    result = self.verify_reports(*data)
+                    self.assertEqual(data[:3], before)
+                    row = result['Results'][0]
+                    self.assertEqual(row['Capped'], before[1]['Results'][0]['PublicCandidate'])
+                    self.assertFalse(row['Capped']['Transports'][0]['MatchesOutcomeLocation'])
+                    self.assertTrue(row['Capped']['Transports'][0]['MatchesWording'])
+                    self.assertEqual(result['Acceptance'], 'unverified')
+                    self.assertEqual(result['NormativeAcceptance'], 'not-assessed-separate-gate')
+                    self.assertEqual(row['ObservationStatus'], 'unverified')
+                    route['MatchesWording'] = False
+                    with self.assertRaisesRegex(ValueError, 'match flags'):
+                        self.verify_reports(*data)
+                    route['MatchesWording'] = True
+                    # Cross-report baseline equality also retains null vs string.
+                    ordinary = data[0]['Results'][0]['PublicCandidate']['Observation']['Error']
+                    (ordinary['Cause'] if cause else ordinary)['SourceUri'] = route_uri
+                    result = self.verify_reports(*data)
+                    self.assertFalse(result['Results'][0]['OrdinaryBaselineRawAgreement'])
+                    self.assertEqual(result['Acceptance'], 'unverified')
+
     def test_report_archive_manifest_case_and_historical_shape_controls(self):
         mutations = (
             lambda d: d[0].update(ManifestSha256='0' * 64),
