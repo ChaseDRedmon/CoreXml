@@ -91,6 +91,21 @@ namespace XmlConformance
         public static string? PolicyReason(XmlException error)
         {
             string message = error.Message;
+            // The public decoded facade normalizes Core's private ParserFailure to XmlException.
+            // Match only known raw diagnostics (or their standard XmlException location rendering),
+            // without referencing the inaccessible Core type or parsing/inventing coordinates.
+            bool KnownDiagnostic(string raw) => string.Equals(message, raw, StringComparison.Ordinal)
+                || string.Equals(message, new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
+                    StringComparison.Ordinal);
+            if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
+            if (KnownDiagnostic("XML document character limit exceeded.")
+                || KnownDiagnostic("XML expanded entity character limit exceeded.")
+                || KnownDiagnostic("XML element nesting limit exceeded.")
+                || KnownDiagnostic("XML entity nesting limit exceeded.")
+                || KnownDiagnostic("XML entity invocation identifier limit exceeded.")
+                || KnownDiagnostic("XML content-model nesting limit exceeded.")
+                || KnownDiagnostic("XML line/column counter exceeds the supported range.")) return "resource-limit-policy";
+            // Preserve existing native-reader policy matching, including localized quota diagnostics.
             if (message.Contains("External XML entities and DTDs are not permitted.", StringComparison.Ordinal)) return "external-resource-policy";
             // System.Xml quota errors name their setting even in localized messages.
             if (message.Contains("MaxCharactersInDocument", StringComparison.Ordinal)
