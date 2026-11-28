@@ -3,7 +3,11 @@
 
 using System.Collections.ObjectModel;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 // Nonvalidating declaration data only: no schema/validator dependency or namespace binding.
 internal enum DtdAttributeType { CData, Id, IdRef, IdRefs, Entity, Entities, NmToken, NmTokens, Enumeration, Notation }

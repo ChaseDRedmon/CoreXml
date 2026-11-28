@@ -3,7 +3,11 @@
 
 using System.Xml;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 // Decoded synchronous experimental document reader. Not wired into production factories.
 internal sealed partial class CandidateXmlReader

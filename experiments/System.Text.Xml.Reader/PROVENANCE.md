@@ -1,7 +1,10 @@
 # Controlled reader/DTD adaptation: encoded input, DTD model and document-reader milestones
 
-The DTD/document-reader candidate remains internal, experimental, nonpackable and unwired
-into the System.Text.Xml serializer; tests and conformance tooling reference this assembly.
+The DTD/document-reader candidate is now shared source: Core explicitly links the 12 tracked
+reader/DTD .cs files under System.Text.Xml.Internal.Reader. The original nonpackable experimental
+project still compiles them under System.Text.Xml.Experimental.Reader with XML_EXPERIMENTAL_READER;
+tests and conformance tooling retain their original assembly references. Both placements remain
+internal and unwired into the System.Text.Xml serializer.
 The standalone UTF-8 token reader/writer and stream wrappers have moved to Core as public
 System.Text.Xml.Utf8XmlReader, Utf8XmlWriter, Utf8XmlStreamReader and Utf8XmlStreamWriter.
 Their XmlNamespaceScope helper also moved; XmlNameCharacters is maintained in Core and
@@ -10,6 +13,21 @@ or a complete XmlReader/DTD implementation. The original DOTNET-LICENSE.txt rema
 Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPolicy separately
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
+
+## Private shared-source placement (#7; source only)
+
+The source closure is CandidateXmlReader.cs + CandidateXmlReader.Navigation.cs, DtdModel.cs,
+InternalSubsetReader.cs + its Attributes/Elements/Entities/Markup/Notations partials,
+ParserContracts.cs, ParserInput.cs and XmlStreamTextReader.cs. Core's project lists all 12
+Compile Include links explicitly (no glob or experimental assembly reference). Unqualified
+XmlNameCharacters resolves to Core's existing enclosing System.Text.Xml.Internal helper;
+the experimental project retains its existing helper link and define. No source duplication,
+new friend assembly, public API, engine identity, factory wiring or parser behavior change.
+Both MIT notices and all source headers remain unchanged.
+
+This is source placement only: no build, tests or execution were run for this candidate.
+Historical evidence below describes its original revisions/experimental placement, not
+verification of this Core-linked closure or approval for backend adoption.
 
 ## QName resolver callback fence (source candidate; verification pending)
 

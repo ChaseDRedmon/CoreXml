@@ -3,7 +3,11 @@
 
 using System.Globalization;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 // Grammar profile adapted from the pinned runtime DtdParser routines for whitespace,
 // entity declarations, names, and parameter-entity references; deliberately not a full DTD parser.

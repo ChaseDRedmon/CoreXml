@@ -4,6 +4,22 @@ Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following8
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
 No replacement parser was adopted; production still uses native System.Xml. Later wrapper/API changes are recorded below.
 
+## Current private shared-source placement (#7; source only)
+
+Core now explicitly links all 12 tracked reader/DTD sources from
+experiments/System.Text.Xml.Reader into System.Text.Xml.Internal.Reader: CandidateXmlReader
+and Navigation, DtdModel, InternalSubsetReader and Attributes/Elements/Entities/Markup/Notations,
+ParserContracts, ParserInput and XmlStreamTextReader. The only C# changes select that namespace
+when XML_EXPERIMENTAL_READER is absent; the original experimental project retains its define,
+System.Text.Xml.Experimental.Reader namespace, helper link and reference contracts.
+Core uses its existing enclosing System.Text.Xml.Internal.XmlNameCharacters, with no duplicate
+source, new project reference or friend assembly. Both MIT notices/headers are preserved.
+No public API, engine identity, factory wiring or parser behavior changes are included.
+
+This is source closure/placement, not execution or readiness approval: no build, tests or
+execution were run. All historical gates below concern their recorded revisions and do not
+verify this Core-linked candidate. Serializer backend adoption remains separate.
+
 ## Current P3 decision update — restricted standalone EntityValue policy (#7)
 
 Per [P3 issue decision](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7#issuecomment-7178641748), superseding the earlier A3-P preference only for the restricted experimental standalone=yes profile: retain the eager final-binding check for raw syntactic general references in EntityValue before DTD publication, including unused/losing declarations. This checks names, not expansion. §4.1 expressly includes standalone=yes; §§4.4.7/4.5 require bypassed references remain unexpanded. This compatibility decision is not a definitive W3C interpretation, broader profile, certification or adoption approval. Do not rescan CharRef-generated ampersands. Actual content/CDATA/comment/PI and attribute/default inclusion remain context-sensitive. Preserve old A3-P controls as historical; verify raw versus CharRef-generated ampersands, used/unused/losing/relayed owners, attributes/defaults and buffers 1/7/64. Neither valid-sa-114 nor E13 alone decides this policy.
