@@ -2007,6 +2007,70 @@ types, mapped namespaces, omission/predicates, callbacks, construction plans and
 remain excluded. Wrapping metadata does not inherit the handler. Runtime dispatch guards remain
 authoritative; this source-only slice is not execution, deployment, backend or performance approval.
 
+### Public flat async candidate selection (#9)
+
+The two existing public `SerializeAsync<T>` Stream overloads now select the bounded
+`Utf8XmlStreamWriter` for a finite subset of their already admitted flat metadata.
+`Prepare(options)` and `PrepareAsyncWrite` still run once, with the actual frozen
+operation options and authoritative explicit root metadata where supplied. Selection
+inside the existing `WriteFlatRootAsync` binder reads only that metadata and options:
+compact output (`WriteIndented == false`), empty root/member namespaces, Element-only
+int/bool/nullable int/bool members, and root/member names of 1–1024 ASCII characters
+matching `[A-Za-z_][A-Za-z0-9_.-]*`. Empty member lists are allowed. Null roots remain
+supported. This deliberately conservative name subset does not widen native public
+name admission; broader ordinary names require coordination, not implicit Fifth
+Edition adoption. No getter, callback, ShouldSerialize/default predicate, converter,
+resolver or destination capability is probed to select the candidate.
+
+Strings (including declared strings whose values happen to be short/null), Attribute,
+Text, mapped namespaces, layout and names outside that subset retain the native
+asynchronous XmlWriter route **before model/output effects**. Previously unsupported
+contracts still reject in admission. There is no candidate attempt followed by native
+retry, output replay, new residual output cap, or inferred context/default options.
+The earlier generated synchronous handler selection above remains independent; this
+async path does not invoke or trust a generated direct handler.
+
+The single existing binder retains getter-once, callback, ShouldWriteMember, null,
+required, runtime-root/member-type and MaxDepth checks in their existing positions,
+including cancellation checks around model effects. Local operation branches await
+actual candidate StartElement/Attribute/Text/EndElement operations. Nil emits
+`xsi:nil="true"` before `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`,
+with native ` />` empty-close spelling, for both a nil root and nil child. The spaced
+close is an internal stream-writer constructor setting only; public token-writer
+constructors/defaults are unchanged. No general attributes or unbounded strings
+enter this branch. The stage is fixed at 4096 bytes: ASCII names consume at most
+1024 bytes each, the two fixed nil attributes consume less than 128 bytes together,
+and scalar text consumes at most 11 bytes. Even a conservative two-name plus nil
+attributes/markup/scalar allowance is below the stage capacity. Pending namespace
+start tags share that bound. Document bytes use `long.MaxValue`, not a new payload
+quota; this is bounded operation staging, not a total-memory/output-size promise.
+
+After closing the root the candidate awaits `CompleteAsync` and then explicit
+`FlushAsync`. Every transport operation is awaited to settlement, including
+non-cooperative cancellation; transport faults win over cancellation noticed after
+that await. Partial output is not rolled back, and candidate operation-sized writes
+are not a promise of native buffering/write-boundary equivalence. Neither route
+closes/disposes the borrowed destination. Candidate failure has no implicit flush or
+close; native success/failure still sets the existing facade's Discard flag before
+native disposal, preserving cleanup-output suppression and primary failures.
+No Task.Run, blocking bridge, second binder or whole-document buffer is introduced.
+
+Qualification remains **UNRUN** pending fresh independent source review and the
+coordinator-authorized gates. Preserve existing async literal/effect/ownership and
+token staging oracles; add finite public dispatch, boundary-name, nil-order/spelling,
+callback/predicate/type/depth, cancellation/late-fault/pending-settlement, async-only
+transport, final-flush and residual-native witnesses. W1 retains both existing public
+warning annotations and route-44/45 DocIDs and entry anchors in
+`tests/System.Text.Xml.WarningConsumers/route-policy.json`:
+`Prepare(options)`, `PrepareAsyncWrite(typeof(T),options,null/typeInfo)` and
+`WriteFlatRootAsync(utf8Xml,value,options,info,cancellationToken)`.
+`tests/System.Text.Xml.Tests/WarningConsumerBindingTests.cs` uses a source identity /
+forward-binding overlay for those entries; those anchors alone do not bind or execute
+the candidate's internal operation branches, prove runtime compilation, warning-free
+use, hosted/client adoption, trim/AOT, broader conformance or performance. Retain its
+old oracles and qualify any later fixture extensions separately. This source candidate
+is not execution/readiness approval or a general asynchronous object backend.
+
 ### Private explicit Fifth Edition metadata witness (#7 / #9)
 
 Internal `XmlTypeInfo.CreateFifthEdition` and `XmlPropertyInfo.CreateFifthEdition`
