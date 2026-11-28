@@ -154,9 +154,16 @@ internal sealed class XmlStreamTextReader : TextReader
         RejectPendingRead();
         if (_configured) return;
         Kind requested;
-        // The longest supported EncName is iso-10646-ucs-4 (15 ASCII characters).
+#if XML_EXPERIMENTAL_READER
+        // Retain the original experimental allowlist and folding bound.
+        const int maxEncodingNameLength = 15;
+#else
+        // .NET v10.0.8 EncodingData.cs, lines 20–61 (pinned in PROVENANCE.md).
+        // Longest private alias: x-unicode-1-1-utf-8 (19 ASCII characters).
+        const int maxEncodingNameLength = 19;
+#endif
         // Bound normalization even when the declaration contains an untrusted long name.
-        switch (name is { Length: > 15 } ? string.Empty : name?.ToLowerInvariant())
+        switch (name is { Length: > maxEncodingNameLength } ? string.Empty : name?.ToLowerInvariant())
         {
             case null:
                 if (_kind is Kind.Utf32Le or Kind.Utf32Be || (!_bom && _kind != Kind.Utf8))
@@ -173,11 +180,21 @@ internal sealed class XmlStreamTextReader : TextReader
                 if (_kind is not (Kind.Utf32Le or Kind.Utf32Be)) Fail("UTF-32 declaration contradicts the byte signature.");
                 requested = _kind;
                 break;
+#if !XML_EXPERIMENTAL_READER
+            case "unicode-1-1-utf-8":
+            case "unicode-2-0-utf-8":
+            case "x-unicode-1-1-utf-8":
+            case "x-unicode-2-0-utf-8":
+#endif
             case "utf-8": requested = Kind.Utf8; break;
             case "utf-16le": requested = Kind.Utf16Le; break;
             case "utf-16be": requested = Kind.Utf16Be; break;
             case "utf-32le": requested = Kind.Utf32Le; break;
             case "utf-32be": requested = Kind.Utf32Be; break;
+#if !XML_EXPERIMENTAL_READER
+            case "iso-ir-100":
+            case "iso8859-1":
+#endif
             case "iso-8859-1":
             case "iso_8859-1":
             case "latin1":
@@ -185,6 +202,16 @@ internal sealed class XmlStreamTextReader : TextReader
             case "ibm819":
             case "cp819":
             case "csisolatin1": requested = Kind.Latin1; break;
+#if !XML_EXPERIMENTAL_READER
+            case "ansi_x3.4-1968":
+            case "ansi_x3.4-1986":
+            case "cp367":
+            case "csascii":
+            case "ibm367":
+            case "iso-ir-6":
+            case "iso646-us":
+            case "us":
+#endif
             case "us-ascii":
             case "ascii": requested = Kind.Ascii; break;
             default:
