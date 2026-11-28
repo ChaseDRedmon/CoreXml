@@ -62,6 +62,49 @@ public sealed class P3CandidateClosureTests
         Assert.Equal(XmlNodeType.Attribute, reader.NodeType);
     }
 
+    [Theory]
+    [InlineData("a\u00a0b")]
+    [InlineData("a\u0085b")]
+    [InlineData("p:a:b")]
+    public void Invalid_late_QName_list_items_stop_before_their_namespace_lookup(string invalid)
+    {
+        string value = "p:first " + invalid + " p:last";
+        using var reader = Open("<r a='" + value + "'/>", 1);
+        Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
+        var resolver = new Resolver(_ => "urn:explicit");
+        var error = Assert.Throws<XmlException>(() => reader.ReadContentAs(typeof(XmlQualifiedName[]), resolver));
+        Assert.IsType<FormatException>(error.InnerException);
+        Assert.Equal(new[] { "p" }, resolver.Calls);
+        Assert.Equal(XmlNodeType.Attribute, reader.NodeType); Assert.Equal("a", reader.Name);
+        Assert.Equal(value, reader.Value); Assert.Equal(ReadState.Interactive, reader.ReadState);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Inherited_QName_array_element_conversion_precedes_leaving_its_namespace_scope(bool invalid)
+    {
+        string value = invalid ? "p:first p:a:b p:last" : "p:first p:last";
+        using var reader = Open("<r xmlns:p='urn:parent'><v xmlns:p='urn:child'>" + value + "</v><after/></r>", 1);
+        Assert.True(reader.Read()); Assert.True(reader.Read());
+        if (invalid)
+        {
+            var error = Assert.Throws<XmlException>(() => reader.ReadElementContentAs(typeof(XmlQualifiedName[]), null!));
+            Assert.IsType<FormatException>(error.InnerException);
+            Assert.Equal(XmlNodeType.EndElement, reader.NodeType); Assert.Equal("v", reader.Name);
+            Assert.Equal("urn:child", reader.LookupNamespace("p"));
+            Assert.Equal(ReadState.Interactive, reader.ReadState);
+            Assert.True(reader.Read());
+        }
+        else
+        {
+            var names = Assert.IsType<XmlQualifiedName[]>(reader.ReadElementContentAs(typeof(XmlQualifiedName[]), null!));
+            Assert.Equal(new[] { new XmlQualifiedName("first", "urn:child"), new XmlQualifiedName("last", "urn:child") }, names);
+        }
+        Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("after", reader.Name);
+        Assert.Equal("urn:parent", reader.LookupNamespace("p"));
+    }
+
     [Fact]
     public void Explicit_QName_resolver_is_exclusive_and_list_failure_stops_later_lookups()
     {
