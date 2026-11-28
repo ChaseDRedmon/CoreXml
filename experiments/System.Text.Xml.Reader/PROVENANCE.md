@@ -15,6 +15,66 @@ Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPo
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
+## Public candidate materialization review (#7, R-materialization; source only)
+
+Reviewed exact base `fcea52311c82b39a9ad1b11122f8a5c30bfce807` against the
+retained v10.0.8 sources explicitly supplied at
+`/var/tmp/stx-p3-native-v10.0.8-materialization22`:
+
+- `XmlReader.cs`, SHA-256
+  `7cb6339ea7710ffe3ba785967d91e74f42fcd94a7f030f65ea219b6d1672cf72`.
+- `XmlTextWriter.cs`, SHA-256
+  `4f5229c0f4bd74182a8b65df8d57d98b4e6d694a51ec0b19403a28a36914ed56`.
+
+`DepthLimitedXmlReader` overrides neither ReadInnerXml nor ReadOuterXml. The actual
+public DTD-prohibited TextReader candidate therefore inherits XmlReader's legacy
+materializers, not the candidate writer. Native Stream/DTD-enabled readers and
+private candidate qualification retain their existing paths.
+
+The retained XmlReader.cs ReadInnerXml/WriteNode/WriteAttributeValue/ReadOuterXml
+and writer creation (1103–1256) establish the following boundaries:
+
+- Noninteractive calls return empty; non-element/non-attribute calls advance once
+  and return empty. Inner element copying consumes descendants and the enclosing
+  end tag, then advances; outer element copying calls the writer's WriteNode.
+- Inner attributes set the writer's QuoteChar from the reader, copy attribute-value
+  events and restore the named attribute. Outer attributes start an attribute on
+  the default writer without that quote assignment. These are distinct contracts.
+- Both create a concrete XmlTextWriter through a private factory; the inner copy
+  and attribute-value helpers are also private. There is no overridable writer
+  injection or isolated PI-output hook on this inherited path.
+
+XmlTextWriter.cs WriteStartElement (480–553) and WriteStartAttribute (570–714)
+write prefix/local names without ValidateName. Its comment at 1682–1686 explicitly
+confirms this legacy behavior. Do not infer a general element/attribute name
+materialization failure merely from native XmlConvert/name-validation limits.
+The concrete remaining boundary is PI output: WriteProcessingInstruction
+(782–804) calls InternalWriteProcessingInstruction (1588–1601), which calls
+ValidateName (1687–1739), including ValidateNames.ParseNCName. Candidate target
+scanning instead uses the shared Fifth Edition scalar intervals, including
+supplementary names. Thus copying PI targets still crosses the legacy validator;
+this review does not claim an executed rejection or complete name equivalence.
+The native PI emitter also writes a separator even for empty data.
+
+Reusing FifthEditionXmlWriter/Utf8XmlWriter is not a drop-in correction: their
+copy path would still require replacing these materializers. Utf8XmlWriter permits
+one document root, requires an element for attributes and uses double-quoted
+attributes; it has no general fragment/standalone-attribute mode or quote selector.
+Its PI emitter omits the separator for empty data. Inner XML can be text-only or
+contain sibling elements, so replacing the writer would change ordinary accepted
+results as well as fragment/quote behavior. No stringify/reparse/retry, synthetic
+wrapper, arbitrary raw output or general fragment parser is introduced to hide
+these differences.
+
+Decision: leave DepthLimitedXmlReader unchanged under this assignment's explicit
+rewrite/raw-bypass stop condition. The PI materialization gap remains open. All
+consumption continues through the existing facade/navigation/value guards; no
+first-failure, quota, pending-operation, borrowed-input ownership or native/private
+control is changed. No tests/oracles were edited and no tests, build, runtime or
+network operation was run. This is a source finding and bounded no-change decision,
+not materialization acceptance, DOM parity, backend readiness or conformance credit.
+Fresh independent review and any execution gate remain coordinator-owned.
+
 ## Staged public decoded-text selection (#7, R-public-decoded; source only)
 
 `XmlSerializerOptions.CreateReader(TextReader)` now selects Core's existing guarded
