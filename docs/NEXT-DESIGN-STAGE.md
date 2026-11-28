@@ -2184,6 +2184,70 @@ not promise Fifth Edition support. This is ordinary conformance work, not backen
 adoption, certification, whole-library name parity, deployment or performance
 approval.
 
+### Conditional generated Fifth Edition mapped names (#7 / #9 / #148)
+
+Source-only **G-fifth-names**, based on
+`096e576306a82ee313cb1cfd7452110ec5dcf083`, conditionally widens the actual
+`XmlSerializerGenerator` admission for explicit Root, property Element/Attribute
+and supported field Element names through the already linked
+`XmlNameCharacters.IsNCName`. It depends on the sibling public `XmlTypeInfo` /
+`XmlPropertyInfo` constructor expansion: that grammar and the branch's public
+`XmlSerializerOptions.UseNativeReader` Boolean property must ship together.
+This generator patch alone does not make the base Core constructors accept
+these names. No new public marker, metadata factory or generated API is added.
+
+The capability requires the options class from the already selected Core assembly,
+its globally bound type identity, and one public instance nonindexed non-ref bool
+property with public ordinary getter/setter and matching member binding. Shadow,
+ambiguous, wrong-type, static, inaccessible, init-only or obsolete-error shapes do
+not enable it. Referenced dependencies remain trusted inputs, not authenticated
+publishers. Missing capability retains the old native admission and exact Fifth-only
+STXG002 reason, rather than generating metadata an older Core cannot construct.
+Native-compatible names remain admitted with or without the capability.
+
+Implicit roots deliberately retain both raw CLR spelling and old native-only
+admission, including rejection of newly Fifth-only CLR roots. Reflection uses
+`XmlConvert.EncodeLocalName(type.Name)`; emitting a newly admitted raw implicit
+root would disagree with that wire spelling. No encoding change is made to existing
+valid implicit names (including escape-looking CLR names). An explicit XmlRoot
+is required to opt such a root into the wider grammar. Native discriminator-token
+validation is unchanged. Invalid-name reasons, genuine attribute/type/member
+identity checks, reserved xmlns/xsi:nil, duplicate expanded names, Text special
+cases, structural-struct restrictions and all other model policies remain intact.
+The generated direct owned-byte handler eligibility, native formatter proofs,
+Default/Metadata distinction and metadata fallback are unchanged; wider names
+can reach the existing eligible handler, not a new dispatch or serialization engine.
+
+**Deferred oracles; no test edits or execution in this source assignment:**
+
+- Preserve `GeneratorTests.Native_contract_name_admission_reports_diagnostics_without_generator_failure`
+  and its full four-position matrix. With the matching expanded Core, qualify U+037F
+  and U+10000 as generated-source/compile/emit positives in Default and Metadata,
+  then literal root/member spelling, typed reads and eligible owned-byte handler
+  versus metadata fallback. Preserve native ASCII/accented positives unchanged.
+- Keep colon, empty and escaped lone-surrogate negatives as STXG002, with the same
+  root/property/field reason, severity/category, no native-boundary wording, no
+  generated contract, no generator exception/CS8785 and failed emit. Empty field
+  names retain the earlier `invalid XmlElement payload` reason. Retain all reserved,
+  duplicate, Text, symbol-identity and structural-policy negatives without relaxation.
+- Retain the old Fifth-only rejection matrix against an actual older Core lacking
+  UseNativeReader: exact `valid XML 1.0 Fifth Edition NCName` / `native XML backend`
+  STXG002 wording, no source/CS8785 and failed emit, with native-name positives.
+  Add wrong/shadow capability controls and implicit-root old-admission controls;
+  valid existing implicit wire spellings must remain byte-for-byte unchanged.
+- In `FifthEditionXmlWriterTests.Native_metadata_rejects_names_that_token_routes_preserve`,
+  only the public metadata constructor expectations migrate to acceptance with the
+  sibling expansion. Preserve the same actual native XmlConvert and XmlWriter
+  element/attribute rejection assertions and literal candidate/token-reader positives.
+  `Native_rejection_is_a_negative_control_not_the_name_oracle` stays unchanged.
+
+Fresh independent exact-candidate source review and coordinator-authorized regression,
+then the separate build and applicable generated-consumer gates remain due. This is
+ordinary conformance source authorship, not execution/readiness approval, general
+backend/name parity, certification, deployment or performance evidence. The preceding
+private-witness section records its earlier boundary; only the coordinated public
+constructor/generator work supersedes that boundary, not historical evidence.
+
 Current UTF-8 stream output and copying span deserialization do not implement these token APIs.
 [Parser feasibility](PARSER-FEASIBILITY.md) already shows reader-only changes cannot provide whole-library
 Fifth Edition name support; native writers and metadata validation also need coordinated work.
