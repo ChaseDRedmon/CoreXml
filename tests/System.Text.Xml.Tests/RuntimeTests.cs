@@ -103,7 +103,17 @@ public sealed class RuntimeTests
     [InlineData("<String xmlns:xmlns='u'/>")]
     [InlineData("<?xml version='1.1'?><String/>")]
     [InlineData("<String><!--bad--comment--></String>")]
-    public void Malformed_or_unsupported_xml_is_rejected(string xml) => Assert.Throws<XmlException>(() => Serializer.Deserialize<string>(xml));
+    public void Malformed_or_unsupported_xml_is_rejected(string xml) => Assert.Throws<XmlException>(() => Serializer.Deserialize<string>(xml,
+        xml == "<?xml version='1.1'?><String/>" ? new XmlSerializerOptions { UseNativeReader = true } : null));
+
+    [Fact]
+    public void Default_reader_processes_1_1_VersionNum_under_XML10_Fifth_Edition_rules()
+    {
+        // XML 1.0 Fifth Edition §2.8 [26] permits 1.x with XML 1.0 content; this is not XML 1.1 support.
+        Assert.False(XmlSerializerOptions.Default.UseNativeReader);
+        Assert.Equal("", Serializer.Deserialize<string>("<?xml version='1.1'?><String/>"));
+        Assert.Throws<XmlException>(() => Serializer.Deserialize<string>("<?xml version='1.1'?><String>&#x1;</String>"));
+    }
 
     [Fact]
     public void Null_and_empty_are_distinct()
