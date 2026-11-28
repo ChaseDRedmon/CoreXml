@@ -177,6 +177,19 @@ class OracleTests(unittest.TestCase):
     def verify(self, report):
         v.validate_report(report, [], self.hashes)
 
+    def test_native_comparison_keeps_actual_misses_and_strict_default(self):
+        self.verify(self.report)
+        v.validate_report(self.report, [], self.hashes, native_comparison=True)
+        for ids in (('rmt-e2e-15g',), ('rmt-e2e-15h',), ('rmt-e2e-15g', 'rmt-e2e-15h')):
+            report = copy.deepcopy(self.report)
+            for item in report['Results']:
+                if item['Id'] in ids:
+                    item.update(Status='fail', ValidityErrors=0, Diagnostics=[])
+            with self.subTest(ids=ids):
+                v.validate_report(report, [], self.hashes, native_comparison=True)
+                with self.assertRaises(RuntimeError):
+                    self.verify(report)
+
     def test_new_rows_and_controls_reject_tampering(self):
         self.verify(self.report)
         self.assertEqual(len(self.report['Results']), 32)
