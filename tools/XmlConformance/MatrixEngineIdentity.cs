@@ -11,7 +11,7 @@ internal static class MatrixEngineIdentity
 {
     private const long HashByteLimit = 128L * 1024 * 1024;
 
-    internal static object Capture(string? engine)
+    internal static object Capture(string? engine, bool productionNativeReader = false)
     {
         // Unknown selections must never inherit the production identity.
         var components = engine switch
@@ -19,8 +19,8 @@ internal static class MatrixEngineIdentity
             null => Array.Empty<object>(),
             "production" => new[]
             {
-                Describe("production-secure-wrapper", typeof(XmlSerializerOptions).Assembly),
-                Describe("System.Xml-parser", typeof(XmlReader).Assembly)
+                Describe(productionNativeReader ? "production-secure-wrapper" : "production-public-candidate-reader", typeof(XmlSerializerOptions).Assembly),
+                Describe(productionNativeReader ? "System.Xml-parser" : "System.Xml-support-not-production-parser", typeof(XmlReader).Assembly)
             },
             "experimental" => new[] { Describe("public-experimental-UTF8-token", typeof(Utf8XmlReader).Assembly) },
             "decoded" or "decoded-xml11" => new[]

@@ -81,6 +81,77 @@ rows never become passing or mismatching solely through selection. Existing
 harness errors, not parser mismatches. No catalog IDs or attributes are rewritten;
 the existing 309 unresolved attributions remain unresolved without new evidence.
 
+## Public production routing (#4 / #148, source only)
+
+This routing update is authored against `8970856adb3ffe364be5765dc97d34c71a268b07`
+and depends on the sibling Core change adding public `UseNativeReader` (default
+false), selecting the whole native reader when true on Stream and TextReader,
+and admitting bounded internal DTDs on the default candidate. It is not usable
+or qualified independently of that change. Older native-production descriptions
+below describe retained historical observations, not the new default parser.
+
+`--engine production` uses the actual public
+`XmlSerializerOptions.CreateReader(Stream)` with `AllowDtd=true`,
+`UseNativeReader=false`, and the unchanged full EOF loop over original bytes.
+`--production-native-reader` explicitly sets `UseNativeReader=true`; it is
+single-use, requires production behavior and rejects the decoded observer.
+It works with ordinary and `--production-short-read` byte transports. Neither
+mode retries or substitutes a parser after failure. Original TYPE, applicability,
+selection, caches, snapshot/archive authentication and baseline controls are not
+rewritten. A baseline transition ledger remains observation-only, not an oracle
+for the candidate. Use the explicit native flag to retain the historical parser
+control; no earlier native outcomes are relabeled as candidate evidence.
+
+The default candidate reports `ProductionPolicy` with strict UTF8/UTF16
+BOM/declaration handling, bounded internal DTDs, denied external resolution and
+unresolved values, entity/content-model depth ceilings 64 and buffer 4096.
+ProcessingAxes retains element depth 1024, document characters 16 MiB, expanded
+entity characters 1 MiB and source bytes 4 MiB; its Dtd is
+`bounded-internal-public-candidate` and both independent depth ceilings are 64.
+The ordinary transport label is `Public candidate original-byte Stream; strict UTF8/UTF16`;
+the short-read label is `Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16`.
+Their axis labels are `public-candidate-original-byte-stream-strict-utf8-utf16`
+and `public-candidate-original-byte-nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16`.
+Core's identity role is `production-public-candidate-reader`; System.Xml is
+`System.Xml-support-not-production-parser`. These remain observed on-disk hashes,
+not authenticated source/binary provenance or evidence of complete conformance.
+
+Explicit native reports omit `ProductionPolicy` and preserve the old schema,
+transport/axis values (`Stream` / original-byte short-read, `internal-allowed`,
+null entity/content-model depth ceilings) and component roles
+`production-secure-wrapper` / `System.Xml-parser`. Retained historical report
+pairs therefore remain comparable without modification. The comparator admits
+exact matching candidate pairs and exact matching native pairs in both strict
+and status-location modes; cross-profile pairs and decoded observations are
+invalid (exit 2). Strict raw-reason comparison, status/location evidence rules,
+policy-reason equality, archive binding and authenticated coverage checks remain.
+
+The ordinary two-positional-argument corpus runner in `Program.cs` also calls
+the public DTD-enabled Stream factory with `UseNativeReader=false` by default.
+Its candidate report adds actual engine identity, transport and ProductionPolicy;
+`--production-native-reader` preserves its historical profile/report shape.
+Catalog loading remains the separate local System.Xml catalog resolver, not the
+case parser. Policy-blocked cases remain `not-run` there, not negative-case passes.
+
+Known unresolved-value and unresolved namespace/XML-context diagnostics, plus
+the bounded standalone/PE binding exclusion diagnostic, are policy exclusions.
+They match exact raw or coordinate-rendered diagnostics, not generic DTD or
+unsupported substrings. Existing external/encoding/quota exclusions remain;
+malformed syntax and unknown diagnostics gain no new policy classification.
+No replacement text, external retrieval, fixture rewrite or invented outcome is
+provided. The selected decoded TextReader observer remains DTD-prohibited,
+`unverified`/indeterminate for accepted/rejected observations, with no TYPE score
+or stream-encoding credit, and is incompatible with the native flag.
+
+No tests, build, runtime, network or fixtures were executed/authored for this
+source handoff. After sibling integration and fresh independent review, deferred
+fixtures/gates must cover both candidate transports, both explicit native
+transports and retained historical native pairs; exact policy/roles/depth/encoding
+fields; cross-profile and decoded refusal in both comparator modes; exact policy
+versus malformed/unknown diagnostics; raw reasons and locations; pinned archive,
+coverage and baseline/original-oracle preservation. Source authorship is not
+execution readiness or acceptance.
+
 ## Offline production transport comparison
 
 `tools/XmlConformance/compare-production-transports.py` compares an ordinary
@@ -159,10 +230,10 @@ The production matrix applies it before recording `ProductionEvaluation`, so a
 recognized policy yields `policy-excluded`, never a syntax rejection/pass. The
 structured schema and strict/status-location comparison rules below are unchanged;
 policy agreement still requires exact raw Reason equality and is not syntax success.
-This does not reroute the production matrix's native original-byte Stream engine
-to the decoded candidate, change default report fields, or merge production,
-experimental token, or experimental decoded axes. Their independent typed-failure
-paths and processing limits remain distinct.
+At introduction this classifier did not reroute the native original-byte Stream
+engine. The public production routing update above now distinguishes the actual
+default candidate from the explicitly selected native control; experimental token
+and decoded axes and their independent typed-failure paths remain distinct.
 
 Source authorship only: no tests, build, runtime or corpus qualification was run;
 no expectations, accepted counts or historical evidence are changed. Deferred
@@ -907,11 +978,12 @@ It never returns exit 0 or claims whole-matrix acceptance. Default byte-producti
 token and decoded engines, exit thresholds and serialized schemas remain unchanged
 when this flag is absent.
 
-The existing `compare-production-transports.py` explicitly admits only `Stream`
-versus original-byte short-read transport, `Dtd=internal-allowed` and their exact
-processing axes. Both strict and status/location modes therefore reject this
-route as invalid/uncomparable (exit 2), rather than claiming equivalence. No
-comparator file change is needed to enforce refusal. Admitting decoded-versus-byte
+For the historical native profile, `compare-production-transports.py` admits
+only `Stream` versus original-byte short-read, `Dtd=internal-allowed` and their
+exact processing axes. The default candidate has its own exact byte profile above. Both strict and status/location modes therefore reject this
+route as invalid/uncomparable (exit 2), rather than claiming equivalence. The
+routing update also admits exact candidate byte pairs, never this observer.
+Admitting decoded-versus-byte
 comparison would require a separately authorized change to that file with an
 explicit different-policy contract; this source addition does not authorize it.
 
