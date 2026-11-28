@@ -106,6 +106,40 @@ checks, not authentication, source-to-PE proof, atomic/crash-safe storage or rac
 The new 41-test source census is not execution evidence; matching Rust/native package and warning
 receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plumbing controls only.
 
+## Linked reader package source closure (#7)
+
+`verify-packages` also retains `experiments/System.Text.Xml.Reader` as `reader-source-pins.json`
+in the existing trusted source fence, excluding only its immediate generated `bin`/`obj`
+directories via `inputs_only`, just like the runtime/generator source trees. The runtime's
+12 explicit linked files are all required regular, non-symlink files: `CandidateXmlReader.cs`,
+`CandidateXmlReader.Navigation.cs`, `DtdModel.cs`, `InternalSubsetReader.cs`,
+`InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`,
+`InternalSubsetReader.Entities.cs`, `InternalSubsetReader.Markup.cs`,
+`InternalSubsetReader.Notations.cs`, `ParserContracts.cs`, `ParserInput.cs` and
+`XmlStreamTextReader.cs`. The reader project, `PROVENANCE.md`, experiment `DOTNET-LICENSE.txt`
+and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. No compile glob is
+introduced; tree retention does not authorize new compile inputs or permit a missing listed file.
+Bytes, modes and tree membership remain checked at the existing stage and terminal fences.
+
+Core must contain exactly one root `DOTNET-LICENSE.txt`, byte-equal to **both** source notices.
+A nested notice is not a substitute. Existing unique-ZIP-member, DLL/layout, nuspec identity,
+README, description, repository, dependency, selected DLL/PDB and terminal checks are retained;
+the analyzer gains no notice requirement or new dependency. These remain trusted-filesystem
+consistency checks, not source-to-PE provenance, execution evidence or publication approval.
+
+Deferred until the coordinator authorizes tests: extend
+`tests/common/mod.rs::package_inputs` with the 12 reader files, reader project/provenance/notice
+and runtime notice; extend `tests/cli.rs::package` with the matching root Core notice only.
+Those paths are relative to `tools/stx-workflow`. Existing mocks currently omit these inputs
+and must be updated before expecting their old success or downstream-failure paths. Retain all
+old assertions/oracles. Add missing/wrong-kind/symlink required-input controls, source byte/mode/
+membership mutation controls across stages and terminal acceptance, immediate `bin`/`obj`
+exclusion controls, and missing/nested/duplicate/mismatched package notice controls (including
+each source notice independently). Then run the affected Rust tests and separate tool build,
+and the coordinator-selected real package profiles on matching reviewed inputs. No test
+authorship, test execution, build, package execution, W1 or deployment change is part of this
+source-only task.
+
 ## ZIP security pin
 
 The tool pins `zip =9.0.5` with default features disabled and only `deflate` enabled,

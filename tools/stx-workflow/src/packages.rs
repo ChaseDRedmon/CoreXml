@@ -762,6 +762,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         ("tool-project", root.join("tools/stx-workflow/Cargo.toml"), false, false),
         ("tool-dependencies", root.join("tools/stx-workflow/Cargo.lock"), false, false),
         ("runtime-source", root.join("src").join(RUNTIME), true, true),
+        // Linked runtime inputs live outside src/System.Text.Xml; fence their whole tree too.
+        ("reader-source", root.join("experiments/System.Text.Xml.Reader"), true, true),
         ("generator-source", root.join("src").join(GENERATOR), true, true),
     ] {
         required_package_input(&path, directory)?;
@@ -771,6 +773,22 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "tools/stx-workflow/src/main.rs", "tools/stx-workflow/src/packages.rs",
         "tools/stx-workflow/src/process.rs", "tools/stx-workflow/fixtures/consumer.cs",
         "tools/stx-workflow/fixtures/invalid.cs", "src/System.Text.Xml/System.Text.Xml.csproj",
+        "src/System.Text.Xml/DOTNET-LICENSE.txt",
+        "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
+        "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+        "experiments/System.Text.Xml.Reader/DtdModel.cs",
+        "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
+        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
+        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
+        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
+        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
+        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
+        "experiments/System.Text.Xml.Reader/ParserContracts.cs",
+        "experiments/System.Text.Xml.Reader/ParserInput.cs",
+        "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
+        "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
+        "experiments/System.Text.Xml.Reader/PROVENANCE.md",
+        "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
         "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
         "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
         "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
@@ -867,6 +885,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             readme == fs::read(root.join("README.md"))?,
             format!("Package readme differs from repository README.md: {name}"),
         )?;
+        if name == RUNTIME {
+            require(
+                names.iter().filter(|n| n.as_str() == "DOTNET-LICENSE.txt").count() == 1,
+                "Core package must contain exactly one root DOTNET-LICENSE.txt",
+            )?;
+            let mut notice = Vec::new();
+            zip.by_name("DOTNET-LICENSE.txt")?.read_to_end(&mut notice)?;
+            require(
+                notice == fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt"))?
+                    && notice == fs::read(root.join("experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt"))?,
+                "Core package MIT notice differs from runtime or experiment source notice",
+            )?;
+        }
         if name == GENERATOR {
             require(
                 !names.iter().any(|n| {
