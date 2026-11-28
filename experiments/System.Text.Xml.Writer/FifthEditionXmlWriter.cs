@@ -19,6 +19,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 #if !XML_EXPERIMENTAL_WRITER
     private readonly bool _literalLayout;
     private readonly XmlWriterSettings? _settings;
+    private bool _nativeSpecialAttribute;
+    // Native pushes even inherited uses; explicit confirmation does not move a slot.
+    private readonly List<(string Prefix, string Uri)> _namespaceHistory = new();
+    private readonly List<int> _namespaceScopeStarts = new();
 #endif
     private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent, _splitCDataSections;
     private readonly byte[] _base64Carry;
@@ -235,7 +239,15 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
     }
 
-    private void ClearAttribute() { _attribute = null; _value = null; _declarationPrefix = null; }
+    private void ClearAttribute()
+    {
+        _attribute = null;
+        _value = null;
+        _declarationPrefix = null;
+#if !XML_EXPERIMENTAL_WRITER
+        _nativeSpecialAttribute = false;
+#endif
+    }
     private void NoAttribute()
     {
         if (_attribute is not null) throw new InvalidOperationException("An attribute is still open.");
@@ -335,6 +347,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         for (int i = _scopes.Count - 2; i >= 0; i--)
             if (_scopes[i].TryGetValue(prefix, out string? binding)) { inherited = binding; break; }
         current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null) _namespaceHistory.Add((prefix, uri));
+#endif
         if (inherited is not null && SameUri(inherited, uri)) return;
         Reserve(uri.Length);
         string name = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
@@ -378,6 +393,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (!_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
 #if !XML_EXPERIMENTAL_WRITER
         else if (_settings is not null) _writer.MakeNamespaceDeclarationExplicit(_attribute!);
+        if (_settings is not null && !current.ContainsKey(prefix)) _namespaceHistory.Add((prefix, uri));
 #endif
         current[prefix] = uri;
     }
@@ -385,6 +401,13 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null)
+        {
+            if (prefix is null) prefix = ns is null ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
+            ns ??= LookupNamespaceCore(prefix) ?? string.Empty;
+        }
+#endif
         Name(prefix, localName, ns, false);
         _writer.StartElement(QName(prefix, localName));
         _depth++;
@@ -394,6 +417,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (_namespaceAware)
         {
             _scopes.Add(new Dictionary<string, string>(StringComparer.Ordinal));
+#if !XML_EXPERIMENTAL_WRITER
+            if (_settings is not null) _namespaceScopeStarts.Add(_namespaceHistory.Count);
+#endif
             Bind(prefix ?? string.Empty, ns ?? string.Empty);
             _contexts.Add(_contexts.Count == 0 ? (string.Empty, XmlSpace.None) : _contexts[^1]);
         }
@@ -413,6 +439,14 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _depth--;
         if (_namespaceAware)
         {
+#if !XML_EXPERIMENTAL_WRITER
+            if (_settings is not null)
+            {
+                int start = _namespaceScopeStarts[^1];
+                _namespaceHistory.RemoveRange(start, _namespaceHistory.Count - start);
+                _namespaceScopeStarts.RemoveAt(_namespaceScopeStarts.Count - 1);
+            }
+#endif
             _scopes.RemoveAt(_scopes.Count - 1);
             _contexts.RemoveAt(_contexts.Count - 1);
         }
@@ -422,8 +456,51 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteEndElement() => End(false);
     public override void WriteFullEndElement() => End(true);
 
+#if !XML_EXPERIMENTAL_WRITER
+    private string? LookupNamespaceCore(string prefix)
+    {
+        if (prefix.Length != 0) NcName(prefix);
+        for (int i = _scopes.Count - 1; i >= 0; i--)
+        {
+            ChargeUriWork(1);
+            ChargeUriWork(prefix.Length);
+            if (_scopes[i].TryGetValue(prefix, out string? uri)) return uri;
+        }
+        return prefix == "xml" ? XmlNamespace : prefix == "xmlns" ? XmlnsNamespace : prefix.Length == 0 ? string.Empty : null;
+    }
+
+    private string GenerateNativePrefix()
+    {
+        var active = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var binding in _namespaceHistory)
+        {
+            ChargeUriWork(binding.Prefix.Length);
+            ChargeUriWork(1);
+            active.Add(binding.Prefix);
+        }
+        // Native _nsTop includes the three special/default slots (indices 0..2).
+        string stem = "p" + _namespaceHistory.Count.ToString(CultureInfo.InvariantCulture);
+        string prefix = stem;
+        int suffix = 0;
+        while (true)
+        {
+            ChargeUriWork(1);
+            if (!active.Contains(prefix)) return prefix;
+            prefix = stem + suffix.ToString(CultureInfo.InvariantCulture);
+            suffix = checked(suffix + 1);
+        }
+    }
+#endif
+
     private string AttributePrefix(string uri)
     {
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null)
+        {
+            string? prefix = LookupPrefixCore(uri, chargeVisits: true);
+            return string.IsNullOrEmpty(prefix) ? GenerateNativePrefix() : prefix;
+        }
+#endif
         if (uri == XmlNamespace) return "xml";
         var active = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Charge every scope/mapping visit, even identical-reference URI matches and
@@ -452,6 +529,27 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     public override void WriteStartAttribute(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null)
+        {
+            if (prefix is null)
+                prefix = ns is null || (localName == "xmlns" && ns == XmlnsNamespace)
+                    ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
+            ns ??= prefix.Length == 0 ? string.Empty : LookupNamespaceCore(prefix) ?? string.Empty;
+            // Capture the native branch before empty-prefix namespace inference below.
+            // A null prefix can already resolve to xml; an explicit empty prefix cannot.
+            _nativeSpecialAttribute = prefix == "xml" && localName is ("lang" or "space");
+            CheckUri(ns);
+            if (prefix != "xmlns" && prefix != "xml" && !(prefix.Length == 0 && localName == "xmlns"))
+            {
+                if (prefix.Length != 0) NcName(prefix);
+                if (ns.Length == 0) prefix = string.Empty;
+                else if (prefix.Length != 0 && _scopes.Count != 0 &&
+                    _scopes[^1].TryGetValue(prefix, out string? used) && !SameUri(used, ns))
+                    prefix = GenerateNativePrefix();
+            }
+        }
+#endif
         bool declaration = DeclarationName(prefix, localName, ns);
         if (!declaration) Name(prefix, localName, ns, true);
         if (!_startOpen) throw new InvalidOperationException("Attributes require an open start tag.");
@@ -469,7 +567,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             // Core hashes every ordinary attribute's resolved URI on tag commit,
             // including identical-reference inherited bindings that SameUri skips.
             ChargeUriWork((ns ?? string.Empty).Length);
-            Bind(prefix, ns ?? string.Empty);
+#if !XML_EXPERIMENTAL_WRITER
+            // Only the native special-call branch skips its implicit namespace push.
+            if (_settings is null || !_nativeSpecialAttribute)
+#endif
+                Bind(prefix, ns ?? string.Empty);
         }
         _attribute = name;
         _value = new StringBuilder();
@@ -515,7 +617,11 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         }
         _writer.Attribute(_attribute, value);
         // Publish only after Core accepts the complete value and its pending-tag budget.
-        if (language || space)
+        if ((language || space)
+#if !XML_EXPERIMENTAL_WRITER
+            && (_settings is null || _nativeSpecialAttribute)
+#endif
+            )
         {
             var context = _contexts[^1];
             _contexts[^1] = (language ? value : context.Lang, space ? acceptedSpace : context.Space);
@@ -631,6 +737,23 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (!_namespaceAware) throw new NotSupportedException("Namespace lookup is not supported.");
         ArgumentNullException.ThrowIfNull(ns);
         CheckUri(ns);
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null)
+        {
+            var shadowed = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = _namespaceHistory.Count - 1; i >= 0; i--)
+            {
+                var binding = _namespaceHistory[i];
+                if (chargeVisits) { ChargeUriWork(binding.Prefix.Length); ChargeUriWork(1); }
+                bool visible = shadowed.Add(binding.Prefix);
+                // Native stops at the newest URI match, even if that alias is shadowed.
+                if (SameUri(binding.Uri, ns)) return visible ? binding.Prefix : null;
+            }
+            if (ns == XmlNamespace) return shadowed.Contains("xml") ? null : "xml";
+            if (ns == XmlnsNamespace) return shadowed.Contains("xmlns") ? null : "xmlns";
+            return ns.Length == 0 && !shadowed.Contains(string.Empty) ? string.Empty : null;
+        }
+#endif
         if (ns == XmlNamespace) return "xml";
         var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Only QName emission charges visits; preserve the existing LookupPrefix work policy.
