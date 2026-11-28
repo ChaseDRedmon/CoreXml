@@ -1,12 +1,19 @@
 # Finite namespace copy (#148)
 
-`XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output [--sync-token-reread]]`
+`XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]`
 
 Only these ordered trailing flags are accepted; `--sync-token-reread` requires
-`--stream-output` immediately before it. Standalone, reversed, repeated or unknown
-flags and extra arguments reject before corpus or report effects. Without flags,
-the existing report and baseline path are unchanged. Legacy `--stream-output`
-behavior and report shape are unchanged; `SyncTokenReread` is omitted, not null.
+`--stream-output` immediately before it. Reversed, repeated or unknown flags
+and extra arguments reject before corpus or report effects. Without
+`--public-reader`, the historical `namespace-copy-v1` report explicitly selects
+`UseNativeReader=true` for source and output readers. Native reread descriptions
+below refer to that retained native profile. `--public-reader` selects the actual
+public default candidate for all source/output rereads and the distinct
+`namespace-copy-public-v1` report with `Profile: public-default-reader`. The
+independent event, token and byte-counter checks are unchanged. Legacy
+`--stream-output` behavior and native report shape are unchanged;
+`SyncTokenReread` is omitted, not null. Pass the matching `--public-reader` option
+to `verify-namespace-copy.py` for the public profile.
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
 `021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, `034.xml`,
