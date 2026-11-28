@@ -46,15 +46,14 @@ existing collection/metadata lookup timing. Ordinary fallback adds no such looku
   validates them before ordinary attributes. This is a bounded source-only repair, not
   full native namespace-order qualification or permission to switch object graphs.
   Namespace-equivalent XML is not an excuse to change these byte oracles.
-- Candidate `Close` requires balanced elements and cannot auto-close a pending root on
-  model failure. `ContextSerializerOverloadsTests.Stream_failures_leave_callers_open_and_writer_may_leave_partial_output`
-  requires nonempty output when MaxDepth=1 fails before the first child. A candidate root
-  is still staged there and strict cleanup emits nothing. `WriterPrimaryFailureTests`
-  additionally requires attempted native cleanup writes/flushes after getter/callback/
-  character/depth failures. The candidate's terminal and strict-close fences cannot supply
-  those effects. Retaining only MaxDepth=1 would not fix callback/getter failures in other
-  options profiles. These decisions cannot safely be made by probing model delegates or
-  resolving metadata ahead of their existing precedence.
+- Settings-backed candidate `Close` now finalizes a healthy pending attribute/root/element
+  stack, including cleanup after a model failure outside the adapter. The source contract
+  below addresses that former strict-close gap, not broad-switch approval.
+  `ContextSerializerOverloadsTests.Stream_failures_leave_callers_open_and_writer_may_leave_partial_output`
+  and `WriterPrimaryFailureTests` retain their original partial-output and primary-failure
+  oracles. Actual adapter character/lexical/depth/sink faults still prohibit cleanup I/O;
+  conflicting native character-error cleanup/flush expectations remain an owner decision.
+  No model delegate or metadata is probed ahead of its existing precedence.
 
 The bounded stage avoids model callbacks, namespace declarations and user-defined names;
 `WriteRoot` still owns writer completion/disposal and preserves primary failures. Successful
@@ -178,9 +177,10 @@ decodes the run with throwing UTF-8 and writes characters to the borrowed TextWr
 clears the buffer for reuse. Core splits runs only at scalar boundaries. There is no document
 staging, BOM, seek, disposal or ownership transfer. TextWriter encoding remains the caller's
 responsibility; the factory observes its Encoding once for the settings snapshot. `Flush` reaches the destination inside adapter
-`Run`; a successful explicitly balanced `Close` completes Core and flushes inside the same
-fence. Close never implicitly finishes attributes/elements. A terminal error prevents later
-flush/output, including cleanup output; prior destination effects cannot be rolled back.
+`Run`; settings-backed `Close` finalizes healthy attributes/elements, completes a valid root
+and flushes inside the same fence, as detailed below. Experimental instances remain strict.
+A terminal error prevents later flush/output, including cleanup output; prior destination
+effects cannot be rolled back.
 Existing `FencedSink` pre/post callback checks and primary escaping exceptions are retained.
 
 Only private-factory instances expose `Settings`: the adapter retains a detached clone of
@@ -204,23 +204,54 @@ The experimental constructor's opt-in declaration operations/defaults and explic
 `WriteXml10StartDocument` lexical emission remain unchanged; the private instance additionally
 rejects an explicit declaration after the omitted start transition.
 
-Private `WriteEndDocument` uses the existing strict Core completion check: exactly one root
-must already be explicitly balanced and no attribute may remain open. It completes once;
-repetition or later content is terminally rejected. Flush remains allowed after completion,
-and Close skips a second completion and flushes the borrowed destination. **Unlike native
-WriteEndDocument/Close, neither operation implicitly closes attributes or elements.** This
-strict-close discrepancy is deliberately retained; no auto-close compatibility is claimed.
-`XmlSerializer.WriteRoot` disposes its writer both on success and in its exception handler,
-which suppresses cleanup errors to preserve the primary exception. A model/converter failure
-outside an adapter `Run` does not fault the adapter. Auto-closing there could commit a pending
-tag/attribute, emit end tags and flush after that failure, changing the strict candidate's
-partial-effect ordering. These two owned files cannot distinguish successful disposal from
-exception cleanup; native auto-close is therefore not adopted. Empty/prolog-only documents
-and open attributes/elements still fail completion, without cleanup output or flush.
+### Healthy settings-backed finalization (#9; source only)
 
-For ordinary explicitly balanced documents, the private writer requires neither an explicit
+Only Core instances with a settings snapshot finalize a healthy open attribute and active
+root/element stack on `Close`. `EndAttributeCore` and `EndCore` are shared with the ordinary
+explicit end operations; `FinishDocumentCore` invokes them within one outer `Run`, never
+through nested public calls. Attribute validation/escaping, namespace/context publication
+and scope restoration, quotas and the fenced sink remain on their existing paths. Closing
+uses ordinary abbreviated end elements where eligible, not a raw-output repair.
+
+After successful finalization, Core completes exactly once if a root was started. Empty or
+prolog-only disposal skips Core's root requirement and may flush the borrowed destination;
+it does not fabricate a root or claim a complete document. A successful Close flushes once
+and becomes closed even if completion/flush throws; later Close calls do nothing. The same
+finalizer serves private `WriteEndDocument`, which still requires a root, does not flush,
+and rejects repetition/later content through `Run`. Close after explicit completion only
+flushes. Experimental constructor instances retain strict balanced-root completion and
+open-attribute rejection for both operations, with all opt-in defaults unchanged.
+
+Native source authority is the retained
+`/var/tmp/stx-p3-native-v10.0.8-source-authority18/XmlWellFormedWriter.cs:1156–1211`:
+normal end-document-on-close walks active elements before flushing and marks Closed in
+finally. This finite candidate follows healthy finalization, not all native cleanup effects
+or write/flush counts. It does not add arbitrary-settings support (including disabling
+end-document-on-close), retry, rollback, raw XML, or general converter/DOM compatibility.
+
+Actual `XmlSerializer.WriteRoot` (`src/System.Text.Xml/XmlSerializer.cs`) owns disposal on
+success and in its catch; the catch suppresses disposal exceptions and rethrows the original
+model/operation exception. Getter/callback/model errors outside adapter `Run` leave the
+writer healthy: cleanup may now commit a pending valid attribute/tag, close ancestors and
+flush, retaining partial model effects. Failure before a root permits borrowed flush too.
+A cleanup failure cannot replace that primary exception; on success finalization/flush
+failures propagate. No serializer, model admission or public scalar selection is changed.
+
+Actual adapter errors remain terminal: failed attribute validation, lexical/character/depth
+or quota rejection, sink failure and even swallowed callback reentry prevent later cleanup
+writes/flushes. A finalization fault stops immediately without a flush or another attempt;
+`FencedSink` checks both sides of every callback. The conflicting native character-error
+flush oracle remains an owner decision, not permission to weaken this fence. All old
+native/experimental oracles remain unchanged. Fresh independent exact-patch review and
+coordinator-authorized differential/regression qualification remain due for healthy pending
+attributes/namespaces/stacks, model-primary identity, empty/prolog-only disposal, repeated
+Close/explicit completion, finalization faults, swallowed reentry and borrowed ownership.
+No tests, build, runtime or network checks accompanied this source-only change; it is ordinary
+compatibility authorship, not conformance certification or readiness/execution approval.
+
+For ordinary documents, the private writer requires neither an explicit
 `WriteStartDocument` nor an explicit `WriteEndDocument`: starting the root directly is allowed,
-and `Close` performs the strict completion check and flush. With an explicit omitted start,
+and `Close` finalizes and flushes. With an explicit omitted start,
 no declaration bytes are emitted; with an explicit end, Close only flushes. The root end leaves
 Content; private epilog whitespace/comments/PIs now preserve Content rather than reporting
 Prolog. Before the root those operations report Prolog; inside it they report Content.
@@ -434,7 +465,8 @@ attribute count/duplicates, pending escaped-byte reservations, failure/reentry f
 borrowed-sink ownership remain in the existing paths. Private factory quotas remain the
 previous compatibility maxima, not a new bounded-resource guarantee. No arbitrary raw XML,
 missing-binding QName declaration, namespace suppression policy, converter/DOM generality,
-automatic cleanup/completion or broader public selection is added. Bound QName helpers use
+additional cleanup/completion beyond the healthy finalizer above, or broader public selection
+is added. Bound QName helpers use
 the repaired lookup but retain their pre-existing attribute-use recording; mixed helper and
 ordinary generation sequences are not claimed as native stack/byte parity.
 
@@ -604,8 +636,9 @@ TextReader semantics are those of the candidate factories described above, not a
 encoding-equivalence claim. Writers are owned by `WriteRoot`: successful disposal completes
 and flushes the balanced candidate document without closing the destination; operation failures
 retain the common best-effort disposal that cannot replace the primary exception. Final
-completion/flush failures still propagate. Adapter terminal-failure fences remain in force;
-no extra flush, auto-close repair, replay or rollback is added. Failure can freeze options,
+completion/flush failures still propagate. Healthy settings-backed cleanup now finalizes
+pending valid attributes/elements as described above; adapter terminal-failure fences remain
+in force. No postfault flush, replay or rollback is added. Failure can freeze options,
 consume input, emit partial output and retain model/collaborator effects.
 
 Arbitrary converters (including inherited XmlReader/XmlWriter helpers), DOM/subtree fidelity,
