@@ -58,34 +58,59 @@ public static partial class XmlSerializer
     private const int AsyncFlatStagingBudget = 4096;
     private const int AsyncFlatMaxNameLength = 1024;
 
-    private static bool CanWriteFlatCandidate(XmlTypeInfo info, XmlSerializerOptions options)
+    private static bool CanWriteFlatCandidate(XmlTypeInfo info, XmlSerializerOptions options, out int maxAttributes)
     {
         // Read only admitted metadata and actual frozen options, not getters, predicates,
-        // converters or stream capabilities.
-        if (options.Converters.Count != 0 || options.WriteIndented || info.RootName.Namespace.Length != 0 ||
+        // converters or stream capabilities. No value-dependent cap or candidate retry.
+        maxAttributes = 2; // A nil root/child has xsi:nil and its explicit declaration.
+        if (options.Converters.Count != 0 || info.RootName.Namespace.Length != 0 ||
             !BoundedOrdinaryName(info.RootName.Name)) return false;
+        int attributes = 0;
+        int rootAttributes = 0;
+        int nilAttributes = checked(4 + "xsi:nil".Length + "true".Length +
+            4 + "xmlns:xsi".Length + Encoding.UTF8.GetByteCount(Xsi));
         foreach (var p in info.Properties)
         {
             var scalar = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
-            if (p.Kind != XmlMemberKind.Element || p.NamespaceUri.Length != 0 ||
+            if (p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute) || p.NamespaceUri.Length != 0 ||
                 (scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
                 !BoundedOrdinaryName(p.Name))
                 return false;
+            if (p.Kind == XmlMemberKind.Attribute)
+            {
+                // Int32's minimum is 11 bytes; Boolean's longest spelling is false.
+                // Nullable omission cannot increase the bound. Strings remain native.
+                if (scalar == typeof(string)) return false;
+                rootAttributes = checked(rootAttributes + 4 + Encoding.UTF8.GetByteCount(p.Name) +
+                    (scalar == typeof(int) ? 11 : 5));
+                if (rootAttributes > AsyncFlatStagingBudget) return false;
+                attributes = checked(attributes + 1);
+            }
+            else
+            {
+                int nameBytes = Encoding.UTF8.GetByteCount(p.Name);
+                if (checked(1 + nameBytes + nilAttributes + 3) > AsyncFlatStagingBudget ||
+                    checked(1 + nameBytes + 1 + 512 * 5) > AsyncFlatStagingBudget) return false;
+            }
         }
+        // Namespace mode retains each start tag. StartElement commits only its parent's
+        // tag, while layout commits that tag plus literal XML S in the same operation.
+        // Include the longer spaced short close even when layout uses only '>'.
+        int rootTag = checked(1 + Encoding.UTF8.GetByteCount(info.RootName.Name) +
+            Math.Max(rootAttributes, nilAttributes) + 3);
+        int layoutBytes = options.WriteIndented ? checked(options.NewLine.Length + options.IndentSize) : 0;
+        if (checked(rootTag + layoutBytes) > AsyncFlatStagingBudget) return false;
+        maxAttributes = Math.Max(attributes, 2);
         return true;
 
         static bool BoundedOrdinaryName(string name)
         {
-            // ponytail: ASCII-only selection; coordinate broader native-compatible names separately.
-            if (name.Length is 0 or > AsyncFlatMaxNameLength) return false;
-            for (int i = 0; i < name.Length; i++)
-            {
-                char c = name[i];
-                if (c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_') continue;
-                if (i > 0 && (c is >= '0' and <= '9' or '-' or '.')) continue;
-                return false;
-            }
-            return true;
+            if (name.Length is 0 or > AsyncFlatMaxNameLength ||
+                !Internal.XmlNameCharacters.IsNCName(name) ||
+                Encoding.UTF8.GetByteCount(name) > AsyncFlatMaxNameLength) return false;
+            // Private Fifth Edition metadata is not authority to widen this public route.
+            try { XmlConvert.VerifyNCName(name); return true; }
+            catch (XmlException) { return false; }
         }
     }
 
@@ -102,14 +127,13 @@ public static partial class XmlSerializer
             token.ThrowIfCancellationRequested();
             if (value is not null && value.GetType() != info.Type)
                 throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
-            if (CanWriteFlatCandidate(info, options))
+            if (CanWriteFlatCandidate(info, options, out int maxAttributes))
             {
-                // ASCII names <= 1024 bytes and two fixed nil attributes fit 4096.
-                // Text chunks below also include room for the pending start tag.
+                // Selection proves pending tags and their next operations fit the stage.
                 // This is not a document cap; residual contracts stay native.
                 candidate = new Utf8XmlStreamWriter(destination, options.MaxDepth, AsyncFlatMaxNameLength,
-                    maxAttributes: 2, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
-                    namespaceMode: true, lexicalMode: false, spaceBeforeEmptyClose: true);
+                    maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
+                    namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true);
             }
             else writer = XmlWriter.Create(output, settings);
             if (0 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
@@ -165,7 +189,7 @@ public static partial class XmlSerializer
                     }
                     if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
                     if (1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
-                    if (layout) await WriteAsyncLayout(writer!, 1, options, token).ConfigureAwait(false);
+                    if (layout) await LayoutAsync(1).ConfigureAwait(false);
                     await StartElementAsync(p.Name, p.NamespaceUri).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     if (member is null)
@@ -185,7 +209,7 @@ public static partial class XmlSerializer
                 }
                 info.OnSerialized?.Invoke(value);
                 token.ThrowIfCancellationRequested();
-                if (layout && wroteChild) await WriteAsyncLayout(writer!, 0, options, token).ConfigureAwait(false);
+                if (layout && wroteChild) await LayoutAsync(0).ConfigureAwait(false);
             }
             await EndElementAsync().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -237,6 +261,21 @@ public static partial class XmlSerializer
             // producing <name></name>, unlike a null member's xsi:nil short close.
         }
 
+        async ValueTask LayoutAsync(int depth)
+        {
+            if (candidate is null)
+                await WriteAsyncLayout(writer!, depth, options, token).ConfigureAwait(false);
+            else
+            {
+                token.ThrowIfCancellationRequested();
+                // Selected metadata has no xml:space or mapped namespace scope.
+                var layout = GetLayout(XmlSpace.None, depth, options);
+                if (layout is not null)
+                    await candidate.LiteralElementWhitespaceAsync(layout, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+        }
+
         ValueTask EndElementAsync() => candidate is not null
             ? candidate.EndElementAsync(token)
             : new ValueTask(writer!.WriteEndElementAsync());
@@ -245,9 +284,11 @@ public static partial class XmlSerializer
         {
             if (candidate is null)
                 await WriteAsyncAttribute(writer!, prefix, name, ns, text, token).ConfigureAwait(false);
+            else if (ns.Length == 0)
+                await candidate.AttributeAsync(name, text, token).ConfigureAwait(false);
             else
             {
-                // Only the binder's xsi:nil reaches this branch. Preserve native wire order.
+                // Only the binder's xsi:nil is namespaced here. Preserve native wire order.
                 await candidate.AttributeAsync("xsi:nil", "true", token).ConfigureAwait(false);
                 await candidate.AttributeAsync("xmlns:xsi", Xsi, token).ConfigureAwait(false);
             }
