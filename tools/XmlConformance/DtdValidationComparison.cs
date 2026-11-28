@@ -102,9 +102,12 @@ internal static class DtdValidationComparison
     private sealed record ChildrenObservation(string Status, string Stage, bool Eof, string ReadState,
         string? RootName, string? RootContentKind, bool DtdDeclaredChildren, bool? HasExternalSubset,
         bool UnresolvedReferenceObserved, bool EvidenceIncomplete, ChildrenViolation? FirstLocalViolation,
-        string ExpectedLocalObservation, bool RuleAgreement, string Detail);
+        string ExpectedLocalObservation, bool RuleAgreement, bool Qualified, string Detail);
+    private sealed record ChildrenAdjudication(bool Qualified, string Outcome, string NativeOutcome,
+        string Basis, bool ExpectedAgreement, string Detail);
     private sealed record ChildrenResult(string Id, string Expected, string Rule, DtdFilePin Input,
-        ChildrenObservation LocalRule, Result NativeValidation, SyntaxObservation NonvalidatingOriginal);
+        ChildrenObservation LocalRule, Result NativeValidation, SyntaxObservation NonvalidatingOriginal,
+        ChildrenAdjudication Adjudication);
 
     private sealed record RequiredAttributeCheck(string ElementName, string AttributeName, int Line, int Position,
         bool Present, bool? IsDefault);
@@ -215,8 +218,10 @@ internal static class DtdValidationComparison
                 {
                     var fixture = fixtures[i];
                     var local = ObserveChildrenRule(fixture);
+                    var native = Validate(fixture, i);
+                    var syntax = ObserveOriginalSyntax(fixture, i);
                     childrenResults.Add(new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, fixture.Pin.Input,
-                        local, Validate(fixture, i), ObserveOriginalSyntax(fixture, i)));
+                        local, native, syntax, AdjudicateChildren(fixture.Pin.Expected, local, native, syntax)));
                 }
                 else
                 {
@@ -253,7 +258,7 @@ internal static class DtdValidationComparison
             {
                 Mode = "finite-pinned-children-content-rule", Stage = stage, Failure = failure,
                 FailureClassification = failureClassification,
-                Scope = "XML 1.0 Fifth Edition Element Valid children character-content rule only, on four authenticated E15 originals. No local observation is not general validity. Native results retain their own expectations and failures; they do not determine local rule agreement. No general validation, certification, backend or external resolver claim.",
+                Scope = "Finite combined validity adjudication on four authenticated E15 originals only: completed native DTD validation plus qualified XML 1.0 Fifth Edition Element Valid children character-content observation. A local violation can establish invalid despite a native missed error; no local violation requires actual native validity success to establish finite valid. Raw native results, expectations and failures remain unchanged. Incomplete syntax/infrastructure yields unknown, never validity credit. No general validator, certification, backend or external resolver claim.",
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 ArchiveSha256 = ArchiveHash, Authenticated = stage is "validation" or "complete",
                 Limits = new { FileLimit, TotalLimit, Cases = 4, DocumentLimit, EntityLimit, DepthLimit,
@@ -291,9 +296,7 @@ internal static class DtdValidationComparison
                 || r.NativeValidation.Requests.Count != 0 || r.NonvalidatingOriginal.Requests.Count != 0) ? 1 : 0;
         if (children) return failure is not null || stage != "complete" || childrenResults.Count != 4
             || childrenResults.Any(r => r.LocalRule.Status != "pass"
-                || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
-                || r.NativeValidation is not { Stage: "complete", Classification: "schema-validity", Eof: true }
-                || r.NativeValidation.Requests.Count != 0 || r.NonvalidatingOriginal.Requests.Count != 0) ? 1 : 0;
+                || r.Adjudication is not { Qualified: true, ExpectedAgreement: true }) ? 1 : 0;
         return failure is not null || results.Any(r => r.Status != "pass"
             || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
     }
@@ -407,6 +410,36 @@ internal static class DtdValidationComparison
             checks, violation, contract.ExpectedLocalObservation, agreement, detail);
     }
 
+    // Authority is limited to the four authenticated originals selected by the children mode.
+    // Expected and local agreement/status check the derived outcome; neither supplies it.
+    private static ChildrenAdjudication AdjudicateChildren(string expected, ChildrenObservation local,
+        Result native, SyntaxObservation syntax)
+    {
+        bool nativeComplete = native is { Stage: "complete", Classification: "schema-validity", Eof: true }
+            && native.Requests.Count == 0 && native.Detail.Length == 0
+            && native.Diagnostics.All(d => d.Severity == "Error")
+            && native.ValidityErrors == native.Diagnostics.Count;
+        string nativeOutcome = !nativeComplete ? "unknown" : native.ValidityErrors == 0 ? "valid" : "invalid";
+        bool syntaxComplete = syntax is { Status: "pass", Stage: "complete", Classification: "nonvalidating-syntax",
+            Eof: true, ValidityErrors: 0, DependenciesComplete: true }
+            && syntax.Diagnostics.Count == 0 && syntax.Requests.Count == 0;
+        // Preserve the existing derived syntax/repair gates, including infrastructure failures.
+        bool controlsComplete = native.Controls is null || native.Controls is
+            { Syntax: { Status: "pass", Stage: "complete", Classification: "nonvalidating-syntax", Eof: true },
+              Repaired: { Status: "pass", Stage: "complete", Classification: "schema-validity", Eof: true } };
+        bool violation = local.FirstLocalViolation is { } first && first.ParentName == local.RootName
+            && first.Kind is "NonWhitespaceLiteral" or "ReferenceCharacterData" or "CData";
+        bool qualified = nativeComplete && syntaxComplete && controlsComplete && local.Qualified
+            && (local.FirstLocalViolation is null || violation);
+        if (!qualified) return new(false, "unknown", nativeOutcome, "none", false,
+            "Complete qualified local EOF, native validating/syntax evidence and existing controls are mandatory; no adjudication.");
+        string outcome = violation || nativeOutcome == "invalid" ? "invalid" : "valid";
+        string basis = violation ? "local-children-content-violation"
+            : nativeOutcome == "invalid" ? "native-validity-error" : "native-validity-success-and-no-local-violation";
+        return new(true, outcome, nativeOutcome, basis, outcome == expected,
+            "Finite combined-rule authority only; raw native status/diagnostics are not replaced.");
+    }
+
     private static ChildrenObservation ObserveChildrenRule(Fixture fixture)
     {
         QualifyChildren(fixture, false);
@@ -466,7 +499,7 @@ internal static class DtdValidationComparison
         if (detail.Length == 0 && !qualified) detail = "Missing successful EOF, declared lexical Children root, or complete internal-only evidence.";
         else if (detail.Length == 0 && !agreement) detail = "Local observation differs from the independent E15 rule expectation.";
         return new(agreement ? "pass" : "fail", stage, eof, state, rootName, rootKind, declaredChildren,
-            external, unresolved, incomplete, violation, expected, agreement, detail);
+            external, unresolved, incomplete, violation, expected, agreement, qualified, detail);
     }
 
     private static void QualifyDuplicateTokens(Fixture fixture, bool repaired, string expected)
