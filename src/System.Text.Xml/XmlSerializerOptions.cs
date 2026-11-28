@@ -371,6 +371,21 @@ public sealed class XmlSerializerOptions
         IgnoreProcessingInstructions = false
     };
 
+    // Finite synchronous transport qualification only; public serializers stay native.
+    internal XmlWriter CreateCandidateWriter(Stream output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        MakeReadOnly();
+        return Internal.Writer.FifthEditionXmlWriter.Create(output, MaxDepth);
+    }
+
+    internal XmlWriter CreateCandidateWriter(TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        MakeReadOnly();
+        return Internal.Writer.FifthEditionXmlWriter.Create(output, MaxDepth);
+    }
+
     internal XmlWriterSettings WriterSettings() => new()
     {
         Encoding = new UTF8Encoding(false, true),
