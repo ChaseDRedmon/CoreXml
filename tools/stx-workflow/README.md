@@ -106,7 +106,7 @@ checks, not authentication, source-to-PE proof, atomic/crash-safe storage or rac
 The new 41-test source census is not execution evidence; matching Rust/native package and warning
 receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plumbing controls only.
 
-## Linked reader package source closure (#7)
+## Linked reader/writer package source closure (#7/#9)
 
 `verify-packages` also retains `experiments/System.Text.Xml.Reader` as `reader-source-pins.json`
 in the existing trusted source fence, excluding only its immediate generated `bin`/`obj`
@@ -121,6 +121,15 @@ and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. No compil
 introduced; tree retention does not authorize new compile inputs or permit a missing listed file.
 Bytes, modes and tree membership remain checked at the existing stage and terminal fences.
 
+The same source fence retains `experiments/System.Text.Xml.Writer` as
+`writer-source-pins.json`, excluding only its immediate generated `bin`/`obj` directories.
+The exact linked `FifthEditionXmlWriter.cs` and `System.Text.Xml.Writer.csproj` are required
+regular, non-symlink files. Core explicitly links that single adapter source privately;
+the experimental writer project remains nonpackable. This is physical source closure,
+not behavior adoption or source-to-PE proof. Fixture migration is deferred; existing
+experimental references and friends remain. No new package dependency, extra DLL or
+notice requirement is introduced.
+
 Core must contain exactly one root `DOTNET-LICENSE.txt`, byte-equal to **both** source notices.
 A nested notice is not a substitute. Existing unique-ZIP-member, DLL/layout, nuspec identity,
 README, description, repository, dependency, selected DLL/PDB and terminal checks are retained;
@@ -128,8 +137,9 @@ the analyzer gains no notice requirement or new dependency. These remain trusted
 consistency checks, not source-to-PE provenance, execution evidence or publication approval.
 
 Deferred until the coordinator authorizes tests: extend
-`tests/common/mod.rs::package_inputs` with the 12 reader files, reader project/provenance/notice
-and runtime notice; extend `tests/cli.rs::package` with the matching root Core notice only.
+`tests/common/mod.rs::package_inputs` with the 12 reader files, reader project/provenance/notice,
+linked writer file and writer project, and runtime notice; extend `tests/cli.rs::package`
+with the matching root Core notice only.
 Those paths are relative to `tools/stx-workflow`. Existing mocks currently omit these inputs
 and must be updated before expecting their old success or downstream-failure paths. Retain all
 old assertions/oracles. Add missing/wrong-kind/symlink required-input controls, source byte/mode/

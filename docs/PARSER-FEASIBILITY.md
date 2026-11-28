@@ -21,6 +21,22 @@ This is source closure/placement, not execution or readiness approval: no build,
 execution were run. All historical gates below concern their recorded revisions and do not
 verify this Core-linked candidate. Serializer backend adoption remains separate.
 
+## Private shared writer placement (#9/#7; source only)
+
+Core explicitly links the existing `experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs`
+as `Internal/Writer/FifthEditionXmlWriter.cs`. With `XML_EXPERIMENTAL_WRITER` absent it declares
+`System.Text.Xml.Internal.Writer`; the existing nonpackable writer project defines that symbol
+and retains `System.Text.Xml.Experimental.Writer`, its Core reference, helper link and friends.
+The adapter remains internal, with unchanged implementation, constructor signatures/defaults
+and `XmlNameCharacters` binding. Core gains no project reference or cycle.
+
+This is physical source closure only: no public API, factory or production wiring, name-admission
+widening, or change to public token/default serializer routes. Fixture migration is deferred;
+existing fixtures still reference the experimental adapter. The package source fence retains
+the writer tree (excluding immediate generated `bin`/`obj`) and requires the exact linked source
+and project, without a new dependency, extra DLL or notice change. No build, tests or runtime
+execution accompanies this placement; it does not establish behavior adoption or readiness.
+
 ## Explicit private synchronous qualification factory (#7; source only)
 
 `XmlSerializerOptions.CreateCandidateReader(Stream|TextReader)` explicitly constructs the
