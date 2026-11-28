@@ -319,19 +319,29 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
+        return CreateNativeReader(input);
+    }
+
+    private XmlReader CreateNativeReader(Stream input)
+    {
         var transport = new BomObservingStream(input);
         return new DepthLimitedXmlReader(XmlReader.Create(transport, ReaderSettings()), MaxDepth, transport, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
     }
+
+    private XmlReader CreateNativeReader(TextReader input) =>
+        new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
 
     /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding.</summary>
     public XmlReader CreateReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
+        // Byte encoding and eager DTD behavior remain native until their separate migrations.
+        if (AllowDtd) return CreateNativeReader(input);
+        return new DepthLimitedXmlReader(CreateDecodedCandidate(input), this, normalizeParserFailures: true);
     }
 
-    // Explicit private reader qualification only. Public/default routes stay native.
+    // Private qualification retains raw parser failures, independently of public selection.
     // These independent parser ceilings are not native-reader parity or element depth.
     private const int CandidateEntityDepthLimit = 64;
     private const int CandidateContentModelDepthLimit = 64;
@@ -351,12 +361,14 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
+        return new DepthLimitedXmlReader(CreateDecodedCandidate(input), this);
+    }
+
+    private Internal.Reader.CandidateXmlReader CreateDecodedCandidate(TextReader input) =>
+        new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             contentModelDepthLimit: CandidateContentModelDepthLimit);
-        return new DepthLimitedXmlReader(candidate, this);
-    }
 
     internal XmlReaderSettings ReaderSettings() => new()
     {
@@ -371,7 +383,7 @@ public sealed class XmlSerializerOptions
         IgnoreProcessingInstructions = false
     };
 
-    // Finite synchronous transport qualification only; public serializers stay native.
+    // Finite synchronous candidate transport; owned-output selection lives in XmlSerializer.
     internal XmlWriter CreateCandidateWriter(Stream output)
     {
         ArgumentNullException.ThrowIfNull(output);

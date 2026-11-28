@@ -56,6 +56,8 @@ internal sealed class ParserFailure(ParserErrorCode code, string message, Source
     EntityBoundaryFailureReason? entityBoundaryReason = null)
     : XmlException(message, inner, location.Line, location.Column)
 {
+    // XmlException.Message already includes location; facades must not format it twice.
+    internal string RawMessage { get; } = message;
     internal ParserErrorCode Code { get; } = code;
     internal SourceLocation Location { get; } = location;
     internal UnresolvedEntityReference? UnresolvedReference { get; } = unresolvedReference;

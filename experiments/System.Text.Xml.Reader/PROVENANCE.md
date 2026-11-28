@@ -4,17 +4,83 @@ The DTD/document-reader candidate is now shared source: Core explicitly links th
 reader/DTD .cs files under System.Text.Xml.Internal.Reader. The original nonpackable experimental
 project still compiles them under System.Text.Xml.Experimental.Reader with XML_EXPERIMENTAL_READER;
 tests and conformance tooling retain their original assembly references. Both placements remain
-internal and unselected by public/default System.Text.Xml serializer routes.
+internal. The source-only public decoded-text selection below supersedes historical statements
+that every public/default reader route remains native.
 The standalone UTF-8 token reader/writer and stream wrappers have moved to Core as public
 System.Text.Xml.Utf8XmlReader, Utf8XmlWriter, Utf8XmlStreamReader and Utf8XmlStreamWriter.
 Their XmlNamespaceScope helper also moved; XmlNameCharacters is maintained in Core and
-source-linked here under the experimental namespace. This is not serializer backend adoption
-or a complete XmlReader/DTD implementation. The original DOTNET-LICENSE.txt remains here;
+source-linked here under the experimental namespace. This is not complete serializer backend
+adoption or a complete XmlReader/DTD implementation. The original DOTNET-LICENSE.txt remains here;
 Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPolicy separately
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
 
-## Private shared-source placement (#7; source only)
+## Staged public decoded-text selection (#7, R-public-decoded; source only)
+
+`XmlSerializerOptions.CreateReader(TextReader)` now selects Core's existing guarded
+CandidateXmlReader only when the actual frozen options have `AllowDtd=false`.
+The synchronous string and copying character-span binders already call that factory;
+reflection, explicit metadata and context routes therefore inherit selection without
+new signatures, warning changes, a switch or exception-driven fallback. Both public
+Stream cases and decoded `AllowDtd=true` retain named native construction: the former
+still needs concrete encoding/decoder-switch qualification beyond the candidate's finite
+families (including `unicode`/`unicodeFFFE` and optional Japanese encodings), and the latter
+retains eager DTD validation, defaults and entity behavior that the candidate's
+reference-driven DTD subset does not replace. For example, unused entity replacement
+markup is not parsed as document content merely because its declaration was read. This is ordinary XML 1.0
+with the existing namespace policy, not adoption of opt-in XML 1.1 profiles.
+
+The same candidate construction supplies the actual document/entity quotas and depth,
+with the existing independent entity/content-model ceilings. Its typed facade still owns
+published-node admission, value chunks, pending-operation exclusion, sticky first failure,
+terminal reads, namespace/QName navigation and borrowed-input lifetime. No parser guard,
+quota, ownership rule or native DTD namespace correction is relaxed. Candidate failures
+continue to clear candidate context; native failures keep native context. No all-route
+native cursor-state equivalence, asynchronous host safety or general thread safety is promised.
+
+Only this actual public candidate facade converts internal ParserFailure to an exact
+System.Xml.XmlException before recording the sticky failure. ParserFailure retains its raw
+constructor message so the new exception appends line/column once, not twice. Its inner
+exception is the original ParserFailure, preserving code, source/entity location, structured
+occurrence/boundary evidence and any original cause chain. Read, chunk, Value, terminal
+typed-conversion and resolver-navigation fence failures use that boundary; a swallowed
+resolver rejection cannot replace the first normalized failure. Arbitrary source, transport,
+converter and resolver exception types are not translated. Private CreateCandidateReader
+qualification and the raw experimental reader retain ParserFailure identity and behavior.
+
+Required test migration/verification is NOT performed by this source assignment:
+
+- Preserve exact `Assert.Throws<XmlException>` public oracles, including
+  ReaderConformanceTests, ConformanceTests, ConverterTerminalFailureTests,
+  ContextOptionsTests and ContextDefaultFactoryTests. Add public decoded witnesses for
+  exact type, one location suffix, line/column, retained ParserFailure/cause evidence,
+  sticky identity after swallowed errors, transport/user exception identity and no extra I/O.
+  Retain private/raw ParserFailure oracles separately; do not weaken exact public types.
+- ReaderConformanceTests' reserved-prefix substring and ConverterTerminalFailureTests'
+  reserved-prefix/depth substrings currently name native/facade diagnostics. The candidate
+  reports `The xmlns prefix cannot name an element.` and `XML element nesting limit exceeded.`
+  before wrapper publication; those decoded expectations need explicit approved migration,
+  not message rewriting in the normalization boundary. ConformanceTests' policy classifier
+  in tools/XmlConformance/Program.cs currently recognizes native setting/depth wording,
+  not the candidate's `XML document character limit exceeded.` or element-nesting message;
+  its decoded policy expectations need migration before any conformance credit.
+- PublicReaderNamespaceTests' decoded depth-failure expectations of `urn:child` and its
+  native syntax-failure scope comparison require candidate Error-state context expectations;
+  retain the existing native Stream and DTD-enabled witnesses. Ordinary in-scope snapshots,
+  attribute navigation, QName conversion and borrowed-source ownership still need actual
+  public candidate witnesses, not just private candidate coverage.
+- Preserve native byte encoding/BOM/signature, eager-DTD/default/entity and original corpus
+  oracles. Add actual public decoded Fifth Edition name, malformed input, terminal/guard,
+  quota, namespace and string/span/context/metadata binder witnesses. Reconcile source/PE,
+  warning and finite deployment evidence against the final integrated candidate before reuse.
+
+No tests were authored or executed; no SDK, build, runtime, network or publication operation
+was performed for this change. This is SOURCE authorship only, not conformance credit,
+acceptance, readiness or permission to replace the remaining native routes. Fresh independent
+exact-candidate review and coordinator-authorized matching verification remain outstanding.
+Historical placement/qualification sections below describe their own revisions.
+
+## Private shared-source placement (#7; historical source only)
 
 The source closure is CandidateXmlReader.cs + CandidateXmlReader.Navigation.cs, DtdModel.cs,
 InternalSubsetReader.cs + its Attributes/Elements/Entities/Markup/Notations partials,
