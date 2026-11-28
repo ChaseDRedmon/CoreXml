@@ -160,6 +160,74 @@ exclusions, accepted passes, W3C C14N conformance or closure of #148/#4. This
 source-only documentation adjudication runs no tests, runtime or build and
 confers no execution/readiness approval.
 
+## Separate finite draft-rule observations (source only)
+
+`CanonicalComparison --canonical-dtd` additionally accepts
+`--actual-bytes <new-json>` for only `ibm-valid-P29-ibm29v01.xml` and/or `sa02`,
+with original `OUTPUT`. This writes a **separate** capture containing base64 of
+exact successful `CandidateCanonicalOutput.Render` return bytes and the length /
+SHA-256 of the completed ordinary comparison report. A failed/unsupported render
+has null payload; no provisional or reconstructed output is exposed. At most two
+4 MiB outputs are captured. Both files use create-new semantics; a capture-write
+failure is an input/IO error, not a successful observation. Keep both artifacts.
+Without this option the ordinary report schema, statuses and exit are unchanged.
+With it the ordinary comparison still uses raw original OUTPUT and retains its
+original pass/mismatch/unsupported status and exit (including exit 1 for a
+mismatch), independently of any subsequent rule observation.
+
+After separate coordinator authorization, using the shared extraction and an
+already-built candidate, a future capture/observation invocation is:
+
+```sh
+dotnet /approved/XmlConformance.dll --canonical-dtd \
+  /approved/xmlconf/xmlconf.xml /approved/new-original-comparison.json \
+  --actual-bytes /approved/new-actual-bytes.json \
+  --case ibm-valid-P29-ibm29v01.xml OUTPUT --case sa02 OUTPUT
+# Preserve the comparison's exit, even when it is 1; do not relabel it success.
+python3 tools/XmlConformance/verify-canonical-draft-rules.py \
+  --archive /approved/original.zip \
+  --report /approved/new-original-comparison.json \
+  --actual-bytes /approved/new-actual-bytes.json \
+  --output /approved/new-draft-observations.json
+```
+
+The Python observer never invokes the CLI, builds, extracts, downloads or resolves
+external resources. It reuses the existing pinned archive inventory traversal and
+comparison-integrity checks. Archive/layout, `sun/cxml.html`, both inputs and both
+original OUTPUT length/hash pins are mandatory and unchanged. Effective target
+attributes, original catalog member paths and report input/OUTPUT identities must
+match. The capture must bind to the exact comparison report; decoded payloads
+must match its Actual identity **and** reproduce its original OUTPUT status and
+first differing byte. Trusted stable local inputs/CLI are required, as for the
+existing driver; hashes do not authenticate arbitrary producers or source-to-binary
+identity. Missing capture is allowed only as explicit `missing-evidence`, never a
+rule match. Unsupported actual sa02 is reported as `unsupported`, with the actual
+renderer detail and no invented bytes. Other render failures are `not-evaluated`.
+
+Expectations are full, visible, source-authored finite projections, **not** golden
+OUTPUT edits or copied candidate hashes. P29 projects the input's notation, actual
+subset PI, internal `forcat` replacement, significant LF/indentation and empty end
+tags using `CanonXML2 ::= DTD2? CanonXML` and Datachar rules. sa02 projects its three
+notations, normalized/defaulted attributes and explicit end tag; URI arithmetic
+compares segment-relative and root-relative spellings for `/dev/null` and
+`/dev/tty` against the authenticated catalog **input** URI, checking identical
+resolution without opening either target. Only unreserved ASCII local input paths
+up to 4096 characters are supported by that finite calculation. This is not a
+general canonical parser or a new URI-resolution profile. Pin drift rejects before
+observation; it does not silently expand these two source-authored expectations.
+
+The separate JSON records rule-source identity, input/original OUTPUT identities,
+input URI, comparison/capture identities, historical status/detail/offset and,
+where actual bytes permit comparison, the independently derived expected bytes
+(base64 plus identity), rule status and first difference. Exit 0 means **only**
+that both finite rule comparisons match actual payloads; missing evidence,
+unsupported or mismatching rules return 1. Original OUTPUT mismatches remain
+mismatches even when the rule result is `match`. No all-golden-pass, W3C C14N,
+Third Form, certification, issue closure or execution/readiness approval follows.
+This addition has not been run, tested or built; independent review and authorized
+behavioral verification remain due. The retained f4c0c42 identities above are
+historical adjudication, not payloads accepted by this new observer.
+
 ## Bounds and outcomes
 
 Canonical batches contain 1–32 explicit `--case ID OUTPUT` triples; default 32.
