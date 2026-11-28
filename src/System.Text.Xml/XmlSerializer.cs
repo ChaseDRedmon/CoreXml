@@ -801,9 +801,12 @@ public static partial class XmlSerializer
         if (layout is not null) writer.WriteRaw(layout);
     }
 
-    private static string? GetLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
+    private static string? GetLayout(XmlWriter writer, int depth, XmlSerializerOptions options) =>
+        GetLayout(writer.XmlSpace, depth, options);
+
+    private static string? GetLayout(XmlSpace xmlSpace, int depth, XmlSerializerOptions options)
     {
-        if (writer.XmlSpace == XmlSpace.Preserve) return null;
+        if (xmlSpace == XmlSpace.Preserve) return null;
         if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
         if (depth == 0 || options.IndentSize == 0) return options.NewLine;
         // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.

@@ -2014,16 +2014,18 @@ The two existing public `SerializeAsync<T>` Stream overloads now select the boun
 `Prepare(options)` and `PrepareAsyncWrite` still run once, with the actual frozen
 operation options and authoritative explicit root metadata where supplied. Selection
 inside the existing `WriteFlatRootAsync` binder reads only that metadata and options:
-no registered converters (`Converters.Count == 0`), compact output
-(`WriteIndented == false`), empty root/member namespaces, Element-only
-string/int/bool/nullable int/bool members, and root/member names of 1–1024 ASCII characters
-matching `[A-Za-z_][A-Za-z0-9_.-]*`. Empty member lists are allowed. Null roots remain
-supported. This deliberately conservative name subset does not widen native public
-name admission; broader ordinary names require coordination, not implicit Fifth
-Edition adoption. No getter, callback, ShouldSerialize/default predicate, converter,
-resolver or destination capability is probed to select the candidate.
+no registered converters (`Converters.Count == 0`), empty root/member namespaces,
+Element string/int/bool/nullable int/bool members and Attribute int/bool/nullable
+int/bool members. Root/member NCNames must pass the existing scalar-aware
+`XmlNameCharacters.IsNCName` predicate, fit 1024 UTF-8 bytes and remain admitted
+by native `XmlConvert.VerifyNCName`. Public metadata admission is unchanged; private
+Fifth Edition metadata does not widen this public selection. Empty member lists,
+null roots and controlled `WriteIndented` layout are supported. No getter, callback,
+ShouldSerialize/default predicate, converter, resolver or destination capability is
+probed to select the candidate.
 
-Attribute, Text, mapped namespaces, layout, names outside that subset and any
+String Attributes, Text members, mapped namespaces, names outside that subset,
+contracts exceeding the metadata-derived operation bound below and any
 registered converter (even unrelated to the root or members) retain the native
 asynchronous XmlWriter route **before model/output effects**. Converter exclusion
 reads the frozen collection count only: admission's existing converter checks remain
@@ -2040,8 +2042,9 @@ actual candidate StartElement/Attribute/Text/EndElement operations. Nil emits
 `xsi:nil="true"` before `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`,
 with native ` />` empty-close spelling, for both a nil root and nil child. The spaced
 close is an internal stream-writer constructor setting only; public token-writer
-constructors/defaults are unchanged. No general attributes enter this branch.
-String values have no arbitrary length cap. After existing declared scalar formatting
+constructors/defaults are unchanged. Namespace-free bounded scalar Attributes use
+that same awaited candidate Attribute operation after the unchanged declared scalar
+formatter/type checks. String values have no arbitrary length cap. After existing declared scalar formatting
 and type checks, the shared Core character validator scans the complete immutable
 value before any value emission or pending-tag commit; a later invalid XML character
 or unpaired surrogate cannot allow an earlier range of that value to escape. Earlier
@@ -2058,9 +2061,29 @@ tag and producing an explicit end tag; null values retain xsi:nil and ` />`.
 Core escaping preserves CR as `&#xD;`, escapes ampersand/less-than/greater-than
 (including `]]>` across ranges), and leaves LF/tab and text quotes literal.
 The fixed 4096-byte stage also fits name/end-tag operations and the two fixed nil
-attributes (less than 128 bytes together). No whole-value encoding, substring copy
-or whole-document buffer is introduced. Document bytes use `long.MaxValue`, not a
-new payload quota; bounded operation staging is not a total-memory/output-size promise.
+attributes (less than 128 bytes together). Checked selection bounds each root
+Attribute at `4 + UTF8(name) + 11` bytes for int or `+ 5` for bool, summing every
+mapped Attribute regardless of suppression or nullability. The worst root tag is
+`1 + UTF8(root) + max(attributeSum, nilAttributeBytes) + 3`, including the spaced
+short close. With indentation enabled, that bound plus `NewLine.Length + IndentSize`
+must fit 4096. In namespace mode a following StartElement commits only the pending
+parent tag, not the new child tag; each child's nonnil pending tag plus a 512-unit
+text chunk and each nil tag plus its short close are also checked. End tags fit the
+1024-byte name bound. Contracts that cannot prove these bounds remain native,
+without evaluating or imposing a cap on actual values. `maxAttributes` is the larger
+of the mapped Attribute count and two (nil's attribute/declaration pair); nil roots
+never also write mapped Attributes, and children have only the nil pair.
+
+Candidate layout calls the existing shared `GetLayout` policy with namespace-free
+`XmlSpace.None` and the original depths, then awaits the internal stream-writer
+`LiteralElementWhitespaceAsync` operation. That operation uses the existing model's
+validated literal XML S primitive through the same exclusion, staging, terminal and
+settled-transport path as all other operations. It preserves literal CRLF rather than
+entitizing CR. The native helper still consults the real writer's effective XmlSpace;
+xml:space contracts remain residual. No raw entry point or second binder is added.
+No whole-value encoding, substring copy or whole-document buffer is introduced.
+Document bytes use `long.MaxValue`, not a new payload quota; bounded operation
+staging is not a total-memory/output-size promise.
 
 After closing the root the candidate awaits `CompleteAsync` and then explicit
 `FlushAsync`. Every transport operation is awaited to settlement, including
@@ -2090,6 +2113,25 @@ before the failing getter; qualify that exact partial UTF-8 prefix, fault identi
 settlement and absence of later cleanup effects as a separate witness. Do not remove
 or relax the original buffered-native oracle.
 These are required test migrations, not test authorship or execution.
+
+Source extension **W-public-async-layout #9**, based on
+`0a15a009237d11e6cd66975362dae469e0fbae52`: the two exact native effect witnesses
+above still need the unrelated-converter residual control; `WriteIndented = true`
+or an accented admitted name is no longer a residual control. No additional existing
+source oracle needs relaxation or migration for this extension:
+`AsyncStreamContractTests.Actual_options_and_explicit_metadata_control_attribute_phase_order_and_layout`
+and `Callbacks_getters_and_predicates_have_exact_order_and_primary_fault` retain a
+string Attribute, so remain native with all literal/order/zero-write assertions intact.
+`Xml_space_controls_layout`, `Invalid_xml_space_fails_before_later_getter_or_output`
+and `P3PublicNativeClosureTests.Flat_layout_has_literal_wire_for_both_engines_and_xml_space_tokens`
+retain mapped XML namespace Attributes and remain native. The newly selected
+int/bool Attribute cases in `XmlSchemaProjectionTests` retain their literal/schema,
+declared-type, null, required and borrowed-stream oracles unchanged; they do not
+assert native submission boundaries. Add separate candidate layout/bounded-Attribute
+witnesses, not edits weakening any of these existing native oracles. A native effect
+comparison for newly authored selected-profile cases must explicitly register an
+unrelated converter in the actual options, preserving the same metadata and values.
+This is ordinary compatibility source authorship only; no execution was authorized.
 
 Qualification remains **UNRUN** pending fresh independent source review and the
 coordinator-authorized gates. Preserve existing async literal/effect/ownership and
