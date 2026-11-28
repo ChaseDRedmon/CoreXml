@@ -142,6 +142,161 @@ public sealed class P3PublicNativeClosureTests
         }
     }
 
+    [Theory]
+    [InlineData(false, "cancel")]
+    [InlineData(true, "cancel")]
+    [InlineData(false, "fault")]
+    [InlineData(true, "fault")]
+    [InlineData(false, "cancel-fault")]
+    [InlineData(true, "cancel-fault")]
+    public async Task Ordinary_nil_chunks_observe_cancellation_and_settled_transport_errors(bool cdata, string outcome)
+    {
+        string prefix = "<String" + Nil + ">" + (cdata ? "<![CDATA[" : "&#32;") + new string(' ', 12000);
+        string suffix = " \t\r\n" + (cdata ? "]]>" : "") + "</String>";
+        using var cancellation = new CancellationTokenSource();
+        using var input = new NilChunkTransport(prefix, suffix);
+        Task<string?> pending = S.DeserializeAsync<string>(input, cancellationToken: cancellation.Token).AsTask();
+        try
+        {
+            await input.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal((long)Encoding.UTF8.GetByteCount(prefix), input.Position);
+            Assert.Equal(1, input.Active);
+            Assert.False(pending.IsCompleted);
+            Assert.True(input.LastToken.CanBeCanceled);
+            if (outcome != "fault")
+            {
+                cancellation.Cancel();
+                Assert.True(input.LastToken.IsCancellationRequested);
+                Assert.False(pending.IsCompleted);
+            }
+            if (outcome != "cancel") input.Fault = new IOException("ordinary nil chunk transport");
+        }
+        finally
+        {
+            input.Release.TrySetResult();
+            _ = pending.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            try { await pending.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch when (pending.IsCompleted) { }
+        }
+        if (outcome == "cancel")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        else
+            Assert.Same(input.Fault, await Assert.ThrowsAsync<IOException>(() => pending));
+        Assert.Equal(0, input.Active);
+        Assert.True(input.CanRead);
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY lt '&#38;#60;'>")]
+    [InlineData("<!ENTITY lt '&#38;#x3c;'>")]
+    [InlineData("<!ENTITY amp '&#38;#38;'>")]
+    [InlineData("<!ENTITY gt '&#62;'>")]
+    [InlineData("<!ENTITY gt '&#38;#x3E;'>")]
+    [InlineData("<!ENTITY apos '&#39;'>")]
+    [InlineData("<!ENTITY quot '&#34;'>")]
+    public void Trusted_internal_predefined_declarations_preserve_builtin_output_and_literal_normalization(string declaration)
+    {
+        const string body = "<r a=\" A\tB\r\nC\rD &#9;&#10;&#13; &amp;&lt;&gt;&apos;&quot; \">"
+            + "A\r\nB\rC &amp;&lt;&gt;&apos;&quot;<![CDATA[\r\nend\r]]></r>";
+        var expected = (Attribute: " A B C D \t\n\r &<>'\" ", Text: "A\nB\nC &<>'\"\nend\n");
+        string xml = "<!DOCTYPE r [" + declaration + "]>" + body;
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new StringReader(xml);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            using var nativeText = new StringReader(xml);
+            using var nativeStream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            using var builtinText = new StringReader(body);
+            using var builtinStream = new MemoryStream(Encoding.UTF8.GetBytes(body));
+            var options = new XmlSerializerOptions { AllowDtd = true };
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null };
+            using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text))
+            using (var native = bytes ? XmlReader.Create(nativeStream, settings) : XmlReader.Create(nativeText, settings))
+            using (var builtin = bytes ? XmlReader.Create(builtinStream, settings) : XmlReader.Create(builtinText, settings))
+            {
+                Assert.Equal(expected, ReadLiteral(builtin));
+                Assert.Equal(expected, ReadLiteral(native));
+                Assert.Equal(expected, ReadLiteral(reader));
+            }
+            Assert.True(stream.CanRead);
+            if (!bytes) Assert.Equal(-1, text.Peek());
+        }
+
+        static (string? Attribute, string Text) ReadLiteral(XmlReader reader)
+        {
+            Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
+            Assert.Equal("r", reader.Name);
+            string? attribute = reader.GetAttribute("a");
+            string text = reader.ReadElementContentAsString();
+            Assert.False(reader.Read());
+            return (attribute, text);
+        }
+    }
+
+    [Fact]
+    public void Injected_native_reader_delegates_ordinary_namespace_resolver_queries_without_moving()
+    {
+        const string xml = "<r xmlns='urn:root' xmlns:p='urn:outer'><p:c xmlns:p='urn:child'/><p:after/></r>";
+        using var source = new StringReader(xml);
+        using var native = XmlReader.Create(source, new XmlReaderSettings { XmlResolver = null });
+        using var reader = new DepthLimitedXmlReader(native, 8);
+        var resolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
+        var direct = Assert.IsAssignableFrom<IXmlNamespaceResolver>(native);
+        while (reader.Read())
+        {
+            var position = (reader.NodeType, reader.Name, reader.Depth, reader.ReadState);
+            foreach (var scope in Enum.GetValues<XmlNamespaceScope>())
+                Assert.Equal(direct.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal),
+                    resolver.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal));
+            string expected = reader.LocalName == "c" ? "urn:child" : "urn:outer";
+            Assert.Equal(expected, resolver.LookupNamespace("p"));
+            Assert.Equal("p", resolver.LookupPrefix(expected));
+            Assert.Equal("urn:root", resolver.LookupNamespace(""));
+            Assert.Null(resolver.LookupNamespace("missing"));
+            Assert.Null(resolver.LookupPrefix("urn:missing"));
+            Assert.Equal(position, (reader.NodeType, reader.Name, reader.Depth, reader.ReadState));
+        }
+    }
+
+    // Like the existing async transport controls, the gate ignores cancellation until released.
+    private sealed class NilChunkTransport(string prefix, string suffix)
+        : MemoryStream(Encoding.UTF8.GetBytes(prefix + suffix), writable: false)
+    {
+        private readonly int boundary = Encoding.UTF8.GetByteCount(prefix);
+        internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal IOException? Fault;
+        internal int Active;
+        internal CancellationToken LastToken;
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("sync read");
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("sync read");
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Active++;
+            LastToken = cancellationToken;
+            try
+            {
+                if (Position >= boundary)
+                {
+                    Entered.TrySetResult();
+                    await Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    if (Fault is not null) throw Fault;
+                }
+                int count = Position < boundary ? Math.Min(buffer.Length, boundary - (int)Position) : buffer.Length;
+                // Call the array overload directly: MemoryStream's Span overload
+                // dispatches back to virtual Read for derived streams.
+                byte[] bytes = new byte[count];
+                int read = base.Read(bytes, 0, count);
+                bytes.AsSpan(0, read).CopyTo(buffer.Span);
+                return read;
+            }
+            finally { Active--; }
+        }
+    }
+
     private static XmlTypeInfo<AsyncStreamContractTests.Flat> Info(params XmlPropertyInfo[] properties) =>
         new("root", () => new AsyncStreamContractTests.Flat(), properties);
 
