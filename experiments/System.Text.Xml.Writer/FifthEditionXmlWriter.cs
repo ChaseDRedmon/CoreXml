@@ -144,8 +144,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
-            // Element-only helpers; QName resolution and modal Base64 are not native-compatible.
-            qualifiedNameContent: false, base64Content: false, binHexContent: true,
+            // Finite bound-QName content; missing-binding declarations and modal Base64 remain unsupported.
+            qualifiedNameContent: true, base64Content: false, binHexContent: true,
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
             flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings);
@@ -863,13 +863,22 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = WriteState.Content;
         if (count != 0) _writer.BinHex(buffer.AsSpan(index, count));
     });
+    private void RequireNameContentContext(string kind)
+    {
+#if !XML_EXPERIMENTAL_WRITER
+        // Only private factories admit ordinary attribute text, never declaration values.
+        if (_settings is null || _declarationPrefix is not null)
+#endif
+            NoAttribute();
+        if (_depth == 0)
+            throw new InvalidOperationException(kind + " content requires an active element.");
+    }
+
     public override void WriteName(string name) => Run(() =>
     {
         if (!_nameContent)
             throw new NotSupportedException("Name content is not enabled.");
-        NoAttribute();
-        if (_depth == 0)
-            throw new InvalidOperationException("Name content requires an active element.");
+        RequireNameContentContext("Name");
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length == 0 || name.Length > _maxNameLength)
             throw new ArgumentException("A bounded lexical QName is required.", nameof(name));
@@ -886,9 +895,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         if (!_nmTokenContent)
             throw new NotSupportedException("NMTOKEN content is not enabled.");
-        NoAttribute();
-        if (_depth == 0)
-            throw new InvalidOperationException("NMTOKEN content requires an active element.");
+        RequireNameContentContext("NMTOKEN");
         ArgumentNullException.ThrowIfNull(nmToken);
         if (nmToken.Length == 0 || nmToken.Length > _maxNameLength)
             throw new ArgumentException("A bounded, nonempty NMTOKEN is required.", nameof(nmToken));
@@ -905,19 +912,25 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         if (!_qualifiedNameContent)
             throw new NotSupportedException("Qualified-name content is not enabled.");
-        NoAttribute();
-        if (_depth == 0)
-            throw new InvalidOperationException("Qualified-name content requires an active element.");
+        RequireNameContentContext("Qualified-name");
         NcName(localName);
         ns ??= string.Empty;
         CheckUri(ns);
         if (ns == XmlnsNamespace)
             throw new ArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
-        string prefix = LookupPrefixCore(ns, chargeVisits: true)
-            ?? throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
+        string prefix =
+#if !XML_EXPERIMENTAL_WRITER
+            // Native no-namespace calls emit the local name, even under a nonempty default.
+            _settings is not null && ns.Length == 0 ? string.Empty :
+#endif
+            LookupPrefixCore(ns, chargeVisits: true)
+                ?? throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
         long length = QNameLength(prefix, localName);
         if (length > _maxNameLength || length > _maxDocumentBytes)
             throw new ArgumentException("Qualified-name content exceeds the name or document quota.");
+        // Attribute content does not commit the tag: retain its binding against later rebinding.
+        // Lookup already found a visible binding, so Bind records a use without declaring one.
+        if (_attribute is not null && ns.Length != 0) Bind(prefix, ns);
         Text(QName(prefix, localName));
     });
 }
