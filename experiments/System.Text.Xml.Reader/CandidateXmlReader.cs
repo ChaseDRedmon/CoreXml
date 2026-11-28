@@ -528,10 +528,14 @@ internal sealed partial class CandidateXmlReader
         }
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
-        // Empty internal first-wins bindings cannot supply PE declarations; all expansion gates still apply.
-        // ponytail: unused nonempty bindings also reject; per-inclusion provenance before widening this profile.
+        // Core permits unused internal bindings only when every admitted PE replacement was empty.
+        // Keep external metadata exclusion and the original binding diagnostic for nonempty inclusion.
         if (Standalone == true && model?.HasParameterEntityReferences == true &&
-            model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0)) is { } binding)
+            model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0
+#if !XML_EXPERIMENTAL_READER
+                && _lexer.HasNonemptyParameterEntityInclusion
+#endif
+                )) is { } binding)
         {
             string kind = binding.IsExternal ? "external" : "nonempty internal";
             string label = binding.Name.Length <= 64 ? binding.Name : binding.Name[..(char.IsHighSurrogate(binding.Name[63]) ? 63 : 64)] + "…";

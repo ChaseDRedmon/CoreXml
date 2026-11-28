@@ -991,6 +991,47 @@ known-unparsed validation, external-resource,
 recursion, depth, atomic quotas and borrowed-source lifecycle retain their shared guards. This closed
 profile is not a general standalone/validity classifier, full inclusion provenance or production adoption.
 
+### Core-only unused internal PE binding correction (R-inert-pe-inclusion, #7)
+
+At base `9ceefecfd37a74cee5e1e0e36305cc7da9ece1b7`, the Core-linked reader narrows
+only the unused-nonempty-internal-binding exclusion above. With standalone=yes and admitted
+PE history, unused nonempty internal first bindings no longer exclude a document when every
+actually admitted PE replacement was empty. The `XML_EXPERIMENTAL_READER` build retains the
+original conservative scan and all old experimental/raw expectations unchanged.
+
+`ExpandReferenceAsync` looks up the retained first binding, calls `PushEntity`, then records
+nonempty inclusion. `PushEntity` rejects external targets, recursion and depth/identifier limits
+and atomically charges the replacement before publishing its frame. Failed admission records no
+new evidence; successful empty admission still sets the existing `_hasParameterEntityReferences`.
+The new Core-only monotonic fact is neither declaration origin nor active-frame ancestry.
+Under XML §2.9, an ordinary unused root internal PE declaration does not itself supply markup
+from a PE. Empty-only admitted replacements cannot supply such declarations, regardless of other
+unused internal replacement text. No broader standalone/validity classification is claimed.
+
+Any actual nonempty admission still triggers the original first offending effective-binding scan,
+including an earlier unused nonempty binding and its saved declaration location. External effective
+PE metadata remains excluded whenever PE history exists, even when unused or its identifier is empty;
+external DOCTYPE/actual entity denial is unchanged. Declaration origin (`IsFromParameterEntity` /
+`IsExternalMarkupDeclaration`), raw known-unparsed checks, final-first-general-binding raw checks
+(including unused/losing owners and forward targets), generated-ampersand non-rescanning, grammar,
+quotas, limits, fault precedence and publication ordering are unchanged. This adds no PE expansion
+semantics or permission, and does not adopt a replacement serializer backend.
+
+Source evidence selected: `InternalSubsetReader.ExpandReferenceAsync`, `ReadDeclarationAsync`,
+`PublishModel`, `RequireDeclaredEntityValueReferences`; `ParserInput.PushEntity`;
+`ParserContracts.DeclarationOrigin`; `CandidateXmlReader.ReadDoctypeAsync`; and the existing
+`DtdPolicyMetadataTests.Standalone_empty_parameter_bindings_admit_only_the_closed_profile` and
+`DtdStandaloneEntityValueTests` controls. Historical verification summaries are not execution
+evidence for this candidate. No tests, builds, runtime probes or network access were performed.
+
+Deferred coordinator witnesses (not authored or run here): Core empty-only admission plus unused
+nonempty/whitespace internal bindings; first-empty/losing-nonempty bindings; actual nonempty admission
+with and without an earlier unused nonempty binding (same diagnostic selection/location); unused
+external metadata and actual external denial; raw missing/forward/losing/known-unparsed and generated
+ampersand controls; quota/depth/admission failures and terminal/publication behavior. Cover synchronous
+and asynchronous text/byte routes at buffers 1/7/64, and retain the experimental closed-profile/raw
+oracles without relaxation. Fresh independent review and authorized final verification remain deferred.
+
 ### Standalone=yes raw EntityValue declaration checking
 
 For the admitted whole-document standalone=yes profiles, XML §4.1 Entity Declared now also checks raw
