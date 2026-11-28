@@ -57,6 +57,34 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                 // KNOWN ACCEPTANCE / NORMATIVE DISCREPANCY; normative=reject. Original
                 // path, byte length, SHA256, rule and candidate InvalidEncoding pin stay intact.
                 output.WriteLine($"{pin.Id}: #148 migrated previous production=accept known discrepancy to normative production=reject");
+                // Keep a genuine native rejection, separate from normalized ordinary failures.
+                using var nativeInput = new MemoryStream(bytes, writable: false);
+                Assert.Throws<XmlException>(() =>
+                {
+                    using var reader = SecureOptions().CreateReader(nativeInput);
+                    while (reader.Read()) { }
+                });
+                Assert.True(nativeInput.CanRead);
+                foreach (var options in new[] { XmlSerializerOptions.Default, new XmlSerializerOptions
+                    { MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16 } })
+                {
+                    Assert.False(options.UseNativeReader);
+                    using var ordinaryInput = new MemoryStream(bytes, writable: false);
+                    var error = Assert.Throws<XmlException>(() =>
+                    {
+                        using var reader = options.CreateReader(ordinaryInput);
+                        while (reader.Read()) { }
+                    });
+                    var cause = Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
+                    Assert.Equal(System.Text.Xml.Internal.Reader.ParserErrorCode.InvalidEncoding, cause.Code);
+                    Assert.Equal("XML encoding declaration contradicts the byte-order mark or signature.", cause.RawMessage);
+                    Assert.Equal(cause.LineNumber, error.LineNumber);
+                    Assert.Equal(cause.LinePosition, error.LinePosition);
+                    Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
+                    Assert.Equal(new XmlException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message, error.Message);
+                    Assert.True(ordinaryInput.CanRead);
+                    Report(pin, "ordinary public Stream (normalized InvalidEncoding; borrowed input)", "reject");
+                }
             }
 
             using var candidateStream = new MemoryStream(bytes, writable: false);
