@@ -129,14 +129,18 @@ public static partial class XmlSerializer
             !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
         {
             var info = rootInfo ?? options.GetTypeInfoCore(type);
-            if (info.Type == type && info.SerializeHandler is { } handler)
+            bool hasString = info.Properties.Any(p => p.PropertyType == typeof(string));
+            if (info.Type == type && info.SerializeHandler is { } handler &&
+                (!hasString || !options.RespectNullableAnnotations))
             {
-                int maxNameLength = info.RootName.Name.Length;
+                int maxNameLength = hasString ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
                 foreach (var property in info.Properties)
                     maxNameLength = Math.Max(maxNameLength, property.Name.Length);
                 var buffer = new ArrayBufferWriter<byte>();
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
-                    maxAttributes: 0, maxDocumentBytes: long.MaxValue);
+                    maxAttributes: hasString ? 2 : 0, maxDocumentBytes: long.MaxValue,
+                    namespaceMode: hasString, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
+                    spaceBeforeEmptyClose: hasString);
                 handler(writer, value);
                 writer.Complete();
                 return buffer.WrittenSpan.ToArray();

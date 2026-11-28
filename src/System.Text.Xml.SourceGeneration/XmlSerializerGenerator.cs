@@ -1290,7 +1290,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) != "Element" || GetNamespace(coreAssembly, p).Length != 0 ||
-            p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean))) return null;
+            p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String))) return null;
 
         var compilation = binding.Model.Compilation;
         var writer = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Utf8XmlWriter");
@@ -1323,12 +1323,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (constructors.Length != 1) return null;
         string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string writerName = writer.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        foreach (string name in new[] { "StartElement", "Text", "EndElement" })
+        bool hasString = properties.Any(p => p.Type.SpecialType == SpecialType.System_String);
+        foreach (string name in hasString ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : new[] { "StartElement", "Text", "EndElement" })
         {
-            var call = SyntaxFactory.ParseExpression("default(" + writerName + ")!." + name + (name == "EndElement" ? "()" : "(\"\")"));
+            var call = SyntaxFactory.ParseExpression("default(" + writerName + ")!." + name +
+                (name == "EndElement" ? "()" : name == "Attribute" ? "(\"\", \"\")" : "(\"\")"));
             if (Bound(call) is not { } method || !Ordinary(method) || method.MethodKind != MethodKind.Ordinary || method.IsStatic || !method.ReturnsVoid ||
                 !SymbolEqualityComparer.Default.Equals(method.ContainingType, writer) ||
-                !method.Parameters.Select(p => p.Type).SequenceEqual(name == "EndElement" ? Array.Empty<ITypeSymbol>() : new ITypeSymbol[] { text }, SymbolEqualityComparer.Default))
+                !method.Parameters.Select(p => p.Type).SequenceEqual(name == "EndElement" ? Array.Empty<ITypeSymbol>() :
+                    name == "Attribute" ? new ITypeSymbol[] { text, text } : new ITypeSymbol[] { text }, SymbolEqualityComparer.Default))
                 return null;
         }
         var b = new StringBuilder("static (" + writerName + " writer, " + full + " value) => { writer.StartElement(");
@@ -1339,14 +1342,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             string access = "default(" + full + ")!." + Escape(property.Name);
             if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(binding.Position,
                 SyntaxFactory.ParseExpression(access), SpeculativeBindingOption.BindAsExpression).Symbol)) return null;
-            var format = Bound(SyntaxFactory.ParseExpression("global::System.Xml.XmlConvert.ToString(" + access + ")"));
-            if (format is null || !Ordinary(format) || format.MethodKind != MethodKind.Ordinary || !format.IsStatic ||
-                !SymbolEqualityComparer.Default.Equals(format.ContainingType, convert) ||
-                !SymbolEqualityComparer.Default.Equals(format.ReturnType, text) || format.Parameters.Length != 1 ||
-                !SymbolEqualityComparer.Default.Equals(format.Parameters[0].Type, property.Type)) return null;
+            bool isString = property.Type.SpecialType == SpecialType.System_String;
+            if (!isString)
+            {
+                var format = Bound(SyntaxFactory.ParseExpression("global::System.Xml.XmlConvert.ToString(" + access + ")"));
+                if (format is null || !Ordinary(format) || format.MethodKind != MethodKind.Ordinary || !format.IsStatic ||
+                    !SymbolEqualityComparer.Default.Equals(format.ContainingType, convert) ||
+                    !SymbolEqualityComparer.Default.Equals(format.ReturnType, text) || format.Parameters.Length != 1 ||
+                    !SymbolEqualityComparer.Default.Equals(format.Parameters[0].Type, property.Type)) return null;
+            }
             // Match ordinary serialization: evaluate the getter once, before starting its child element.
             b.Append("{ var member = value.").Append(Escape(property.Name)).Append("; writer.StartElement(")
-                .Append(Literal(GetMemberName(coreAssembly, property))).Append("); writer.Text(global::System.Xml.XmlConvert.ToString(member)); writer.EndElement(); }");
+                .Append(Literal(GetMemberName(coreAssembly, property))).Append("); ");
+            if (isString)
+                b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
+            else
+                b.Append("writer.Text(global::System.Xml.XmlConvert.ToString(member));");
+            b.Append(" writer.EndElement(); }");
         }
         b.Append("writer.EndElement(); }");
         string handler = b.ToString();
