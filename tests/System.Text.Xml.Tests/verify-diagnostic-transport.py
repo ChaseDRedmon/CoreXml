@@ -10,11 +10,11 @@ Run only at the coordinator-authorized gate against a trusted compiled CLI.
 """
 import argparse
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import re
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -618,6 +618,82 @@ def self_test():
     print('PASS: synthetic diagnostic verifier controls (not parser execution)')
 
 
+# Complete catalog closure for the pinned root, not a roster of test fixtures.
+CATALOG_MEMBERS = (
+    'xmlconf.xml', 'testcases.dtd',
+    'sun/sun-valid.xml', 'sun/sun-invalid.xml', 'sun/sun-not-wf.xml', 'sun/sun-error.xml',
+    'xmltest/xmltest.xml', 'japanese/japanese.xml', 'oasis/oasis.xml',
+    'ibm/ibm_oasis_invalid.xml', 'ibm/ibm_oasis_not-wf.xml', 'ibm/ibm_oasis_valid.xml',
+    'ibm/xml-1.1/ibm_invalid.xml', 'ibm/xml-1.1/ibm_not-wf.xml', 'ibm/xml-1.1/ibm_valid.xml',
+    'eduni/errata-2e/errata2e.xml', 'eduni/xml-1.1/xml11.xml',
+    'eduni/namespaces/1.0/rmt-ns10.xml', 'eduni/namespaces/1.1/rmt-ns11.xml',
+    'eduni/errata-3e/errata3e.xml', 'eduni/namespaces/errata-1e/errata1e.xml',
+    'eduni/errata-4e/errata4e.xml', 'eduni/misc/ht-bh.xml',
+)
+
+
+def catalog_metadata(archive, shared):
+    metadata = {}
+    for relative in CATALOG_MEMBERS:
+        member = 'xmlconf/' + relative
+        require(archive.namelist().count(member) == 1, relative + ': unique catalog member')
+        data = archive.read(member)
+        require(data == (shared / relative).read_bytes(), relative + ': shared catalog bytes')
+        metadata[relative] = data
+    root = metadata['xmlconf.xml']
+    require(digest(root) == 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52',
+            'Catalog root identity')
+    # This finite lexical check is only for authenticated catalog declarations.
+    # Never follow TEST/@URI, stylesheet PIs, or resolve anything externally.
+    references = re.findall(rb'<!DOCTYPE\s+TESTSUITE\s+SYSTEM\s+"([^"]+)"|'
+                            rb'<!ENTITY\s+[\w.-]+\s+SYSTEM\s+"([^"]+)"', root)
+    dependencies = [next(value for value in pair if value).decode('ascii') for pair in references]
+    require(len(dependencies) == len(CATALOG_MEMBERS) - 1
+            and set(dependencies) == set(CATALOG_MEMBERS[1:]), 'Exact root catalog dependencies')
+    for relative, data in metadata.items():
+        if relative != 'xmlconf.xml':
+            require(re.search(rb'<!\s*(?:DOCTYPE|ENTITY)\b', data) is None,
+                    relative + ': unexpected nested catalog dependency')
+    return metadata
+
+
+@contextmanager
+def private_corpus(archive, shared, evidence):
+    # MatrixSnapshot requires real files (including overlay) under the manifest root.
+    originals = catalog_metadata(archive, shared)
+    originals.update((relative, archive.read('xmlconf/' + relative))
+                     for relative, _, _ in ALL_PINS.values())
+    corpus = evidence / 'xmlconf'
+    files = [corpus / relative for relative in originals]
+    files += [corpus / 'diagnostic-overlay.json']
+    files += [corpus / ('corrupt-overlay-' + suffix + '.json') for suffix in ('baseline', 'parity')]
+    for identity in (next(iter(PINS)), BOM, WIDE_BOM):
+        fixture = corpus / PINS[identity][0]
+        for flag in ('baseline', 'parity'):
+            suffix = ('wide-' if identity == WIDE_BOM else '') + flag
+            files.append(fixture.with_suffix('.' + suffix + '.saved'))
+    directories = sorted({parent for file in files for parent in file.parents
+                          if parent != corpus and corpus in parent.parents},
+                         key=lambda path: (len(path.parts), str(path)))
+    corpus.mkdir(exist_ok=False)
+    created_directories = [corpus]
+    try:
+        for directory in directories:
+            directory.mkdir(exist_ok=False)
+            created_directories.append(directory)
+        for relative, data in originals.items():
+            with (corpus / relative).open('xb') as output:
+                output.write(data)
+        yield corpus
+    finally:
+        # No tree walk or recursive deletion: leave unknown paths visible as an error.
+        # Reports, command receipts, stdout/stderr and the existing-report sentinel stay.
+        for file in files:
+            file.unlink(missing_ok=True)
+        for directory in reversed(created_directories):
+            directory.rmdir()
+
+
 def main():
     if sys.argv[1:] == ['--self-test']:
         require(sys.flags.isolated, 'Use python3 -I')
@@ -675,9 +751,13 @@ def main():
                 require(declaration is not None and declaration.start(1) + 1 == SPANS[identity][0]
                         and original[SPANS[identity][0]:SPANS[identity][0] + 1] == b':',
                         identity + ': actual declaration kind and original colon address')
-    # Negative controls operate only on this private copy, never the original corpus.
-    corpus = evidence / 'xmlconf'
-    shutil.copytree(args.corpus, corpus)
+        # Negative controls operate only on selected private files, never shared bytes.
+        with private_corpus(archive, args.corpus, evidence) as corpus:
+            run_scenarios(args, corpus)
+
+
+def run_scenarios(args, corpus):
+    evidence = args.evidence
     manifest = corpus / 'xmlconf.xml'
     local_overlay = corpus / 'diagnostic-overlay.json'
     with local_overlay.open('xb') as output:
