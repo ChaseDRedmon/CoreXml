@@ -9,6 +9,37 @@ and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
 
+## Production opt-in validator integration (source only)
+
+`XmlSerializerOptions.ValidateInternalDtd(Stream/TextReader)` is a separate
+whole-document consumer of the real candidate event facade, not of this oracle
+or its catalog expectations. See [the exact public result contract and remaining
+gates](PARSER-FEASIBILITY.md#p-dtd-public-validator-api-whole-document-validity-source-only).
+It requires frozen `AllowDtd=true`, `UseNativeReader=false` before input and
+retains strict byte decoding, bounded priming, borrowed input, namespaces,
+quotas, failure normalization and unconditional external-resource denial.
+The reviewed content/attribute helpers are unchanged. Declaration evidence and
+parser-site E15 observations are enabled before parse; actual E13 missing
+references yield definitive EntityDeclared invalidity without replacement text.
+Missing content suspends helper observations/Finish, including IDREF reconciliation;
+missing attribute values retain the attribute helper's incomplete-evidence guard.
+The real facade still reads every remaining event to true EOF or throws.
+
+`Valid` requires complete supported declaration/content/attribute evidence and
+EOF. `Invalid` retains the first definite rule/message/actual location and may
+have incomplete evidence. `Incomplete` means no observed definite violation but
+coverage is unavailable (including absent DOCTYPE). An empty declaration set is
+not an absent DOCTYPE: the actual root then has no declaration and is invalid.
+Parser/syntax/policy/resource/I/O failures are thrown separately, without fallback.
+No fabricated URI, fixture IDs, expected-status branch or typed materialization
+is used. Ordinary CreateReader/CreateEventReader/serializer behavior is unchanged.
+
+All prior normative oracles, case order, fixture bytes and reports are preserved.
+No corpus content access, tests authored/run, build/runtime or network occurred.
+Compilation and actual behavior remain unverified; independent source review and
+coordinator-authorized regression/build gates remain required. This source change
+is neither execution/readiness approval nor general validation certification.
+
 ## E9 unused ENTITY defaults (source only)
 
 Append `rmt-e2e-9a` (valid) and `rmt-e2e-9b` (invalid) at ordinals 30..31,
