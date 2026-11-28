@@ -41,68 +41,86 @@ internal sealed class XmlStreamTextReader : TextReader
         if (_input is null) throw new InvalidOperationException("Byte input needs a parser owner.");
         try
         {
-            if (!_initialized) Initialize();
-            int written = 0;
-            while (written < count)
+            int written;
+            while (!TryReadBuffered(buffer, index, count, out written))
             {
-                if (_characterPosition < _characterLength)
+                if (!_initialized)
+                    _byteLength += ReadRaw(_byteLength, 4 - _byteLength);
+                else
                 {
-                    int copy = Math.Min(count - written, _characterLength - _characterPosition);
-                    _characters.AsSpan(_characterPosition, copy).CopyTo(buffer.AsSpan(index + written));
-                    _characterPosition += copy;
-                    written += copy;
-                    if (!_configured) return written;
-                    continue;
-                }
-                // Publish and let ParserInput consume the valid prefix before locating the fault.
-                // A known decoding failure must never trigger another raw read.
-                if (_decodingError is not null)
-                    _input.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
-                if (_bytePosition == _byteLength && !_eof)
-                {
-                    if (written > 0) return written;
                     _bytePosition = 0;
                     // ponytail: preselection reads one byte; add bounded raw read-ahead if header IO dominates.
                     _byteLength = ReadRaw(0, _configured ? _bytes.Length : 1);
-                }
-                // Convert does not report a valid prefix when strict fallback throws. Feed one byte
-                // so only the failing scalar can be unpublished, including across raw-read boundaries.
-                // Before selection this also prevents decoding past the declaration's final '>'.
-                // ponytail: one Convert per byte; batch only with strict prefix-preserving decoding if profiling warrants it.
-                int offered = Math.Min(1, _byteLength - _bytePosition);
-                bool staged = !_configured || count - written == 1;
-                Span<char> destination = staged ? _characters : buffer.AsSpan(index + written, count - written);
-                bool flush = _eof && offered == _byteLength - _bytePosition;
-                int bytesUsed, charsUsed;
-                bool completed;
-                try
-                {
-                    _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), destination, flush,
-                        out bytesUsed, out charsUsed, out completed);
-                }
-                catch (DecoderFallbackException error)
-                {
-                    _decodingError = error;
-                    if (written > 0) return written;
-                    _input.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
-                    throw;
-                }
-                _bytePosition += bytesUsed;
-                if (staged)
-                {
-                    _characterPosition = 0;
-                    _characterLength = charsUsed;
-                }
-                else written += charsUsed;
-                if (bytesUsed == 0 && charsUsed == 0)
-                {
-                    if (flush && completed) return written;
-                    throw new IOException("XML decoder made no progress.");
                 }
             }
             return written;
         }
         catch { Fault(); throw; }
+    }
+
+    // I/O-free buffered stage: false requests raw input with no output; true completes this Read,
+    // possibly with zero characters at EOF. Only the driver above acquires more bytes.
+    private bool TryReadBuffered(char[] buffer, int index, int count, out int written)
+    {
+        written = 0;
+        if (!_initialized)
+        {
+            if (_byteLength < 4 && !_eof) return false;
+            SelectSignature();
+        }
+        while (written < count)
+        {
+            if (_characterPosition < _characterLength)
+            {
+                int copy = Math.Min(count - written, _characterLength - _characterPosition);
+                _characters.AsSpan(_characterPosition, copy).CopyTo(buffer.AsSpan(index + written));
+                _characterPosition += copy;
+                written += copy;
+                if (!_configured) return true;
+                continue;
+            }
+            // Publish and let ParserInput consume the valid prefix before locating the fault.
+            // A known decoding failure must never trigger another raw read.
+            if (_decodingError is not null)
+                _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+            if (_bytePosition == _byteLength && !_eof)
+                return written > 0;
+            // Convert does not report a valid prefix when strict fallback throws. Feed one byte
+            // so only the failing scalar can be unpublished, including across raw-read boundaries.
+            // Before selection this also prevents decoding past the declaration's final '>'.
+            // ponytail: one Convert per byte; batch only with strict prefix-preserving decoding if profiling warrants it.
+            int offered = Math.Min(1, _byteLength - _bytePosition);
+            bool staged = !_configured || count - written == 1;
+            Span<char> destination = staged ? _characters : buffer.AsSpan(index + written, count - written);
+            bool flush = _eof && offered == _byteLength - _bytePosition;
+            int bytesUsed, charsUsed;
+            bool completed;
+            try
+            {
+                _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), destination, flush,
+                    out bytesUsed, out charsUsed, out completed);
+            }
+            catch (DecoderFallbackException error)
+            {
+                _decodingError = error;
+                if (written > 0) return true;
+                _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+                throw;
+            }
+            _bytePosition += bytesUsed;
+            if (staged)
+            {
+                _characterPosition = 0;
+                _characterLength = charsUsed;
+            }
+            else written += charsUsed;
+            if (bytesUsed == 0 && charsUsed == 0)
+            {
+                if (flush && completed) return true;
+                throw new IOException("XML decoder made no progress.");
+            }
+        }
+        return true;
     }
 
     internal void CompleteEncoding(string? name)
@@ -159,9 +177,8 @@ internal sealed class XmlStreamTextReader : TextReader
         _configured = true;
     }
 
-    private void Initialize()
+    private void SelectSignature()
     {
-        while (_byteLength < 4 && !_eof) _byteLength += ReadRaw(_byteLength, 4 - _byteLength);
         var prefix = _bytes.AsSpan(0, _byteLength);
         int skip = 0;
         if (prefix.StartsWith(new byte[] { 0, 0, 0xFE, 0xFF })) { _kind = Kind.Utf32Be; skip = 4; }

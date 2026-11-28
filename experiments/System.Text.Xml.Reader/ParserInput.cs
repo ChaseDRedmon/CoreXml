@@ -98,20 +98,12 @@ internal sealed class ParserInput : IDisposable
             if (frame.Position < frame.Length) return frame.Buffer.Span[frame.Position];
             if (!frame.SourceExhausted)
             {
-                // Admit at most one excess character to distinguish exact-limit EOF from over-limit input.
-                int request = Budget.RemainingDocument >= _readBuffer.Length
-                    ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
+                int request = GetPhysicalReadRequest();
                 int count;
                 _inCallback = true;
                 try { count = _source.Read(_readBuffer, 0, request); }
                 finally { _inCallback = false; }
-                if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
-                    Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
-                if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
-                if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
-                frame.Position = 0;
-                frame.Buffer = _readBuffer.AsMemory(0, count);
-                frame.SourceExhausted = count == 0;
+                CommitPhysicalRead(frame, request, count);
                 if (count > 0) return frame.Buffer.Span[0];
             }
             // Entity exhaustion is observable; only PopEntity may restore the suspended parent.
@@ -123,6 +115,22 @@ internal sealed class ParserInput : IDisposable
             Fault();
             throw;
         }
+    }
+
+    // I/O-free request/commit seam; the driver retains the callback fence and fault boundary.
+    // Admit at most one excess character to distinguish exact-limit EOF from over-limit input.
+    private int GetPhysicalReadRequest() => Budget.RemainingDocument >= _readBuffer.Length
+        ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
+
+    private void CommitPhysicalRead(Frame frame, int request, int count)
+    {
+        if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
+            Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
+        if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
+        if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
+        frame.Position = 0;
+        frame.Buffer = _readBuffer.AsMemory(0, count);
+        frame.SourceExhausted = count == 0;
     }
 
     internal int Read()
