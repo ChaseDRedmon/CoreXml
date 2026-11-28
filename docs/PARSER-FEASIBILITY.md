@@ -41,8 +41,9 @@ execution accompanies this placement; it does not establish behavior adoption or
 
 `XmlSerializerOptions.CreateCandidateWriter(Stream|TextWriter)` now explicitly constructs
 Core's shared `FifthEditionXmlWriter`. Both internal overloads reject null, freeze the actual
-options instance and pass its `MaxDepth`. There is no public backend selector or serializer
-caller: all public serializer output routes, injected native-writer/converter behavior and
+options instance and pass its `MaxDepth` and actual `WriterSettings()` policy after freezing.
+There is no public backend selector or serializer caller: all public serializer output
+routes, injected native-writer/converter behavior and
 async routes remain unchanged/native. The experimental adapter's public constructor signature,
 defaults and opt-in behavior remain unchanged; its namespace, source link and helper binding
 are preserved. The transport factories are excluded by `XML_EXPERIMENTAL_WRITER`.
@@ -62,18 +63,43 @@ A reusable `ArrayBufferWriter<byte>` supplies only the current committed UTF-8 r
 `Advance(count)` synchronously writes exactly that run to the borrowed Stream, or strictly
 decodes the run with throwing UTF-8 and writes characters to the borrowed TextWriter, then
 clears the buffer for reuse. Core splits runs only at scalar boundaries. There is no document
-staging, BOM, destination encoding query, seek, disposal or ownership transfer. TextWriter
-encoding remains the caller's responsibility. `Flush` reaches the destination inside adapter
+staging, BOM, seek, disposal or ownership transfer. TextWriter encoding remains the caller's
+responsibility; the factory observes its Encoding once for the settings snapshot. `Flush` reaches the destination inside adapter
 `Run`; a successful explicitly balanced `Close` completes Core and flushes inside the same
 fence. Close never implicitly finishes attributes/elements. A terminal error prevents later
 flush/output, including cleanup output; prior destination effects cannot be rolled back.
 Existing `FencedSink` pre/post callback checks and primary escaping exceptions are retained.
 
-This deliberately smaller seam exposes no synthetic `Settings` (`XmlWriter.Settings` remains
-null), and does not install `WriterSettings` as an unsupported parity promise. Document
-declarations/DOCTYPE/EndDocument, implicit completion, native converter/DOM compatibility,
-async and all inherited XmlWriter helpers remain unqualified. Optional QName/name/reference/
-binary content modes remain off; ordinary comment/PI/CDATA retain the existing finite lexical
+Only private-factory instances expose `Settings`: the adapter retains a detached clone of
+that frozen-options policy and returns a fresh mutable clone on every observation, cloning
+`Encoding` too on input and output. Mutating either the supplied settings or an observed
+settings/encoding cannot reconfigure the writer. These are policy snapshots, not native
+read-only settings or stable object identity; `Settings.Clone()` is likewise mutable, not a
+promise of native parity. The stream snapshot carries the existing strict BOMless UTF-8
+policy; the TextWriter snapshot records its actual Encoding without changing the destination.
+Experimental constructor instances still expose null settings. The internal transport factory
+requires frozen XmlSerializerOptions, not arbitrary XmlWriterSettings, and derives the
+existing document/check-characters/omit-declaration/no-indent/leave-open policy.
+The settings snapshot does not establish support for every native setting or inherited helper.
+
+Private `WriteStartDocument()` and both standalone values consume the initial Start-to-Prolog
+transition without output under `OmitXmlDeclaration=true`. They require the valid initial
+state: repeated starts and starts after whitespace/comment/PI/root are terminal rejections,
+including when a sink callback catches its own reentry rejection. Flush/Settings observations
+do not consume the initial state. Standalone is not emitted or enforced as a new DTD policy.
+The experimental constructor's opt-in declaration operations/defaults and explicit
+`WriteXml10StartDocument` lexical emission remain unchanged; the private instance additionally
+rejects an explicit declaration after the omitted start transition.
+
+Private `WriteEndDocument` uses the existing strict Core completion check: exactly one root
+must already be explicitly balanced and no attribute may remain open. It completes once;
+repetition or later content is terminally rejected. Flush remains allowed after completion,
+and Close skips a second completion and flushes the borrowed destination. **Unlike native
+WriteEndDocument/Close, neither operation implicitly closes attributes or elements.** This
+strict-close discrepancy remains unqualified; no auto-close compatibility is claimed.
+DOCTYPE, native converter/DOM compatibility, async and all inherited XmlWriter helpers remain
+unqualified. Optional QName/name/reference/binary content modes remain off; ordinary
+comment/PI/CDATA retain the existing finite lexical
 behavior, including CDATA terminator rejection. No wider name admission is claimed; existing
 serializer/name guards are untouched. This is not full parity, backend adoption, readiness,
 bounded-allocation, performance, trimming or AOT evidence.
@@ -104,11 +130,18 @@ fences, terminal failure and primary escaping exceptions remain in effect. Inval
 cannot commit a pending tag; quota/sink failures can leave prior effects and never roll back.
 
 This does not implement native automatic indentation or give converters a general raw API.
-`Settings` remains null; converters expecting nonnull settings or raw fragments remain
-unsupported, as do the disabled document/QName/name/reference/binary operations above. Public
-token text/whitespace behavior, `DocumentWhitespace`, default compact output, full-end tags
-and existing experimental raw-token limits are unchanged. The capability is source-only,
-not executed layout qualification, converter parity or backend adoption.
+Private settings/declaration-transition/balanced-document support is limited to the policy
+above; it does not qualify converters or general raw fragments. QName/name/reference/binary
+modes remain disabled. Private `WriteWhitespace` at depth zero reuses existing
+`DocumentWhitespace`: only nonempty XML S (space/tab/CR/LF) is accepted, literally, in prolog
+or epilog before completion. Null normalizes to empty and is rejected there; inside elements
+and attributes the existing ordinary text/whitespace behavior (including empty input) remains.
+This is not outside-root `WriteRaw` permission: both raw overloads still require an active
+element for literal layout and reject arbitrary fragments. The existing lexical adapter's
+Prolog state reporting for depth-zero whitespace/comments/PIs remains, even in the epilog;
+that is not native state parity. Public token text/whitespace behavior, `DocumentWhitespace`,
+default compact output, full-end tags and existing experimental raw-token limits are unchanged.
+The capability is source-only, not executed layout qualification, converter parity or backend adoption.
 
 No tests were authored or run, and no build/runtime/network command was run for this slice.
 Fresh independent exact-patch source review and coordinator-authorized qualification remain

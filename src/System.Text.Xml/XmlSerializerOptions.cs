@@ -331,7 +331,7 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
     }
 
-    // Explicit synchronous qualification only. Public/default/async routes stay native.
+    // Explicit private reader qualification only. Public/default routes stay native.
     // These independent parser ceilings are not native-reader parity or element depth.
     private const int CandidateEntityDepthLimit = 64;
     private const int CandidateContentModelDepthLimit = 64;
@@ -376,14 +376,14 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();
-        return Internal.Writer.FifthEditionXmlWriter.Create(output, MaxDepth);
+        return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
     }
 
     internal XmlWriter CreateCandidateWriter(TextWriter output)
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();
-        return Internal.Writer.FifthEditionXmlWriter.Create(output, MaxDepth);
+        return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
     }
 
     internal XmlWriterSettings WriterSettings() => new()
