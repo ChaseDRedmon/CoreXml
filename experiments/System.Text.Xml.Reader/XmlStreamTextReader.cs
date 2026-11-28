@@ -13,6 +13,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private ParserInput? _input;
     private Encoding? _encoding;
     private Decoder? _decoder;
+    private DecoderFallbackException? _decodingError;
     private Kind _kind;
     private int _bytePosition, _byteLength, _characterPosition, _characterLength;
     private bool _initialized, _configured, _bom, _eof, _failed, _closed;
@@ -49,6 +50,10 @@ internal sealed class XmlStreamTextReader : TextReader
                     if (!_configured) return written;
                     continue;
                 }
+                // Publish and let ParserInput consume the valid prefix before locating the fault.
+                // A known decoding failure must never trigger another raw read.
+                if (_decodingError is not null)
+                    _input.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
                 if (_bytePosition == _byteLength && !_eof)
                 {
                     if (written > 0) return written;
@@ -56,9 +61,11 @@ internal sealed class XmlStreamTextReader : TextReader
                     // ponytail: preselection reads one byte; add bounded raw read-ahead if header IO dominates.
                     _byteLength = ReadRaw(0, _configured ? _bytes.Length : 1);
                 }
-                // Before selection, decode ONE scalar only, including from the initial probe queue.
-                // A one-byte refill alone would not prevent a caller's larger Read decoding past '?>'.
-                int offered = _configured ? _byteLength - _bytePosition : Math.Min(1, _byteLength - _bytePosition);
+                // Convert does not report a valid prefix when strict fallback throws. Feed one byte
+                // so only the failing scalar can be unpublished, including across raw-read boundaries.
+                // Before selection this also prevents decoding past the declaration's final '>'.
+                // ponytail: one Convert per byte; batch only with strict prefix-preserving decoding if profiling warrants it.
+                int offered = Math.Min(1, _byteLength - _bytePosition);
                 bool staged = !_configured || count - written == 1;
                 Span<char> destination = staged ? _characters : buffer.AsSpan(index + written, count - written);
                 bool flush = _eof && offered == _byteLength - _bytePosition;
@@ -71,6 +78,8 @@ internal sealed class XmlStreamTextReader : TextReader
                 }
                 catch (DecoderFallbackException error)
                 {
+                    _decodingError = error;
+                    if (written > 0) return written;
                     _input.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
                     throw;
                 }
@@ -216,6 +225,7 @@ internal sealed class XmlStreamTextReader : TextReader
         Array.Clear(_bytes);
         Array.Clear(_characters);
         _decoder = null;
+        _decodingError = null;
     }
     protected override void Dispose(bool disposing)
     {
