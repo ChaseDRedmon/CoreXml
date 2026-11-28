@@ -13,10 +13,12 @@ absence must fail compilation, never select a handwritten substitute.
 
 This command admits only the exact sealed fixture and frozen default options,
 before constructing models or producing XML. No caller options, configurable
-routing, public serializer fast path, runtime retry, or fallback is provided.
-Both paths must use the same default native XML writer settings and return a
-string through StringBuilder/StringWriter; the direct path avoids general
-contract dispatch and scalar boxing, not the underlying System.Xml writer.
+routing for the direct handler, runtime retry, or fallback is provided.
+Both paths return a string through StringBuilder/StringWriter, but the public
+serializer uses the candidate writer with empty converter registrations and the
+direct benchmark handler uses native System.Xml.XmlWriter. The direct path also
+avoids general contract dispatch and scalar boxing. This is not a matched-native
+backend measurement.
 
 Before any samples, both paths independently execute against literal XML for
 minimum/maximum integers, both booleans, empty and null strings (null uses
@@ -30,7 +32,9 @@ claims that they have already passed.
 `--verify-generated-utf8` accepts no additional arguments. It directly calls the
 required build-time `GeneratedWriteCostHandler.WriteUtf8(IBufferWriter<byte>,
 WriteCostSample)` and compares against actual generated-metadata
-`Serializer.Serialize(Stream, value, frozenOptions)`. Missing generated output
+`Serializer.Serialize(Stream, value, frozenOptions)` with both empty converter
+registrations (ordinary candidate) and one unrelated Guid registration (explicit
+native control, fail if invoked). Missing generated output
 must fail compilation; no handwritten substitute or configurable model API exists.
 
 Independent BOMless UTF-8 literals pin supplementary Unicode, escaping, CR/LF/tab,
@@ -47,6 +51,9 @@ buffering; the finite sink checks alone cannot establish allocation behavior.
 
 JSON records exact per-case SHA-256, byte lengths, byte equality, literal checks,
 reader/value checks and `verified-byte-equal` versus `semantic-only-between-paths`.
+Existing `Native`, `ByteEqual` and `Comparison` fields retain the true native
+comparison; `Ordinary` and `OrdinaryByteEqual` separately identify actual candidate
+output, with literal and event checks required for both.
 A mismatch throws before any success report. No timing, performance result,
 general serializer parity or execution-readiness claim follows from this route.
 After the coordinator-authorized build, run separately and retain stdout, stderr
