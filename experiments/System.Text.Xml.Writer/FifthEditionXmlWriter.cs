@@ -110,7 +110,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     }
 
 #if !XML_EXPERIMENTAL_WRITER
-    // Private synchronous serializer qualification only; public/default routes remain native.
+    // Finite synchronous candidate transport; public owned-output selection is in XmlSerializer.
     internal static FifthEditionXmlWriter Create(Stream output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
