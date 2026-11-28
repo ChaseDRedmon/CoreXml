@@ -37,6 +37,53 @@ the writer tree (excluding immediate generated `bin`/`obj`) and requires the exa
 and project, without a new dependency, extra DLL or notice change. No build, tests or runtime
 execution accompanies this placement; it does not establish behavior adoption or readiness.
 
+## Private synchronous writer transport qualification (#9/#7; source only)
+
+`XmlSerializerOptions.CreateCandidateWriter(Stream|TextWriter)` now explicitly constructs
+Core's shared `FifthEditionXmlWriter`. Both internal overloads reject null, freeze the actual
+options instance and pass its `MaxDepth`. There is no public backend selector or serializer
+caller: all public serializer output routes, injected native-writer/converter behavior and
+async routes remain unchanged/native. The experimental adapter's public constructor signature,
+defaults and opt-in behavior remain unchanged; its namespace, source link and helper binding
+are preserved. The transport factories are excluded by `XML_EXPERIMENTAL_WRITER`.
+
+The Core-only factories enable namespace-aware ordinary element/attribute/text operations,
+automatic attribute prefixes and explicit namespace declarations. They use Core's internal
+`Utf8XmlWriter` empty-element spacing opt-in (` />`); the public token writer and experimental
+constructor retain their old spacing. Name/attribute limits are `int.MaxValue`; emitted-byte,
+pending-tag, namespace-work and staging limits use `long.MaxValue`, not a new finite policy
+cap or the reader-only character quotas. The adapter's private constructor accepts a long
+byte bound and its shared staging counter is widened to long; the existing public constructor
+still takes the same int byte quota. Active scopes/current-tag attribute staging remain;
+these limits are not a resource bound or native acceptance/accounting parity claim.
+
+A reusable `ArrayBufferWriter<byte>` supplies only the current committed UTF-8 run. Each
+`Advance(count)` synchronously writes exactly that run to the borrowed Stream, or strictly
+decodes the run with throwing UTF-8 and writes characters to the borrowed TextWriter, then
+clears the buffer for reuse. Core splits runs only at scalar boundaries. There is no document
+staging, BOM, destination encoding query, seek, disposal or ownership transfer. TextWriter
+encoding remains the caller's responsibility. `Flush` reaches the destination inside adapter
+`Run`; a successful explicitly balanced `Close` completes Core and flushes inside the same
+fence. Close never implicitly finishes attributes/elements. A terminal error prevents later
+flush/output, including cleanup output; prior destination effects cannot be rolled back.
+Existing `FencedSink` pre/post callback checks and primary escaping exceptions are retained.
+
+This deliberately smaller seam exposes no synthetic `Settings` (`XmlWriter.Settings` remains
+null), and does not install `WriterSettings` as an unsupported parity promise. It does not
+qualify layout/indentation, raw XML or serializer layout's raw whitespace primitive, document
+declarations/DOCTYPE/EndDocument, implicit completion, native converter/DOM compatibility,
+async or all inherited XmlWriter helpers. Optional QName/name/reference/binary content modes
+remain off; ordinary comment/PI/CDATA retain the existing finite lexical behavior, including
+CDATA terminator rejection. Raw output remains rejected, with no bypass. No wider name
+admission is claimed; existing serializer/name guards are untouched. This is not full parity,
+backend adoption, readiness, bounded-allocation, performance, trimming or AOT evidence.
+
+No tests were authored or run, and no build/runtime/network command was run for this slice.
+Fresh independent exact-patch source review and coordinator-authorized qualification remain
+required for actual Core factories, options freezing/depth, exact bytes/characters, namespaces,
+flush/close effects, borrowed ownership and sticky callback/failure behavior. Preserve all
+old experimental/native oracles; historical gates do not verify this transport seam.
+
 ## Explicit private synchronous qualification factory (#7; source only)
 
 `XmlSerializerOptions.CreateCandidateReader(Stream|TextReader)` explicitly constructs the

@@ -28,11 +28,14 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     private readonly List<Dictionary<string, string>> _scopes = new();
     // One snapshot per active element; inherited strings are shared, not copied.
     private readonly List<(string Lang, XmlSpace Space)> _contexts = new();
-    private readonly int _maxNameLength, _maxAttributes, _maxDocumentBytes;
+    private readonly int _maxNameLength, _maxAttributes;
+    private readonly long _maxDocumentBytes;
+    private readonly Action? _flush;
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private StringBuilder? _value;
     private string? _attribute;
-    private int _stagedCharacters, _depth;
+    private long _stagedCharacters;
+    private int _depth;
     private long _uriWorkCharacters;
     private bool _startOpen, _busy, _closed, _failed, _completed;
     private WriteState _state = WriteState.Start;
@@ -44,7 +47,24 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
         bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false,
         bool predefinedEntityReferenceContent = false, bool splitCDataSections = false)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, (long)maxDocumentBytes,
+            namespaceAware, autoAttributePrefixes, documentOperations, scalarRawText,
+            explicitNamespaceDeclarations, qualifiedNameContent, base64Content, binHexContent,
+            nmTokenContent, nameContent, characterReferenceContent, predefinedEntityReferenceContent,
+            splitCDataSections, null, false)
     {
+    }
+
+    private FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth,
+        int maxNameLength, int maxAttributes, long maxDocumentBytes,
+        bool namespaceAware, bool autoAttributePrefixes, bool documentOperations,
+        bool scalarRawText, bool explicitNamespaceDeclarations,
+        bool qualifiedNameContent, bool base64Content, bool binHexContent,
+        bool nmTokenContent, bool nameContent, bool characterReferenceContent,
+        bool predefinedEntityReferenceContent, bool splitCDataSections,
+        Action? flush, bool spaceBeforeEmptyClose)
+    {
+        _flush = flush;
         _splitCDataSections = splitCDataSections;
         _predefinedEntityReferenceContent = predefinedEntityReferenceContent;
         _characterReferenceContent = characterReferenceContent;
@@ -68,13 +88,67 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _documentOperations = documentOperations;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
         ArgumentNullException.ThrowIfNull(sink);
+#if XML_EXPERIMENTAL_WRITER
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true);
+#else
+        _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
+            maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
+            maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose);
+#endif
         _namespaceAware = namespaceAware;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
     }
+
+#if !XML_EXPERIMENTAL_WRITER
+    // Transport qualification only; no serializer route selects this factory.
+    internal static FifthEditionXmlWriter Create(Stream output, int maxDepth)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        return Create(new BorrowedSink(output, null), maxDepth);
+    }
+
+    internal static FifthEditionXmlWriter Create(TextWriter output, int maxDepth)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        return Create(new BorrowedSink(null, output), maxDepth);
+    }
+
+    private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth) =>
+        new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
+            namespaceAware: true, autoAttributePrefixes: true, documentOperations: false,
+            scalarRawText: false, explicitNamespaceDeclarations: true,
+            qualifiedNameContent: false, base64Content: false, binHexContent: false,
+            nmTokenContent: false, nameContent: false, characterReferenceContent: false,
+            predefinedEntityReferenceContent: false, splitCDataSections: false,
+            flush: sink.Flush, spaceBeforeEmptyClose: true);
+
+    private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
+    {
+        private static readonly UTF8Encoding Utf8 = new(false, true);
+        private readonly ArrayBufferWriter<byte> _buffer = new();
+
+        public Span<byte> GetSpan(int sizeHint = 0) => _buffer.GetSpan(sizeHint);
+        public Memory<byte> GetMemory(int sizeHint = 0) => _buffer.GetMemory(sizeHint);
+
+        public void Advance(int count)
+        {
+            _buffer.Advance(count);
+            // Core commits complete UTF-8 scalar runs, never partial decoder input.
+            if (stream is not null) stream.Write(_buffer.WrittenSpan);
+            else text!.Write(Utf8.GetString(_buffer.WrittenSpan));
+            _buffer.Clear();
+        }
+
+        public void Flush()
+        {
+            if (stream is not null) stream.Flush();
+            else text!.Flush();
+        }
+    }
+#endif
 
     public override WriteState WriteState => _closed ? WriteState.Closed : _failed ? WriteState.Error : _state;
     public override string XmlLang => !_closed && !_failed && _contexts.Count != 0
@@ -479,7 +553,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
     });
 
-    public override void Flush() => Run(() => { }, allowCompleted: true, allowBase64: true);
+    public override void Flush() => Run(() => _flush?.Invoke(), allowCompleted: true, allowBase64: true);
     public override void Close()
     {
         if (_closed) return;
@@ -489,7 +563,15 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             throw new InvalidOperationException("Cannot close during a sink callback.");
         }
         if (_failed) { ClearAttribute(); _contexts.Clear(); _closed = true; return; }
-        try { Run(() => { NoAttribute(); if (!_completed) _writer.Complete(); }, allowCompleted: true); }
+        try
+        {
+            Run(() =>
+            {
+                NoAttribute();
+                if (!_completed) _writer.Complete();
+                _flush?.Invoke();
+            }, allowCompleted: true);
+        }
         finally { ClearAttribute(); _contexts.Clear(); _closed = true; }
     }
 
