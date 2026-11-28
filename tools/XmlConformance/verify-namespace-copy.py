@@ -208,10 +208,35 @@ def verify_tokens(actual, expected, length, label):
         require(type(actual[key]) is int and actual[key] == length <= 4096, label + ': token ' + key)
 
 
-def verify(report, sources, stream_output=False, sync_token_reread=False):
+def public_shape(report, stream_output, sync_token_reread):
+    """The opt-in profile has one exact shape; historical fixtures retain their rules."""
+    def fields(value, names):
+        require(isinstance(value, dict) and set(value) == set(names.split()), 'public profile fields: ' + names)
+
+    fields(report, 'Mode Schema Profile CatalogSha256 Projection Limitations Results')
+    require(report['Profile'] == 'public-default-reader', 'public reader profile identity')
+    for row in report['Results']:
+        fields(row, 'Id InputSha256 Routes')
+        for route in row['Routes']:
+            fields(route, 'Route OutputBase64 Matched Detail SourceEvents OutputEvents' +
+                   (' StreamOutput' if stream_output else ''))
+            if stream_output:
+                stream = route['StreamOutput']
+                fields(stream, 'OutputBase64 Matched Detail OutputEvents BytesWritten CompletedWriteBytes DestinationLength TokenReread' +
+                       (' SyncTokenReread' if sync_token_reread else ''))
+                for key in ('TokenReread', 'SyncTokenReread') if sync_token_reread else ('TokenReread',):
+                    fields(stream[key], 'Matched Detail EOF Tokens BytesProcessed CompletedReadBytes HasUtf8Preamble')
+
+
+def verify(report, sources, stream_output=False, sync_token_reread=False, public_reader=False):
     require(not sync_token_reread or stream_output, 'sync token reread requires stream output')
-    require(report['Mode'] == 'namespace-copy' and report['Schema'] == 'namespace-copy-v1' and
+    schema = 'namespace-copy-public-v1' if public_reader else 'namespace-copy-v1'
+    require(report['Mode'] == 'namespace-copy' and report['Schema'] == schema and
             report['CatalogSha256'] == CATALOG_HASH, 'Mode/schema/catalog')
+    if public_reader:
+        public_shape(report, stream_output, sync_token_reread)
+    else:
+        require('Profile' not in report, 'historical schema must not claim a public profile')
     rows = report['Results']
     require([r['Id'] for r in rows] == list(sources), 'result IDs/count/order')
     for row in rows:
@@ -249,16 +274,20 @@ def main():
     p.add_argument('report', type=Path)
     p.add_argument('--archive', type=Path, required=True)
     p.add_argument('--corpus', type=Path, required=True)
+    p.add_argument('--public-reader', action='store_true')
     p.add_argument('--stream-output', action='store_true')
     p.add_argument('--sync-token-reread', action='store_true')
     args = p.parse_args()
     flags = sys.argv[1:]
-    if (flags.count('--stream-output') > 1 or flags.count('--sync-token-reread') > 1 or
+    if (flags.count('--public-reader') > 1 or flags.count('--stream-output') > 1 or
+            flags.count('--sync-token-reread') > 1 or
+            args.public_reader and args.stream_output and
+            flags.index('--public-reader') > flags.index('--stream-output') or
             args.sync_token_reread and (not args.stream_output or
             flags.index('--sync-token-reread') < flags.index('--stream-output'))):
-        p.error('expected --stream-output [--sync-token-reread], once and in order')
+        p.error('expected [--public-reader] [--stream-output [--sync-token-reread]], once and in order')
     report = read_report(args.report)
-    verify(report, originals(args.archive, args.corpus), args.stream_output, args.sync_token_reread)
+    verify(report, originals(args.archive, args.corpus), args.stream_output, args.sync_token_reread, args.public_reader)
     print('PASS: ten authenticated inputs; three independent root-output checks each')
 
 
