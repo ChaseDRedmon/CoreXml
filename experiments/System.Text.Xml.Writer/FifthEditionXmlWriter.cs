@@ -4,7 +4,11 @@ using System.Text;
 using System.Xml;
 using System.Text.Xml.Internal;
 
+#if XML_EXPERIMENTAL_WRITER
 namespace System.Text.Xml.Experimental.Writer;
+#else
+namespace System.Text.Xml.Internal.Writer;
+#endif
 
 /// <summary>Experimental adapter with opt-in namespace auto-binding. The sink is borrowed; failures are terminal.</summary>
 internal sealed class FifthEditionXmlWriter : XmlWriter
