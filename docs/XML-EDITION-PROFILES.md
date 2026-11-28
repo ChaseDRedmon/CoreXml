@@ -1115,6 +1115,62 @@ was run. Fresh independent exact-diff review and coordinator-authorized default
 schema/oracle/exit controls, public normalized diagnostics, policy exclusions and
 independent wording-versus-outcome/location transport checks remain required.
 
+## Ordinary candidate rule-index admission (S-rule-index-fix, source only)
+
+Authored against `8cda060b92a40435e0b9886f61fdc2a4fa90aea1`. The inspected
+`/var/tmp/stx-p3-final-8cda060-corpus01/ordinary.json` has exact-byte SHA-256
+`f344b03cc3af0823ba6943603c5b2614065a690d45be4b51b550b47cab0edacb`.
+It is an edition-matrix report, not the two-positional-argument runner's schema.
+This pin identifies the inspected report only; it does not authenticate its run.
+
+`rule-index.py` additionally admits the full `all-applicable` public candidate
+ordinary original-byte Stream profile described above, requiring the report's
+explicit `ProductionStructuredOutcomes=true`. Short-read/capped, decoded,
+selected-ID, inventory, mixed-policy/role/axis and supplementary-probe profiles
+are not admitted by this branch. Exact policy, processing axes, source, manifest,
+budgets, twelve ordered profiles and all 2,585 ordered ordinals/IDs/effective
+attribute dictionaries are checked. Only XML10-ed5 and NS10-ed3 may have hashed
+executions; shared ordinal observations must agree.
+
+Both the API `build(matrix, registry, archive=<explicit ZIP path>,
+fixture_outputs=False)` and CLI `--archive <explicit ZIP path>` require the real
+pinned archive for this candidate branch. Before returning an index or creating
+an output file, the existing archive/catalog helper binds each non-null input
+to its exact catalog-selected member/hash/length and selected-snapshot record,
+with only the existing nine-case overlay. Every supplied selected-snapshot
+member is additionally matched to archive bytes, including the pinned manifest;
+counts, byte totals and bounds are checked. Report-supplied filesystem paths
+are never opened. This binds supplied records, not proof that a process consumed
+them, unread resources, the whole extracted tree or historical input identity.
+Static registry, curated mapping, companion and opt-in OUTPUT assertions remain
+unchanged; no original fixture or historical oracle is migrated.
+
+Candidate-only additive output retains the actual `ProductionPolicy`,
+`ProductionStructuredOutcomes`, `Baseline` and per-case raw `ProductionEvaluation`
+(including null `SourceUri`), plus mandatory `ArchiveBinding` and its supplied
+snapshot records. Historical `IdentityVerified=false`, null `HistoricalIdentity`
+and null `TransitionLedger` remain unchanged, not promoted to verified identity.
+Structured outcome/status/TYPE/hash and exception type/location consistency are
+checked without inferring evidence from messages: EOF has no exception; rejection
+scores only nonvalidating syntax; policy exclusions never earn syntax or validity
+credit. These are supplied observations, not authenticated execution or provenance.
+The old native ordinary branch retains its prior historical-identity requirement,
+schema/output and optional archive binding; native observations are not relabeled.
+
+Deferred coordinator follow-through in `tools/XmlConformance/test_rule_index.py`:
+qualify this exact report through API and CLI with the shared pinned archive and
+fresh outputs, retaining raw evaluations, baseline flags and fixture OUTPUTs;
+verify old native output/oracles unchanged. Add refusal controls for missing or
+wrong archive, snapshot/member/hash/length/manifest drift, ordinal/ID/attribute/
+profile drift, every policy/axis/limit/role mismatch, capped/decoded/mixed reports,
+missing structured opt-in, malformed/null/contradictory outcomes, exception types,
+boolean/partial/out-of-range coordinates, and both null and non-null SourceUri.
+Check valid/invalid/not-wf EOF/rejection scoring and policy noncredit, including
+no output file on refusal. Fresh independent source/evidence review is required.
+No tests or fixtures were authored, and no test, build, tool runtime or network
+execution was performed for this source change. No acceptance, certification,
+source/binary authentication or execution-readiness claim follows.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles

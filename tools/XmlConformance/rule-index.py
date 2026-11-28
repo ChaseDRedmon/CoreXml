@@ -7054,7 +7054,7 @@ def curated(case, target, rules):
              'Claim': 'Reviewed fixture relevance only; not general rule conformance or an execution verdict.'}]
 
 
-def bind_archive(matrix, path, *, fixture_outputs=False):
+def bind_archive(matrix, path, *, fixture_outputs=False, verify_snapshot=False):
     """Bind observations to catalog-selected members, never report-supplied paths."""
     raw = read_regular(path, 64 * 1024 * 1024)
     require(digest(raw) == ARCHIVE, 'archive pin mismatch')
@@ -7082,6 +7082,16 @@ def bind_archive(matrix, path, *, fixture_outputs=False):
         require(all(entry.file_size <= 4 * 1024 * 1024 for entry in archive.infolist()),
                 'archive member size limit')
         inventory = module.catalog(archive)
+        if verify_snapshot:
+            count = matrix['Provenance']['SelectedSnapshot']['ArchiveMembers']
+            require(type(count) is int and count == len(archive.infolist()),
+                    'snapshot archive member count drift')
+            for name, member in members.items():
+                content = archive.read(name)
+                require(member == {'Member': name, 'Bytes': len(content), 'Sha256': digest(content)},
+                        'selected snapshot archive identity drift: ' + name)
+            require(members.get('xmlconf/xmlconf.xml', {}).get('Sha256') == MANIFEST,
+                    'manifest absent from selected snapshot')
         identities = {}
 
         def identity(name):
@@ -7153,6 +7163,10 @@ def bind_archive(matrix, path, *, fixture_outputs=False):
                                  'CatalogInputMember': raw_name, **actual})
             bindings.append({'Id': target, 'Bindings': verified})
     return {'ArchiveSha256': ARCHIVE, 'ArchiveBytes': len(raw),
+            **({'SelectedSnapshot': matrix['Provenance']['SelectedSnapshot'],
+                'SelectedSnapshotBinding': 'Every supplied selected-snapshot member length/hash matched '
+                'the pinned archive bytes; no consumed-file or execution authenticity is established.'}
+               if verify_snapshot else {}),
             'Scope': 'Ordered original catalog identities and non-null input member bytes/hash/length '
                      'matched to the same selected snapshot record; canonical nine-case overlay only. '
                      'Null inputs remain not-run. No execution or binary authentication.',
@@ -7169,31 +7183,197 @@ def bind_archive(matrix, path, *, fixture_outputs=False):
                 'Fixtures': fixture_sources}}
 
 
-def build(matrix, registry):
+def validate_candidate(matrix):
+    """Only the full ordinary original-byte profile, with structured observations."""
+    def exact(actual, expected, label):
+        require(encode(actual) == encode(expected), label)
+
     require(matrix['Mode'] == 'edition-matrix' and matrix['Engine'] == 'production' and
-            matrix['Transport'] == 'Stream', 'unsupported matrix engine/transport')
+            matrix['Transport'] == 'Public candidate original-byte Stream; strict UTF8/UTF16',
+            'unsupported candidate engine/transport')
+    require('ProductionDecodedPolicy' not in matrix and matrix['ProductionStructuredOutcomes'] is True,
+            'candidate requires byte transport and opted-in structured outcomes')
+    exact(matrix['ProductionPolicy'], dict(
+        Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False, AllowDtd=True,
+        Parser='Core candidate behind public production facade; not System.Xml byte parser',
+        Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
+        ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
+        ContentModelDepthLimit=64, BufferSize=4096, CompleteProfile=False), 'candidate policy drift')
+    exact(matrix['ProcessingAxes'], dict(
+        Xml='XML10-ed5', Namespaces='NS10-ed3', PairingAuthority='harness-choice-not-w3c-required',
+        NamespaceProcessing='aware', NamespaceDisabled='not-implemented', Validation='nonvalidating',
+        Validating='not-implemented', Dtd='bounded-internal-public-candidate', ExternalResolution='denied',
+        Source='retained-local-snapshot-bytes',
+        Transport='public-candidate-original-byte-stream-strict-utf8-utf16',
+        SourceByteLimit=4194304, DocumentCharacterLimit=16777216, OutputCharacterLimit=None,
+        ElementDepthLimit=1024, EntityCharacterLimit=1048576, EntityDepthLimit=64,
+        ContentModelDepthLimit=64, CompleteProfile=False), 'candidate axes/limits drift')
+    for key in ('DecodedPolicy', 'OptionalEncodingProbe', 'InternalDtdValidityProbe', 'HistoricalEditionAdjudication'):
+        require(matrix[key] is None, 'unsupported candidate option: ' + key)
+    for key, value in dict(CaseCharacters=16777216, ExecutionLimit=10000, WorkLimit=167772160000,
+                           FileLimit=4194304, TotalLimit=67108864, AttributeLimit=1048576,
+                           ReportLimit=67108864).items():
+        exact(matrix[key], value, 'candidate limit: ' + key)
+    for key, value in dict(ExpectedCases=2585, ActualCases=2585, CountMatches=True,
+                           IdentityVerified=False, HistoricalIdentity=None, TransitionLedger=None).items():
+        exact(matrix['Baseline'][key], value, 'candidate baseline: ' + key)
+    identity = matrix['EngineIdentity']
+    require(identity['Engine'] == 'production' and identity['VerifiedSourceBinaryProvenance'] is False and
+            identity['BuildAssertion']['Status'] == 'unverified-build-assertion', 'candidate identity assertion')
+    require(identity['Runtime']['Framework'] == matrix['Runtime'] and
+            all(isinstance(v, str) and v for v in identity['Runtime'].values()), 'candidate runtime shape')
+    components = [identity['Tool'], *identity['Components']]
+    exact([c['Role'] for c in components], ['XmlConformance', 'production-public-candidate-reader',
+          'System.Xml-support-not-production-parser'], 'candidate component roles')
+    for component in components:
+        require(all(isinstance(component[k], str) and component[k] for k in
+                    ('Name', 'AssemblyVersion', 'InformationalVersion', 'FileVersion',
+                     'SourceRevisionBuildAssertion')), 'candidate component shape')
+    provenance = matrix['Provenance']
+    require(provenance['ExtractedCorpusVerified'] is False, 'candidate cannot verify extracted tree')
+    snapshot = provenance['SelectedSnapshot']
+    for key, value in dict(Verified=True, ArchiveMemberPrefix='xmlconf/', OverlayControlExcluded=True,
+                           ArchiveLimit=67108864, MemberLimit=100000, ExpandedLimit=268435456).items():
+        exact(snapshot[key], value, 'candidate snapshot: ' + key)
+    members = snapshot['Members']
+    require(isinstance(members, list) and 1 <= len(members) <= 10000, 'candidate member bound')
+    for member in members:
+        name = member['Member']
+        require(isinstance(name, str) and name.startswith('xmlconf/') and '\\' not in name and
+                all(p not in ('', '.', '..') for p in name.split('/')) and
+                type(member['Bytes']) is int and 0 <= member['Bytes'] <= 4194304,
+                'candidate snapshot member shape')
+    exact([m['Member'] for m in members], sorted({m['Member'] for m in members},
+          key=lambda n: n.encode('utf-16-be')), 'candidate snapshot order/duplicates')
+    exact(snapshot['Files'], len(members), 'candidate snapshot count')
+    exact(snapshot['Bytes'], sum(m['Bytes'] for m in members), 'candidate snapshot bytes')
+    require(type(matrix['SnapshotBytes']) is int and
+            snapshot['Bytes'] <= matrix['SnapshotBytes'] <= 67108864, 'candidate snapshot budget')
+    require(matrix['BehaviorSelection'] == 'all-applicable' and matrix['SelectedCases'] == [],
+            'candidate index requires full all-applicable report')
+    ids = [*(f'XML10-ed{i}' for i in range(1, 6)), 'XML11-ed1', 'XML11-ed2',
+           'NS10-ed1', 'NS10-ed2', 'NS10-ed3', 'NS11-ed1', 'NS11-ed2']
+    require([r['Profile']['Id'] for r in matrix['Rows']] == ids, 'candidate profile roster/order')
+    dates = ('1998/REC-xml-19980210', '2000/REC-xml-20001006', '2004/REC-xml-20040204/',
+             '2006/REC-xml-20060816/', '2008/REC-xml-20081126/', '2004/REC-xml11-20040204/',
+             '2006/REC-xml11-20060816/', '1999/REC-xml-names-19990114/',
+             '2006/REC-xml-names-20060816/', '2009/REC-xml-names-20091208/',
+             '2004/REC-xml-names11-20040204/', '2006/REC-xml-names11-20060816/')
+    cached = {}
+    for row, date in zip(matrix['Rows'], dates):
+        target = row['Profile']['Id']
+        supported = target in TARGETS
+        profile = row['Profile']
+        for key, value in dict(
+                RecommendationUri='https://www.w3.org/TR/' + date,
+                Status='unsupported' if '11' in target else 'unverified',
+                Availability='supported-processing-combination' if supported else
+                'unsupported-deferred' if '11' in target else 'historical-no-selectable-mode',
+                CompleteConformance='unverified', HistoricalBinarySupport='unverified',
+                RecommendationFamily='namespaces' if target.startswith('NS') else 'xml',
+                Version='1.1' if '11' in target else '1.0', Edition=target[-1],
+                PairingAuthority='harness-choice-not-w3c-required',
+                ProcessingCombination='XML10-ed5/NS10-ed3' if supported else None,
+                ExecutionPolicy='explicit-selection-and-legacy-policy-only' if supported else 'inventory-only').items():
+            exact(profile[key], value, 'candidate profile: ' + key)
+        refs = {'NS10-ed1': ['XML10-ed1'], 'NS10-ed2': ['XML10-ed4'],
+                'NS10-ed3': ['XML1.0-edition-unspecified'], 'NS11-ed1': ['XML10-ed3', 'XML11-ed1'],
+                'NS11-ed2': ['XML10-ed4', 'XML11-ed2']}
+        exact(profile['NormativeXmlReferences'], refs.get(target, []), 'candidate normative references')
+        require(isinstance(profile['AvailabilityReason'], str) and profile['AvailabilityReason'],
+                'candidate profile reason')
+        cases = row['Results']
+        require(len(cases) == 2585 and digest(encode([[c['Id'], c['Attributes']] for c in cases])) == FINGERPRINT,
+                'candidate ordered IDs/full attributes drift')
+        for ordinal, case in enumerate(cases, 1):
+            exact(case['Ordinal'], ordinal, 'candidate ordinal drift')
+            require(all(isinstance(case[k], str) and len(case[k]) <= 65536 for k in
+                        ('Status', 'ExecutionStatus', 'CoverageStatus', 'CoverageReason', 'Reason')),
+                    'candidate observation text shape')
+            require(case['CoverageStatus'] in {'applicable', 'policy-excluded', 'not-applicable',
+                    'optional', 'unresolved', 'harness-error'} and case['OriginalCoverageStatus'] is None and
+                    case['OriginalCoverageReason'] is None, 'candidate coverage/adjudication')
+            sha = case['InputSha256']
+            require(sha is None or (isinstance(sha, str) and re.fullmatch('[0-9a-f]{64}', sha)),
+                    'candidate input hash shape')
+            validate_case_status(case, target)
+            evidence = case['ProductionEvaluation']
+            if sha is None or case['ExecutionStatus'] == 'indeterminate':
+                require(evidence is None, 'candidate unexecuted/indeterminate evidence must be null')
+            else:
+                require(isinstance(evidence, dict) and set(evidence) ==
+                        {'Outcome', 'ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri'},
+                        'candidate structured evidence schema')
+                outcome = evidence['Outcome']
+                require(outcome in ('accepted-to-eof', 'rejected', 'policy-excluded'), 'candidate outcome')
+                if outcome == 'accepted-to-eof':
+                    require(all(evidence[k] is None for k in
+                            ('ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri')), 'candidate EOF evidence')
+                else:
+                    require(evidence['ExceptionType'] in (
+                            ('System.Xml.XmlException', 'System.NotSupportedException')
+                            if outcome == 'policy-excluded' else ('System.Xml.XmlException', 'System.FormatException')),
+                            'candidate exception type/outcome')
+                    for key in ('LineNumber', 'LinePosition'):
+                        require(evidence[key] is None or (type(evidence[key]) is int and
+                                0 <= evidence[key] <= 2147483647), 'candidate exception coordinate')
+                    require((evidence['LineNumber'] is None) == (evidence['LinePosition'] is None),
+                            'candidate partial coordinates')
+                    require(evidence['SourceUri'] is None or (isinstance(evidence['SourceUri'], str) and
+                            len(evidence['SourceUri']) <= 65536), 'candidate source URI')
+                    if evidence['ExceptionType'] == 'System.Xml.XmlException':
+                        require(evidence['LineNumber'] is not None, 'candidate XmlException coordinates missing')
+                    else:
+                        require(all(evidence[k] is None for k in ('LineNumber', 'LinePosition', 'SourceUri')),
+                                'candidate non-XML exception location')
+                expected = 'policy-excluded' if outcome == 'policy-excluded' else (
+                    'pass' if (outcome == 'accepted-to-eof') == (case['Attributes']['TYPE'] in ('valid', 'invalid'))
+                    else 'fail')
+                require(case['Status'] == expected, 'candidate outcome/status/TYPE disagreement')
+            if sha is not None:
+                require(supported, 'candidate execution outside supported profile')
+                observation = [sha, case['Status'], case['Reason'], evidence]
+                require(ordinal not in cached or cached[ordinal] == observation,
+                        'candidate shared execution disagreement')
+                cached[ordinal] = observation
+    require(cached, 'candidate report has no executions')
+    exact(matrix['Executions'], len(cached), 'candidate execution count')
+    exact(matrix['ReservedWork'], len(cached) * 16777216, 'candidate work reservation')
+
+
+def build(matrix, registry, *, archive=None, fixture_outputs=False):
+    candidate = 'ProductionPolicy' in matrix
+    binding = None
+    if candidate:
+        require(archive is not None, 'candidate index requires a real pinned archive')
+        validate_candidate(matrix)
+    else:
+        require(matrix['Mode'] == 'edition-matrix' and matrix['Engine'] == 'production' and
+                matrix['Transport'] == 'Stream', 'unsupported matrix engine/transport')
+        axes = matrix['ProcessingAxes']
+        require(all(axes.get(k) == v for k, v in {
+            'Xml': 'XML10-ed5', 'Namespaces': 'NS10-ed3', 'Validation': 'nonvalidating',
+            'NamespaceProcessing': 'aware', 'Dtd': 'internal-allowed', 'ExternalResolution': 'denied',
+            'Source': 'retained-local-snapshot-bytes',
+            'Transport': 'original-byte-stream-bom-and-declaration', 'CompleteProfile': False}.items()),
+            'unsupported processing semantics')
     axes = matrix['ProcessingAxes']
-    require(all(axes.get(k) == v for k, v in {
-        'Xml': 'XML10-ed5', 'Namespaces': 'NS10-ed3', 'Validation': 'nonvalidating',
-        'NamespaceProcessing': 'aware', 'Dtd': 'internal-allowed', 'ExternalResolution': 'denied',
-        'Source': 'retained-local-snapshot-bytes',
-        'Transport': 'original-byte-stream-bom-and-declaration', 'CompleteProfile': False}.items()),
-        'unsupported processing semantics')
     provenance = matrix['Provenance']
     require(matrix['ManifestSha256'] == MANIFEST and provenance['ArchiveSha256'] == ARCHIVE and
             provenance['MatchesPinnedArchive'] is True and provenance['SelectedSnapshotVerified'] is True and
             provenance['SelectedSnapshot']['Verified'] is True and
-            matrix['Baseline']['IdentityVerified'] is True, 'unverified matrix provenance assertions')
+            (candidate or matrix['Baseline']['IdentityVerified'] is True), 'unverified matrix provenance assertions')
     identity = matrix['EngineIdentity']
     require(identity['Engine'] == 'production' and isinstance(identity['Components'], list), 'engine identity shape')
     for component in [identity['Tool'], *identity['Components']]:
         require(re.fullmatch('[0-9a-f]{64}', component['Sha256']) and
                 component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image',
                 'unsupported component identity')
-    historical = matrix['Baseline']['HistoricalIdentity']
-    require(all(historical.get(k) is True for k in
-                ('IdentityVerified', 'OrderedIdsVerified', 'EffectiveTestAttributesVerified')),
-            'historical inventory not verified')
+    if not candidate:
+        historical = matrix['Baseline']['HistoricalIdentity']
+        require(all(historical.get(k) is True for k in
+                    ('IdentityVerified', 'OrderedIdsVerified', 'EffectiveTestAttributesVerified')),
+                'historical inventory not verified')
     members = provenance['SelectedSnapshot']['Members']
     require(isinstance(members, list) and len(members) <= 10000, 'snapshot member bound')
     require(len({m['Member'] for m in members}) == len(members), 'duplicate snapshot member')
@@ -7202,6 +7382,8 @@ def build(matrix, registry):
                 0 <= member['Bytes'] <= LIMIT and re.fullmatch('[0-9a-f]{64}', member['Sha256']),
                 'invalid snapshot member identity')
     snapshot_hashes = {m['Sha256'] for m in members}
+    if candidate:
+        binding = bind_archive(matrix, archive, fixture_outputs=fixture_outputs, verify_snapshot=True)
     profiles = registry['Profiles']
     require(isinstance(profiles, list) and 1 <= len(profiles) <= 32, 'registry profile bound')
     require(len({p['Id'] for p in profiles}) == len(profiles), 'duplicate registry profile')
@@ -7245,7 +7427,8 @@ def build(matrix, registry):
                             'Citation': citation(case['Attributes'], target, productions),
                             'CuratedFixtureEvidence': curated(case, target, rules),
                             'Observation': {k: case[k] for k in ('Status', 'ExecutionStatus', 'InputSha256',
-                                                               'CoverageStatus', 'CoverageReason', 'Reason')}})
+                                                               'CoverageStatus', 'CoverageReason', 'Reason')},
+                            **({'ProductionEvaluation': case['ProductionEvaluation']} if candidate else {})})
         output.append({'Id': target, 'RecommendationUri': uri, 'SourceSha256': profile['SourceSha256'],
                        'Rules': [dict(r, ExplicitCitationIds=[c['Id'] for c in indexed
                                   if r['Kind'] == 'production' and r['Key'] in c['Citation']['ExactRuleKeys']],
@@ -7256,7 +7439,10 @@ def build(matrix, registry):
     return {'SchemaVersion': 1, 'Claim': 'Corpus citations and supplied matrix observations only; no conformance claim. '
             'Production citations do not establish WFC/VC/NSC evidence. Provenance flags are input assertions, '
             'not independent source/binary authentication. Shared execution is not independent rule testing.',
-            'EngineIdentity': identity, 'ProcessingAxes': axes, 'Profiles': output}
+            'EngineIdentity': identity, 'ProcessingAxes': axes, 'Profiles': output,
+            **({'ProductionPolicy': matrix['ProductionPolicy'],
+                'ProductionStructuredOutcomes': matrix['ProductionStructuredOutcomes'],
+                'Baseline': matrix['Baseline'], 'ArchiveBinding': binding} if candidate else {})}
 
 
 def evidence_summary(profile):
@@ -7283,7 +7469,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('matrix', 'registry', 'output'):
         parser.add_argument('--' + name, required=True, type=Path)
-    parser.add_argument('--archive', type=Path, help='opt-in pinned original ZIP member binding')
+    parser.add_argument('--archive', type=Path,
+                        help='pinned original ZIP member binding; mandatory for candidate reports')
     parser.add_argument('--fixture-outputs', action='store_true',
                         help='bind historical OUTPUT identities for reviewed static fixtures; requires --archive')
     parser.add_argument('--evidence-summary', action='store_true',
@@ -7293,11 +7480,11 @@ def main():
         parser.error('--fixture-outputs requires --archive')
     matrix, matrix_hash = load(args.matrix)
     registry, registry_hash = load(args.registry)
-    report = build(matrix, registry)
+    report = build(matrix, registry, archive=args.archive, fixture_outputs=args.fixture_outputs)
     if args.evidence_summary:
         for profile in report['Profiles']:
             profile['EvidenceSummary'] = evidence_summary(profile)
-    if args.archive is not None:
+    if args.archive is not None and 'ArchiveBinding' not in report:
         report['ArchiveBinding'] = bind_archive(matrix, args.archive, fixture_outputs=args.fixture_outputs)
     report['Inputs'] = {'MatrixSha256': matrix_hash, 'RegistrySha256': registry_hash}
     raw = encode(report) + b'\n'
