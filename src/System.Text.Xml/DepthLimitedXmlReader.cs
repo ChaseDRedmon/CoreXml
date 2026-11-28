@@ -8,26 +8,37 @@ namespace System.Text.Xml;
 internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null, bool trustedDtdSubset = false, bool factoryNativeReader = false) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
     private ExceptionDispatchInfo? _failure;
-    // Provenance is explicit; injected readers never inherit native capabilities.
-    // DTD chunking remains excluded pending qualification of lazy entity expansion.
-    private bool NativeValueChunks => factoryNativeReader && !trustedDtdSubset;
-    private bool _nativeReadPending;
+    private readonly bool _factoryCandidateReader;
+
+    // Only this typed seam proves candidate provenance; injected readers keep prior behavior.
+    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, int maxDepth, bool allowDtd)
+        : this(candidate, maxDepth, trustedDtdSubset: allowDtd)
+    {
+        _factoryCandidateReader = true;
+    }
+
+    private bool FactoryReader => factoryNativeReader || _factoryCandidateReader;
+    // DTD chunking remains excluded. Candidate chunks copy already materialized values.
+    private bool FactoryValueChunks => FactoryReader && !trustedDtdSubset;
+    private bool _factoryOperationPending;
     private bool _published;
 
-    private void CheckNativeOperationPending()
+    private void CheckFactoryOperationPending()
     {
-        if (!_nativeReadPending) return;
-        var error = new InvalidOperationException("Nested reads are not supported while a native reader operation is pending.");
+        if (!_factoryOperationPending) return;
+        var error = new InvalidOperationException(_factoryCandidateReader
+            ? "Nested reads are not supported while a candidate reader operation is pending."
+            : "Nested reads are not supported while a native reader operation is pending.");
         _failure ??= ExceptionDispatchInfo.Capture(error);
         _failure.Throw();
     }
 
-    public override bool CanReadValueChunk => NativeValueChunks;
+    public override bool CanReadValueChunk => FactoryValueChunks;
 
     public override int ReadValueChunk(char[] buffer, int index, int count)
     {
-        CheckNativeOperationPending();
-        if (!NativeValueChunks) return base.ReadValueChunk(buffer, index, count);
+        CheckFactoryOperationPending();
+        if (!FactoryValueChunks) return base.ReadValueChunk(buffer, index, count);
         ThrowIfFailed();
         if (!_published || inner.ReadState != ReadState.Interactive)
             throw new InvalidOperationException("A successfully published node is required to read a value chunk.");
@@ -36,7 +47,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
-        _nativeReadPending = true;
+        _factoryOperationPending = true;
         try
         {
             int result = inner.ReadValueChunk(buffer, index, count);
@@ -52,7 +63,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         }
         finally
         {
-            _nativeReadPending = false;
+            _factoryOperationPending = false;
         }
     }
     private bool _checkDtdNamespaces;
@@ -103,7 +114,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         if (inner is not Internal.Reader.CandidateXmlReader candidate)
             return base.ReadContentAs(returnType, namespaceResolver);
 
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         ThrowIfFailed();
         try
         {
@@ -130,19 +141,21 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     public override bool Read()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         if (_failure is not null) return false;
-        if (factoryNativeReader) _nativeReadPending = true;
-        if (NativeValueChunks) _published = false;
+        if (FactoryReader) _factoryOperationPending = true;
+        if (FactoryValueChunks) _published = false;
         try
         {
             if (_checkDtdNamespaces) RestoreNamespaceOverrides();
             bool result = inner.Read();
-            if (factoryNativeReader) ThrowIfFailed();
+            if (FactoryReader) ThrowIfFailed();
             if (!result) return false;
             RejectEntityReference();
             // Observe the document, not Settings: injected readers need not expose settings.
-            if (inner.NodeType == XmlNodeType.DocumentType)
+            // The proven candidate validates its own declarations and DTD namespace bindings.
+            // Native/injected readers retain the existing correction and name-guard path.
+            if (!_factoryCandidateReader && inner.NodeType == XmlNodeType.DocumentType)
             {
                 if (trustedDtdSubset && NativeDtdNameGuard.GetNameError(inner.Value.AsSpan()) is string dtdError)
                     throw new XmlException(dtdError, null, LineNumber, LinePosition);
@@ -170,22 +183,22 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                     if (inner.IsEmptyElement) _scopeExitDepth = inner.Depth;
                 }
             }
-            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport: transport) is string error)
+            else if (!_factoryCandidateReader && inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport: transport) is string error)
                 throw new XmlException(error, null, LineNumber, LinePosition);
             if (_checkDtdNamespaces && inner.NodeType == XmlNodeType.EndElement) _scopeExitDepth = inner.Depth;
-            if (factoryNativeReader) ThrowIfFailed();
-            if (NativeValueChunks) _published = true;
+            if (FactoryReader) ThrowIfFailed();
+            if (FactoryValueChunks) _published = true;
             return true;
         }
         catch (Exception error)
         {
-            if (factoryNativeReader) ThrowIfFailed();
+            if (FactoryReader) ThrowIfFailed();
             _failure ??= ExceptionDispatchInfo.Capture(error);
             throw;
         }
         finally
         {
-            if (factoryNativeReader) _nativeReadPending = false;
+            if (FactoryReader) _factoryOperationPending = false;
         }
     }
     private void RestoreNamespaceOverrides()
@@ -314,7 +327,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     {
         get
         {
-            CheckNativeOperationPending();
+            CheckFactoryOperationPending();
             return inner;
         }
     }
@@ -336,11 +349,11 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     {
         get
         {
-            CheckNativeOperationPending();
-            if (!factoryNativeReader) return inner.Value;
-            // Value can finish partial text and call borrowed input, just like a chunk.
+            CheckFactoryOperationPending();
+            if (!FactoryReader) return inner.Value;
+            // Native Value can finish partial text; both factories retain operation exclusion.
             ThrowIfFailed();
-            _nativeReadPending = true;
+            _factoryOperationPending = true;
             try
             {
                 string value = inner.Value;
@@ -355,7 +368,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             }
             finally
             {
-                _nativeReadPending = false;
+                _factoryOperationPending = false;
             }
         }
     }
@@ -365,29 +378,29 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     public override XmlSpace XmlSpace => NodeCursor.XmlSpace;
     public override string? GetAttribute(string name)
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.GetAttribute(name);
     }
     public override string? GetAttribute(string name, string? namespaceURI)
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.GetAttribute(name, namespaceURI);
     }
     public override string GetAttribute(int i)
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.GetAttribute(i);
     }
     public override string? LookupNamespace(string prefix)
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.LookupNamespace(prefix);
     }
     private IXmlNamespaceResolver NamespaceResolver
     {
         get
         {
-            CheckNativeOperationPending();
+            CheckFactoryOperationPending();
             return inner as IXmlNamespaceResolver
                 ?? throw new NotSupportedException("The underlying reader does not expose namespace scope information.");
         }
@@ -396,49 +409,49 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     string? IXmlNamespaceResolver.LookupPrefix(string namespaceName) => NamespaceResolver.LookupPrefix(namespaceName);
     public override bool MoveToAttribute(string name)
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.MoveToAttribute(name);
     }
     public override bool MoveToAttribute(string name, string? ns)
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.MoveToAttribute(name, ns);
     }
     public override void MoveToAttribute(int i)
     {
-        CheckNativeOperationPending();
-        if (factoryNativeReader) inner.MoveToAttribute(i);
+        CheckFactoryOperationPending();
+        if (FactoryReader) inner.MoveToAttribute(i);
         else base.MoveToAttribute(i);
     }
     public override bool MoveToElement()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.MoveToElement();
     }
     public override bool MoveToFirstAttribute()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.MoveToFirstAttribute();
     }
     public override bool MoveToNextAttribute()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.MoveToNextAttribute();
     }
     public override bool ReadAttributeValue()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         return inner.ReadAttributeValue();
     }
     public override bool CanResolveEntity => inner.CanResolveEntity;
     public override void ResolveEntity()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         inner.ResolveEntity();
     }
     public override void Close()
     {
-        CheckNativeOperationPending();
+        CheckFactoryOperationPending();
         inner.Close();
     }
     public bool HasLineInfo() => inner is IXmlLineInfo info && info.HasLineInfo();

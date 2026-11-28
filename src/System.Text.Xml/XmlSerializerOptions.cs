@@ -331,6 +331,33 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
     }
 
+    // Explicit synchronous qualification only. Public/default/async routes stay native.
+    // These independent parser ceilings are not native-reader parity or element depth.
+    private const int CandidateEntityDepthLimit = 64;
+    private const int CandidateContentModelDepthLimit = 64;
+
+    internal XmlReader CreateCandidateReader(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
+            documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
+            elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            contentModelDepthLimit: CandidateContentModelDepthLimit);
+        return new DepthLimitedXmlReader(candidate, MaxDepth, AllowDtd);
+    }
+
+    internal XmlReader CreateCandidateReader(TextReader input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
+            documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
+            elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            contentModelDepthLimit: CandidateContentModelDepthLimit);
+        return new DepthLimitedXmlReader(candidate, MaxDepth, AllowDtd);
+    }
+
     internal XmlReaderSettings ReaderSettings() => new()
     {
         DtdProcessing = AllowDtd ? DtdProcessing.Parse : DtdProcessing.Prohibit,
