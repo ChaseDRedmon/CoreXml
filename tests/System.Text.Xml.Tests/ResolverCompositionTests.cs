@@ -280,7 +280,7 @@ public sealed class ResolverCompositionTests
         foreach (bool modified in new[] { false, true })
         {
             var info = PlainInfo(); var source = XmlTypeInfoResolver.Combine(new Probe(_ => info));
-            var options = new XmlSerializerOptions { TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
+            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
             switch (policy)
             {
                 case "dtd": xml = "<!DOCTYPE composition [<!ENTITY e 'value'>]><composition>&e;</composition>"; message = "DTD"; break;

@@ -98,7 +98,8 @@ public sealed class GeneratedSettingsTests
     [InlineData("dtd")] [InlineData("depth-skipped")] [InlineData("document-skipped")] [InlineData("entities-skipped")] [InlineData("external")] [InlineData("external-subset")]
     public void Generated_reader_limits_cover_skipped_content_and_keep_external_denial_and_ownership(string policy)
     {
-        XmlSerializerContext context = SkipSettingsContext.Default; string xml, message;
+        XmlSerializerContext context = policy is "depth-skipped" or "document-skipped" or "entities-skipped"
+            ? new NativeSkipSettingsContext() : SkipSettingsContext.Default; string xml, message;
         switch (policy) {
             case "dtd": context = NoDtdSettingsContext.Default; xml = "<!DOCTYPE wire [<!ENTITY e '7'>]><wire><Value>&e;</Value></wire>"; message = "DTD"; break;
             case "depth-skipped": xml = "<wire><ignored><a><b/></a></ignored></wire>"; message = "XML depth exceeds the limit of 3"; break;
@@ -132,8 +133,8 @@ public sealed class GeneratedSettingsTests
     public void Generated_character_budget_counts_UTF16_not_bytes_and_stream_decoding_remains_native()
     {
         const string xml = "<r>😀</r>"; Assert.Equal(9, xml.Length); Assert.Equal(11, Encoding.UTF8.GetByteCount(xml));
-        var generated = new CharacterSettingsContext(); var below = new CharacterSettingsContext(new XmlSerializerOptions { MaxCharactersInDocument = 8 });
-        var bootstrap = new CharacterSettingsContext(new XmlSerializerOptions { MaxCharactersInDocument = 11 });
+        var generated = new NativeCharacterSettingsContext(); var below = new CharacterSettingsContext(new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 });
+        var bootstrap = new CharacterSettingsContext(new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 11 });
         // Retained test identity has a native UTF8 bootstrap exception: provisional SafeAscii decoding charges 11, not the final 9 units.
         foreach (int encoding in new[] { 0, 1, 2 }) {
             byte[] bytes = encoding == 2 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
@@ -154,6 +155,22 @@ public sealed class GeneratedSettingsTests
             }
         }
         Assert.Equal(9, generated.Options.MaxCharactersInDocument); Assert.Equal(8, below.Options.MaxCharactersInDocument); Assert.Equal(11, bootstrap.Options.MaxCharactersInDocument);
+    }
+
+    // Keep the real generated defaults factory; select the native reader before context binding freezes its result.
+    private sealed class NativeSkipSettingsContext : SkipSettingsContext
+    {
+        protected override XmlSerializerOptions? CreateGeneratedOptions()
+        {
+            var options = base.CreateGeneratedOptions()!; options.UseNativeReader = true; return options;
+        }
+    }
+    private sealed class NativeCharacterSettingsContext : CharacterSettingsContext
+    {
+        protected override XmlSerializerOptions? CreateGeneratedOptions()
+        {
+            var options = base.CreateGeneratedOptions()!; options.UseNativeReader = true; return options;
+        }
     }
 
     private static XmlSerializerOptions Configured() => new() { WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8,

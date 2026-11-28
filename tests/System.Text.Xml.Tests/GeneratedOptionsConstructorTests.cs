@@ -225,7 +225,7 @@ public sealed class GeneratedOptionsConstructorTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entity")] [InlineData("external")] [InlineData("external-subset")]
     public void Generated_constructor_preserves_native_reader_policies_for_Stream_and_TextReader(string policy)
     {
-        var options = new XmlSerializerOptions(); string xml, message;
+        var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity" }; string xml, message;
         switch (policy)
         {
             case "dtd": xml="<!DOCTYPE r [<!ENTITY e 'value'>]><r>&e;</r>"; message="DTD"; break;

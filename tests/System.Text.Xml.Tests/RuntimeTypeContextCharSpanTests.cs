@@ -145,12 +145,12 @@ public sealed class RuntimeTypeContextCharSpanTests
         foreach (string external in new[] { "<!DOCTYPE String SYSTEM 'urn:blocked'><String>x</String>", "<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>" })
             Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { AllowDtd = true }))).ToString());
         const string xml = "<String>😀é</String>";
-        var tight = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 };
+        var tight = new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length - 1 };
         Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(string), new Context(tight))).Message);
-        Assert.Equal("😀é", S.Deserialize(xml.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })));
+        Assert.Equal("😀é", S.Deserialize(xml.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length })));
         string entity = "<!DOCTYPE String [<!ENTITY e '😀é'>]><String>&e;</String>";
-        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }))).Message);
-        Assert.Equal("😀é", S.Deserialize(entity.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 3 })));
+        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 }))).Message);
+        Assert.Equal("😀é", S.Deserialize(entity.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 3 })));
     }
 
     [Fact]
@@ -163,9 +163,9 @@ public sealed class RuntimeTypeContextCharSpanTests
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(1, after);
         Assert.Throws<XmlException>(() => S.Deserialize(("<r/>" + new string(' ', 200_000) + "<broken").AsSpan(), typeof(Model), context));
         Assert.Equal(2, factories); Assert.Equal(2, before); Assert.Equal(2, after);
-        var depth = new Context(new XmlSerializerOptions { MaxDepth = 2 }, _ => info);
+        var depth = new Context(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }, _ => info);
         Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model), depth)).Message, StringComparison.OrdinalIgnoreCase);
-        Assert.IsType<Model>(S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model), new Context(new XmlSerializerOptions { MaxDepth = 8 }, _ => info)));
+        Assert.IsType<Model>(S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model), new Context(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 8 }, _ => info)));
         var selected = new XmlTypeInfo(typeof(Model), "r", () => new Model(), [], "urn:selected");
         Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlException>(() => S.Deserialize("<r xmlns='wrong'/>".AsSpan(), typeof(Model), new Context(resolver: _ => selected))).Message);
     }
@@ -216,7 +216,7 @@ public sealed class RuntimeTypeContextCharSpanTests
     [InlineData(2)][InlineData(8)]
     public void Consuming_converter_keeps_context_options_and_depth(int maxDepth)
     {
-        var converter = new StringConverter(); var options = new XmlSerializerOptions { MaxDepth = maxDepth };
+        var converter = new StringConverter(); var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = maxDepth };
         options.Converters.Add(converter);
         var context = new Context(options, _ => throw new Exception("no converter metadata query"));
         const string xml = "<String><a><b>value</b></a></String>";

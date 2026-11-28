@@ -256,7 +256,7 @@ public sealed class CaseInsensitiveMemberTests
     {
         foreach (bool stream in new[] { false, true })
         {
-            var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, AllowDtd = policy is "external" or "entity" };
+            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", PropertyNameCaseInsensitive = true, AllowDtd = policy is "external" or "entity" };
             if (policy == "depth") options.MaxDepth = 1; if (policy == "document") options.MaxCharactersInDocument = 16; if (policy == "entity") options.MaxCharactersFromEntities = 1;
             string xml = policy switch { "external" => "<!DOCTYPE r SYSTEM 'urn:blocked'><r/>", "depth" => "<r><c/></r>", "document" => "<r>012345678901234567890123456789</r>",
                 _ => "<!DOCTYPE r [<!ENTITY x 'long'>]><r>&x;</r>" };
