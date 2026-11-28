@@ -29,6 +29,71 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Private same-family compatibility aliases (#7, R-encoding-compat; source only)
+
+Alias identity authority is .NET runtime v10.0.8
+[`src/libraries/System.Private.CoreLib/src/System/Text/EncodingData.cs`, lines 20–61](https://github.com/dotnet/runtime/blob/v10.0.8/src/libraries/System.Private.CoreLib/src/System/Text/EncodingData.cs#L20-L61),
+Git blob `e076da60c5e61e9d5168ac08a610661349b66274`, whole-file SHA-256
+`52bd4b6e950b8fd8157488093b87a0abf219435cfdb9c8a1f96d339b34642f98`.
+The parent retrieved and verified this public GitHub source; this bounded revision
+uses the supplied verified table, without a new retrieval or independent rehash.
+The table maps these XML-legal EncNames to the existing decoder families:
+
+- ASCII (20127): `ansi_x3.4-1968`, `ansi_x3.4-1986`, `ascii`, `cp367`,
+  `csascii`, `ibm367`, `iso-ir-6`, `iso646-us`, `us`, `us-ascii`.
+- Latin-1 (28591): `cp819`, `csisolatin1`, `ibm819`, `iso-8859-1`,
+  `iso-ir-100`, `iso8859-1`, `iso_8859-1`, `l1`, `latin1`.
+- UTF-8 (65001): `unicode-1-1-utf-8`, `unicode-2-0-utf-8`, `utf-8`,
+  `x-unicode-1-1-utf-8`, `x-unicode-2-0-utf-8`.
+
+Only the Core-linked placement (`!XML_EXPERIMENTAL_READER`) gains the missing
+same-family aliases, through conditional switch cases and the existing strict
+decoders, not a provider lookup. The colon-bearing Latin-1 alias
+`iso_8859-1:1987` is illegal under XML 1.0 Fifth Edition §4.3.3 [81] and remains
+excluded. The original experimental finite table, tests and refusal behavior are
+unchanged. EncodingData establishes alias/code-page identity, not native XML
+acceptance, BOM handling or decoder-switch behavior. The existing production
+`Utf8BomDeclarationTests.Other_names_match_native_on_identical_bytes` includes
+`unicode-1-1-utf-8`, with and without BOM, on all four native-backed routes; that
+test compares native success OR failure and is not unconditional acceptance proof.
+No native acceptance check was run for any alias in this revision.
+
+Case-insensitive selection uses bounded invariant folding: the private limit is
+19 ASCII characters, the exact length of `x-unicode-1-1-utf-8` and
+`x-unicode-2-0-utf-8`; the experimental limit remains 15. Arbitrarily long names
+are rejected without allocating a folded copy. The declaration node retains its
+original spelling and `EncodingName` remains the decoder's WebName. Both sync and
+async byte drivers still share the same incremental decoder and declaration-completion
+boundary. UTF-8 aliases keep matching-BOM/BOMless behavior; ASCII/Latin-1 aliases
+keep BOMless selection from the initial UTF-8 decoder only. The unchanged
+InvalidEncoding guard rejects contradictory BOMs/signatures, including UTF-8 BOMs
+with ASCII/Latin-1 declarations. No payload is decoded early, replayed or retried;
+borrowed-source ownership, 4096-byte raw buffer, two-character staging and
+failure/settlement rules are unchanged.
+
+The native wide-conflict table in `BomObservingStream` recognizes UCS width-family
+aliases but explicitly does not define their decoder byte order. `unicode` and
+`unicodeFFFE` remain held for native decoder-switch qualification. None is added
+here, nor are UTF-7, Windows/code-page, Japanese optional encodings, unusual UCS-4
+orders, EBCDIC or an external transport override. Generic UTF-16 still requires its
+matching BOM; UTF-32 still requires a declaration. Native decoder switching across
+contradictory signatures is not compatibility authority for this strict bridge.
+
+The mandatory corpus discovery contract remains 2585 IDs at buffers 1/7/64, using
+original bytes and separating unsupported/policy outcomes from syntax verdicts.
+The pinned transport oracle for `hst-lhs-007` (UTF-8 BOM versus Latin-1 declaration)
+and all prior encoding oracles are unchanged. `OptionalEncodingProbe`'s six pinned
+Japanese originals still expect UnsupportedEncoding and gain no support or credit.
+No corpus archive is present in this worktree; this comparison used tracked corpus
+contracts/evidence, not a new inspection or execution of the pinned originals.
+No tests, builds, SDK/runtime probes or network operations were run. Coordinator-owned
+verification must establish same-family alias selection, UTF-8 success with/without
+BOM, ASCII/Latin-1 BOM conflicts, exact strict decoding (including high-byte controls),
+case/chunk/buffer boundaries, wide-signature rejection, terminal failure and borrowed
+sync/async behavior, while retaining the original experimental refusals. Fresh
+independent review and authorized final-candidate gates remain required; this source
+change is neither conformance/readiness approval nor default-backend adoption.
+
 ## Private candidate settings observation (#7, R-reader-settings; source only)
 
 Exact base: `bd235a99294c4ac18122f3a56aa093482209735b`.
