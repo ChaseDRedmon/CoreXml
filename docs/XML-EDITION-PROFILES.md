@@ -294,17 +294,32 @@ report. All existing input, schema, catalog, profile, selection, status, count,
 runtime/component and provenance checks remain; structured outcomes are additionally
 checked against expectation/status and cached-row coherence.
 
-Status/location comparison retains exact `Status`, `ExecutionStatus`,
-`CoverageStatus` and `CoverageReason` comparisons and compares the entire structured
-observation exactly, including exception type and unmodified source URI. A rejection
-can agree only with positive integer line/position and an observed string SourceUri
-(an empty string is retained as an actual value, not resolved to a file). Unknown,
-zero or absent rejection coordinates, attempted indeterminate outcomes and harness
-failures (including before input hashing) cannot earn agreement: insufficient
-evidence yields exit 1 even if both sides lack the same evidence. Unexecuted
-records require exact raw Reason correspondence and are excluded from outcome
-agreement counts. Policy agreement requires exact raw Reason equality and is
-reported separately from EOF acceptance and syntax rejection, not as syntax success.
+Status/location comparison first validates the exact supported original-byte
+policies and equal ordered case rows, then independently calls `index.bind_archive`
+before awarding any agreement. Each executed observation must join the returned
+real binding on exact `(profile, ordinal, ID, input SHA-256)`, not merely find its
+hash somewhere in the snapshot. Equal report provenance assertions alone are
+insufficient. Binding one report suffices only because both validated snapshots,
+profiles and ordered case identities have already been proved equal.
+
+Comparison retains exact `Status`, `ExecutionStatus`, `CoverageStatus` and
+`CoverageReason` comparisons and compares the entire structured observation exactly,
+including outcome, exception type and unmodified source URI. A rejection can agree
+only with positive integer line/position and an observed string SourceUri, or an
+actual null SourceUri for that exact archive-bound, base-less original-byte
+XML10-ed5/NS10-ed3 processing profile. The admitted candidate and explicit native
+Stream factories supply no base URI. This narrow exception addresses the retained
+950 null-source rejected observation pairs; it does not authorize a decoded-text,
+unknown or unbound profile. Null, empty string and nonempty string remain distinct;
+no URI is fabricated from a catalog or archive member, and no report or producer
+schema is changed. Unknown, zero or absent rejection coordinates, missing/wrong
+binding identities, attempted indeterminate outcomes and harness failures (including
+before input hashing) cannot earn agreement: insufficient evidence yields exit 1
+even if both sides lack the same evidence. Archive/identity validation failures
+instead yield exit 2 without output. Unexecuted records require exact raw Reason
+correspondence and are excluded from outcome agreement counts. Policy agreement
+requires exact raw Reason equality and is reported separately from EOF acceptance
+and syntax rejection, not as syntax success.
 
 Schema version 2 adds `Equivalence`, `ExecutedObservationCount`,
 `NotExecutedObservationCount`, `OutcomeAgreementCounts`,
@@ -318,18 +333,53 @@ normalized or discarded.
 Equal expectation failures remain failures in both original status histograms and
 the explicit equal-mismatch count; agreement is never acceptance or certification.
 Archive binding authenticates inputs, not the observations, source build or loaded
-images. Existing bounded I/O, exclusive output creation and limitations still apply.
+images. Equal coordinates prove only reported coordinate agreement on the same
+original input under the admitted policies, not that the diagnostic identifies the
+correct normative error or location. Identical exceptions can be identically wrong.
+Existing bounded I/O, exclusive output creation and limitations still apply.
 
-Source only: no test authorship, CLI/parser execution, SDK, build or behavioral
-verification was performed. Deferred coordinator gates: flag duplicates/order and
-engine/selection admission; default schema/raw Reason/status/count/oracle regression;
+### Remaining actual E13 and encoding scope
+
+The actual original E13 (`rmt-e3e-13`, `eduni/errata-3e/E13.xml`) remains an explicit
+**unresolved complete-value policy exclusion** on the public production candidate,
+not a silently skipped or accepted case. Its catalog TYPE is `invalid`: with the
+internal PE reference and no standalone=yes, Entity Declared is a validity
+constraint (VC), not a well-formedness constraint (WFC). Nonvalidating syntax
+expectation therefore does not require rejection. That distinction does not supply
+replacement text for undeclared `ent2` or authorize a serializer to lose content.
+The retained private decoded E13 syntax observation is a distinct, byte-pinned,
+application-observed unresolved-node exception described [here](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only);
+it does not establish public complete-value acceptance. Policy exclusion and any
+equal expectation mismatch stay visible without acceptance credit; this comparator
+change neither implements nor adjudicates E13 handling.
+
+`hst-lhs-007` was previously masked by the catalog's wrong misc base path; the
+explicit nine-case overlay made its UTF-8 BOM / iso-8859-1 declaration mismatch
+runnable. Retain that historical mismatch and the old oracle, not a silent skip or
+retroactive pass. Current public candidate byte-policy scope is strict UTF8/UTF16
+BOM/declaration handling, not arbitrary encodings; explicit native observations
+remain separately identified. Decoded TextReader observations cannot certify
+original-byte encoding consistency and are not admitted here. Transport agreement
+alone proves neither the correct encoding verdict for 007 nor broader encoding,
+XML edition or complete-profile support.
+
+Source only: this location fix adds no test authorship, CLI/parser execution, SDK,
+build or behavioral verification and makes no claim that the retained 950 pairs
+have passed the revised comparator. Fresh review and authorized execution remain
+pending. Deferred coordinator gates: flag duplicates/order and engine/selection
+admission; default schema/raw Reason/status/count/oracle regression;
 EOF acceptance and expectation mismatch versus located rejection and policy; direct
-exception fields including empty URI, zero/unknown/non-XML locations; unexecuted,
+exception fields including exact bound null/null URI agreement, null versus
+empty/nonempty URI disagreement, zero/unknown/non-XML locations; unexecuted,
 indeterminate and harness-null evidence; cross-row cache coherence; strict comparator
 schema/exit regression; opt-ins/required-field failures; exact outcome/type/location
 and URI differences; raw-Reason-only divergence; equal failures without acceptance;
-missing/wrong archive and catalog/member/overlay authentication; bounded exclusive
-output. Fresh independent candidate review and authorized verification remain required.
+missing/wrong archive and catalog/member/overlay authentication; binding before
+credit and exact profile/ordinal/ID/hash joins (including a hash present under the
+wrong member/identity); unchanged policy and unexecuted raw Reasons; bounded
+exclusive output. Retain actual E13 policy exclusion/private-observation separation,
+007 and strict UTF8/UTF16 scope in the coordinator's corpus assessment. Fresh
+independent candidate review and authorized verification remain required.
 
 ## Pinned catalog authority
 
