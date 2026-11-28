@@ -60,9 +60,9 @@ public sealed class ConformanceTests
     {
         var inputs = new (string Xml, XmlSerializerOptions Options)[]
         {
-            ("<r><a><b/></a></r><", new() { MaxDepth = 2 }),
-            ("<r>abcdefghij</r><", new() { MaxCharactersInDocument = 5 }),
-            ("<!DOCTYPE r [<!ENTITY e 'abcdefgh'>]><r>&e;</r><", new() { AllowDtd = true, MaxCharactersFromEntities = 2 })
+            ("<r><a><b/></a></r><", new() { UseNativeReader = true, MaxDepth = 2 }),
+            ("<r>abcdefghij</r><", new() { UseNativeReader = true, MaxCharactersInDocument = 5 }),
+            ("<!DOCTYPE r [<!ENTITY e 'abcdefgh'>]><r>&e;</r><", new() { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 })
         };
         foreach (var (xml, options) in inputs)
         {
@@ -107,6 +107,34 @@ public sealed class ConformanceTests
     {
         using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");
         using var reader = new XmlSerializerOptions().CreateReader(text);
+        var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        Assert.Equal("beforeafter", doc.Root!.Value);
+        Assert.Equal("v", doc.Root.Element(XName.Get("x", "u"))!.Attribute("a")!.Value);
+    }
+
+    [Fact]
+    public void Explicit_native_reader_preserves_internal_dtd_defaults_and_expansion_in_both_native_doms()
+    {
+        const string xml = "<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ATTLIST r a NMTOKENS '  foo   bar  '><!ENTITY e 'content'>]><r>&e;</r>";
+        using var first = new StringReader(xml);
+        using var linqReader = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }.CreateReader(first);
+        var linq = XDocument.Load(linqReader);
+        Assert.Equal("foo bar", linq.Root!.Attribute("a")!.Value);
+        Assert.Equal("content", linq.Root.Value);
+
+        using var second = new StringReader(xml);
+        using var domReader = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }.CreateReader(second);
+        var dom = new XmlDocument();
+        dom.Load(domReader);
+        Assert.Equal("foo bar", dom.DocumentElement!.GetAttribute("a"));
+        Assert.Equal("content", dom.DocumentElement.InnerText);
+    }
+
+    [Fact]
+    public void Explicit_native_reader_interoperates_with_native_dom_without_reimplementing_xml_nodes()
+    {
+        using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");
+        using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(text);
         var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
         Assert.Equal("beforeafter", doc.Root!.Value);
         Assert.Equal("v", doc.Root.Element(XName.Get("x", "u"))!.Attribute("a")!.Value);

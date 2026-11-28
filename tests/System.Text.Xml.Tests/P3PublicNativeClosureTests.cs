@@ -92,7 +92,7 @@ public sealed class P3PublicNativeClosureTests
         {
             using var text = new StringReader(xml);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            var options = new XmlSerializerOptions();
+            var options = new XmlSerializerOptions { UseNativeReader = true };
             using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text))
             {
                 Assert.True(reader.CanReadValueChunk);
@@ -209,7 +209,7 @@ public sealed class P3PublicNativeClosureTests
             using var nativeStream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var builtinText = new StringReader(body);
             using var builtinStream = new MemoryStream(Encoding.UTF8.GetBytes(body));
-            var options = new XmlSerializerOptions { AllowDtd = true };
+            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null };
             using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text))
             using (var native = bytes ? XmlReader.Create(nativeStream, settings) : XmlReader.Create(nativeText, settings))

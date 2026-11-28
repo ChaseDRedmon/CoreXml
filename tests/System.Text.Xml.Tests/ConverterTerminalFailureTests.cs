@@ -56,20 +56,20 @@ public class ConverterTerminalFailureTests
             Assert.Throws<XmlException>(() => Read("<!DOCTYPE Int32><Int32/>", Options(mode), "string"));
         }
 
-        var underread = new XmlSerializerOptions(); underread.Converters.Add(new ReadConverter(_ => { }));
+        var underread = new XmlSerializerOptions { UseNativeReader = true }; underread.Converters.Add(new ReadConverter(_ => { }));
         Assert.Contains("consume exactly one", Assert.Throws<XmlException>(() => Read("<Int32><child/></Int32>", underread, "string")).Message);
-        var malformedUnderread = new XmlSerializerOptions(); malformedUnderread.Converters.Add(new ReadConverter(_ => { }));
+        var malformedUnderread = new XmlSerializerOptions { UseNativeReader = true }; malformedUnderread.Converters.Add(new ReadConverter(_ => { }));
         Assert.Contains("consume exactly one", Assert.Throws<XmlException>(() => Read("<Int32>", malformedUnderread, "string")).Message);
 
         XmlException? first = null;
-        var swallowed = new XmlSerializerOptions(); swallowed.Converters.Add(new ReadConverter(reader =>
+        var swallowed = new XmlSerializerOptions { UseNativeReader = true }; swallowed.Converters.Add(new ReadConverter(reader =>
         {
             first = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
             reader.Close();
         }));
         var reported = Assert.Throws<XmlException>(() => Read("<Int32><child></wrong></Int32>", swallowed, "string"));
         Assert.Same(first, reported); Assert.True(reported.LineNumber > 0); Assert.True(reported.LinePosition > 0);
-        var nestedOptions = new XmlSerializerOptions(); nestedOptions.Converters.Add(new ReadConverter(reader =>
+        var nestedOptions = new XmlSerializerOptions { UseNativeReader = true }; nestedOptions.Converters.Add(new ReadConverter(reader =>
         {
             using (var nested = reader.ReadSubtree()) { Assert.True(nested.Read()); nested.Close(); }
             reader.Close();
@@ -82,7 +82,7 @@ public class ConverterTerminalFailureTests
         {
             var primary = new InvalidOperationException("converter primary");
             var converter = new ReadConverter(reader => { if (closeFirst) reader.Close(); throw primary; });
-            var options = new XmlSerializerOptions(); options.Converters.Add(converter);
+            var options = new XmlSerializerOptions { UseNativeReader = true }; options.Converters.Add(converter);
             Assert.Same(primary, Assert.Throws<InvalidOperationException>(() => Read(xml, options, "stream")));
             Assert.Equal(1, converter.Calls); Assert.Equal(0, converter.Returns);
         }
@@ -98,7 +98,7 @@ public class ConverterTerminalFailureTests
         foreach (string xml in new[] { "<Int32>", "<Int32><xmlns:x/></Int32>", "<Int32><child/></Int32>" })
         {
             using var input = new ObservedStream(xml);
-            using var reader = new XmlSerializerOptions { MaxDepth = 1 }.CreateReader(input);
+            using var reader = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 1 }.CreateReader(input);
             Assert.True(reader.Read());
             using (var subtree = reader.ReadSubtree()) { Assert.True(subtree.Read()); subtree.Close(); }
             Assert.Equal(ReadState.Error, reader.ReadState);
@@ -109,7 +109,7 @@ public class ConverterTerminalFailureTests
             Assert.True(input.CanRead); Assert.Equal(0, input.Disposals);
         }
         using (var input = new ObservedStream("<Int32><child></wrong></Int32>"))
-        using (var reader = new XmlSerializerOptions().CreateReader(input))
+        using (var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(input))
         {
             Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
             int reads = input.Reads; Assert.False(reader.Read()); Assert.Equal(reads, input.Reads);
@@ -124,7 +124,7 @@ public class ConverterTerminalFailureTests
 
     private static XmlSerializerOptions Options(string mode)
     {
-        var options = new XmlSerializerOptions();
+        var options = new XmlSerializerOptions { UseNativeReader = true };
         options.Converters.Add(new ReadConverter(reader =>
         {
             if (mode == "close") reader.Close();

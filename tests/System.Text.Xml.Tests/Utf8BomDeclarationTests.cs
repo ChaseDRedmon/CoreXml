@@ -53,7 +53,7 @@ public sealed class Utf8BomDeclarationTests
     {
         // Valid ASCII content rules out a later decoding/content error as the cause.
         using var stream = new Input(Utf8(Declaration("iso-8859-1") + "<String>ok</String>", true), 1, false);
-        using var reader = new XmlSerializerOptions().CreateReader(stream);
+        using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(stream);
         var error = Assert.Throws<XmlException>(() => reader.Read());
         Assert.Contains("UTF-8 byte order mark", error.Message, StringComparison.Ordinal);
         Assert.Equal(ReadState.Error, reader.ReadState);
@@ -209,7 +209,7 @@ public sealed class Utf8BomDeclarationTests
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(Limit);
         token = deadline.Token;
-        var options = new XmlSerializerOptions();
+        var options = new XmlSerializerOptions { UseNativeReader = true };
         switch (route)
         {
             case 0:

@@ -33,7 +33,7 @@ public sealed class OptionsCopyTests
         var copy = new XmlSerializerOptions(source);
         Assert.NotSame(source, copy); Assert.NotSame(source.Converters, copy.Converters);
         Assert.Equal(source.WriteIndented, copy.WriteIndented); Assert.Equal(source.IgnoreNullValues, copy.IgnoreNullValues);
-        Assert.Equal(source.AllowDtd, copy.AllowDtd); Assert.Equal(source.MaxDepth, copy.MaxDepth);
+        Assert.Equal(source.UseNativeReader, copy.UseNativeReader); Assert.Equal(source.AllowDtd, copy.AllowDtd); Assert.Equal(source.MaxDepth, copy.MaxDepth);
         Assert.Equal(source.MaxCharactersInDocument, copy.MaxCharactersInDocument);
         Assert.Equal(source.MaxCharactersFromEntities, copy.MaxCharactersFromEntities);
         Assert.Equal(source.UnmappedMemberHandling, copy.UnmappedMemberHandling); Assert.Same(source.TypeInfoResolver, copy.TypeInfoResolver);
@@ -48,7 +48,7 @@ public sealed class OptionsCopyTests
         var defaults = XmlSerializerOptions.Default;
         var copy = new XmlSerializerOptions(defaults); var plain = new XmlSerializerOptions(new XmlSerializerOptions());
         Assert.False(copy.IsReadOnly); Assert.False(plain.IsReadOnly); Assert.True(defaults.IsReadOnly);
-        Assert.False(copy.WriteIndented); Assert.False(copy.IgnoreNullValues); Assert.False(copy.AllowDtd);
+        Assert.False(copy.UseNativeReader); Assert.False(plain.UseNativeReader); Assert.False(copy.WriteIndented); Assert.False(copy.IgnoreNullValues); Assert.False(copy.AllowDtd);
         Assert.Equal(64, copy.MaxDepth); Assert.Equal(16 * 1024 * 1024, copy.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, copy.MaxCharactersFromEntities); Assert.Equal(XmlUnmappedMemberHandling.Skip, copy.UnmappedMemberHandling);
         Assert.Null(copy.TypeInfoResolver); Assert.Empty(copy.Converters); Assert.NotSame(defaults.Converters, copy.Converters);
@@ -108,7 +108,7 @@ public sealed class OptionsCopyTests
         mutable.MaxDepth = 2; mutable.Converters.Add(new CountingConverter()); Assert.False(mutable.IsReadOnly);
         Assert.Equal(64, frozen.MaxDepth); Assert.Single(frozen.Converters);
         Action[] attempts = [() => frozen.WriteIndented = true, () => frozen.IgnoreNullValues = true,
-            () => frozen.AllowDtd = true, () => frozen.MaxDepth = 2, () => frozen.MaxCharactersInDocument = 2,
+            () => frozen.UseNativeReader = true, () => frozen.AllowDtd = true, () => frozen.MaxDepth = 2, () => frozen.MaxCharactersInDocument = 2,
             () => frozen.MaxCharactersFromEntities = 2, () => frozen.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
             () => frozen.TypeInfoResolver = null, () => held.Add(converter), () => held.Insert(0, converter),
             () => held[0] = converter, () => held.Remove(converter), () => held.RemoveAt(0), () => held.Clear()];
@@ -258,7 +258,7 @@ public sealed class OptionsCopyTests
     {
         foreach (bool stream in new[] { false, true })
         {
-            var source = new XmlSerializerOptions();
+            var source = new XmlSerializerOptions { UseNativeReader = true };
             if (policy is "entity" or "external" or "external-subset") source.AllowDtd = true;
             if (policy == "depth") source.MaxDepth = 1;
             if (policy == "document") source.MaxCharactersInDocument = 16;
@@ -280,7 +280,7 @@ public sealed class OptionsCopyTests
     [Fact]
     public void Copied_native_reader_decodes_utf16_and_leaves_borrowed_inputs_open_on_failure()
     {
-        var copy = new XmlSerializerOptions(new XmlSerializerOptions());
+        var copy = new XmlSerializerOptions(new XmlSerializerOptions { UseNativeReader = true });
         byte[] bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("<r>é🙂</r>")).ToArray();
         using var stream = new MemoryStream(bytes); Assert.Equal("é🙂", ReadAll(copy, stream)); Assert.True(stream.CanRead);
         using var failed = new MemoryStream(Encoding.UTF8.GetBytes("<r>"));
