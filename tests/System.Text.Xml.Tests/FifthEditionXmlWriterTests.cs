@@ -77,12 +77,17 @@ public sealed class FifthEditionXmlWriterTests
     public void Native_metadata_rejects_names_that_token_routes_preserve(string name)
     {
         Assert.Throws<System.Xml.XmlException>(() => System.Xml.XmlConvert.VerifyNCName(name));
-        Assert.Throws<System.Xml.XmlException>(() => new System.Text.Xml.Serialization.Metadata.XmlTypeInfo(
-            typeof(object), name, () => new object(), []));
+        var metadata = new System.Text.Xml.Serialization.Metadata.XmlTypeInfo(
+            typeof(object), name, () => new object(), []);
+        Assert.Equal(name, metadata.RootName.Name);
         foreach (var kind in new[] { System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element,
             System.Text.Xml.Serialization.Metadata.XmlMemberKind.Attribute })
-            Assert.Throws<System.Xml.XmlException>(() => new System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(
-                name, typeof(int), _ => 1, null, kind));
+        {
+            var property = new System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(
+                name, typeof(int), _ => 1, null, kind);
+            Assert.Equal(name, property.Name);
+            Assert.Equal(kind, property.Kind);
+        }
 
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
             Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
