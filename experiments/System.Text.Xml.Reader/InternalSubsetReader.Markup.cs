@@ -55,38 +55,52 @@ internal sealed partial class InternalSubsetReader
         _input.InvokeCallback(() => observer(value.ToString(), origin));
 
     internal void ReadProcessingInstruction(SourceLocation origin,
-        Action<string, string, SourceLocation>? observer, string? target = null)
+        Action<string, string, SourceLocation>? observer, string? target = null) =>
+        ParserInput.Complete(ReadProcessingInstructionCoreAsync(origin, observer, target, false, default));
+
+    internal async ValueTask ReadProcessingInstructionAsync(SourceLocation origin,
+        Action<string, string, SourceLocation>? observer, string? target = null,
+        CancellationToken cancellationToken = default)
     {
-        target ??= ReadProcessingInstructionTarget();
+        cancellationToken.ThrowIfCancellationRequested();
+        try { await ReadProcessingInstructionCoreAsync(origin, observer, target, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private async ValueTask ReadProcessingInstructionCoreAsync(SourceLocation origin,
+        Action<string, string, SourceLocation>? observer, string? target,
+        bool asynchronous, CancellationToken cancellationToken)
+    {
+        target ??= await ReadNameTokenAsync(false, NameTokenContext.ProcessingInstructionTarget, asynchronous, cancellationToken).ConfigureAwait(false);
         if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
             _input.Throw(ParserErrorCode.MalformedSubset, "Processing-instruction target cannot be 'xml'.");
 
         var value = observer is null ? null : new StringBuilder();
-        if (_input.Peek() == '?')
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '?')
         {
-            _input.Read();
-            Expect('>');
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            RequireWhitespace();
-            SkipWhitespace();
+            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             while (true)
             {
-                int ch = _input.Peek();
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (ch < 0) Truncated("Unterminated processing instruction.");
                 if (ch == '?')
                 {
-                    _input.Read();
-                    if (_input.Peek() == '>')
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>')
                     {
-                        _input.Read();
+                        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                         break;
                     }
                     value?.Append('?');
                     continue;
                 }
-                ReadXmlCharacter(value);
+                await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
             }
         }
 

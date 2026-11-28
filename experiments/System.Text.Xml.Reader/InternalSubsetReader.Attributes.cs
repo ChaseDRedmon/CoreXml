@@ -114,13 +114,22 @@ internal sealed partial class InternalSubsetReader
 
     private string ReadNmToken() => ReadNameToken(true);
 
-    internal string ReadQName()
+    internal string ReadQName() => ParserInput.Complete(ReadQNameCoreAsync(false, default));
+
+    internal async ValueTask<string> ReadQNameAsync(CancellationToken cancellationToken = default)
     {
-        string name = ReadName();
-        if (_input.Peek() == ':')
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadQNameCoreAsync(true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private async ValueTask<string> ReadQNameCoreAsync(bool asynchronous, CancellationToken cancellationToken)
+    {
+        string name = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == ':')
         {
-            _input.Read();
-            return name + ":" + ReadName();
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            return name + ":" + await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         }
         return name;
     }
