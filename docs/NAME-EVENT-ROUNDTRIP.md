@@ -1,5 +1,61 @@
 # Finite original-name report verifier
 
+## Namespace-copy public reader profile (#7 / #9 / #148, source only)
+
+```text
+XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]
+```
+
+Without `--public-reader`, the existing `namespace-copy-v1` schema, omitted
+optional fields and exit semantics are preserved. Its source Stream,
+nonseekable short-read Stream and strictly decoded TextReader factories, baseline
+output reread and optional stream-output reread now explicitly set
+`UseNativeReader=true`: these remain genuine native controls despite the changed
+public default. The independent async/sync token rereads remain token controls.
+
+The standalone `--public-reader` option needs no other flag. It selects
+`namespace-copy-public-v1` with `Profile="public-default-reader"`, and can precede
+the existing stream-output/sync-token-reread sequence. Unknown, repeated, valued,
+reordered or otherwise combined options are refused with exit 2. Public source
+and both output rereads use fresh actual default public factory options, without
+setting `UseNativeReader`, using the same limits, DTD policy and rejecting
+resolver policy. There is no native retry, fallback, tree load or source-byte
+substitution. TextReader uses strict UTF-8 decoding, not stream-decoder evidence.
+
+Both profiles authenticate the same catalog and ten original length/SHA-256
+pins before parsing. The source-only internal subsets for 047/048 remain omitted
+from the root projection; output DTDs remain prohibited. Every source and output
+must independently match the unchanged ordered namespace event oracle through
+EOF, including lexical/expanded names, declarations, scope lookups, attributes,
+whitespace and normalized empty-element ends. Writer byte counters and optional
+async/sync token sequences, expanded names, terminal null, preamble and read-byte
+counters retain their exact expectations. Any required mismatch still exits 1;
+validation/I/O refusals exit 2 and success exits 0. Existing destinations are
+never overwritten.
+
+```text
+python3 tools/XmlConformance/verify-namespace-copy.py REPORT --archive ZIP --corpus DIR [--public-reader] [--stream-output [--sync-token-reread]]
+```
+
+The verifier requires the explicitly requested schema/profile, not a profile
+inferred from outcomes. Public reports require the exact top-level, row, route,
+stream and token-record shape for the selected options; historical v1 rejects a
+public `Profile` claim and retains its existing oracle rules. Public verification
+reuses the same independently resolved original/wire event checks and counters,
+not source/output agreement alone. It authenticates retained data consistency,
+not producer execution or provenance. Public results earn no native-control or
+tree credit; they do not add writer coverage beyond these same ten originals.
+
+Deferred coordinator fixtures must retain all historical v1 cases and mutation
+checks, then cover standalone public selection and both stream combinations,
+exact profile/shape, cross-schema rejection, malformed/repeated/reordered flags,
+missing/extra optional records and unchanged event/byte/token mutations. Public
+fixtures must include the actual required descriptive fields rather than copying
+the historical minimal fixture shape. No fixture, verifier, runtime, test or
+build execution accompanies this source-only change. Fresh independent review
+and coordinator-authorized gates remain required; this is ordinary finite
+conformance work, not backend readiness or XML certification.
+
 ## Current public-name evidence (source only)
 
 ```text

@@ -53,13 +53,17 @@ internal static class NamespaceCopy
 
     internal static int Run(string[] args)
     {
-        if (args.Length is not (3 or 4 or 5)
-            || (args.Length >= 4 && args[3] != "--stream-output")
-            || (args.Length == 5 && args[4] != "--sync-token-reread"))
+        bool publicReader = args.Length > 3 && args[3] == "--public-reader";
+        int optionStart = publicReader ? 4 : 3;
+        if (args.Length < 3 || args.Length > optionStart + 2
+            || (args.Length > optionStart && args[optionStart] != "--stream-output")
+            || (args.Length > optionStart + 1 && args[optionStart + 1] != "--sync-token-reread"))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--stream-output [--sync-token-reread]]");
+            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]");
             return 2;
         }
+        bool streamOutput = args.Length > optionStart;
+        bool syncTokenReread = args.Length > optionStart + 1;
         try
         {
             Require(Path.IsPathFullyQualified(args[1]), "Corpus root must be absolute.");
@@ -79,7 +83,7 @@ internal static class NamespaceCopy
             {
                 Id = x.Pin.CatalogId, InputSha256 = x.Pin.Sha256,
                 Routes = new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }
-                    .Select(route => Execute(x.Pin, x.Bytes, route, args.Length >= 4, args.Length == 5)).ToArray()
+                    .Select(route => Execute(x.Pin, x.Bytes, route, streamOutput, syncTokenReread, publicReader)).ToArray()
             }).ToArray();
             var report = new
             {
@@ -89,14 +93,20 @@ internal static class NamespaceCopy
                 Limitations = "Ten pinned originals, two with source-only internal subsets omitted from projection; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
                 Results = results
             };
+            object selectedReport = report;
+            if (publicReader) selectedReport = new
+            {
+                report.Mode, Schema = "namespace-copy-public-v1", Profile = "public-default-reader",
+                report.CatalogSha256, report.Projection, report.Limitations, report.Results
+            };
             using var bounded = new MatrixSnapshot.BoundedReport();
-            JsonSerializer.Serialize(bounded, report, new JsonSerializerOptions { WriteIndented = true });
+            JsonSerializer.Serialize(bounded, selectedReport, new JsonSerializerOptions { WriteIndented = true });
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             bounded.Position = 0;
             bounded.CopyTo(output);
-            return results.Any(r => r.Routes.Any(route => !route.Matched || (args.Length >= 4
+            return results.Any(r => r.Routes.Any(route => !route.Matched || (streamOutput
                 && (route.StreamOutput?.Matched != true || route.StreamOutput?.TokenReread.Matched != true))
-                || (args.Length == 5 && route.StreamOutput?.SyncTokenReread?.Matched != true))) ? 1 : 0;
+                || (syncTokenReread && route.StreamOutput?.SyncTokenReread?.Matched != true))) ? 1 : 0;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -105,7 +115,15 @@ internal static class NamespaceCopy
         }
     }
 
-    private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput, bool syncTokenReread)
+    private static XmlSerializerOptions ReaderOptions(bool allowDtd, bool publicReader)
+    {
+        var options = new XmlSerializerOptions { AllowDtd = allowDtd, MaxDepth = 8 };
+        // Preserve the actual public default in the opt-in profile; v1 is an explicit native control.
+        if (!publicReader) options.UseNativeReader = true;
+        return options;
+    }
+
+    private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput, bool syncTokenReread, bool publicReader)
     {
         var source = new List<Event>();
         var emitted = new List<Event>();
@@ -116,7 +134,7 @@ internal static class NamespaceCopy
         try
         {
             // CreateReader uses the production rejecting resolver and unchanged bounded defaults.
-            var options = new XmlSerializerOptions { AllowDtd = pin.DocumentType is not null, MaxDepth = 8 };
+            var options = ReaderOptions(pin.DocumentType is not null, publicReader);
             using Stream input = route == "nonseekable-short-read" ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
             using var reader = route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input);
@@ -124,10 +142,10 @@ internal static class NamespaceCopy
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
             Capture(reader, source, writer, pin.DocumentType);
             var expected = Expected(pin.Id);
-            if (streamOutput) streamed = ReplayAsync(source, expected, syncTokenReread).GetAwaiter().GetResult();
+            if (streamOutput) streamed = ReplayAsync(source, expected, syncTokenReread, publicReader).GetAwaiter().GetResult();
             writer.Complete();
             output = sink.Bytes();
-            var outputOptions = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            var outputOptions = ReaderOptions(false, publicReader);
             using var reread = outputOptions.CreateReader(new MemoryStream(output, false));
             Capture(reread, emitted, null);
             bool matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected);
@@ -140,7 +158,7 @@ internal static class NamespaceCopy
         }
     }
 
-    private static async Task<StreamOutputResult> ReplayAsync(List<Event> source, Event[] expected, bool syncTokenReread)
+    private static async Task<StreamOutputResult> ReplayAsync(List<Event> source, Event[] expected, bool syncTokenReread, bool publicReader)
     {
         // Fixed, non-expandable destination, independent of the baseline sink.
         using var destination = new MemoryStream(new byte[4096], 0, 4096, true, true);
@@ -168,8 +186,8 @@ internal static class NamespaceCopy
             await writer.CompleteAsync();
             tokenReread = await RereadTokensAsync(destination, expected);
             if (syncTokenReread) synchronousReread = await RereadTokensAsync(destination, expected, synchronous: true);
-            // Native reread and writer counters remain mandatory even if token reread failed.
-            var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            // Selected-profile reread and writer counters remain mandatory even if token reread failed.
+            var options = ReaderOptions(false, publicReader);
             destination.Position = 0;
             using var reader = options.CreateReader(destination);
             Capture(reader, emitted, null);
