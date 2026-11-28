@@ -29,6 +29,85 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Retained awaited document graph (#7, R-document-await; source only)
+
+Exact base: `b03df8441ff91a4c7c2798b3f4c5bb2098fec4a8`.
+The existing document grammar in CandidateXmlReader.cs now has one maintained
+mode/token ValueTask graph: ReadCore, EnsureContent, text, start/end elements,
+DOCTYPE/internal subset, PI/XML declaration (including its local ReadField),
+CDATA, whitespace and both Expect overloads. Children-content observations and
+unresolved-reference publication remain in their original order. The only
+InternalSubsetReader.cs change is private-to-internal accessibility of the
+existing mode-aware ReadXmlCharacterAsync; its body is unchanged.
+
+Entry and failure structure:
+
+- The old synchronous Read signature completes ReadCoreAsync(false, default)
+  through ParserInput.Complete, which rejects incomplete operations rather than
+  waiting. False mode selects the existing synchronous lexer wrappers; their
+  maintained cores and ParserInput false mode have completed-only awaits.
+- The genuine public override Task<bool> ReadAsync() on this internal class
+  adapts the internal ValueTask<bool> ReadAsync(CancellationToken) with AsTask.
+  The token-bearing entry checks pre-cancellation before navigation, terminal
+  admission, guard acquisition, node reset or input effects. It then selects
+  ReadCoreAsync(true, token); it does not call synchronous Read.
+- ReadCore retains the original GuardNavigation/terminal-state checks and sets
+  _reading before any node/context mutation or await. The same try/catch/finally
+  spans every suspension: FaultReader clears terminal parser/decoder/context
+  state and the bare rethrow preserves the escaping failure; only finally
+  releases _reading. No cancellation race abandons a pending operation.
+  Existing namespace-resolver first-failure and input callback fences are
+  unchanged. This is operation exclusion, not a new thread-safety guarantee.
+- The unchanged ParserInput.RefillAsync awaits actual TextReader settlement,
+  checks cancellation before commit and faults on failure. XmlStreamTextReader
+  similarly retains its byte-read settlement/decoder boundary. Thus cancellation
+  does not release the operation guard or borrowed refill storage early, and
+  a late escaping transport failure is not replaced by an eager cancellation
+  result. No new catch translates exceptions or retries a grammar operation.
+
+Static compile/API trace (not compiler evidence):
+
+| Document edge | Existing selected API |
+|---|---|
+| Character acquisition | ParserInput.PeekAsync/ReadAsync(bool, CancellationToken), returning ValueTask<int> |
+| Name/QName/PI target | ReadNameAsync/ReadQNameAsync/ReadProcessingInstructionTargetAsync(token), returning ValueTask<string>; false branch uses the original string-returning wrapper |
+| Content reference | ReadValueReferenceAsync(builder, Content, token), returning ValueTask<UnresolvedEntityReference?>; false branch uses the original wrapper |
+| Attribute literal | ReadAttributeLiteralAsync(tokenized, AttributeValue, cancellationToken: token), returning ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts)>; false branch retains the out-parts wrapper |
+| Comment/PI | ReadCommentAsync(origin, observer, token) / ReadProcessingInstructionAsync(origin, observer, target, token), returning ValueTask; false branch retains each original void wrapper |
+| External identifier | ReadRequiredExternalIdentifierAsync(keyword, retain: false, cancellationToken: token), returning ValueTask<(string? PublicId, string SystemId)>; false branch retains its original wrapper |
+| Internal subset | ReadModelAsync(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true, cancellationToken: token), returning ValueTask<DtdModel>; false branch retains its original wrapper |
+| XML characters | Existing ReadXmlCharacterAsync(builder, mode, token), returning ValueTask, now internally accessible |
+
+Both source placements target net10.0 with latest language and implicit usings;
+CandidateXmlReader.Navigation.cs retains the XmlReader base and synchronous
+navigation/typed-helper implementation. The public override returns Task<bool>;
+only its internal overload exposes cancellation. There is no claim that inherited
+or existing typed/content/navigation helpers now perform genuine async I/O.
+The declaration's local ReadFieldAsync returns ValueTask and captures the same
+mode/token. Ref-like text-whitespace scanning is extracted unchanged into the
+nonawaiting IsXmlWhitespace helper. Other span expressions (xml:space/version)
+remain confined to nonawaiting expressions; no ref-like local crosses an await.
+
+Structural inspection of this candidate found zero direct _input.Peek()/Read()
+calls in CandidateXmlReader.cs and 92 awaits, all with ConfigureAwait(false).
+Every document helper forwards the selected mode/token. Each lexer sync call is
+only the false arm of an explicit mode selection; the true arm selects the
+existing awaited API. No duplicate grammar, true-mode synchronous fallback,
+blocking, task scheduling, replay, extra input copy or whole-document buffer was
+introduced. The text whitespace helper retains the same four-character set and
+chunk scan. Dispatch, declaration encoding-commit/no-extra-peek boundary,
+entity-boundary checks, namespace processing, DTD policy/limits, observations,
+node publication and error messages retain their original decisions/order.
+
+Exact normal patch: `git diff b03df8441ff91a4c7c2798b3f4c5bb2098fec4a8 -- experiments/System.Text.Xml.Reader/CandidateXmlReader.cs experiments/System.Text.Xml.Reader/InternalSubsetReader.cs experiments/System.Text.Xml.Reader/PROVENANCE.md`.
+Source checks only: exact base/clean admission, owned-path diff inspection,
+API/caller tracing, await/transport-mode scan and git diff --check. No test
+sources/oracles were edited, and no tests, build, runtime, network or external
+resource access were run. No factory, serializer routing, policy, diagnostics,
+namespace or decoder changes. No public serializer async/backend readiness,
+conformance, compilation or behavior-equivalence acceptance is established;
+coordinator-authorized verification and fresh independent review remain due.
+
 ## Retained awaited DTD grammar closure (#7, R-dtd-await; source only)
 
 Based on `413b3b9b0ad060cd2dec340f9e2c399ff4a2eb38`, the remaining existing subset

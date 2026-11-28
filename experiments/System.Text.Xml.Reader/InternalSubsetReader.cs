@@ -325,7 +325,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     internal void ReadXmlCharacter(System.Text.StringBuilder? value) =>
         ParserInput.Complete(ReadXmlCharacterAsync(value, false, default));
 
-    private async ValueTask ReadXmlCharacterAsync(System.Text.StringBuilder? value,
+    internal async ValueTask ReadXmlCharacterAsync(System.Text.StringBuilder? value,
         bool asynchronous, CancellationToken cancellationToken)
     {
         int ch = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);

@@ -9,7 +9,7 @@ namespace System.Text.Xml.Experimental.Reader;
 namespace System.Text.Xml.Internal.Reader;
 #endif
 
-// Decoded synchronous experimental document reader. Not wired into production factories.
+// Decoded experimental document reader. Not wired into production factories.
 internal sealed partial class CandidateXmlReader
 {
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
@@ -143,7 +143,18 @@ internal sealed partial class CandidateXmlReader
     internal bool? HasExternalSubset { get; private set; } = false;
     internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
 
-    public override bool Read()
+    public override bool Read() => ParserInput.Complete(ReadCoreAsync(false, default));
+
+    public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
+
+    internal ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
+    {
+        // Admission is effect-free, including for a terminal reader.
+        cancellationToken.ThrowIfCancellationRequested();
+        return ReadCoreAsync(true, cancellationToken);
+    }
+
+    private async ValueTask<bool> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         GuardNavigation();
         if (ReadState is ReadState.Error or ReadState.Closed or ReadState.EndOfFile) return false;
@@ -166,35 +177,39 @@ internal sealed partial class CandidateXmlReader
             }
             while (true)
             {
-                if (!EnsureContent())
+                if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false))
                 {
                     if (!_rootSeen || _elements.Count != 0) Error("Document requires one complete root element.");
                     _state = ReadState.EndOfFile;
                     return false;
                 }
                 var origin = _input.Location;
-                int ch = _input.Peek();
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (ch != '<')
                 {
                     if (_atStart) _streamInput?.CompleteEncoding(null);
-                    ReadText(origin);
+                    await ReadTextAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
-                    _input.Read();
-                    int next = _input.Peek();
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    int next = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                     if (_atStart && next != '?') _streamInput?.CompleteEncoding(null);
                     switch (next)
                     {
-                        case '/': ReadEndElement(origin); break;
-                        case '?': ReadInstruction(origin); break;
+                        case '/': await ReadEndElementAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); break;
+                        case '?': await ReadInstructionAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); break;
                         case '!':
-                            _input.Read();
-                            if (_input.Peek() == '-') _lexer.ReadComment(origin, _publishComment);
-                            else if (_input.Peek() == '[') ReadCData(origin);
-                            else ReadDoctype(origin);
+                            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '-')
+                            {
+                                if (asynchronous) await _lexer.ReadCommentAsync(origin, _publishComment, cancellationToken).ConfigureAwait(false);
+                                else _lexer.ReadComment(origin, _publishComment);
+                            }
+                            else if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[') await ReadCDataAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false);
+                            else await ReadDoctypeAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false);
                             break;
-                        default: ReadStartElement(origin); break;
+                        default: await ReadStartElementAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); break;
                     }
                 }
                 if (_node.Type == XmlNodeType.None) continue;
@@ -266,13 +281,13 @@ internal sealed partial class CandidateXmlReader
         _pendingPop = false;
     }
 
-    private bool EnsureContent()
+    private async ValueTask<bool> EnsureContentAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         while (true)
         {
             if (_xml11TextEntities && _input.InEntity && !_input.InValidatedXml11TextEntity)
                 _input.Throw(ParserErrorCode.UnsupportedDtdProfile, "Unvalidated replacement frame in XML 1.1 text-entity mode.");
-            if (_input.Peek() >= 0) return true;
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) >= 0) return true;
             if (!_input.InEntity) return false;
             if (_entityBoundaries.Count == 0 || _entityBoundaries.Peek().Id != _input.Location.EntityId)
                 Error("Entity replacement text must contain properly nested complete markup.");
@@ -285,23 +300,23 @@ internal sealed partial class CandidateXmlReader
         }
     }
 
-    private void ReadText(SourceLocation origin)
+    private async ValueTask ReadTextAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
         var value = new StringBuilder();
         int brackets = 0;
         while (true)
         {
             long entityId = _input.Location.EntityId;
-            if (!EnsureContent() || _input.Peek() == '<') break;
+            if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false) || await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '<') break;
             if (_input.Location.EntityId != entityId) brackets = 0;
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch == '&')
             {
                 if (_elements.Count == 0) Error("References are not allowed outside the document element.");
                 long previousId = _input.Location.EntityId;
                 var referenceLocation = _observeChildrenContent ? _input.Location : default;
                 int previousLength = _observeChildrenContent ? value.Length : 0;
-                if (_lexer.ReadValueReference(value, EntityReferenceContext.Content) is { } reference)
+                if ((asynchronous ? await _lexer.ReadValueReferenceAsync(value, EntityReferenceContext.Content, cancellationToken).ConfigureAwait(false) : _lexer.ReadValueReference(value, EntityReferenceContext.Content)) is { } reference)
                 {
                     if (_observeChildrenContent) ChildrenContentEvidenceIncomplete = true;
                     var node = ReferenceNode(reference, _elements.Count);
@@ -321,55 +336,60 @@ internal sealed partial class CandidateXmlReader
             if (_observeChildrenContent && FirstChildrenContentViolation is null && ch is not (' ' or '\t' or '\r' or '\n'))
             {
                 var location = _input.Location;
-                _lexer.ReadXmlCharacter(value);
+                await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
                 ObserveChildrenContent(ChildrenContentViolationKind.NonWhitespaceLiteral, location);
             }
-            else _lexer.ReadXmlCharacter(value);
+            else await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
         if (value.Length == 0) return;
-        ReadOnlySpan<char> xmlWhitespace = [' ', '\t', '\r', '\n'];
-        bool whitespace = true;
-        foreach (var chunk in value.GetChunks())
-            if (chunk.Span.IndexOfAnyExcept(xmlWhitespace) >= 0)
-            {
-                whitespace = false;
-                break;
-            }
+        bool whitespace = IsXmlWhitespace(value);
         if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
         XmlNodeType kind = !whitespace ? XmlNodeType.Text
             : XmlSpace == XmlSpace.Preserve ? XmlNodeType.SignificantWhitespace : XmlNodeType.Whitespace;
         _node = ValueNode(kind, value.ToString(), origin);
     }
 
-    private void ReadStartElement(SourceLocation origin)
+    private static bool IsXmlWhitespace(StringBuilder value)
+    {
+        ReadOnlySpan<char> xmlWhitespace = [' ', '\t', '\r', '\n'];
+        foreach (var chunk in value.GetChunks())
+            if (chunk.Span.IndexOfAnyExcept(xmlWhitespace) >= 0) return false;
+        return true;
+    }
+
+    private async ValueTask ReadStartElementAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
         if (_elements.Count == 0 && _rootSeen) Error("Multiple document elements.");
         if (_elements.Count >= _elementDepthLimit)
             _input.Throw(ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
-        string name = _lexer.ReadQName();
+        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
         var attributes = new List<AttributeNode>();
         var lexicalNames = new HashSet<string>(StringComparer.Ordinal);
         bool empty;
         while (true)
         {
-            bool separated = SkipSpace();
-            int ch = _input.Peek();
+            bool separated = await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch is '/' or '>')
             {
                 empty = ch == '/';
-                if (empty) _input.Read();
-                Expect('>');
+                if (empty) await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
                 break;
             }
             if (!separated) Error("Whitespace required between attributes.");
             var location = _input.Location;
-            string attributeName = _lexer.ReadQName();
+            string attributeName = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
             if (!lexicalNames.Add(attributeName)) Error("Duplicate attribute name.");
-            SkipSpace(); Expect('='); SkipSpace();
-            char quote = (char)_input.Peek();
+            await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('=', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            char quote = (char)await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             bool tokenized = Dtd is not null && Dtd.Attributes.TryGetValue((name, attributeName), out var declaration) &&
                 declaration.Type != DtdAttributeType.CData;
-            string value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue, out var parts);
+            string value;
+            IReadOnlyList<AttributeValuePart>? parts;
+            if (asynchronous)
+                (value, parts) = await _lexer.ReadAttributeLiteralAsync(tokenized, EntityReferenceContext.AttributeValue, cancellationToken: cancellationToken).ConfigureAwait(false);
+            else value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue, out parts);
             attributes.Add(Attribute(attributeName, value, false, quote, location) with { ValueParts = parts });
         }
         if (_defaults is not null)
@@ -419,11 +439,11 @@ internal sealed partial class CandidateXmlReader
         _pendingPop = empty;
     }
 
-    private void ReadEndElement(SourceLocation origin)
+    private async ValueTask ReadEndElementAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        _input.Read();
-        string name = _lexer.ReadQName();
-        SkipSpace(); Expect('>');
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
+        await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         if (_elements.Count == 0) Error("Unexpected end element.");
         var frame = _elements.Peek();
         if (frame.Start.Name != name)
@@ -451,27 +471,27 @@ internal sealed partial class CandidateXmlReader
         return uri!;
     }
 
-    private void ReadDoctype(SourceLocation origin)
+    private async ValueTask ReadDoctypeAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
         HasExternalSubset = null;
-        Expect("DOCTYPE");
+        await ExpectAsync("DOCTYPE", asynchronous, cancellationToken).ConfigureAwait(false);
         bool prohibited = !_allowDtd && !_xml11ElementDeclarations;
         // In XML 1.0 the keyword alone proves a placement error after the root starts.
         // Keep XML 1.1's policy-first behavior and do not peek into a prohibited header.
         if (!(_input.Xml11 && prohibited) && (_doctypeSeen || _rootSeen || _elements.Count != 0))
             Error("DOCTYPE must occur once before the root.");
         if (prohibited) _input.Throw(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.");
-        if (_allowDtd && _input.Peek() < 0) Truncated();
-        RequireSpace();
-        string name = _lexer.ReadQName();
-        bool separated = SkipSpace();
-        if (_input.Peek() is not ('[' or '>'))
+        if (_allowDtd && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated();
+        await RequireSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
+        bool separated = await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is not ('[' or '>'))
         {
-            if (_allowDtd && _input.Peek() < 0)
+            if (_allowDtd && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0)
                 _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE header.");
             if (!separated) Error("Whitespace required before an external identifier.");
-            string keyword = _lexer.ReadName();
-            if (_allowDtd && _input.Peek() < 0 &&
+            string keyword = (asynchronous ? await _lexer.ReadNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadName());
+            if (_allowDtd && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0 &&
                 ("SYSTEM".StartsWith(keyword, StringComparison.Ordinal) || "PUBLIC".StartsWith(keyword, StringComparison.Ordinal)))
                 _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE external identifier keyword.");
             if (keyword is "SYSTEM" or "PUBLIC")
@@ -479,11 +499,12 @@ internal sealed partial class CandidateXmlReader
                 // Only XML 1.0 allowDtd refines the historical early policy denial.
                 if (_allowDtd)
                 {
-                    _lexer.ReadRequiredExternalIdentifier(keyword, retain: false);
-                    SkipSpace();
-                    if (_input.Peek() < 0)
+                    if (asynchronous) await _lexer.ReadRequiredExternalIdentifierAsync(keyword, retain: false, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    else _lexer.ReadRequiredExternalIdentifier(keyword, retain: false);
+                    await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0)
                         _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE header.");
-                    if (_input.Peek() is not ('[' or '>'))
+                    if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is not ('[' or '>'))
                         _input.Throw(ParserErrorCode.MalformedSubset, "Expected '[' or '>' after external identifier.");
                 }
                 HasExternalSubset = true;
@@ -494,16 +515,18 @@ internal sealed partial class CandidateXmlReader
         HasExternalSubset = false;
         string subset = "";
         DtdModel? model = null;
-        if (_input.Peek() == '[')
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[')
         {
             _lexer.AllowUnresolvedReferences = Standalone != true;
-            _input.Read();
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             _input.BeginCapture();
-            model = _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true);
+            model = asynchronous
+                ? await _lexer.ReadModelAsync(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true, cancellationToken: cancellationToken).ConfigureAwait(false)
+                : _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true);
             subset = _input.EndCapture();
-            Expect(']'); SkipSpace();
+            await ExpectAsync(']', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
-        Expect('>');
+        await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
         // Empty internal first-wins bindings cannot supply PE declarations; all expansion gates still apply.
         // ponytail: unused nonempty bindings also reject; per-inclusion provenance before widening this profile.
@@ -523,39 +546,40 @@ internal sealed partial class CandidateXmlReader
         _node = new Node(XmlNodeType.DocumentType, Atom(name), Atom(name), Value: subset, Location: origin);
     }
 
-    private void ReadInstruction(SourceLocation origin)
+    private async ValueTask ReadInstructionAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        _input.Read();
-        string target = _lexer.ReadProcessingInstructionTarget();
-        if (target == "xml" && _atStart) { ReadDeclaration(origin); return; }
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string target = (asynchronous ? await _lexer.ReadProcessingInstructionTargetAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadProcessingInstructionTarget());
+        if (target == "xml" && _atStart) { await ReadDeclarationAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
         if (_atStart) _streamInput?.CompleteEncoding(null);
-        _lexer.ReadProcessingInstruction(origin, _publishProcessingInstruction, target);
+        if (asynchronous) await _lexer.ReadProcessingInstructionAsync(origin, _publishProcessingInstruction, target, cancellationToken).ConfigureAwait(false);
+        else _lexer.ReadProcessingInstruction(origin, _publishProcessingInstruction, target);
     }
 
-    private void ReadDeclaration(SourceLocation origin)
+    private async ValueTask ReadDeclarationAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        if (_input.Peek() < 0) Truncated();
-        RequireSpace();
-        if (_input.Peek() < 0) Truncated(); // Whitespace may have exhausted the input.
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated();
+        await RequireSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated(); // Whitespace may have exhausted the input.
         _input.BeginCapture();
         var attributes = new List<AttributeNode>(3);
-        ReadField("version");
-        bool separated = SkipSpace();
-        if (_input.Peek() == 'e')
+        await ReadFieldAsync("version").ConfigureAwait(false);
+        bool separated = await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == 'e')
         {
             if (!separated) Error("Whitespace required between declaration attributes.");
-            ReadField("encoding");
-            separated = SkipSpace();
+            await ReadFieldAsync("encoding").ConfigureAwait(false);
+            separated = await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
-        if (_input.Peek() == 's')
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == 's')
         {
             if (!separated) Error("Whitespace required between declaration attributes.");
-            ReadField("standalone");
-            SkipSpace();
+            await ReadFieldAsync("standalone").ConfigureAwait(false);
+            await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
-        if (_input.Peek() < 0) Truncated(); // EndCapture requires an active input.
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated(); // EndCapture requires an active input.
         string text = _input.EndCapture().TrimEnd(' ', '\t', '\r', '\n');
-        Expect('?'); Expect('>');
+        await ExpectAsync('?', asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         string version = attributes[0].Value;
         if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
             version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
@@ -580,47 +604,47 @@ internal sealed partial class CandidateXmlReader
             text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
 
-        void ReadField(string name)
+        async ValueTask ReadFieldAsync(string name)
         {
             var location = _input.Location;
-            Expect(name);
-            SkipSpace(); Expect('='); SkipSpace();
-            int quote = _input.Read();
+            await ExpectAsync(name, asynchronous, cancellationToken).ConfigureAwait(false);
+            await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('=', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            int quote = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (quote < 0) Truncated();
             if (quote is not ('\'' or '"')) Error("Quoted XML declaration value required.");
             var value = new StringBuilder();
-            while (_input.Peek() != quote)
+            while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) != quote)
             {
-                int ch = _input.Read();
+                int ch = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (ch < 0) Truncated();
                 if (ch > 127 || ch < 0x20 || ch is '&' or '<') Error("Invalid XML declaration value.");
                 value.Append((char)ch);
             }
-            _input.Read();
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             attributes.Add(Attribute(name, value.ToString(), false, (char)quote, location));
         }
     }
 
-    private void ReadCData(SourceLocation origin)
+    private async ValueTask ReadCDataAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
         if (_elements.Count == 0) Error("CDATA requires an open document element.");
-        Expect("[CDATA[");
+        await ExpectAsync("[CDATA[", asynchronous, cancellationToken).ConfigureAwait(false);
         var value = new StringBuilder();
         int brackets = 0;
         while (true)
         {
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0) Truncated();
-            if (ch == ']') { _input.Read(); brackets++; continue; }
+            if (ch == ']') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); brackets++; continue; }
             if (ch == '>' && brackets >= 2)
             {
-                _input.Read();
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 value.Append(']', brackets - 2);
                 break;
             }
             value.Append(']', brackets);
             brackets = 0;
-            _lexer.ReadXmlCharacter(value);
+            await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
         if (_observeChildrenContent) ObserveChildrenContent(ChildrenContentViolationKind.CData, origin);
         _node = ValueNode(XmlNodeType.CDATA, value.ToString(), origin);
@@ -643,21 +667,27 @@ internal sealed partial class CandidateXmlReader
         return colon < 0 ? ("", name) : (name[..colon], name[(colon + 1)..]);
     }
     private string Atom(string text) => _nameTable.Add(text);
-    private bool SkipSpace()
+    private async ValueTask<bool> SkipSpaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         bool found = false;
-        while (_input.Peek() is ' ' or '\t' or '\r' or '\n') { _input.Read(); found = true; }
+        while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); found = true; }
         return found;
     }
-    private void RequireSpace() { if (!SkipSpace()) Error("Whitespace required."); }
-    private void Expect(char expected)
+    private async ValueTask RequireSpaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        int ch = _input.Peek();
+        if (!await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false)) Error("Whitespace required.");
+    }
+    private async ValueTask ExpectAsync(char expected, bool asynchronous, CancellationToken cancellationToken)
+    {
+        int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (ch < 0) Truncated();
         if (ch != expected) Error($"Expected '{expected}'.");
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
     }
-    private void Expect(string text) { foreach (char ch in text) Expect(ch); }
+    private async ValueTask ExpectAsync(string text, bool asynchronous, CancellationToken cancellationToken)
+    {
+        foreach (char ch in text) await ExpectAsync(ch, asynchronous, cancellationToken).ConfigureAwait(false);
+    }
     private void Truncated() => _input.Throw(ParserErrorCode.TruncatedToken, "Truncated XML document token.");
     private void Error(string message) => _input.Throw(ParserErrorCode.MalformedDocument, message);
 }
