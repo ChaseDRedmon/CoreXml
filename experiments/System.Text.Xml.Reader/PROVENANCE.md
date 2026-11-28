@@ -24,7 +24,8 @@ reflection, explicit metadata and context routes therefore inherit selection wit
 new signatures, warning changes, a switch or exception-driven fallback. Both public
 Stream cases and decoded `AllowDtd=true` retain named native construction: the former
 still needs concrete encoding/decoder-switch qualification beyond the candidate's finite
-families (including `unicode`/`unicodeFFFE` and optional Japanese encodings), and the latter
+families (including optional Japanese encodings; the private wide aliases below do not
+qualify native decoder switching), and the latter
 retains eager DTD validation, defaults and entity behavior that the candidate's
 reference-driven DTD subset does not replace. For example, unused entity replacement
 markup is not parsed as document content merely because its declaration was read. This is ordinary XML 1.0
@@ -138,10 +139,12 @@ borrowed-source ownership, 4096-byte raw buffer, two-character staging and
 failure/settlement rules are unchanged.
 
 The native wide-conflict table in `BomObservingStream` recognizes UCS width-family
-aliases but explicitly does not define their decoder byte order. `unicode` and
-`unicodeFFFE` remain held for native decoder-switch qualification. None is added
-here, nor are UTF-7, Windows/code-page, Japanese optional encodings, unusual UCS-4
-orders, EBCDIC or an external transport override. Generic UTF-16 still requires its
+aliases but explicitly does not define their decoder byte order. This earlier
+same-family slice held `unicode` and `unicodeFFFE` for native decoder-switch
+qualification; the later R-wide-alias section below adds only signature-consistent
+private wide aliases. This earlier slice adds neither those wide aliases nor UTF-7,
+Windows/code-page, Japanese optional encodings, unusual UCS-4 orders, EBCDIC or an
+external transport override. Generic UTF-16 still requires its
 matching BOM; UTF-32 still requires a declaration. Native decoder switching across
 contradictory signatures is not compatibility authority for this strict bridge.
 
@@ -159,6 +162,63 @@ case/chunk/buffer boundaries, wide-signature rejection, terminal failure and bor
 sync/async behavior, while retaining the original experimental refusals. Fresh
 independent review and authorized final-candidate gates remain required; this source
 change is neither conformance/readiness approval nor default-backend adoption.
+
+## Private wide-family aliases (#7, R-wide-alias; source only)
+
+This bounded change starts at `2b5bab119c9419c1dd95acac8cc159c69c276531`.
+The parent verified .NET runtime v10.0.8
+[`XmlTextReaderImpl.cs`, CheckEncoding lines 3219–3281](https://github.com/dotnet/runtime/blob/v10.0.8/src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs#L3219-L3281),
+Git blob `b169310c64c0c67559c08ca9df2d037db4b1aa03`, whole-file SHA-256
+`5766642f85ee315ab84d36552b5184fe5c5d2b85411a27575fda6aae4df4d3f1`.
+That source groups `ucs-2` / `iso-10646-ucs-2` / `utf-16` with detected native
+UTF-16 and special-cases `ucs-4`. The EncodingData pin above independently maps
+`unicode` to UTF-16LE (1200) and `unicodeFFFE` to UTF-16BE (1201). These are
+parent-supplied source authorities, not a fresh retrieval, rehash or native probe.
+
+Only Core's `!XML_EXPERIMENTAL_READER` placement gains five aliases:
+
+- `ucs-2` and `iso-10646-ucs-2` retain detected UTF-16LE/BE, with a matching BOM
+  or the existing standard no-BOM XML declaration signature. They reuse the strict
+  UTF-16 decoder, including surrogate-pair handling, not a new UCS-2 scalar cutoff.
+- `ucs-4` joins existing `utf-32` / `iso-10646-ucs-4`, retaining detected standard
+  UTF-32LE/BE, with or without BOM. All UTF-32 input still requires a declaration.
+- `unicode` selects LE and `unicodeFFFE` selects BE, exactly like the existing
+  explicit-endian UTF-16 labels. Matching BOM or matching no-BOM declaration
+  signature is required; opposite-order or wrong-width bytes fail InvalidEncoding.
+
+Generic `utf-16` deliberately still requires a matching BOM, including in Core.
+Native CheckEncoding's detected-UTF-16 grouping is not permission to weaken that
+existing bridge rule. UCS-2 aliases use the detected-order semantics above; they
+are not routed through the generic UTF-16 BOM requirement. UTF-8/ASCII/Latin-1
+bytes carrying any newly admitted wide label fail InvalidEncoding, not a switch
+into wide decoding. There is no reinterpretation of contradictory BOMs/signatures,
+no decoder replay and no native-style switch to a contradictory payload encoding.
+Case folding remains bounded at 19 characters; declaration spelling and decoder
+WebName reporting, strict fallback, declaration commit, quotas and borrowed sync/
+async transport lifetime are unchanged. Experimental placement retains its old table.
+
+Source tracing covered all CompleteEncoding callers in CandidateXmlReader, the
+four-byte signature selection and shared sync/async decoder path, BomObservingStream's
+width-family classification and deliberate unicode/unicodeFFFE nonclassification,
+and WideBomDeclarationTests' native-output comparisons (which can admit swapped
+native decoding). Those public native-route oracles remain unchanged and are not
+unconditional alias success or permission to reinterpret bytes in this bridge.
+CandidateStreamEncodingTests and CandidateStreamInputTests retain the original
+experimental table, generic UTF-16 no-BOM rejection, required UTF-32 declaration,
+strict malformed/truncated decoding, unusual UCS-4 refusal and no-early-payload checks.
+No public byte-route selection, test migration or optional-encoding support is added.
+Unusual UCS-4 orders, EBCDIC, UTF-7, optional Japanese/code-page and arbitrary
+registered-provider encodings remain unsupported. All original corpus bytes,
+mandatory signature consistency and the `hst-lhs-007` transport oracle are preserved.
+
+No tests were authored or run; no build, SDK/runtime, network or commit operation
+was performed. Coordinator-owned verification remains due for both detected orders,
+BOM/no-BOM and mixed-case labels, wrong-width/opposite-order/UTF-8 contradictions,
+strict malformed/truncated units, supplementary characters, chunk boundaries,
+terminal failure/no extra I/O and borrowed sync/async ownership. Preserve generic
+UTF-16 BOM-required and original experimental refusal oracles. This is SOURCE only,
+not acceptance, readiness, native decoder-switch parity or public byte-route approval;
+fresh independent exact-candidate review and authorized gates remain outstanding.
 
 ## Private candidate settings observation (#7, R-reader-settings; source only)
 
