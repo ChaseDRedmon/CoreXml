@@ -10,7 +10,7 @@ if (args.Length > 0 && args[0] == "--namespace-copy") return NamespaceCopy.Run(a
 if (args.Length > 0 && args[0] == "--edition-matrix") return EditionMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--schema-matrix") return SchemaValidationMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--diagnostics") return SelectedDiagnostics.Run(args);
-if (args.Length > 0 && args[0] is "--validate-dtd" or "--probe-children-content-rule") return DtdValidationComparison.Run(args);
+if (args.Length > 0 && args[0] is "--validate-dtd" or "--probe-children-content-rule" or "--validate-production-dtd") return DtdValidationComparison.Run(args);
 
 // The ordinary corpus runner uses the same public default route as the matrix.
 // Retain the historical whole-native control explicitly; never infer it from AllowDtd.

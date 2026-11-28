@@ -9,7 +9,7 @@ using System.Xml.Schema;
 
 namespace XmlConformance;
 
-// Tool-only, finite pinned-fixture experiment. Never used by a serializer or another engine.
+// Tool-only finite pinned-fixture reports; the explicit production mode calls the public validator.
 internal static class DtdValidationComparison
 {
     private const string ArchiveHash = "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb";
@@ -120,16 +120,20 @@ internal static class DtdValidationComparison
 
     internal static int Run(string[] args)
     {
+        bool production = args.Length > 0 && args[0] == "--validate-production-dtd";
         bool required = args.Length == 4 && args[0] == "--validate-dtd" && args[1] == "--probe-required-attribute-rule";
         bool children = args.Length > 0 && args[0] == "--probe-children-content-rule";
         bool paired = args.Length == 4 && args[1] == "--paired-originals";
         int archiveIndex = paired || required ? 2 : 1, reportIndex = paired || required ? 3 : 2;
-        if ((!paired && !required && args.Length != 3) || (children ? paired : args[0] != "--validate-dtd")
+        if ((production && args.Length != 3) || (!paired && !required && args.Length != 3)
+            || (children ? paired : !production && args[0] != "--validate-dtd")
             || string.IsNullOrWhiteSpace(args[archiveIndex]) || string.IsNullOrWhiteSpace(args[reportIndex])
             || args[archiveIndex].StartsWith("--", StringComparison.Ordinal)
             || args[reportIndex].StartsWith("--", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine(children
+            Console.Error.WriteLine(production
+                ? "Usage: XmlConformance --validate-production-dtd <pinned-archive> <new-report.json>"
+                : children
                 ? "Usage: XmlConformance --probe-children-content-rule <pinned-archive> <new-report.json>"
                 : required ? "Usage: XmlConformance --validate-dtd --probe-required-attribute-rule <pinned-archive> <new-report.json>"
                 : "Usage: XmlConformance --validate-dtd [--paired-originals] <pinned-archive> <new-report.json>");
@@ -137,6 +141,7 @@ internal static class DtdValidationComparison
         }
         string stage = "archive-authentication";
         var results = new List<Result>();
+        var productionResults = new List<ProductionResult>();
         var childrenResults = new List<ChildrenResult>();
         var requiredResults = new List<RequiredAttributeResult>();
         var authentication = new List<object>();
@@ -171,10 +176,17 @@ internal static class DtdValidationComparison
                 expanded += entry.Length;
             }
             stage = "fixture-authentication";
-            var pins = required ? DtdValidationOracle.RequiredAttributeCases.Select(p => p.Original).ToArray() : children
+            var pins = production ? DtdValidationOracle.Cases
+                .Concat(DtdValidationOracle.RequiredAttributeCases.Select(p => p.Original))
+                .Append(DtdValidationOracle.ProductionEntityDeclaredCase).ToArray()
+                : required ? DtdValidationOracle.RequiredAttributeCases.Select(p => p.Original).ToArray() : children
                 ? ChildrenPins.Select(p => DtdValidationOracle.Cases.Single(c => c.Id == p.Id)).ToArray()
                 : DtdValidationOracle.Cases.ToArray();
-            if (pins.Length is 0 or > CaseLimit || pins.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != pins.Length)
+            if (pins.Length == 0 || pins.Length > (production ? 35 : CaseLimit)
+                || (production && (pins.Length != 35 || DtdValidationOracle.Cases.Count != 32
+                    || DtdValidationOracle.RequiredAttributeCases.Count != 2
+                    || pins.Count(p => p.Dependencies.Length != 0) != 7))
+                || pins.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != pins.Length)
                 throw new InvalidDataException("Invalid finite case set.");
             int total = 0;
             var fixtures = new List<Fixture>();
@@ -208,7 +220,9 @@ internal static class DtdValidationComparison
             stage = "validation";
             for (int i = 0; i < fixtures.Count; i++)
             {
-                if (required)
+                if (production)
+                    productionResults.Add(ValidateProduction(fixtures[i], i));
+                else if (required)
                 {
                     var fixture = fixtures[i];
                     requiredResults.Add(new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, fixture.Pin.Input,
@@ -282,13 +296,45 @@ internal static class DtdValidationComparison
                     ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
                 Authentication = authentication, Results = requiredResults
             };
+            if (production) report = new
+            {
+                Mode = "finite-pinned-production-internal-dtd-validation", Stage = stage,
+                Failure = failure, FailureClassification = failureClassification,
+                Scope = "Finite original-byte public internal-DTD validation only. Dependency-bearing originals are policy-excluded, not normative passes or implementation failures; actual denial is scored separately. E13 must retain explicit incomplete evidence with definite EntityDeclared invalidity and EOF. No certification, external support or native validity substitution.",
+                Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                EngineIdentity = MatrixEngineIdentity.Capture("production"),
+                Route = "System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)",
+                Policy = new { AllowDtd = true, UseNativeReader = false, ExternalResolution = "denied",
+                    SuppliedDependencies = 0, SuppliedResolver = false,
+                    OrdinaryTransport = "original-byte-readonly-MemoryStream",
+                    CappedTransport = "original-byte-nonseekable-ShortReadStream", MaximumBytesPerRead = 3 },
+                ArchiveSha256 = ArchiveHash, Authenticated = stage is "validation" or "complete",
+                Limits = new { FileLimit, TotalLimit, Cases = 35, SupportedCases = 28, PolicyExcludedCases = 7,
+                    DependencyLimit, DocumentLimit, EntityLimit, DepthLimit, OutputLimit,
+                    CandidateEntityDepthLimit = 64, CandidateContentModelDepthLimit = 64,
+                    DiagnosticScope = "First actual public validity diagnostic; raw exceptions are separate and untruncated",
+                    ArchiveLimit = MatrixArchiveVerification.ArchiveLimit,
+                    ArchiveMemberLimit = MatrixArchiveVerification.MemberLimit,
+                    ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
+                Authentication = authentication, Results = productionResults,
+                Summary = new { Passed = productionResults.Count(r => r.Status == "pass"),
+                    Failed = productionResults.Count(r => r.Status == "fail"),
+                    Excluded = productionResults.Count(r => r.Status == "policy-excluded"),
+                    DenialAgreed = productionResults.Count(r => r.DenialAgreement == true),
+                    DenialFailed = productionResults.Count(r => r.DenialAgreement == false) }
+            };
             byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
             if (output.Length > OutputLimit) throw new PolicyError("Report byte limit.");
             using var destination = new FileStream(args[reportIndex], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             destination.Write(output);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            || (production && e is (JsonException or InvalidOperationException)))
         { Console.Error.WriteLine("Report failure: " + Clip(e.Message)); return 2; }
+        if (production) return failure is not null || stage != "complete" || productionResults.Count != 35
+            || productionResults.Count(r => r.Status == "pass") != 28
+            || productionResults.Count(r => r.Status == "policy-excluded") != 7
+            || productionResults.Any(r => r.Status == "fail" || r.DenialAgreement == false) ? 1 : 0;
         if (required) return failure is not null || stage != "complete" || requiredResults.Count != 2
             || requiredResults.Any(r => r.LocalRule.Status != "pass"
                 || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
@@ -299,6 +345,112 @@ internal static class DtdValidationComparison
                 || r.Adjudication is not { Qualified: true, ExpectedAgreement: true }) ? 1 : 0;
         return failure is not null || results.Any(r => r.Status != "pass"
             || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
+    }
+
+    private sealed record ProductionVerdict(string Validity, bool ReachedEndOfFile, bool IsComplete,
+        string? DocumentTypeName, bool? Standalone, string? Rule, string? Message, string? BaseUri,
+        int? LineNumber, int? LinePosition);
+    private sealed record ProductionException(string Type, string Message, int HResult, string? SourceUri,
+        int? LineNumber, int? LinePosition, string? ParserCode, string Raw, ProductionException? Inner);
+    private sealed record ProductionObservation(string Status, ProductionVerdict? Validation,
+        ProductionException? Exception);
+    private sealed record ProductionResult(int Ordinal, string Cohort, string Id, string Expected,
+        string Rule, DtdFilePin Input, DtdFilePin[] Dependencies, string Classification, string Status,
+        ProductionObservation Ordinary, ProductionObservation Capped, bool TransportAgreement,
+        bool Qualified, bool? ExpectedAgreement, bool? DenialAgreement);
+
+    private static ProductionException CaptureProductionException(Exception error)
+    {
+        // The production parser type is internal, and distinct from the experimental assembly.
+        // Inspect only its actual code, never infer policy from a localized message or case ID.
+        var type = error.GetType();
+        string? code = null;
+        if (type.Assembly == typeof(System.Text.Xml.XmlSerializerOptions).Assembly
+            && type.FullName == "System.Text.Xml.Internal.Reader.ParserFailure")
+        {
+            var value = type.GetProperty("Code", System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.NonPublic)?.GetValue(error);
+            if (value is not null && value.GetType().Assembly == type.Assembly
+                && value.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserErrorCode")
+                code = value.ToString();
+        }
+        var xml = error as XmlException;
+        return new(type.FullName ?? type.Name, error.Message, error.HResult, xml?.SourceUri,
+            xml?.LineNumber, xml?.LinePosition, code, error.ToString(),
+            error.InnerException is { } inner ? CaptureProductionException(inner) : null);
+    }
+
+    private static ProductionObservation ObserveProduction(byte[] bytes, bool capped)
+    {
+        try
+        {
+            using Stream input = capped ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
+            var options = new System.Text.Xml.XmlSerializerOptions
+            {
+                AllowDtd = true, UseNativeReader = false, MaxDepth = DepthLimit,
+                MaxCharactersInDocument = DocumentLimit, MaxCharactersFromEntities = EntityLimit
+            };
+            var result = options.ValidateInternalDtd(input);
+            return new("returned", new(result.Validity.ToString(), result.ReachedEndOfFile,
+                result.IsComplete, result.DocumentTypeName, result.Standalone, result.Rule,
+                result.Message, result.BaseUri, result.LineNumber, result.LinePosition), null);
+        }
+        catch (Exception e) when (e is XmlException or IOException or ArgumentException
+            or InvalidOperationException or NotSupportedException)
+        {
+            return new("threw", null, CaptureProductionException(e));
+        }
+    }
+
+    private static bool SameProductionException(ProductionException? left, ProductionException? right)
+        => left is null ? right is null : right is not null && left.Type == right.Type
+            && left.Message == right.Message && left.HResult == right.HResult
+            && left.SourceUri == right.SourceUri && left.LineNumber == right.LineNumber
+            && left.LinePosition == right.LinePosition && left.ParserCode == right.ParserCode
+            && SameProductionException(left.Inner, right.Inner);
+
+    private static bool ProductionDenial(ProductionObservation observation)
+        => observation is { Status: "threw", Validation: null,
+            Exception: { Type: "System.Xml.XmlException", Inner.ParserCode: "ExternalResource" } };
+
+    private static bool QualifiedProductionVerdict(ProductionObservation observation, bool e13)
+    {
+        if (observation is not { Status: "returned", Exception: null, Validation: { } result }
+            || !result.ReachedEndOfFile || string.IsNullOrEmpty(result.DocumentTypeName)) return false;
+        if (e13) return result is { Validity: "Invalid", IsComplete: false, Rule: "EntityDeclared",
+            BaseUri: "", LineNumber: > 0, LinePosition: > 0 } && !string.IsNullOrEmpty(result.Message);
+        if (!result.IsComplete) return false;
+        return result.Validity == "Valid"
+            ? result.Rule is null && result.Message is null && result.BaseUri is null
+                && result.LineNumber is null && result.LinePosition is null
+            : result is { Validity: "Invalid", BaseUri: "", LineNumber: > 0, LinePosition: > 0 }
+                && !string.IsNullOrEmpty(result.Rule) && !string.IsNullOrEmpty(result.Message);
+    }
+
+    private static ProductionResult ValidateProduction(Fixture fixture, int ordinal)
+    {
+        // Both executions consume only original input bytes. Authenticated dependencies are inventory,
+        // never supplied to this route. Observe and compare BEFORE consulting the expected verdict.
+        var ordinary = ObserveProduction(fixture.Files[fixture.Pin.Input.Path], false);
+        var capped = ObserveProduction(fixture.Files[fixture.Pin.Input.Path], true);
+        bool parity = ordinary.Status == capped.Status && ordinary.Validation == capped.Validation
+            && SameProductionException(ordinary.Exception, capped.Exception);
+        bool excluded = fixture.Pin.Dependencies.Length != 0;
+        bool e13 = ordinal == 34 && fixture.Pin == DtdValidationOracle.ProductionEntityDeclaredCase;
+        bool qualified = !excluded && parity && QualifiedProductionVerdict(ordinary, e13)
+            && QualifiedProductionVerdict(capped, e13);
+        bool? denial = excluded ? parity && ProductionDenial(ordinary) && ProductionDenial(capped) : null;
+        bool? agreement = excluded ? null : qualified && (ordinary.Validation!.Validity switch
+        {
+            "Valid" => fixture.Pin.Expected == "valid",
+            "Invalid" => fixture.Pin.Expected == "invalid",
+            _ => false
+        });
+        return new(ordinal, ordinal < 32 ? "historical32" : ordinal < 34 ? "required2" : "e13",
+            fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, fixture.Pin.Input, fixture.Pin.Dependencies,
+            excluded ? "policy-excluded" : "supported-internal",
+            excluded ? "policy-excluded" : agreement == true ? "pass" : "fail",
+            ordinary, capped, parity, qualified, agreement, denial);
     }
 
     private static DtdValidationOracle.RequiredAttributeRulePin QualifyRequiredAttribute(Fixture fixture)

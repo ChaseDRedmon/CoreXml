@@ -40,6 +40,146 @@ Compilation and actual behavior remain unverified; independent source review and
 coordinator-authorized regression/build gates remain required. This source change
 is neither execution/readiness approval nor general validation certification.
 
+## P-production-DTD-report: separate public validation report (source only)
+
+Explicit dispatch only:
+
+```text
+XmlConformance --validate-production-dtd <pinned-archive> <new-report.json>
+```
+
+This calls the actual public
+`System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)` twice per
+original, with fresh options and streams: a read-only original-byte MemoryStream,
+then the existing nonseekable ShortReadStream capped at three bytes/read.
+There is no decoding/re-encoding, derived input, resolver, dependency supply,
+System.Xml validation substitution or expected-driven observed verdict.
+`AllowDtd=true`, `UseNativeReader=false`, `MaxDepth=128`,
+`MaxCharactersInDocument=4194304`, `MaxCharactersFromEntities=1048576`.
+The public candidate's existing entity and content-model depth ceilings are
+both 64; external resources remain denied. These are finite-profile limits,
+not claims about general DTD support or arbitrary parser stack depth.
+
+The existing complete archive snapshot/hash/layout/member authentication runs
+unchanged before **any** XML reader: archive pin
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`,
+then every selected input and dependency in row order, input first. Dependencies
+are authenticated inventory only; their bytes never reach the public validator.
+The production-only case limit is 35; the native limit stays 32. Historical32
+and Required2 pins, expectations and order are unchanged. Results are ordered:
+
+- 0..31: `historical32`, the complete historical oracle in its existing order.
+- 32..33: `required2`, `ibm-valid-P60-ibm60v02.xml`, then
+  `ibm-invalid-P60-ibm60i01.xml`; distinct from historical valid-sa-078.
+- 34: `e13`, separate `rmt-e3e-13`, input
+  `xmlconf/eduni/errata-3e/E13.xml`, 252 bytes, SHA-256
+  `40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`
+  (the existing EditionMatrix exact original pin). Independent expectation:
+  invalid, XML 1.0 Fifth Edition §4.1 VC: Entity Declared, not syntax acceptance.
+
+Seven dependency-bearing historical originals are explicitly `policy-excluded`:
+`valid-ext-sa-001`, `valid-not-sa-007`, `valid-not-sa-005`,
+`ibm-invalid-P32-ibm32i01.xml`, `ibm-invalid-P32-ibm32i03.xml`,
+`ibm-invalid-P32-ibm32i04.xml`, `ibm-invalid-P49-ibm49i01.xml`.
+They earn neither normative pass nor implementation fail. Their actual original
+inputs are still executed on both transports with no dependency supplied.
+Separate `DenialAgreement` requires both actual public XmlExceptions wrapping
+the production parser's `ExternalResource` rejection, plus transport agreement.
+The reporter inspects the inner exception's nonpublic Code only after matching
+its exact production assembly/type (not the separate experimental parser).
+Missing code is not policy credit; no message matching or expected/ID-based
+policy verdict is used. Denial is not evidence of normative validity/invalidity.
+
+### Exact JSON shape and gate
+
+PascalCase keys are always emitted, including nulls. `s` = string, `b` = boolean,
+`n` = integer, `?` = nullable. Arrays retain execution/authentication order.
+
+```text
+Report {
+  Mode:s = "finite-pinned-production-internal-dtd-validation",
+  Stage:s, Failure:s?, FailureClassification:s?, Scope:s, Runtime:s,
+  EngineIdentity:Identity, Route:s, Policy:Policy, ArchiveSha256:s,
+  Authenticated:b, Limits:Limits, Authentication:Authentication[],
+  Results:Result[], Summary:{Passed:n, Failed:n, Excluded:n, DenialAgreed:n, DenialFailed:n}
+}
+Policy { AllowDtd:b, UseNativeReader:b, ExternalResolution:s,
+  SuppliedDependencies:n, SuppliedResolver:b, OrdinaryTransport:s,
+  CappedTransport:s, MaximumBytesPerRead:n }
+Limits { FileLimit:n, TotalLimit:n, Cases:n, SupportedCases:n, PolicyExcludedCases:n,
+  DependencyLimit:n, DocumentLimit:n, EntityLimit:n, DepthLimit:n, OutputLimit:n,
+  CandidateEntityDepthLimit:n, CandidateContentModelDepthLimit:n, DiagnosticScope:s,
+  ArchiveLimit:n, ArchiveMemberLimit:n, ArchiveExpandedLimit:n }
+Authentication { Case:s, Member:s, Bytes:n, Sha256:s }
+Pin { Path:s, Sha256:s, Length:n }
+Result { Ordinal:n, Cohort:s, Id:s, Expected:s, Rule:s, Input:Pin,
+  Dependencies:Pin[], Classification:s, Status:s, Ordinary:Observation,
+  Capped:Observation, TransportAgreement:b, Qualified:b,
+  ExpectedAgreement:b?, DenialAgreement:b? }
+Observation { Status:s, Validation:Verdict?, Exception:Exception? }
+Verdict { Validity:s, ReachedEndOfFile:b, IsComplete:b, DocumentTypeName:s?,
+  Standalone:b?, Rule:s?, Message:s?, BaseUri:s?, LineNumber:n?, LinePosition:n? }
+Exception { Type:s, Message:s, HResult:n, SourceUri:s?, LineNumber:n?,
+  LinePosition:n?, ParserCode:s?, Raw:s, Inner:Exception? }
+Identity { Engine:s, BuildAssertion:{SourceRevisionId:s, NETCoreSdkVersion:s, Status:s},
+  VerifiedSourceBinaryProvenance:b, Runtime:{Framework:s, Version:s},
+  Tool:Component, Components:Component[], Limitations:s }
+Component { Role:s, Name:s, AssemblyVersion:s, InformationalVersion:s, FileVersion:s,
+  SourceRevisionBuildAssertion:s, Sha256:s?, HashStatus:s }
+```
+
+`EngineIdentity` reuses `MatrixEngineIdentity.Capture("production")`: tool and
+production public-candidate/support assembly identities and bounded on-disk
+hashes, not verified source/binary provenance. `Route` names the precise public
+validator rather than claiming that CreateReader performed validation.
+Archive/member/expanded limits reuse MatrixArchiveVerification. FileLimit is
+4194304, TotalLimit 33554432, DependencyLimit 128, OutputLimit 4194304;
+Cases/SupportedCases/PolicyExcludedCases are 35/28/7. Authentication retains
+all 43 input/dependency observations, without deduplication or reader creation
+between rows. Partial authentication on failure is not full qualification.
+
+Observation Status is `returned` or `threw`. A returned Verdict copies every
+public result property. Exceptions remain separate, preserving actual type,
+message, HResult, location, recursively captured inner exceptions and untruncated
+ToString in Raw; no exception is converted to normative invalidity. Transport
+agreement compares actual Status, every Verdict property, and recursive exception
+fields other than Raw (stack traces are retained but not transport oracles).
+This comparison happens before Expected is consulted.
+
+Supported rows require transport agreement, actual returned EOF and a nonempty
+observed DOCTYPE name. All but exact authenticated E13 require IsComplete=true.
+Valid requires all diagnostic fields null; Invalid requires nonempty actual
+Rule/Message, anonymous BaseUri="", and positive actual line/position. E13
+instead requires actual Invalid, EntityDeclared, IsComplete=false, true EOF,
+nonempty Message and the same actual-location requirements. This explicit
+incomplete evidence is preserved, not upgraded to complete. Incomplete verdicts,
+other incompleteness, throws or parity failures cannot pass. Only after these
+gates does actual Valid/Invalid compare with independent Expected valid/invalid.
+Supported Classification is `supported-internal`, Status `pass`/`fail`,
+ExpectedAgreement is boolean, DenialAgreement null. Excluded Classification and
+Status are `policy-excluded`, Qualified=false, ExpectedAgreement=null and
+DenialAgreement boolean. Excluded denial mismatch remains excluded in inventory
+but fails the separate denial gate and the command.
+
+Stages are archive-authentication, fixture-authentication, validation, complete.
+Authenticated is true only at validation/complete. Failure fields are null on
+success; caught harness/authentication failures retain clipped failure text and
+harness/policy-resource classification, with any completed results preserved.
+Output uses CreateNew, never overwrites, and is bounded before opening output.
+Exit 2: invalid invocation or report serialization/write/publication failure.
+Exit 1: caught authentication/harness failure, incomplete stage/count, any
+supported mismatch/incompleteness/exception, or any denial disagreement.
+Exit 0 requires complete stage, no failure, exactly 35 results, 28 passes,
+7 exclusions and all seven denial agreements. Successful summary is
+Passed=28, Failed=0, Excluded=7, DenialAgreed=7, DenialFailed=0.
+No partial report, exclusion or earlier successful row grants readiness.
+
+Without the new flag, native --validate-dtd, paired-originals, Required and E15
+mode reports and exit rules are unchanged. No original oracle, golden or pin
+migration is authorized. This addition is source-only: no corpus content access,
+tests, build, runtime or network verification. A fresh independent verifier owns
+tests and coordinator-authorized execution; this source is not gate approval.
+
 ## E9 unused ENTITY defaults (source only)
 
 Append `rmt-e2e-9a` (valid) and `rmt-e2e-9b` (invalid) at ordinals 30..31,

@@ -30,6 +30,14 @@ internal static class DtdValidationOracle
             "missing:two.chapter")
     });
 
+    // Separate production-only original, using EditionMatrix's exact authenticated E13 pin.
+    // Normative invalidity is independent of the public validator's observed result.
+    internal static readonly DtdCasePin ProductionEntityDeclaredCase = new(
+        "rmt-e3e-13", "invalid",
+        "XML 1.0 Fifth Edition section 4.1, VC: Entity Declared (https://www.w3.org/TR/2008/REC-xml-20081126/#vc-entdecl)",
+        new DtdFilePin("xmlconf/eduni/errata-3e/E13.xml",
+            "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14", 252), []);
+
     internal static readonly IReadOnlyList<DtdCasePin> Cases = System.Array.AsReadOnly(new[]
     {
         new DtdCasePin(
