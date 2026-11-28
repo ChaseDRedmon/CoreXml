@@ -261,7 +261,7 @@ public sealed class MetadataTryQueryTests
     {
         foreach (bool stream in new[] { false, true })
         {
-            var options = new XmlSerializerOptions { AllowDtd = policy is "internal" or "entity" or "external", TypeInfoResolver = new Probe(_ => null) };
+            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", AllowDtd = policy is "internal" or "entity" or "external", TypeInfoResolver = new Probe(_ => null) };
             if (policy == "depth") options.MaxDepth = 1;
             if (policy == "document") options.MaxCharactersInDocument = 16;
             if (policy == "entity") options.MaxCharactersFromEntities = 1;

@@ -242,10 +242,10 @@ public sealed class RuntimeTypeContextSpanTests
     {
         string xml = entity ? "<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>" : "<String>123456789</String>";
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
-        var restricted = new XmlSerializerOptions { AllowDtd = true };
+        var restricted = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (entity) restricted.MaxCharactersFromEntities = 2; else restricted.MaxCharactersInDocument = 8;
         Assert.Contains(entity ? "MaxCharactersFromEntities" : "MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext(restricted))).Message);
-        var relaxed = new XmlSerializerOptions { AllowDtd = true };
+        var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (utf16) { if (entity) relaxed.MaxCharactersFromEntities = 9; else relaxed.MaxCharactersInDocument = xml.Length; Assert.True(bytes.Length > (entity ? 9 : xml.Length)); }
         Assert.Equal("123456789", S.Deserialize(bytes, typeof(string), new ProbeContext(relaxed)));
     }
@@ -254,8 +254,8 @@ public sealed class RuntimeTypeContextSpanTests
     public void Depth_limit_is_enforced_with_relaxed_control()
     {
         byte[] bytes = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(bytes, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 64 }))).Children).Name);
+        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(Record), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(bytes, typeof(Record), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 64 }))).Children).Name);
     }
 
     [Fact]
