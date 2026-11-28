@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Xml.Internal;
 using System.Xml;
 
 namespace System.Text.Xml.Serialization.Metadata;
@@ -17,12 +18,33 @@ public sealed class XmlPropertyInfo
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
         Func<object, object?> get, Action<object, object?>? set,
         XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false)
+        : this(name, propertyType, get, set, kind, namespaceUri, isRequired, useFifthEditionNames: false) { }
+
+    // Explicit private-backend metadata only; public and generated construction stays native.
+    internal static XmlPropertyInfo CreateFifthEdition(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false) =>
+        new(name, propertyType, get, set, kind, namespaceUri, isRequired, useFifthEditionNames: true);
+
+    private XmlPropertyInfo(string name,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
+        Func<object, object?> get, Action<object, object?>? set,
+        XmlMemberKind kind, string namespaceUri, bool isRequired, bool useFifthEditionNames)
     {
         ArgumentNullException.ThrowIfNull(propertyType);
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(namespaceUri);
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
-        if (kind != XmlMemberKind.Text) XmlConvert.VerifyNCName(name);
+        if (kind != XmlMemberKind.Text)
+        {
+            if (useFifthEditionNames)
+            {
+                ArgumentException.ThrowIfNullOrEmpty(name);
+                if (!XmlNameCharacters.IsNCName(name)) throw new XmlException("Invalid XML 1.0 Fifth Edition NCName.");
+            }
+            else XmlConvert.VerifyNCName(name);
+        }
         if (namespaceUri == "http://www.w3.org/2000/xmlns/" || (kind == XmlMemberKind.Attribute && name == "xmlns"))
             throw new ArgumentException("Namespace declarations are not object members.", nameof(name));
         if (kind == XmlMemberKind.Attribute && name == "nil" && namespaceUri == "http://www.w3.org/2001/XMLSchema-instance")
@@ -231,11 +253,25 @@ public class XmlTypeInfo
 
     public XmlTypeInfo(Type type, string rootName, Func<object>? createObject,
         IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
+        : this(type, rootName, createObject, properties, namespaceUri, useFifthEditionNames: false) { }
+
+    // Passed directly to the synchronous candidate routes, never selected by a public option.
+    internal static XmlTypeInfo CreateFifthEdition(Type type, string rootName, Func<object>? createObject,
+        IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "") =>
+        new(type, rootName, createObject, properties, namespaceUri, useFifthEditionNames: true);
+
+    private XmlTypeInfo(Type type, string rootName, Func<object>? createObject,
+        IEnumerable<XmlPropertyInfo> properties, string namespaceUri, bool useFifthEditionNames)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        XmlConvert.VerifyNCName(rootName);
+        if (useFifthEditionNames)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(rootName);
+            if (!XmlNameCharacters.IsNCName(rootName)) throw new XmlException("Invalid XML 1.0 Fifth Edition NCName.");
+        }
+        else XmlConvert.VerifyNCName(rootName);
         if (namespaceUri == "http://www.w3.org/2000/xmlns/")
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
         Type = type;
