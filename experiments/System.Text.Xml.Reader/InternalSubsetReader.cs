@@ -36,6 +36,16 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Finite decoded UTF-16 replacement bound, checked for losing declarations too.
     private const int TextEntityReplacementLimit = 1024;
     private bool _read, _hasParameterEntityReferences, _inContentModel;
+    private DtdValidationEvidence? _validationEvidence;
+
+    // Explicit per-reader opt-in, before either synchronous or asynchronous subset read.
+    // Off by default: no particle/name/default observation collections are allocated.
+    internal void EnableDeclarationEvidence()
+    {
+        if (_read || _input.State != ParserInputState.Active)
+            throw new InvalidOperationException("Declaration evidence must be enabled before subset reading.");
+        _validationEvidence ??= new();
+    }
 #if !XML_EXPERIMENTAL_READER
     // Successful PushEntity admission proves an internal, charged replacement, not just a binding.
     internal bool HasNonemptyParameterEntityInclusion { get; private set; }
@@ -107,7 +117,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 _input.Throw(ParserErrorCode.UnparsedEntityInEntityValue,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
         if (!retainEntityValueReferences) _entityValueReferences.Clear();
-        return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences);
+        return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences, _validationEvidence);
     }
 
     // Whole-document standalone=yes only, after closing grammar and the supported-profile gate.

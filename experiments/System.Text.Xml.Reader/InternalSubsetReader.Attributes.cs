@@ -23,12 +23,14 @@ internal sealed partial class InternalSubsetReader
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated ATTLIST declaration.");
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); return; }
             if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required between ATTLIST definitions.");
+            var declarationLocation = _input.Location;
             string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             var key = (elementName, name);
             bool firstBinding = !_attributes.ContainsKey(key);
-            var (type, allowed) = await ReadAttributeTypeAsync(firstBinding, asynchronous, cancellationToken).ConfigureAwait(false);
+            List<string>? observedAllowed = _validationEvidence?.Reserve(1 + elementName.Length + name.Length) == true ? new() : null;
+            var (type, allowed) = await ReadAttributeTypeAsync(firstBinding, observedAllowed, asynchronous, cancellationToken).ConfigureAwait(false);
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             DtdDefaultKind kind;
@@ -50,27 +52,30 @@ internal sealed partial class InternalSubsetReader
                 if (kind == DtdDefaultKind.Fixed)
                 {
                     await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                    (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken).ConfigureAwait(false);
+                    (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
                 }
             }
             else
             {
                 kind = DtdDefaultKind.Default;
-                (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken).ConfigureAwait(false);
+                (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
             }
             if (firstBinding)
                 _attributes.Add(key, new DtdAttributeDefinition(
                     elementName, name, type, kind, value, allowed, origin) { ValueParts = parts });
+            if (observedAllowed is not null)
+                _validationEvidence!.Add(new DtdAttributeDeclarationEvidence(elementName, name, type, kind, value,
+                    parts, observedAllowed.AsReadOnly(), firstBinding, declarationLocation));
         }
     }
 
-    private async ValueTask<(DtdAttributeType Type, IReadOnlyList<string> Allowed)> ReadAttributeTypeAsync(bool retain,
+    private async ValueTask<(DtdAttributeType Type, IReadOnlyList<string> Allowed)> ReadAttributeTypeAsync(bool retain, List<string>? observedAllowed,
         bool asynchronous, CancellationToken cancellationToken)
     {
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '(')
         {
             if (_xml11SimpleAttributes) RejectSimpleAttributesProfile();
-            return (DtdAttributeType.Enumeration, await ReadEnumerationAsync(true, retain, asynchronous, cancellationToken).ConfigureAwait(false));
+            return (DtdAttributeType.Enumeration, await ReadEnumerationAsync(true, retain, observedAllowed, asynchronous, cancellationToken).ConfigureAwait(false));
         }
         string token = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         DtdAttributeType type = token switch
@@ -93,21 +98,28 @@ internal sealed partial class InternalSubsetReader
         if (token == "NOTATION")
         {
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            return (DtdAttributeType.Notation, await ReadEnumerationAsync(false, retain, asynchronous, cancellationToken).ConfigureAwait(false));
+            return (DtdAttributeType.Notation, await ReadEnumerationAsync(false, retain, observedAllowed, asynchronous, cancellationToken).ConfigureAwait(false));
         }
         _input.Throw(ParserErrorCode.MalformedSubset, "Invalid attribute type.");
         return default;
     }
 
-    private async ValueTask<IReadOnlyList<string>> ReadEnumerationAsync(bool nmtokens, bool retain,
+    private async ValueTask<IReadOnlyList<string>> ReadEnumerationAsync(bool nmtokens, bool retain, List<string>? observedAllowed,
         bool asynchronous, CancellationToken cancellationToken)
     {
         await ExpectAsync('(', asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         var values = retain ? new List<string>() : null;
+        HashSet<string>? seen = observedAllowed is not null ? new(StringComparer.Ordinal) : null;
         while (true)
         {
+            var location = _input.Location;
             string token = nmtokens ? await ReadNameTokenAsync(true, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false) : await ReadNameTokenAsync(false, NameTokenContext.NotationAttributeMember, asynchronous, cancellationToken).ConfigureAwait(false);
             values?.Add(token);
+            if (observedAllowed is not null && _validationEvidence!.Reserve(1 + token.Length))
+            {
+                if (!seen!.Add(token)) _validationEvidence.Observe(DtdDeclarationRule.DuplicateEnumerationToken, location);
+                observedAllowed.Add(token);
+            }
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == ')') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); return values is null ? Array.Empty<string>() : values.AsReadOnly(); }
             await ExpectAsync('|', asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
@@ -151,7 +163,8 @@ internal sealed partial class InternalSubsetReader
     }
 
     private async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts)> ReadAttributeLiteralCoreAsync(
-        bool tokenized, EntityReferenceContext context, bool retain, bool asynchronous, CancellationToken cancellationToken)
+        bool tokenized, EntityReferenceContext context, bool retain, bool asynchronous, CancellationToken cancellationToken,
+        bool observeDefault = false)
     {
         IReadOnlyList<AttributeValuePart>? parts = null;
         List<(int Offset, UnresolvedEntityReference Reference)>? references = null;
@@ -163,9 +176,17 @@ internal sealed partial class InternalSubsetReader
         }
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         long openingId = _input.Location.EntityId;
-        var value = retain ? new StringBuilder() : null;
+        bool observing = observeDefault && _validationEvidence?.IsComplete == true;
+        var value = retain || observing ? new StringBuilder() : null;
         while (true)
         {
+            // Evidence-only losing defaults stop retaining immediately on the shared ceiling.
+            if (observing && !_validationEvidence!.IsComplete)
+            {
+                observing = false;
+                if (!retain) { value = null; references = null; }
+            }
+            int priorLength = value?.Length ?? 0;
             int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0)
             {
@@ -198,9 +219,21 @@ internal sealed partial class InternalSubsetReader
             {
                 if ((await ReadValueReferenceCoreAsync(value, context, asynchronous, cancellationToken).ConfigureAwait(false)) is { } reference && value is not null)
                 {
-                    (references ??= []).Add((value.Length, reference));
-                    value.Append('&').Append(reference.Name).Append(';');
+                    // Charge before copying a possibly long bypassed reference spelling.
+                    if (observing && !_validationEvidence!.Reserve(1 + reference.Name.Length + 2))
+                    {
+                        observing = false;
+                        if (!retain) { value = null; references = null; }
+                    }
+                    if (value is not null)
+                    {
+                        (references ??= []).Add((value.Length, reference));
+                        value.Append('&').Append(reference.Name).Append(';');
+                    }
+                    // The spelling was charged above, not as decoded characters below.
+                    priorLength = value?.Length ?? 0;
                 }
+                if (observing) _validationEvidence!.Reserve((value?.Length ?? 0) - priorLength);
                 continue;
             }
             bool normalized = _input.EolNormalized;
@@ -211,6 +244,7 @@ internal sealed partial class InternalSubsetReader
                 value?.Append(' ');
             }
             else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
+            if (observing) _validationEvidence!.Reserve((value?.Length ?? 0) - priorLength);
         }
     }
 
