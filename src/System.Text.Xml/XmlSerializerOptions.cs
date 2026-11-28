@@ -337,16 +337,46 @@ public sealed class XmlSerializerOptions
         return reader;
     }
 
+    /// <summary>Creates a bounded, nonvalidating candidate event reader. Leaves input open; freezes these options.</summary>
+    /// <remarks>Strict UTF-8/UTF-16 with bounded initial fill. AllowDtd enables only the existing internal-DTD
+    /// profile; external resources remain prohibited. Unresolved references are observations, not replacement
+    /// text. Incomplete attribute Value/GetAttribute and composite content, fragment and subtree helpers are
+    /// unsupported; use Read and ReadAttributeValue. UseNativeReader is rejected before reading input.
+    /// This is not a validating reader or a complete-value serializer entry point.</remarks>
+    public XmlReader CreateEventReader(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        if (UseNativeReader) throw new NotSupportedException("Event observation requires the candidate reader.");
+        var reader = CreatePublicByteReader(input, eventObservation: true);
+        reader.PrimeDecodedInput();
+        return reader;
+    }
+
+    /// <summary>Creates a bounded, nonvalidating decoded-text candidate event reader. Leaves input open; freezes these options.</summary>
+    /// <remarks>Has the same event-only restrictions as CreateEventReader(Stream). Encoding declarations do
+    /// not change TextReader decoding. Performs bounded initial fill; rejects UseNativeReader before input.
+    /// AllowDtd does not permit external resources or establish normative internal-DTD validation.</remarks>
+    public XmlReader CreateEventReader(TextReader input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        if (UseNativeReader) throw new NotSupportedException("Event observation requires the candidate reader.");
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true), this, normalizeParserFailures: true);
+        reader.PrimeDecodedInput();
+        return reader;
+    }
+
     // Callers select from these actual frozen options, never from decoder/input failure.
     // No initial fill here: awaited serializer construction must never perform synchronous I/O.
-    internal DepthLimitedXmlReader CreatePublicByteReader(Stream input)
+    internal DepthLimitedXmlReader CreatePublicByteReader(Stream input, bool eventObservation = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
         var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
-            contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true);
+            contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true, eventObservation: eventObservation);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 
@@ -395,11 +425,11 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(CreateDecodedCandidate(input), this);
     }
 
-    private Internal.Reader.CandidateXmlReader CreateDecodedCandidate(TextReader input) =>
+    private Internal.Reader.CandidateXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false) =>
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
-            contentModelDepthLimit: CandidateContentModelDepthLimit);
+            contentModelDepthLimit: CandidateContentModelDepthLimit, eventObservation: eventObservation);
 
     internal XmlReaderSettings ReaderSettings() => new()
     {

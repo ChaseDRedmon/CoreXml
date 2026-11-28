@@ -64,6 +64,7 @@ internal sealed partial class CandidateXmlReader
     private readonly Stack<ElementFrame> _elements = new();
     private readonly Stack<(long Id, int Depth)> _entityBoundaries = new();
     private readonly bool _allowDtd;
+    internal bool EventObservation { get; }
     private readonly bool _xml11ElementDeclarations, _xml11TextEntities;
     private readonly int _elementDepthLimit;
     private Node _node = new();
@@ -78,16 +79,17 @@ internal sealed partial class CandidateXmlReader
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
-        bool strictUtf8Utf16 = false)
+        bool strictUtf8Utf16 = false, bool eventObservation = false)
         : this(new XmlStreamTextReader(source, strictUtf8Utf16), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
-            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities) { }
+            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation) { }
 
     internal CandidateXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
-        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false)
+        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
+        bool eventObservation = false)
     {
         if (xml11TextEntities && (!xml11 || !xml11ElementDeclarations || allowDtd))
             throw new ArgumentException("XML 1.1 text entities require xml11:true, xml11ElementDeclarations:true and allowDtd:false.", nameof(xml11TextEntities));
@@ -104,6 +106,7 @@ internal sealed partial class CandidateXmlReader
         _streamInput?.Attach(_input);
         _namespaces = new XmlNamespaceManager(_nameTable);
         _allowDtd = allowDtd;
+        EventObservation = eventObservation;
         _xml11TextEntities = xml11TextEntities;
         _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
