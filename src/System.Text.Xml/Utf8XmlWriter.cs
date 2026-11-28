@@ -20,6 +20,7 @@ public sealed class Utf8XmlWriter
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly IBufferWriter<byte> _sink;
     private readonly bool _lexicalMode;
+    private readonly bool _spaceBeforeEmptyClose;
     private bool _operationStarted;
     private readonly int _maxDepth;
     private readonly int _maxNameLength;
@@ -68,7 +69,7 @@ public sealed class Utf8XmlWriter
 
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
-        long maxPendingTagBytes)
+        long maxPendingTagBytes, bool spaceBeforeEmptyClose = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
@@ -78,6 +79,7 @@ public sealed class Utf8XmlWriter
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
         _lexicalMode = lexicalMode;
+        _spaceBeforeEmptyClose = spaceBeforeEmptyClose;
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
@@ -517,8 +519,8 @@ public sealed class Utf8XmlWriter
             if (full) CloseStart(fullEnd: true);
             if (_startOpen)
             {
-                CommitStart();
-                Write("/>");
+                CommitStart(shortEnd: true);
+                Write(_spaceBeforeEmptyClose ? " />" : "/>");
                 _startOpen = false;
                 _attributes.Clear();
             }
@@ -564,13 +566,15 @@ public sealed class Utf8XmlWriter
         _attributes.Clear();
     }
 
-    private void CommitStart(bool fullEnd = false)
+    private void CommitStart(bool fullEnd = false, bool shortEnd = false)
     {
         if (_namespaceScope is null) return;
         // Push validates the entire tag before the first current-tag sink callback.
         _namespaceScope.Push(_elements[^1], _pendingAttributes);
         // The pending reservation includes />. Replacing it with ></name> adds name bytes + 2.
         if (fullEnd) ReservePendingBytes(2L + Utf8.GetByteCount(_elements[^1]));
+        // Reserve the optional space only when actually choosing an empty short close.
+        if (shortEnd && _spaceBeforeEmptyClose) ReservePendingBytes(1);
         Write("<");
         Write(_elements[^1]);
         foreach (KeyValuePair<string, string> attribute in _pendingAttributes)
