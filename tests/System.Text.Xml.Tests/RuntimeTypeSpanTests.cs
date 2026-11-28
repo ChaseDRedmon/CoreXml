@@ -174,11 +174,11 @@ public sealed class RuntimeTypeSpanTests
     public void Depth_and_document_quota_failure_and_relaxed_control()
     {
         byte[] xml = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { MaxDepth = 2 })).Message, StringComparison.OrdinalIgnoreCase);
-        Assert.IsType<Record>(S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { MaxDepth = 64 }));
+        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 })).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.IsType<Record>(S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 64 }));
         byte[] text = "<String>123456789</String>"u8.ToArray();
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(text, typeof(string), new XmlSerializerOptions { MaxCharactersInDocument = 8 })).Message);
-        Assert.Equal("123456789", S.Deserialize(text, typeof(string), new XmlSerializerOptions()));
+        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(text, typeof(string), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 })).Message);
+        Assert.Equal("123456789", S.Deserialize(text, typeof(string), new XmlSerializerOptions { UseNativeReader = true }));
     }
 
     [Theory]
@@ -205,11 +205,11 @@ public sealed class RuntimeTypeSpanTests
     {
         string xml = entity ? "<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>" : "<String>123456789</String>";
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
-        var restricted = new XmlSerializerOptions { AllowDtd = true };
+        var restricted = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (entity) restricted.MaxCharactersFromEntities = 2; else restricted.MaxCharactersInDocument = 8;
         Assert.Contains(entity ? "MaxCharactersFromEntities" : "MaxCharactersInDocument",
             Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string), restricted)).Message);
-        var relaxed = new XmlSerializerOptions { AllowDtd = true };
+        var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (utf16)
         {
             // A finite UTF-16 control, not an encoding-independent UTF-8 bootstrap-boundary promise.

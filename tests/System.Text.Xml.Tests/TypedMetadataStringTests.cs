@@ -226,7 +226,7 @@ public sealed class TypedMetadataStringTests
     [Fact]
     public void String_reader_security_quotas_and_external_entities_remain_enforced()
     {
-        var deep = new XmlSerializerOptions { MaxDepth = 2 };
+        var deep = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 };
         Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<wire><unknown><x/></unknown></wire>", deep, Info<string>("wire", null)));
         Assert.Contains("depth", Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wire><unknown><x/></unknown></wire>", deep, Info("wire", () => new Model()))).Message, StringComparison.OrdinalIgnoreCase);
         var quota = new XmlSerializerOptions { MaxCharactersInDocument = 8 };

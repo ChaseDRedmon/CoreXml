@@ -127,7 +127,7 @@ public sealed class UntypedMetadataIoTests
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>", true, 64, 4096, 1024, "")]
     public void Both_input_routes_enforce_existing_reader_limits_and_external_denial(string xml, bool dtd, int depth, int document, int entities, string message)
     {
-        byte[] bytes = Encoding.UTF8.GetBytes(xml); var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
+        byte[] bytes = Encoding.UTF8.GetBytes(xml); var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
         // Only the depth row binds an object: other rows must not fail just because objects reject text.
         var info = Definition(); var scalar = new XmlTypeInfo(typeof(string), "r", null, []); using var stream = new BorrowedStream(bytes);
         Action readStream = message == "depth" ? () => S.Deserialize(stream, options, info) : () => S.Deserialize(stream, options, scalar);
@@ -136,7 +136,7 @@ public sealed class UntypedMetadataIoTests
         var second = Assert.Throws<XmlException>(readSpan);
         if (message.Length != 0) {
             Assert.Contains(message, first.Message, StringComparison.OrdinalIgnoreCase); Assert.Contains(message, second.Message, StringComparison.OrdinalIgnoreCase);
-            var relaxed = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 };
+            var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 };
             using var control = new BorrowedStream(bytes);
             if (message == "depth") { Assert.NotNull(S.Deserialize(control, relaxed, info)); Assert.NotNull(S.Deserialize(bytes.AsSpan(), relaxed, info)); }
             else { string expected = message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok"; Assert.Equal(expected, S.Deserialize(control, relaxed, scalar)); Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), relaxed, scalar)); }
