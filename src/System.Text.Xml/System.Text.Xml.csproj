@@ -19,6 +19,7 @@
     <Compile Include="../../experiments/System.Text.Xml.Reader/ParserContracts.cs" Link="Internal/Reader/ParserContracts.cs" />
     <Compile Include="../../experiments/System.Text.Xml.Reader/ParserInput.cs" Link="Internal/Reader/ParserInput.cs" />
     <Compile Include="../../experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs" Link="Internal/Reader/XmlStreamTextReader.cs" />
+    <Compile Include="../../experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs" Link="Internal/Writer/FifthEditionXmlWriter.cs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
