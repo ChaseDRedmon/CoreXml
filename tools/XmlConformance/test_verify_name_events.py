@@ -1,4 +1,5 @@
 """Finite report controls only; run separately at the authorized Python gate."""
+import base64
 import copy
 import hashlib
 import importlib.util
@@ -43,6 +44,14 @@ class OptionalReportTests(unittest.TestCase):
                       MemberRoundtrip=[dict(Kind='element', LocalName='root', NamespaceUri='', Roundtrip=self.member)],
                       ProductionOutputReread=self.native, ProductionOutputTextReader=self.native,
                       Utf8WriterRoundtrip=self.shipping, StreamWriterRoundtrip=self.stream)
+        if schema == 'name-event-roundtrip-public-v1':
+            fields['NativeOutputReread'] = self.native
+            fields['NativeNameControls'] = [dict(Kind='element', Name='root', XmlConvertRejected=False,
+                Writer=dict(self.metadata))]
+            fields['ScalarRoundtrip'] = dict(self.scalar, WireBase64=base64.b64encode(
+                '<root>scalar &lt;&amp;&gt; "quoted" \'apostrophe\' — Ω</root>'.encode()).decode())
+            fields['MemberRoundtrip'][0]['Roundtrip'] = dict(self.member, WireBase64=base64.b64encode(
+                '<probe><root>scalar &lt;&amp;&gt; "quoted" \'apostrophe\' — Ω</root></probe>'.encode()).decode())
         paths = {}
         for route in ('ProductionReader', 'DomViaProductionReader', 'DomViaCandidateReader'):
             paths[route] = dict(Classification='accepted', ReaderEOF=True,
@@ -55,8 +64,17 @@ class OptionalReportTests(unittest.TestCase):
                                    Root=dict(Name=None, LocalName='root', Prefix=None, NamespaceUri=''))
         if schema == 'name-event-roundtrip-v4':
             paths['ProductionTextReader'] = copy.deepcopy(paths['ProductionReader'])
+        if schema == 'name-event-roundtrip-public-v1':
+            paths['ProductionTextReader'] = copy.deepcopy(paths['ProductionReader'])
+            for route in ('LinqViaProductionReader', 'LinqViaCandidateReader'):
+                paths[route] = dict(paths['DomViaProductionReader'],
+                                   Root=dict(Name=None, LocalName='root', Prefix=None, NamespaceUri=''))
+            paths['NativeControls'] = copy.deepcopy(paths)
         fields['DependencyPaths'] = paths
-        return copy.deepcopy(dict(OutputSha256=self.hash, **{key: fields[key] for key in v.SCHEMAS[schema]}))
+        row = dict(OutputSha256=self.hash, **{key: fields[key] for key in v.SCHEMAS[schema]})
+        if schema == 'name-event-roundtrip-public-v1':
+            row['ObservedLocations'] = []
+        return copy.deepcopy(row)
 
     def check(self, row, schema):
         v.verify_optional(row, schema, self.events, 'control')
@@ -74,6 +92,87 @@ class OptionalReportTests(unittest.TestCase):
                 row['StreamWriterRoundtrip' if 'StreamWriterRoundtrip' not in row else 'RootMetadata'] = None
                 with self.assertRaises(ValueError):
                     self.check(row, schema)
+
+    def test_public_schema_literal_and_native_controls(self):
+        schema = 'name-event-roundtrip-public-v1'
+        self.assertEqual(v.PUBLIC_SCHEMA, schema)
+        self.assertEqual(v.SCHEMAS[schema], ('DependencyPaths', 'MetadataPaths', 'RootMetadata',
+            'ScalarRoundtrip', 'MemberRoundtrip', 'ProductionOutputReread', 'ProductionOutputTextReader',
+            'NativeOutputReread', 'NativeNameControls'))
+        row = self.row(schema)
+        self.check(row, schema)
+        self.assertEqual(set(row['DependencyPaths']['NativeControls']), {
+            'ProductionReader', 'ProductionTextReader', 'DomViaProductionReader',
+            'DomViaCandidateReader', 'LinqViaProductionReader', 'LinqViaCandidateReader'})
+        for field in ('ScalarRoundtrip', 'MemberRoundtrip'):
+            for value in ('', base64.b64encode(b'<root>wrong</root>').decode(), 1):
+                changed = copy.deepcopy(row)
+                target = changed[field][0]['Roundtrip'] if field == 'MemberRoundtrip' else changed[field]
+                target['WireBase64'] = value
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    self.check(changed, schema)
+        for path, key, value in (
+                (('DependencyPaths', 'NativeControls'), 'NativeControls', {}),
+                (('DependencyPaths', 'NativeControls', 'ProductionReader'), 'ReaderEOF', False),
+                (('DependencyPaths', 'ProductionReader'), 'Classification', 'rejected'),
+                (('NativeNameControls', 0), 'XmlConvertRejected', True),
+                (('NativeNameControls', 0, 'Writer'), 'LocalName', 'other'),
+                (('NativeOutputReread',), 'OutputSha256', 'b' * 64)):
+            changed = copy.deepcopy(row)
+            target = changed
+            for part in path:
+                target = target[part]
+            target[key] = value
+            with self.subTest(path=path, key=key), self.assertRaises(ValueError):
+                self.check(changed, schema)
+        for field in ('NativeOutputReread', 'NativeNameControls'):
+            changed = self.row('name-event-roundtrip-v1')
+            changed[field] = row[field]
+            with self.assertRaisesRegex(ValueError, 'exact opt-in'):
+                self.check(changed, 'name-event-roundtrip-v1')
+
+    def test_public_modern_name_acceptance_keeps_true_native_rejection(self):
+        schema = 'name-event-roundtrip-public-v1'
+        name = '\u037f'
+        events = [dict(e, Name=name, LocalName=name) for e in self.events]
+        row = self.row(schema)
+        wire = ('<' + name + '/>').encode()
+        digest = hashlib.sha256(wire).hexdigest()
+        row.update(OutputSha256=digest, ObservedLocations=[dict(Placement='element', Name=name)])
+        row['MetadataPaths'][0]['LocalName'] = name
+        row['RootMetadata'].update(InputLocalName=name, ObservedLocalName=name)
+        row['MemberRoundtrip'][0]['LocalName'] = name
+        text = 'scalar &lt;&amp;&gt; "quoted" \'apostrophe\' — Ω'
+        for field, payload in (('ScalarRoundtrip', ('<' + name + '>' + text + '</' + name + '>').encode()),
+                ('MemberRoundtrip', ('<probe><' + name + '>' + text + '</' + name + '></probe>').encode())):
+            observation = row[field][0]['Roundtrip'] if field == 'MemberRoundtrip' else row[field]
+            observation.update(WireBase64=base64.b64encode(payload).decode(), WireLength=len(payload),
+                               WireSha256=hashlib.sha256(payload).hexdigest())
+        for field in ('ProductionOutputReread', 'ProductionOutputTextReader'):
+            row[field].update(OutputSha256=digest, ObservedEvents=events)
+        rejected = dict(self.native, Classification='xml-exception-rejection', OutputSha256=digest,
+                        ReachedEof=False, ObservedEventCount=0, ObservedEvents=[], SuccessfulReads=0,
+                        Stage='read', ExceptionType='System.Xml.XmlException', Detail='native name rejection')
+        row['NativeOutputReread'] = rejected
+        row['NativeNameControls'] = [dict(Kind='element', Name=name, XmlConvertRejected=True,
+            Writer=dict(Kind='element', LocalName=name, NamespaceUri='',
+                        Classification='argument-exception-rejection',
+                        ExceptionType='System.ArgumentException', Detail='native writer rejection'))]
+        paths = row['DependencyPaths']
+        for route, observation in paths.items():
+            if route == 'NativeControls':
+                continue
+            observation['Root']['LocalName'] = name
+            if not route.startswith('Linq'):
+                observation['Root']['Name'] = name
+        for observation in paths['NativeControls'].values():
+            observation.update(Classification='rejected', ReaderEOF=False, Root=None,
+                Stage='read-to-document-element',
+                Exception=dict(Type='System.Xml.XmlException', Message='native name rejection', Line=1, Column=2))
+        v.verify_optional(row, schema, events, 'modern-name', wire)
+        row['NativeNameControls'][0]['XmlConvertRejected'] = False
+        with self.assertRaisesRegex(ValueError, 'frozen name oracle'):
+            v.verify_optional(row, schema, events, 'modern-name', wire)
 
     def test_root_and_ordered_member_identity(self):
         for field, key, wrong in (('RootMetadata', 'ObservedNamespaceUri', 'other'),

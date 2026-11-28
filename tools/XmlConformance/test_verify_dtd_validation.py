@@ -3,6 +3,7 @@ import base64
 import copy
 import importlib.util
 import json
+import re
 import zipfile
 from pathlib import Path
 import unittest
@@ -952,6 +953,43 @@ class OracleTests(unittest.TestCase):
                 mutate(report)
                 with self.assertRaises((RuntimeError, KeyError, TypeError)):
                     self.verify(report)
+
+
+class LocalRuleSourceShapeTests(unittest.TestCase):
+    """Source-contract checks only: no Python local-report validator exists yet."""
+    def test_separate_local_rule_report_records(self):
+        source = Path(__file__).with_name('DtdValidationComparison.cs').read_text()
+        shapes = {
+            'RequiredAttributeCheck': 'ElementName AttributeName Line Position Present IsDefault',
+            'RequiredAttributeObservation': 'Status Stage Eof ReadState HasExternalSubset DeclarationsComplete UnresolvedReferenceObserved EvidenceIncomplete Checks FirstLocalViolation ExpectedLocalObservation RuleAgreement Detail',
+            'RequiredAttributeResult': 'Id Expected Rule Input LocalRule NativeValidation NonvalidatingOriginal',
+            'ChildrenViolation': 'ParentName ParentLocation Location Kind',
+            'ChildrenObservation': 'Status Stage Eof ReadState RootName RootContentKind DtdDeclaredChildren HasExternalSubset UnresolvedReferenceObserved EvidenceIncomplete FirstLocalViolation ExpectedLocalObservation RuleAgreement Qualified Detail',
+            'ChildrenAdjudication': 'Qualified Outcome NativeOutcome Basis ExpectedAgreement Detail',
+            'ChildrenResult': 'Id Expected Rule Input LocalRule NativeValidation NonvalidatingOriginal Adjudication',
+        }
+        for name, fields in shapes.items():
+            match = re.search(r'private sealed record ' + name + r'\((.*?)\);', source, re.S)
+            self.assertIsNotNone(match, name)
+            actual = [parameter.split()[-1] for parameter in match[1].split(',')]
+            self.assertEqual(actual, fields.split(), name)
+        self.assertIn('Mode = "finite-pinned-required-attribute-rule"', source)
+        self.assertIn('Mode = "finite-pinned-children-content-rule"', source)
+        self.assertIn('Cases = 2', source)
+        self.assertIn('Cases = 4', source)
+        self.assertIn('FileMode.CreateNew', source)
+
+    def test_required_original_oracle_is_separate_from_historical_dtd32(self):
+        source = Path(__file__).with_name('DtdValidationOracle.cs').read_text()
+        local, historical = source.split('internal static readonly IReadOnlyList<DtdCasePin> Cases', 1)
+        for identity, sha, length, expectation in (
+                ('ibm-valid-P60-ibm60v02.xml', 'c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5', 477, 'no-local-violation'),
+                ('ibm-invalid-P60-ibm60i01.xml', '49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe', 472, 'missing:two.chapter')):
+            self.assertIn('"' + identity + '"', local)
+            self.assertIn('"' + sha + '", ' + str(length), local)
+            self.assertIn('"' + expectation + '"', local)
+            self.assertNotIn('"' + identity + '"', historical)
+            self.assertNotIn(identity, [pin[0] for pin in v.PINS])
 
 
 if __name__ == '__main__':
