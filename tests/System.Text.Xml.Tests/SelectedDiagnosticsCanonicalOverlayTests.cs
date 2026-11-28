@@ -181,7 +181,7 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
         Assert.Equal(new XmlException().HResult, error.GetProperty("HResult").GetInt32());
         Assert.Equal(1, error.GetProperty("Line").GetInt32());
         Assert.Equal(column, error.GetProperty("Column").GetInt32());
-        Assert.Equal("", error.GetProperty("SourceUri").GetString());
+        Assert.Equal(JsonValueKind.Null, error.GetProperty("SourceUri").ValueKind);
         Assert.Equal(new XmlException(Conflict, null, 1, column).Message, error.GetProperty("Message").GetString());
     }
 
