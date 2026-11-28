@@ -1,5 +1,92 @@
 # Finite original-name report verifier
 
+## Current public-name evidence (source only)
+
+```text
+XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --public-name-evidence
+```
+
+This single standalone positional flag selects `name-event-roundtrip-public-v1`.
+Combinations, repeated/valued flags and existing output destinations are refused.
+Use only the designated pinned archive; no new corpus copy is required. All 313
+original IDs, member hashes, pin/archive hashes, the frozen Python lexical oracle,
+raw experimental source/output events, witnesses and experimental output bytes
+retain their original identities and checks. No historical report is rewritten.
+
+The public default now admits mapped names. This mode adds current observations;
+it does not manufacture historical constructor rejection or call a default
+candidate reader native. In this schema:
+
+- `DependencyPaths.ProductionReader` and `ProductionTextReader` use the actual
+  default public factories (`UseNativeReader=false`) on authenticated originals.
+  Both must accept, retain the literal root identity and reach document EOF.
+  The text path strictly decodes UTF-8; it is not stream-decoder evidence.
+- `DomViaProductionReader`/`LinqViaProductionReader` feed fresh public-default
+  root subtrees to the actual framework `XmlDocument`/`XDocument` loaders.
+  `ViaCandidateReader` paths instead use the raw experimental reader. Each tree
+  acceptance requires subtree EOF, actual root identity and source EOF. Rejection
+  is a pipeline observation, not proof of parser-only or tree-only rejection.
+  LINQ preserves expanded names, not lexical prefixes. DTD/prolog trees and full
+  document fidelity are not claimed.
+- Nested `DependencyPaths.NativeControls` repeats the route shape with explicit
+  `UseNativeReader=true` for the public factories, preserving true native
+  parser/DOM/LINQ controls. Its `ViaCandidateReader` fields still mean raw
+  experimental-reader pipelines, not native parser passes. These duplicated
+  independent routes are labeled by their reader, not inferred from outcomes.
+- `MetadataPaths` and `RootMetadata` require actual accepted public constructors
+  and exact member/root expanded identities. The root object constructor alone
+  is not typed deserialization. `ScalarRoundtrip` separately serializes a typed
+  string using the actual observed root identity. `MemberRoundtrip` separately
+  uses real getter/setter members on a neutral `probe` object. Both must inspect
+  the fresh bounded sentinel wire through EOF and independently deserialize to
+  the exact sentinel. The scalar inspector rejects extra attributes, elements
+  and text. New `WireBase64` retains canonical actual bytes (including partial
+  writes on failure); length/hash and existing failure evidence remain intact.
+- `ProductionOutputReread` and `ProductionOutputTextReader` independently consume
+  the exact completed experimental output, with DTDs prohibited, using fresh
+  public-default readers. Both must match the full ordered source projection
+  through EOF. `NativeOutputReread` separately observes that same output using
+  explicit `UseNativeReader=true`; actual native rejection never earns public
+  success. No original-byte substitution or renamed-name projection is used.
+- Ordered distinct `NativeNameControls` execute actual `XmlConvert.VerifyName`
+  and actual `System.Xml.XmlWriter` PI/element/attribute writes, with bounded
+  output and real exception types/details. Public metadata is never used as a
+  native negative control. Native-compatible names remain positive controls. The
+  frozen inventory contains no QName/prefix, namespace-binding or attribute-name
+  witnesses; these convenience-overload controls do not qualify those broader
+  name forms. Keep their separate native and namespace corpus controls.
+
+Exit 1 includes any baseline failure, missing/error evidence, public literal or
+output rejection, metadata rejection or unmatched typed scalar/member roundtrip.
+Tree and native parser rejections remain observations, never public pass credit;
+native name controls must agree with each other. The verifier independently binds
+those name controls to the frozen finite name oracle. Its current-schema branch
+also requires all public matches, exact opt-in fields/routes, literal scalar/member
+wire bytes, hashes, sentinel identities, ordered events and terminal EOF. Historical
+schemas retain their previous verifier rules, including genuine observed constructor
+rejections where present; successful current construction is not relabeled rejection.
+
+Legacy dependency and output-reread modes now explicitly select native readers to
+preserve their native control meaning despite the changed public default. Historical
+metadata modes still invoke the actual constructors and report actual outcomes.
+New fields are omitted outside this mode. The historical sections below describe
+source-era boundaries; their statements that the verifier supports only v1 are
+superseded by the actual schema table in `verify-name-events.py`, which supports
+all listed historical modes plus this distinct current mode.
+
+Mandatory deferred fixture migration: `test_verify_name_events.py` enumerates
+`SCHEMAS`; its report factory must construct all new required public-v1 fields,
+including nested native controls, exact native name/output observations and actual
+retained bounded scalar/member wire evidence. Preserve all existing historical
+schema fixtures/mutation checks, add independent current-schema controls, and do
+not skip the new schema or weaken checks merely to avoid missing-key failures.
+
+This is source authorship, not executed evidence. Tests, builds, verifier execution
+and fresh independent review are deferred to the coordinator. Scope is finite
+literal public reader admission, explicit metadata/sentinel roundtrips and output
+reread separation; no original-document typed binding, broader generator adoption,
+DOM fidelity, async transport, backend readiness or XML certification is claimed.
+
 ## Optional dependency-path observations (v2, source only)
 
 The existing command accepts exactly three positional paths, optionally followed
@@ -467,8 +554,9 @@ python3 tools/XmlConformance/verify-name-events.py \
   --report /path/to/name-event-roundtrip.json
 ```
 
-The required report is the `name-event-roundtrip-v1` schema emitted by current
-`/var/tmp/stx-p3-nameevents01/tools/XmlConformance/NameEventRoundtrip.cs`.
+The report must use a schema listed in `SCHEMAS` in
+`tools/XmlConformance/verify-name-events.py`, including historical
+`name-event-roundtrip-v1` and current `name-event-roundtrip-public-v1`.
 No SDK is invoked by this Python verifier. Missing or insufficient reports fail;
 provide complete ordered `Results`, `SourceEvents`, `OutputEvents`, and
 `ObservedLocations`, not merely acceptance, event hashes, or source/output equality.
