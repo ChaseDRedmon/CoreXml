@@ -145,8 +145,9 @@ cannot commit a pending tag; quota/sink failures can leave prior effects and nev
 
 This does not implement native automatic indentation or give converters a general raw API.
 Private settings/declaration-transition/balanced-document support is limited to the policy
-above; it does not qualify converters or general raw fragments. QName and Base64 modes
-remain disabled; selected element-only helpers are described below. Private `WriteWhitespace` at depth zero reuses existing
+above; it does not qualify converters or general raw fragments. Base64 mode remains disabled;
+finite QName and selected lexical helpers are described below. Private `WriteWhitespace`
+at depth zero reuses existing
 `DocumentWhitespace` for nonempty XML S (space/tab/CR/LF), emitted literally in prolog
 or epilog before completion. Null normalizes to empty; private empty document whitespace
 now consumes the same state transition without a Core call or destination output. It still
@@ -170,11 +171,12 @@ old experimental/native oracles; historical gates do not verify this transport s
 Only the Core transport factory enables the existing `nameContent`, `nmTokenContent`,
 `characterReferenceContent`, `predefinedEntityReferenceContent`, `binHexContent` and
 `splitCDataSections` capabilities. Experimental constructor defaults, parameter positions,
-opt-in semantics and old oracles are unchanged. These are **element-content-only** operations:
-open ordinary attributes and namespace declarations reject, as do prolog/post-root content
-and completed documents. Native XmlWriter also supports helper calls in attributes; the
-candidate deliberately does not claim that coverage. No reference strings are appended to
-attribute text (which would escape the ampersand and change the value).
+opt-in semantics and old oracles are unchanged. Reference and binary helpers remain
+**element-content-only**: open attributes reject. Private `WriteName` and `WriteNmToken`
+now also accept ordinary attribute content through the same validated, escaped `Text` staging
+path; namespace declaration values still reject. All these helpers reject prolog/post-root
+content and completed documents. No reference strings are appended to attribute text
+(which would escape the ampersand and change the value).
 
 Source trace and finite coverage:
 
@@ -215,23 +217,76 @@ Source trace and finite coverage:
   than silently normalized; comment `--`/trailing `-`, PI `?>`/leading XML S and reserved-target
   constraints remain unchanged. No general DOM reproduction is established.
 
-Concrete holds: `qualifiedNameContent` stays off. Its current lookup requires a visible binding,
-rejects empty/no namespace under a nonempty default, offers no stable multiple-alias byte choice
-and cannot generate attribute-value namespace declarations; enabling it is not ordinary native
+Concrete holds: the finite private QName scope is described below; it is not ordinary native
 QName parity. `base64Content` stays off: its sequence fence permits only more slices or element
 end (plus flush/observations), retains padding until end and rejects ordinary intervening content.
-It cannot be advertised as native binary-helper sequencing. Attribute name/reference/binary helpers,
-arbitrary raw XML, DTD/general entities, automatic close/completion, general converter/DOM handling
-and async remain outside this slice. All enabled calls still pass through the existing `Run`,
+It cannot be advertised as native binary-helper sequencing. Attribute reference/binary helpers,
+namespace-declaration helper values, arbitrary raw XML, DTD/general entities, automatic
+close/completion, general converter/DOM handling and async remain outside this slice.
+All enabled calls still pass through the existing `Run`,
 Core validation/quota and borrowed-sink/reentry/failure/completion fences; no late fallback or
 retry is added. Inherited helpers can validate, return or throw before virtual dispatch; no new
 universal fencing guarantee is made.
 
 This is source authorship and existing test-source comparison, not newly executed native evidence.
 Fresh exact-candidate review and coordinator-authorized differential/regression checks are still
-required, including private empty BinHex bytes/state/late-attribute rejection, attribute negatives,
-CDATA split/readback, mixed helpers, namespace stability and sticky sink/completion failures.
+required, including private empty BinHex bytes/state/late-attribute rejection, retained attribute negatives,
+name/token attribute content, CDATA split/readback, mixed helpers, namespace stability and sticky
+sink/completion failures.
 No tests, build or runtime checks were authored/run for this slice; prior gates do not qualify it.
+
+### Private bound qualified-name content (#9; source only)
+
+The Core-only transport factory now enables the existing `qualifiedNameContent` helper.
+`WriteQualifiedName` shares NCName validation, URI/name/work quotas and shadow-aware
+`LookupPrefixCore` with the experimental helper. It accepts element content and ordinary
+attribute content only while an element is active; namespace declaration values still reject.
+Private `WriteName` and `WriteNmToken` use the same context guard, retaining their existing
+lexical validation without namespace resolution. The experimental constructor retains all
+old defaults and opt-in semantics, including element-only helpers and its empty-namespace
+lookup behavior; no experimental/native oracle was changed.
+
+For private QName calls, null/empty namespace emits the validated local name without lookup,
+even under a nonempty default namespace, matching the normal no-namespace helper operation.
+This does not undeclare that default or promise no-namespace typed QName readback under it.
+A nonempty namespace must already have a visible binding (including the implicit `xml`
+binding or an active default). Missing bindings and the namespace-declaration URI reject
+inside `Run` before content is appended. A shadowed ancestor binding is not eligible.
+The existing lookup selects one visible alias; exact native prefix/byte selection when several
+aliases bind the same URI is not qualified. No new alias generator or namespace cache is added.
+Attribute QName content records its selected nonempty-URI binding with existing `Bind`, so a
+later conflicting declaration on that tag rejects instead of silently changing the QName's
+meaning. This records an already-visible use, not a new declaration. Name/token/QName
+attribute text remains staged until `WriteEndAttribute`, which applies the existing
+namespace/xml:space validation and Core whole-value escaping; no raw reference is staged.
+
+Ordinary serializer namespace paths were traced in `XmlSerializer.Candidate.cs` and
+`XmlSerializer.cs`: all four private output routes select `CreateCandidateWriter` and the same
+`WriteRoot`/`RootName`/`WriteElement` engine. Root and member element namespaces reach
+`WriteStartElement(name, ns)`; ordinary attributes reach `WriteAttributeString(p.Name,
+p.NamespaceUri, formattedValue)`. The root discriminator uses `WriteAttributeString("type",
+XmlTypeInfo.DiscriminatorNamespace, discriminator)` (`urn:system-text-xml:polymorphism:v1`),
+and nil uses the explicit `xsi` prefix. The adapter's existing `NamespaceName`,
+`AttributePrefix`, `Bind` and explicit-declaration paths are unchanged: unprefixed element
+names bind the default, namespaced attributes infer/reuse a nonempty prefix, and unqualified
+attributes remain unqualified. Scalar/Text/member/discriminator values still use ordinary
+formatted escaped strings, not QName helpers. This slice does not change those bytes,
+generated/default/async routes, namespace inference or serializer name admission.
+
+Native missing-binding attribute-value auto-declaration is not implemented: this finite helper
+requires a binding rather than inventing one. Core accepts whole escaped attribute values,
+not mixed raw reference events, so attribute `WriteCharEntity`, `WriteSurrogateCharEntity`
+and `WriteEntityRef` remain rejected; appending their spellings as strings would change wire
+and value semantics. Arbitrary raw/DTD and modal Base64 remain unsupported. All admitted
+calls retain the shared completion, sticky failure/reentry, quota and borrowed-sink fences;
+no fallback, rollback, broad converter/DOM compatibility or full native helper parity is claimed.
+
+This is ordinary conformance source authorship only. No tests were authored or run; no
+build/runtime/network operation was run. Fresh independent exact-patch review and later
+coordinator-authorized qualification must cover bound/default/xml/empty namespace values,
+ordinary attribute text, alias/shadowing/rebinding, missing-binding and declaration negatives,
+unchanged serializer bytes, and terminal callback/completion behavior. Historical evidence
+is not execution/readiness approval for this candidate.
 
 ## Explicit private synchronous qualification factory (#7; source only)
 
