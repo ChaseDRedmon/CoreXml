@@ -185,7 +185,11 @@ def verify_wire(actual, expected, label):
 
 
 # Each schema enables exactly these fields; earlier report shapes remain unchanged.
+PUBLIC_SCHEMA = 'name-event-roundtrip-public-v1'
 SCHEMAS = {
+    PUBLIC_SCHEMA: ('DependencyPaths', 'MetadataPaths', 'RootMetadata', 'ScalarRoundtrip',
+                    'MemberRoundtrip', 'ProductionOutputReread', 'ProductionOutputTextReader',
+                    'NativeOutputReread', 'NativeNameControls'),
     'name-event-roundtrip-v1': (),
     'name-event-roundtrip-v2': ('DependencyPaths',),
     'name-event-roundtrip-v3': ('DependencyPaths',),
@@ -234,7 +238,9 @@ def scalar_wire(name, namespace, member):
     return ('<probe>' + wire + '</probe>' if member else wire).encode('utf-8')
 
 
-def scalar(actual, member, label, name='root', namespace=''):
+def scalar(actual, member, label, name='root', namespace='', current=False):
+    if current:
+        require(actual['Classification'] == 'matched', label + ': current public roundtrip must match')
     if actual['Classification'] != 'matched':
         rejection(actual, label)
         require(actual['Stage'] == ('construct-member' if member else 'construct-metadata') and
@@ -253,6 +259,13 @@ def scalar(actual, member, label, name='root', namespace=''):
     wire = scalar_wire(name, namespace, member)
     require(actual['WireLength'] == len(wire) and actual['WireSha256'] == hashlib.sha256(wire).hexdigest(),
             label + ': independent finite scalar/member wire identity')
+    if current:
+        encoded = actual['WireBase64']
+        require(isinstance(encoded, str) and len(encoded) <= 4 * ((65536 + 2) // 3),
+                label + ': bounded current scalar/member wire')
+        observed = base64.b64decode(encoded, validate=True)
+        require(base64.b64encode(observed).decode('ascii') == encoded and observed == wire,
+                label + ': actual current scalar/member bytes differ from independent literal wire')
 
 
 def native_capture_boundaries(expected, wire, label):
@@ -318,16 +331,31 @@ def production(actual, expected, digest, label, wire=None):
                 label + ': native rejection stage/read count disagreement')
 
 
-def dependencies(actual, schema, root, label):
+def dependencies(actual, schema, root, label, current=False):
     routes = {'ProductionReader': 'read-production-reader',
               'DomViaProductionReader': 'read-after-root-subtree',
               'DomViaCandidateReader': 'read-after-root-subtree'}
-    if schema.endswith('v3'):
+    if schema.endswith('v3') or current:
         routes.update(LinqViaProductionReader='read-after-root-subtree',
                       LinqViaCandidateReader='read-after-root-subtree')
-    if schema.endswith('v4'):
+    if schema.endswith('v4') or current:
         routes['ProductionTextReader'] = 'read-production-reader'
-    require(set(actual) == set(routes), label + ': dependency routes')
+    require(set(actual) == set(routes) | ({'NativeControls'} if current else set()),
+            label + ': dependency routes')
+    if current:
+        # Same pipelines, but explicitly selected native source readers. The raw
+        # experimental subtree routes remain independent, not native parser credit.
+        native = actual['NativeControls']
+        require('NativeControls' not in native, label + ': recursive native controls')
+        native_routes = dict(native)
+        text = native_routes.pop('ProductionTextReader')
+        dependencies(native_routes, 'name-event-roundtrip-v3', root, label + '/native')
+        dependencies(dict(ProductionReader=native['ProductionReader'],
+                          DomViaProductionReader=native['DomViaProductionReader'],
+                          DomViaCandidateReader=native['DomViaCandidateReader'],
+                          ProductionTextReader=text), 'name-event-roundtrip-v4', root, label + '/native-text')
+        for route in ('ProductionReader', 'ProductionTextReader'):
+            require(actual[route]['Classification'] == 'accepted', label + '/' + route + ': current public literal admission')
     for route, completed_stage in routes.items():
         observation = actual[route]
         classification = observation['Classification']
@@ -398,12 +426,13 @@ def shipping_wire(expected):
 
 def verify_optional(actual, schema, expected, label, baseline_wire=None):
     fields = SCHEMAS[schema]
+    current = schema == PUBLIC_SCHEMA
     require(set(actual) & OPTIONAL_FIELDS == set(fields), label + ': exact opt-in fields/schema')
     roots = [e for e in expected if e['Kind'] == 'element' and e['Depth'] == 0]
     require(len(roots) == 1, label + ': one original root')
     root = roots[0]
     if 'DependencyPaths' in fields:
-        dependencies(actual['DependencyPaths'], schema, root, label)
+        dependencies(actual['DependencyPaths'], schema, root, label, current)
     members = list(dict.fromkeys((e['Kind'], e['LocalName'], e['Namespace']) for e in expected
                    if e['Kind'] in ('element', 'attribute') and
                    not (e['Kind'] == 'attribute' and e['Namespace'] == 'http://www.w3.org/2000/xmlns/')))
@@ -417,14 +446,18 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None):
         for observation in observations:
             if field == 'MetadataPaths':
                 metadata(observation, label)
+                if current:
+                    require(observation['Classification'] == 'accepted', label + ': current public member metadata')
             else:
                 require(observation['Kind'] == 'element', label + ': unmodeled finite member kind')
-                scalar(observation['Roundtrip'], True, label, observation['LocalName'], observation['NamespaceUri'])
+                scalar(observation['Roundtrip'], True, label, observation['LocalName'], observation['NamespaceUri'], current)
     if 'RootMetadata' in fields:
         observation = actual['RootMetadata']
         require((observation['InputLocalName'], observation['InputNamespaceUri']) ==
                 (root['LocalName'], root['Namespace']), label + ': root input identity')
         metadata(observation, label)
+        if current:
+            require(observation['Classification'] == 'accepted', label + ': current public root metadata')
         if observation['Classification'] == 'accepted':
             require((observation['ObservedLocalName'], observation['ObservedNamespaceUri']) ==
                     (root['LocalName'], root['Namespace']), label + ': constructed root identity')
@@ -432,13 +465,33 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None):
             require(observation['ObservedLocalName'] is None and observation['ObservedNamespaceUri'] is None,
                     label + ': constructor rejection cannot expose constructed identity')
     if 'ScalarRoundtrip' in fields:
-        scalar(actual['ScalarRoundtrip'], False, label, root['LocalName'], root['Namespace'])
+        scalar(actual['ScalarRoundtrip'], False, label, root['LocalName'], root['Namespace'], current)
     for field in ('ProductionOutputReread', 'ProductionOutputTextReader'):
         if field in fields:
             production(actual[field], expected, actual['OutputSha256'], label + '/' + field, baseline_wire)
+            if current:
+                require(actual[field]['Classification'] == 'matched', label + '/' + field + ': current public output must match')
     if 'ProductionOutputTextReader' in fields:
         require(actual['ProductionOutputReread']['Classification'] ==
                 actual['ProductionOutputTextReader']['Classification'], label + ': paired output classifications')
+    if current:
+        production(actual['NativeOutputReread'], expected, actual['OutputSha256'], label + '/native-output', baseline_wire)
+        controls = actual['NativeNameControls']
+        names = list(dict.fromkeys((e['Kind'], e['Name']) for e in expected
+                                  if e['Kind'] in ('PI', 'element', 'attribute')))
+        require(isinstance(controls, list) and [(c['Kind'], c['Name']) for c in controls] == names,
+                label + ': ordered independent native name controls')
+        rejected = {w['Name'] for w in actual['ObservedLocations']}
+        for control in controls:
+            require(type(control['XmlConvertRejected']) is bool and
+                    control['XmlConvertRejected'] == (control['Name'] in rejected),
+                    label + ': native XmlConvert control differs from frozen name oracle')
+            writer = control['Writer']
+            require((writer['Kind'], writer['LocalName'], writer['NamespaceUri']) ==
+                    (control['Kind'], control['Name'], ''), label + ': native writer control identity')
+            metadata(writer, label + '/native-writer')
+            require((writer['Classification'] != 'accepted') == (control['Name'] in rejected),
+                    label + ': true native writer negative/positive control')
     if 'Utf8WriterRoundtrip' in fields:
         observation = actual['Utf8WriterRoundtrip']
         wire = shipping_wire(expected)
