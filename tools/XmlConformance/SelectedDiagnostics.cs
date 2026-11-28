@@ -70,15 +70,17 @@ internal static class SelectedDiagnostics
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null;
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            bool transportParity = false, publicCandidate = false;
+            bool transportParity = false, publicCandidate = false, canonicalOverlay = false;
             for (int i = 3; i < args.Length; i += 2)
             {
+                if (args[i] == "--canonical-overlay" && !canonicalOverlay && overlayPath is null)
+                { canonicalOverlay = true; i--; continue; }
                 if (args[i] == "--public-candidate" && !publicCandidate)
                 { publicCandidate = true; i--; continue; }
                 if (args[i] == "--transport-parity" && !transportParity)
                 { transportParity = true; i--; continue; }
                 if (i + 1 == args.Length) throw new ArgumentException(Usage);
-                if (args[i] == "--overlay" && overlayPath is null) overlayPath = Path.GetFullPath(args[i + 1]);
+                if (args[i] == "--overlay" && overlayPath is null && !canonicalOverlay) overlayPath = Path.GetFullPath(args[i + 1]);
                 else if (args[i] != "--case" || args[i + 1].Length is < 1 or > 128
                     || ids.Count == 32 || !ids.Add(args[i + 1])) throw new ArgumentException(Usage);
             }
@@ -113,9 +115,9 @@ internal static class SelectedDiagnostics
             // Snapshot overlay too: do not reopen an unbounded or mutable JSON input.
             CatalogOverlay? overlay = null;
             string? overlayHash = null;
-            if (overlayPath is not null)
+            if (canonicalOverlay || overlayPath is not null)
             {
-                byte[] bytes = snapshot.Read(new Uri(overlayPath));
+                byte[] bytes = canonicalOverlay ? ReadCanonicalOverlay(snapshot) : snapshot.Read(new Uri(overlayPath!));
                 overlayHash = Hash(bytes);
                 overlay = JsonSerializer.Deserialize<CatalogOverlay>(bytes, new JsonSerializerOptions {
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false })
@@ -638,6 +640,20 @@ internal static class SelectedDiagnostics
             || value.IndexOfAny(['\\', '%', ':', '?', '#']) >= 0 || value.Split('/').Any(s => s is "." or ".."))
             throw new InvalidDataException("Overlay requires plain relative directories.");
     }
+    private static byte[] ReadCanonicalOverlay(MatrixSnapshot snapshot)
+    {
+        using var input = typeof(SelectedDiagnostics).Assembly.GetManifestResourceStream(
+            "XmlConformance.overlays.w3c-20130923-paths.json")
+            ?? throw new InvalidDataException("Missing canonical overlay resource.");
+        snapshot.Charge(359);
+        byte[] bytes = new byte[359];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1
+            || Hash(bytes) != "c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f")
+            throw new InvalidDataException("Canonical overlay resource identity mismatch.");
+        return bytes;
+    }
+
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json>] [--transport-parity] [--public-candidate] --case <exact-original-id> (maximum 32)";
+    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json> | --canonical-overlay] [--transport-parity] [--public-candidate] --case <exact-original-id> (maximum 32)";
 }

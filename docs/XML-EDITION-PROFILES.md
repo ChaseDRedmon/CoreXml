@@ -1052,7 +1052,7 @@ backend adoption, broader encoding support or execution/readiness approval.
 ## Selected public-candidate diagnostics (#4 / #7 / #148, source only)
 
 ```text
---diagnostics <manifest> <new-report.json> --case <exact-original-id> [--overlay <local-json>] --public-candidate [--transport-parity]
+--diagnostics <manifest> <new-report.json> --case <exact-original-id> [--overlay <local-json> | --canonical-overlay] --public-candidate [--transport-parity]
 ```
 
 `--public-candidate` is a single-use additive observation flag. Existing selected
@@ -1114,6 +1114,44 @@ Source authorship only. No tests, build, runtime, network or corpus qualificatio
 was run. Fresh independent exact-diff review and coordinator-authorized default
 schema/oracle/exit controls, public normalized diagnostics, policy exclusions and
 independent wording-versus-outcome/location transport checks remain required.
+
+## Explicit canonical diagnostics overlay (S-overlay-fix, source only)
+
+`--diagnostics` additionally accepts the standalone, single-use
+`--canonical-overlay` flag, with no path argument. It is independent of
+`--public-candidate` and `--transport-parity`. It is mutually exclusive with
+`--overlay <local-json>` in either order; duplicate overlay options and unknown
+arguments are rejected before any catalog read. Without either option, raw
+catalog behavior is unchanged.
+
+The flag reads only the embedded resource
+`XmlConformance.overlays.w3c-20130923-paths.json`, built from the existing tracked
+`tools/XmlConformance/overlays/w3c-20130923-paths.json`: exactly **359 bytes**,
+SHA-256 `c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f`.
+It charges the existing aggregate snapshot budget, reads exactly that length,
+requires EOF and verifies the hash before JSON parsing. Missing, truncated,
+extended or changed resource bytes fail closed, with no external-file fallback.
+The same existing overlay metadata validation and in-memory application then
+check the manifest, reason, relative directories, unique catalog target and
+root-confined destination. No corpus files are copied or rewritten.
+
+This adds no path trust: legacy `--overlay` still uses the identical bounded,
+root-confined snapshot read and does not admit a repository-external control
+path. Resolver, link, ownership and path policies remain unchanged. Existing
+`Overlay`/`OverlaySha256` report fields, raw statuses, exits and limits are
+unchanged; no additional report fields are introduced.
+
+Required coordinator fixture follow-through (not authored or executed here):
+cover canonical overlay diagnostics for the original `hst-lhs-007` and
+`hst-lhs-008` bytes; exact overlay metadata/hash and unchanged report shape;
+no-option raw behavior and root-local legacy-overlay equivalence; duplicate
+canonical/legacy options, both mixed orders and a path after the standalone flag
+rejected before catalog reads; missing/truncated/extended/wrong-hash resources
+failing before JSON parsing; aggregate snapshot accounting; and unchanged
+root/path/link confinement, limits, old statuses and historical oracles. Fresh
+independent exact-candidate review and coordinator-authorized regression/build
+remain required. Source only: no tests, fixtures, build, tool runtime, network or
+exploit reproduction were performed; this is not execution/readiness approval.
 
 ## Ordinary candidate rule-index admission (S-rule-index-fix, source only)
 
