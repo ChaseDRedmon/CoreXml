@@ -1,0 +1,99 @@
+# System.Text.Xml.CoreWCF
+
+SOAP operation serialization for [CoreWCF](https://github.com/CoreWCF/CoreWCF) that uses
+[System.Text.Xml](https://github.com/ChaseDRedmon/System.Text.Xml) as the XML serializer.
+
+The adapter integrates through CoreWCF's public extension points only — it does **not**
+fork CoreWCF, does not use private reflection, and does not duplicate the core serializer.
+The stock `XmlSerializerOperationFormatter` is internal, so this package builds its own
+`OperationFormatter` and installs it via an `IOperationBehavior`.
+
+## Requirements
+
+- CoreWCF 1.9.2 (`CoreWCF.Primitives` + `CoreWCF.Http`)
+- System.Text.Xml 1.0.0
+- .NET 10 or .NET 11
+
+## Opt-in
+
+The adapter is registered once and applied per operation.
+
+### 1. Register the adapter
+
+```csharp
+using System.Text.Xml.CoreWCF;
+
+builder.Services.AddServiceModelServices();   // CoreWCF
+builder.Services.AddSystemTextXmlCoreWcf();    // this adapter
+```
+
+### 2. Opt in per contract
+
+Apply `[UseSystemTextXml]` to an operation or its interface. The operation must also use
+the XML serializer format (`[XmlSerializerFormat]`):
+
+```csharp
+using System.Text.Xml.CoreWCF;
+using CoreWCF;
+
+[ServiceContract(Namespace = "http://tempuri.org/")]
+[XmlSerializerFormat]
+[UseSystemTextXml]
+public interface IHeaderService
+{
+    [OperationContract] HeaderResponse EchoHeader(HeaderRequest req);
+}
+```
+
+## Example: sending and receiving a header
+
+```csharp
+// Server contract (CoreWCF + adapter opt-in)
+[MessageContract]
+public class HeaderRequest
+{
+    [MessageBodyMember] public string Text { get; set; }
+    [MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo")] public string APIKey { get; set; }
+}
+
+[MessageContract]
+public class HeaderResponse
+{
+    [MessageBodyMember] public string Text { get; set; }
+    [MessageHeader(Name = "EchoKey", Namespace = "http://EchoNamespace.org/Echo")] public string EchoKey { get; set; }
+}
+```
+
+The client is the standard `System.ServiceModel` client:
+
+```csharp
+var req = new HeaderRequest { Text = "hello", APIKey = "secret" };
+var resp = client.EchoHeader(req);
+// resp.Text    == "hello"   (body)
+// resp.EchoKey == "secret"  (header, echoed by the service)
+```
+
+## Supported header settings
+
+The adapter serializes message headers with System.Text.Xml. It supports only headers with
+**default** security settings. A header whose `MustUnderstand`, `Relay`, or `Actor`
+is non-default is **rejected** rather than silently dropped, because dropping a declared
+setting would change the SOAP contract:
+
+```csharp
+[MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo",
+    MustUnderstand = true)]   // rejected: not default
+public string APIKey { get; set; }
+```
+
+`UseSystemTextXmlAttribute.Validate` throws `NotSupportedException` with a message naming
+the header and directing you to use the stock formatter for such headers. The same check runs
+on both the server (dispatch) and client (proxy) paths, so a mismatched contract fails
+fast at operation-application time, not at the first message.
+
+## Known limitations
+
+- `char` is not wire-compatible with the BCL `XmlSerializer` (BCL emits the numeric code
+  point; System.Text.Xml emits the character). Tracked separately at the library level.
+- Body/header serialization is not thread-cached across operations; the serializer options
+  are cached per part type.

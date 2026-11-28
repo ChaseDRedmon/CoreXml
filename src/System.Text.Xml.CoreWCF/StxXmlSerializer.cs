@@ -1,0 +1,330 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Xml;
+using System.Text.Xml;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml.CoreWCF
+{
+    // Adapter that bridges the CoreWCF XML serializer pipeline to System.Text.Xml.
+    // It serializes the body and header of the XMLSerializer message format with the
+    // STX serializer, while stock CoreWCF keeps WSDL export, message layout, faults,
+    // bindings and security.
+    //
+    // Body: the root element is the operation name in the contract namespace; each
+    // body part is serialized as a child and inherits that namespace.
+    // Header: the caller writes the <root> element; each header is serialized as a
+    // child carrying its own namespace.
+    //
+    // Root element names are controlled through the public XmlTypeInfo resolver
+    // (WithAddedModifier) because the public System.Text.Xml surface has no
+    // RootElementName/RootElementNamespace options.
+    internal sealed class StxXmlSerializer
+    {
+        private readonly string _rootName;
+        private readonly string _rootNamespace;
+        private readonly bool _hasReturnValue;
+        private readonly PartInfo[] _bodyParts;
+        private readonly PartInfo[] _headerParts;
+        private readonly bool _isTypedMessage;
+
+        internal sealed class PartInfo
+        {
+            public string Name { get; }
+            public Type Type { get; }
+            public int Index { get; }
+            public string SerializeNamespace { get; }
+            public string DeserializeNamespace { get; }
+
+            public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace)
+            {
+                Name = name;
+                Type = type;
+                Index = index;
+                SerializeNamespace = serializeNamespace;
+                DeserializeNamespace = deserializeNamespace;
+            }
+        }
+
+        public StxXmlSerializer(
+            string rootName,
+            string rootNamespace,
+            bool hasReturnValue,
+            PartInfo[] bodyParts,
+            PartInfo[] headerParts,
+            bool isTypedMessage)
+        {
+            _rootName = rootName;
+            _rootNamespace = rootNamespace;
+            _hasReturnValue = hasReturnValue;
+            _bodyParts = bodyParts ?? Array.Empty<PartInfo>();
+            _headerParts = headerParts ?? Array.Empty<PartInfo>();
+            _isTypedMessage = isTypedMessage;
+        }
+
+        public void SerializeBody(XmlDictionaryWriter writer, object returnValue, object[] parameters)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+            if (parameters == null) throw new ArgumentNullException(nameof(parameters));
+
+            writer.WriteStartElement(_rootName, _rootNamespace);
+            // For a typed message (message contract) the return value is the container and
+            // the body parts are its members; CoreWCF passes the member values in
+            // parameters, so the return value is not written as a part.
+            bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
+            int index = hasReturnValue ? 1 : 0;
+            if (hasReturnValue)
+            {
+                WritePart(writer, returnValue, _bodyParts[0]);
+            }
+            for (int i = index; i < _bodyParts.Length; i++)
+            {
+                WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i]);
+            }
+            writer.WriteEndElement();
+        }
+
+        public object DeserializeBody(XmlDictionaryReader reader, object[] parameters)
+        {
+            if (reader == null) throw new ArgumentNullException(nameof(reader));
+            if (parameters == null) throw new ArgumentNullException(nameof(parameters));
+
+            if (reader.IsEmptyElement)
+            {
+                return null;
+            }
+
+            // The reader is positioned on the body root element (e.g. <Get>).
+            // Advance with Read() to the first body part.
+            reader.Read();
+            object[] results = new object[_bodyParts.Length];
+            for (int i = 0; i < _bodyParts.Length; i++)
+            {
+                results[i] = DeserializePart(ReadElementToString(reader), _bodyParts[i]);
+            }
+
+            object returnValue = null;
+            bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
+            int index = hasReturnValue ? 1 : 0;
+            if (hasReturnValue)
+            {
+                returnValue = results[0];
+            }
+            for (int i = index; i < _bodyParts.Length; i++)
+            {
+                parameters[_bodyParts[i].Index] = results[i];
+            }
+            return returnValue;
+        }
+
+        public void SerializeHeaders(XmlDictionaryWriter writer, object[] headerValues)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+            if (headerValues == null) throw new ArgumentNullException(nameof(headerValues));
+
+            for (int i = 0; i < _headerParts.Length; i++)
+            {
+                writer.WriteRaw(SerializePart(headerValues[i], _headerParts[i]));
+            }
+        }
+
+        public object[] DeserializeHeaders(XmlDictionaryReader reader)
+        {
+            if (reader == null) throw new ArgumentNullException(nameof(reader));
+
+            object[] results = new object[_headerParts.Length];
+            if (!reader.IsEmptyElement)
+            {
+                reader.Read();
+                for (int i = 0; i < _headerParts.Length; i++)
+                {
+                    results[i] = DeserializePart(ReadElementToString(reader), _headerParts[i]);
+                }
+            }
+            return results;
+        }
+
+        private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part)
+        {
+            writer.WriteRaw(SerializePart(value, part));
+        }
+
+        // Caches frozen options per part (type, name, namespace) so the reflection contract
+        // resolution and property reconstruction are not repeated on every message.
+        private static readonly ConcurrentDictionary<(Type, string, string), XmlSerializerOptions> _optionsCache = new();
+
+        // WCF emits object members in the contract namespace, but the reflection metadata
+        // leaves members with an empty namespace. Rebuild the metadata with the contract
+        // namespace for members that did not declare one explicitly, and use the given root
+        // name for the top-level type.
+        internal static XmlSerializerOptions CreatePartOptions(string rootName, Type rootType, string namespaceUri)
+        {
+            var resolver = XmlTypeInfoResolver.WithAddedModifier(ReflectionXmlTypeInfoResolver.Instance, info =>
+            {
+                var properties = info.Properties.Select(p =>
+                    new XmlPropertyInfo(
+                        p.Name, p.PropertyType, p.Get, p.Set, p.Kind,
+                        p.NamespaceUri.Length == 0 ? namespaceUri : p.NamespaceUri,
+                        p.IsRequired, p.Order, p.ShouldSerialize,
+                        p.IsGetNullable, p.IsSetNullable, p.IgnoreCondition, p.ObjectCreationHandling))
+                    .ToList();
+
+                if (info.Type == rootType)
+                {
+                    return new XmlTypeInfo(info.Type, rootName, info.CreateObject, properties, namespaceUri);
+                }
+                return new XmlTypeInfo(info.Type, info.RootName.Name, info.CreateObject, properties, info.RootName.Namespace);
+            });
+
+            return new XmlSerializerOptions { TypeInfoResolver = resolver };
+        }
+
+        private static string SerializePart(object value, PartInfo part)
+        {
+            if (IsScalarType(part.Type))
+            {
+                return SerializeScalar(value, part.Name, part.SerializeNamespace);
+            }
+            var options = _optionsCache.GetOrAdd((part.Type, part.Name, part.SerializeNamespace),
+                key => CreatePartOptions(key.Item2, key.Item1, key.Item3));
+            return XmlSerializer.Serialize(value, part.Type, options);
+        }
+
+        private static object DeserializePart(string xml, PartInfo part)
+        {
+            if (IsScalarType(part.Type))
+            {
+                return ConvertScalar(ReadElementText(xml), part.Type);
+            }
+            var options = _optionsCache.GetOrAdd((part.Type, part.Name, part.DeserializeNamespace),
+                key => CreatePartOptions(key.Item2, key.Item1, key.Item3));
+            return XmlSerializer.Deserialize(xml, part.Type, options);
+        }
+
+        // Scalar body/header parts are serialized with the WCF part name as the root
+        // element. The System.Text.Xml serializer uses the type name for scalar roots
+        // (and cannot be overridden through the public API), so the scalar element is
+        // written directly. The text content is produced by STX (BCL-compatible) for
+        // serialization and parsed with XmlConvert for deserialization.
+        private static bool IsScalarType(Type type)
+        {
+            Type t = Nullable.GetUnderlyingType(type) ?? type;
+            return t == typeof(string) || t == typeof(bool) || t == typeof(int) || t == typeof(long)
+                || t == typeof(short) || t == typeof(byte) || t == typeof(double) || t == typeof(float)
+                || t == typeof(decimal) || t == typeof(Guid) || t == typeof(DateTime) || t == typeof(TimeSpan);
+        }
+
+        private static string SerializeScalar(object value, string name, string namespaceUri)
+        {
+            string text = value == null ? string.Empty : GetScalarText(value);
+            var sw = new StringWriter();
+            using (var w = XmlWriter.Create(sw, new XmlWriterSettings { OmitXmlDeclaration = true }))
+            {
+                w.WriteStartElement(name, namespaceUri);
+                w.WriteString(text);
+                w.WriteEndElement();
+                w.Flush();
+            }
+            return sw.ToString();
+        }
+
+        private static string GetScalarText(object value)
+        {
+            string xml = XmlSerializer.Serialize(value, value.GetType(), (XmlSerializerOptions)null);
+            var doc = new XmlDocument();
+            doc.Load(new StringReader(xml));
+            return doc.DocumentElement.InnerText ?? string.Empty;
+        }
+
+        private static object ConvertScalar(string text, Type type)
+        {
+            Type t = Nullable.GetUnderlyingType(type) ?? type;
+            if (t == typeof(string)) return text;
+            if (t == typeof(bool)) return XmlConvert.ToBoolean(text);
+            if (t == typeof(int)) return XmlConvert.ToInt32(text);
+            if (t == typeof(long)) return XmlConvert.ToInt64(text);
+            if (t == typeof(short)) return XmlConvert.ToInt16(text);
+            if (t == typeof(byte)) return XmlConvert.ToByte(text);
+            if (t == typeof(double)) return XmlConvert.ToDouble(text);
+            if (t == typeof(float)) return XmlConvert.ToSingle(text);
+            if (t == typeof(decimal)) return XmlConvert.ToDecimal(text);
+            if (t == typeof(Guid)) return XmlConvert.ToGuid(text);
+            if (t == typeof(DateTime)) return XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.Utc);
+            if (t == typeof(TimeSpan)) return XmlConvert.ToTimeSpan(text);
+            throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.");
+        }
+
+        private static string ReadElementText(string xml)
+        {
+            var doc = new XmlDocument();
+            doc.Load(new StringReader(xml));
+            return doc.DocumentElement.InnerText ?? string.Empty;
+        }
+
+        // Reads the element the reader is positioned on, producing its XML text
+        // with the namespace preserved, then advances the reader past the element.
+        internal static string ReadElementToString(XmlDictionaryReader reader)
+        {
+            var sw = new StringWriter();
+            using (var writer = XmlWriter.Create(sw, new XmlWriterSettings { OmitXmlDeclaration = true }))
+            {
+                WriteElement(reader, writer);
+                writer.Flush();
+            }
+            reader.Read();
+            return sw.ToString();
+        }
+
+        private static void WriteElement(XmlDictionaryReader reader, XmlWriter writer)
+        {
+            bool isEmpty = reader.IsEmptyElement;
+            writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
+            while (reader.MoveToNextAttribute())
+            {
+                writer.WriteAttributeString(reader.LocalName, reader.Value);
+            }
+            if (isEmpty)
+            {
+                writer.WriteEndElement();
+                return;
+            }
+            reader.Read();
+            while (reader.NodeType != XmlNodeType.EndElement && reader.NodeType != XmlNodeType.None)
+            {
+                if (reader.NodeType == XmlNodeType.Element)
+                {
+                    if (reader.IsEmptyElement)
+                    {
+                        writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
+                        while (reader.MoveToNextAttribute())
+                        {
+                            writer.WriteAttributeString(reader.LocalName, reader.Value);
+                        }
+                        writer.WriteEndElement();
+                        reader.Read();
+                    }
+                    else
+                    {
+                        WriteElement(reader, writer);
+                        reader.Read();
+                    }
+                }
+                else if (reader.NodeType == XmlNodeType.Text)
+                {
+                    writer.WriteString(reader.Value);
+                    reader.Read();
+                }
+                else
+                {
+                    reader.Read();
+                }
+            }
+            writer.WriteEndElement();
+        }
+    }
+}

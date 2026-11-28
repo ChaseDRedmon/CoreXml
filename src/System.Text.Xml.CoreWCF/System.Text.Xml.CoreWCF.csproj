@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Description>SOAP operation serialization for CoreWCF using System.Text.Xml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
+    <!-- net11.0 is a dual-target build; it is excluded from the main System.Text.Xml.slnx so the repository's 10.0.300 CI pin stays green. Built and packed with the .NET 11 SDK (see System.Text.Xml.CoreWCF.slnx). -->
+    <IsPackable>true</IsPackable>
+    <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
+    <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
+    <Nullable>disable</Nullable>
+    <!-- CoreWCF.Primitives 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10, which has a known moderate-severity advisory (GHSA-6527-9fp8-r4x6). This dependency is not controlled by this package, so the vulnerability warning is downgraded to a warning rather than an error. -->
+    <NoWarn>$(NoWarn);NU1902</NoWarn>
+    <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
+    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+  </ItemGroup>
+</Project>
