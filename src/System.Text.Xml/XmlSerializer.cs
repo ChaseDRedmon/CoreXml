@@ -565,6 +565,7 @@ public static partial class XmlSerializer
         {
             ValidateRootContract(options, rootInfo);
             var name = RootName(type, options, ref rootInfo);
+            if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name.Name);
             string? token = null;
             bool participating = rootInfo?.PolymorphicBase is not null;
             if (rootInfo?.PolymorphicBase is { } baseInfo)
@@ -598,6 +599,7 @@ public static partial class XmlSerializer
         var root = RootName(type, options, ref rootInfo);
         var guarded = (DepthLimitedXmlReader)reader;
         guarded.ThrowIfFailed();
+        if (!guarded.IsFactoryCandidateReader) VerifyNativeName(root.Name);
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
@@ -646,10 +648,27 @@ public static partial class XmlSerializer
         throw new NotSupportedException("Unmapped-member handling cannot be combined with an opaque converter.");
     }
 
+    // Check only the actual reached native name/contract, never dependencies or opaque metadata.
+    private static void VerifyNativeName(string name)
+    {
+        try { XmlConvert.VerifyNCName(name); }
+        catch (XmlException error)
+        {
+            throw new NotSupportedException("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error);
+        }
+    }
+
+    private static void VerifyNativeMemberNames(XmlTypeInfo info)
+    {
+        foreach (var property in info.Properties)
+            if (property.Kind != XmlMemberKind.Text) VerifyNativeName(property.Name);
+    }
+
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
+        if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name);
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
         if (discriminator is not null) writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
@@ -725,6 +744,7 @@ public static partial class XmlSerializer
                 else
                 {
                     var info = ResolveTypeInfo(type, options, rootInfo);
+                    if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeMemberNames(info);
                     if (participatingRoot) rootInfo = null;
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
@@ -967,6 +987,7 @@ public static partial class XmlSerializer
     private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
+        if (!((DepthLimitedXmlReader)reader).IsFactoryCandidateReader) VerifyNativeMemberNames(info);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
