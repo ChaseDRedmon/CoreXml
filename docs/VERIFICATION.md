@@ -29,6 +29,93 @@ wire mutations with recomputed digests. This is not the authenticated 313-row
 execution gate; coordinator-authorized SDK execution and fresh independent
 review remain due.
 
+## Genuine historical Core / current generator (source only; T-historical-core)
+
+`tests/System.Text.Xml.HistoricalCoreGenerator/` is a standalone compiler host,
+not a target-runtime or package-consumer test and not part of the solution.
+It has no package dependencies or Core runtime reference. It uses the actual
+current generator DLL and the selected SDK Roslyn DLLs. Consumer compilations
+use only the explicitly supplied framework reference directory plus the chosen
+real Core DLL (and, for the mixed row, the emitted historical-model PE).
+There is no TPA discovery, dependency fallback, stub Core or mutated historical
+binary. Neither Core nor any consumer/model PE is loaded or executed.
+
+The historical input is pinned to Git commit
+`9cd404fc9dead7583486dcf902e5b2e7995dc0c5`, before `UseNativeReader`.
+At the separately authorized final gate, the coordinator must provision a fresh,
+isolated, exact detached checkout from the already available local Git objects;
+do not fetch, download, modify source or substitute a cached DLL. Example
+**provisioning command, not executed by this source change**:
+
+```sh
+rtk proxy git -C "$CURRENT" worktree add --detach "$HISTORICAL" 9cd404fc9dead7583486dcf902e5b2e7995dc0c5
+```
+
+`CURRENT` is the independently reviewed, committed final candidate checkout;
+`EXPECTED_CURRENT_HEAD` is its full literal accepted commit, not a moving ref.
+`HISTORICAL` must be that new isolated checkout, not a sealed/completed worktree.
+`REFS` is an explicitly approved absolute framework reference directory, e.g.
+`/absolute/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.8/ref/net10.0`; all DLL
+identities/hashes are recorded, without selecting an alternate installed pack.
+`EVIDENCE` is a new absolute directory outside both checkouts. After source
+review and coordinator gate authorization, the exact invocation is:
+
+```sh
+rtk proxy bash "$CURRENT/tests/System.Text.Xml.HistoricalCoreGenerator/gate.sh" \
+  "$CURRENT" "$EXPECTED_CURRENT_HEAD" "$HISTORICAL" "$REFS" "$EVIDENCE"
+```
+
+The gate requires clean current/historical tracked and untracked state (also
+no ignored files in the fresh historical checkout), checks both exact heads,
+and records raw tracked source SHA-256 manifests before building. It resolves
+exactly one SDK entry matching `dotnet --version`, records the compiler version
+and hashes, builds both real Core DLLs and the current generator into separate
+fresh artifact roots, then builds/runs only the compiler host. Restores use a
+fresh config with **no package sources**, a private evidence-local package path
+and NuGet audit disabled; missing offline inputs fail, with no online retry.
+There is no target execution, publish, trim/AOT, corpus, certification or full
+conformance claim. SDK MSBuild/compiler and this compiler tool are the only
+execution required. Source hashes, clean state and exact heads are rechecked
+before success; fresh independent evidence review remains necessary.
+
+Expected report: `terminal.txt` has exit 0, `gate.log` ends in the compile-only
+PASS, and `report/summary.json` has `status: passed` and 39 receipts:
+
+- 38 generator/emit rows: 36 current/historical source rows and two mixed PE
+  rows, all in Default and Metadata. Both Core versions accept ordinary mapped
+  names. The identical U+037F/U+10000 root, property-element, field-element and
+  property-attribute cases accept on current Core; all 16 historical cases
+  require the single exact error/category/message `STXG002` with the appropriate
+  root/member subject and `valid XML 1.0 Fifth Edition NCName but is not supported
+  by the native XML backend`, no generated contract, no generator exception,
+  no CS8785 and failed emit with zero PE bytes. The emitted current ordinary
+  sealed scalar model additionally requires a direct writer lambda in Default
+  and its absence in Metadata, matching the actual generator source path.
+- One historical-model PE receipt: a genuine historically compiled ordinary
+  mapped model is imported and emits successfully with current Core/current
+  generator in both modes. This is mixed **model-PE/current-Core** binding,
+  not two same-identity Core assemblies referenced together, or old consumer
+  runtime execution. No dependency is silently swapped to make emit succeed.
+
+Retain `inputs.json` (Core/generator/host/compiler/reference assembly identities
+and whole-file PE hashes), per-case `input.cs`, generated sources and their
+hashes, diagnostics, emit outcome and PE hashes in separate `receipt.json`
+files, positive `consumer.dll` files, `OldModels.cs`/`OldModels.dll`, source
+manifests, compiler hashes, build/restore log and terminal UTC/exit receipt.
+Failure retains existing artifacts and `failure.txt` when the host reaches its
+case runner; never overwrite/replay the evidence root. Hashes bind selected
+local inputs, not publisher authentication or external binary provenance.
+Only the exact-source-checkout historical route is implemented; unauthenticated
+prebuilt binaries are not accepted.
+
+**Remaining evidence:** this fixture has not been compiled or run. Its matrix,
+Default/Metadata contrast, real historical emit compatibility and source-to-PE
+bindings require the authorized gate and independent final-candidate review.
+A malformed *genuine-Core-owned* capability-shape metadata control is a separate
+uncovered criterion: existing source-shadow options controls are not that
+witness, and this fixture deliberately does not invent a stub or mutate the
+historical Core to claim it. Broader V1/G1 and milestone gates remain separate.
+
 ## Generator/native name boundary controls (source only)
 
 `GeneratorTests.Native_contract_name_admission_reports_diagnostics_without_generator_failure`
