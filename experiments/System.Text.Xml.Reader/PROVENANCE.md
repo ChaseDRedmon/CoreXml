@@ -155,7 +155,13 @@ Public strict byte policy (encoding names compare ordinally ignoring case):
   and absent encoding fail. Opposite byte-order declarations always fail.
 - Only the four declaration names above are admitted. UCS-2, historical Unicode
   aliases, UTF-32/UCS-4, Latin-1, ASCII and every other named family are explicitly
-  excluded before payload decoding. Recognized UTF-32/UCS-4/order and EBCDIC byte
+  excluded before payload decoding. A declaration recognized by the existing bounded
+  name-to-kind table that contradicts an actual BOM or detected wide signature fails
+  `InvalidEncoding` before the unsupported-declaration policy. Unknown names, and
+  excluded names without an authoritative conflicting signature, retain
+  `UnsupportedEncoding` with the exact reason `The public byte reader supports only
+  UTF-8 and UTF-16 encoding declarations.` This is a diagnostic choice, not a claim
+  that XML prescribes diagnostic priority. Recognized UTF-32/UCS-4/order and EBCDIC byte
   signatures reject before decoder creation/character publication. Unrecognized
   input is strict UTF-8, not encoding detection or permission to switch families.
 - Existing throwing UTF-8/UTF-16 decoders retain valid-prefix publication, saved
@@ -531,6 +537,35 @@ case/chunk/buffer boundaries, wide-signature rejection, terminal failure and bor
 sync/async behavior, while retaining the original experimental refusals. Fresh
 independent review and authorized final-candidate gates remain required; this source
 change is neither conformance/readiness approval nor default-backend adoption.
+
+## Strict BOM/declaration conflict precedence (S-bom-precedence; source only)
+
+Base: `e6b7fdd07cf263a6b3b0d0ca8c1699a0ceb4b335`. The strict declaration allowlist
+previously masked the existing `InvalidEncoding` conflict for the actual
+`hst-lhs-007` UTF-8 BOM / Latin-1 declaration. `CompleteEncoding` now reuses its
+bounded name-to-kind switch before applying that policy, without selecting an
+excluded decoder or reading/decoding payload. An actual BOM or detected wide
+signature is authoritative; the default BOMless UTF-8 kind alone is not. Unknown
+names keep the exact public unsupported-declaration reason even with a BOM.
+Known excluded generic wide names without an authoritative signature also keep
+that reason, rather than becoming signature contradictions. Matching excluded
+aliases remain unsupported; this does not enlarge the strict UTF-8/UTF-16 profile.
+
+The private and experimental name tables, folding bounds and admission behavior
+are unchanged. Supported explicit/generic UTF-16 and BOM behavior, early unsupported
+UTF-32 signature rejection, bounded reads, failure/settlement and borrowed ownership
+controls are unchanged. No normative diagnostic-priority claim is made. #249/#250
+remain deferred and are not addressed by this source change.
+
+Coordinator-owned ordinary fixture work must retain the original `hst-lhs-007`
+path/length/hash/rule and experimental `InvalidEncoding` pin, and assert the strict
+public route's conflict rather than treating it as encoding-profile policy. Cover
+known BOM/wide-signature conflicts, matching excluded aliases, unknown/overlong
+names with and without BOM, and BOMless excluded declarations with the exact policy
+reason. Retain supported UTF-16 and early UTF-32 rejection controls and the old
+private/experimental oracles. No fixture or test changes, tests, builds, runtime
+checks or network operations accompany this source-only implementation; independent
+review and coordinator-authorized verification remain required.
 
 ## Private wide-family aliases (#7, R-wide-alias; source only)
 
