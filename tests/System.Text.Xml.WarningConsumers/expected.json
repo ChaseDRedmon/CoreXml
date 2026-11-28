@@ -433,7 +433,7 @@
         "IL3050"
       ],
       "case": "route-42",
-      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "signature": "public static ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
       "sourceFile": "src/System.Text.Xml/XmlSerializer.AsyncRead.cs",
       "docId": "M:System.Text.Xml.XmlSerializer.DeserializeAsync``1(System.IO.Stream,System.Text.Xml.XmlSerializerOptions,System.Threading.CancellationToken)"
     },
