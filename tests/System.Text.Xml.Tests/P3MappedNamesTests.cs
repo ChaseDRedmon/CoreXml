@@ -47,6 +47,12 @@ public sealed class P3MappedNamesTests
             Assert.Equal(Encoding.UTF8.GetBytes(literal), sink.ToArray());
             Assert.True(sink.CanWrite);
             Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(literal, context)!.Value);
+            Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(Encoding.UTF8.GetBytes(literal), context)!.Value);
+            Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(literal.ToCharArray().AsSpan(), context)!.Value);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
+            Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(input, context)!.Value);
+            Assert.True(input.CanRead);
+            Assert.False(context.Options.UseNativeReader);
         }
     }
 
@@ -66,6 +72,13 @@ public sealed class P3MappedNamesTests
             Assert.Equal(Encoding.UTF8.GetBytes(literal), sink.ToArray());
             Assert.True(sink.CanWrite);
             assertValue((T)S.Deserialize(literal, options, info)!);
+            // Inputs come from the independent literal, never from the candidate's output.
+            assertValue((T)S.Deserialize(Encoding.UTF8.GetBytes(literal), options, info)!);
+            assertValue((T)S.Deserialize(literal.ToCharArray().AsSpan(), options, info)!);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
+            assertValue((T)S.Deserialize(input, options, info)!);
+            Assert.True(input.CanRead);
+            Assert.False(options.UseNativeReader);
             // Broader public metadata does not authorize native output or native name validation.
             var native = P3PublicWriterProfileTests.NativeOptions();
             Assert.Throws<XmlException>(() => S.Serialize(value, native, info));
@@ -73,6 +86,12 @@ public sealed class P3MappedNamesTests
         Assert.Equal(literal, S.Serialize(value, context));
         Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));
         assertValue(S.Deserialize<T>(literal, context)!);
+        assertValue(S.Deserialize<T>(Encoding.UTF8.GetBytes(literal), context)!);
+        assertValue(S.Deserialize<T>(literal.ToCharArray().AsSpan(), context)!);
+        using var contextInput = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
+        assertValue(S.Deserialize<T>(contextInput, context)!);
+        Assert.True(contextInput.CanRead);
+        Assert.False(context.Options.UseNativeReader);
         Assert.Throws<XmlException>(() => XmlConvert.VerifyNCName(name));
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
             Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
