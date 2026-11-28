@@ -77,8 +77,9 @@ internal sealed partial class CandidateXmlReader
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
-        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false)
-        : this(new XmlStreamTextReader(source), allowDtd, documentLimit, entityLimit,
+        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
+        bool strictUtf8Utf16 = false)
+        : this(new XmlStreamTextReader(source, strictUtf8Utf16), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities) { }
 
@@ -143,13 +144,14 @@ internal sealed partial class CandidateXmlReader
     internal bool? HasExternalSubset { get; private set; } = false;
     internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
 
-    // Public decoded, DTD-prohibited factory admission only. XML 1.0 Peek is a raw,
-    // nonconsuming fill: no grammar, normalization, location change or node publication.
+    // Public DTD-prohibited factory admission only. XML 1.0 Peek is a nonconsuming
+    // physical fill: byte input selects a signature/strict decoder but parses no grammar.
+    // No normalization, location change or node publication; async factories never call this.
     internal void PrimeDecodedInput()
     {
         GuardNavigation();
-        if (_state != ReadState.Initial || _allowDtd || _input.Xml11 || _streamInput is not null)
-            throw new InvalidOperationException("Initial fill requires a decoded XML 1.0 DTD-prohibited reader.");
+        if (_state != ReadState.Initial || _allowDtd || _input.Xml11)
+            throw new InvalidOperationException("Initial fill requires an XML 1.0 DTD-prohibited reader.");
         _reading = true;
         try { _input.Peek(); }
         catch

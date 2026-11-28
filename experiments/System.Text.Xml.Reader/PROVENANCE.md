@@ -4,8 +4,8 @@ The DTD/document-reader candidate is now shared source: Core explicitly links th
 reader/DTD .cs files under System.Text.Xml.Internal.Reader. The original nonpackable experimental
 project still compiles them under System.Text.Xml.Experimental.Reader with XML_EXPERIMENTAL_READER;
 tests and conformance tooling retain their original assembly references. Both placements remain
-internal. The source-only public decoded-text selection below supersedes historical statements
-that every public/default reader route remains native.
+internal. The source-only public decoded-text and strict byte selections below supersede
+historical statements that every public/default reader route remains native.
 The standalone UTF-8 token reader/writer and stream wrappers have moved to Core as public
 System.Text.Xml.Utf8XmlReader, Utf8XmlWriter, Utf8XmlStreamReader and Utf8XmlStreamWriter.
 Their XmlNamespaceScope helper also moved; XmlNameCharacters is maintained in Core and
@@ -14,6 +14,105 @@ adoption or a complete XmlReader/DTD implementation. The original DOTNET-LICENSE
 Core carries a byte-identical copy for source-subset packing. Core's XmlNamingPolicy separately
 adapts the .NET Foundation JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy algorithms
 under that MIT notice; the XML name intervals come from the XML specification as noted below.
+
+## Public strict byte profile (#7/#148, R-public-byte-profile; source only)
+
+Base: `54193fbac3e0d59bf53ff58e91d80501933441da`. The actual public
+`XmlSerializerOptions.CreateReader(Stream)` now selects the existing guarded Core
+candidate when the actual frozen options have `AllowDtd=false` and
+`UseNativeByteReader=false`. Existing synchronous Stream and copying byte-span
+serializer routes (including explicit metadata/context routes) already call this
+factory. Decoded TextReader/string/character-span selection is unchanged.
+
+`UseNativeByteReader` is a runtime-only public options property, false by default,
+with the existing mutability-first setter and configuration-copy semantics. Shared
+Default therefore uses the candidate; a mutable copy can select native compatibility.
+A context binds/freezes the exact supplied options, retaining this setting; a copied
+context resolver is not rebound. No generated-default attribute/DTO is added. The
+option selects the **whole native byte reader/parser**, not just a decoder. Selection
+occurs before input; unsupported encoding, malformed XML or any other candidate
+failure never triggers native retry, seek, replay, re-decoding or a second parser.
+AllowDtd=true always retains the original native Stream/TextReader routes, including
+current eager DTD/default/entity behavior and existing PE/profile limits. This does
+not migrate the reference-driven candidate DTD subset into public DTD-enabled use.
+
+Public strict byte policy (encoding names compare ordinally ignoring case):
+
+- UTF-8, with or without its matching BOM, is the no-signature default. An absent
+  encoding declaration or `utf-8` is accepted; mismatched UTF-16 declarations fail.
+- UTF-16LE/BE BOMs select their actual byte order. An absent encoding declaration,
+  matching explicit `utf-16le`/`utf-16be`, or generic `utf-16` is accepted. Generic
+  `utf-16` requires the matching UTF-16 BOM; it never guesses an order.
+- Without a BOM, the existing `00 3C 00 3F` / `3C 00 3F 00` signatures select
+  UTF-16BE/LE and require the matching explicit endian declaration. Generic UTF-16
+  and absent encoding fail. Opposite byte-order declarations always fail.
+- Only the four declaration names above are admitted. UCS-2, historical Unicode
+  aliases, UTF-32/UCS-4, Latin-1, ASCII and every other named family are explicitly
+  excluded before payload decoding. Recognized UTF-32/UCS-4/order and EBCDIC byte
+  signatures reject before decoder creation/character publication. Unrecognized
+  input is strict UTF-8, not encoding detection or permission to switch families.
+- Existing throwing UTF-8/UTF-16 decoders retain valid-prefix publication, saved
+  decoding failure and physical-EOF flush. Declaration bytes alone are decoded
+  under the detected UTF family until its final `>` is consumed; CompleteEncoding
+  validates before any payload peek. No non-UTF decoder is selected on this route.
+  The private full finite alias/family profile and original experimental profile
+  remain selected by their unchanged false default, not by public policy.
+- The controlled conformance harness recognizes exact public unsupported-declaration
+  and unsupported-signature diagnostics as `encoding-profile-policy`, retaining raw
+  messages and locations. They do not earn syntax-rejection credit; malformed UTF
+  and signature contradictions retain their distinct existing failure outcomes.
+
+Synchronous factory admission reuses the facade's guarded initial Peek hook (its
+historical name remains PrimeDecodedInput). For byte input it bootstraps at most four
+raw bytes and reads only enough additional bytes to publish the first scalar (at
+most three more for BOM-prefixed UTF-8), or establish EOF/failure. It does not parse
+XML grammar, consume characters, normalize EOLs or publish a node. Short bootstrap
+reads may require several bounded source calls. ParserInput retains its existing
+character quota/count/state checks. Successful construction leaves Initial/None,
+including empty input; first Read still diagnoses an empty document. This is not
+native initialization read-count, read-ahead, quota-timing or cursor-state parity.
+
+Actual public scalar and List-scalar async entry points now make the same selection
+from their actual prepared/frozen options. Their lazy public candidate factory does
+**no physical prime or synchronous transport**, including during construction. They
+reuse ReadAsyncNode's existing typed, token-bearing DepthLimitedXmlReader dispatch,
+not XmlReader's tokenless base dispatch or a sync navigation helper. The facade still
+owns quotas, publication, pending-operation exclusion, namespace/value/navigation
+checks, terminal state and sticky first failure. Public ParserFailure normalization
+is exact XmlException with the original failure/cause/location retained, once;
+private candidate async entry points still select the full finite profile and raw
+ParserFailure. Native compatibility async construction/settings/transport and node
+checks retain their original logic. DTD-enabled async admission remains unsupported.
+The original cold/single-use enumeration, cancellation linking and settlement,
+no-overlap, EOF-on-completion, no-drain early disposal and borrowed-stream ownership
+logic is unchanged. No pending read is raced/abandoned on cancellation.
+
+Deferred coordinator-owned migrations and gates (no old oracle edited here):
+
+- Add actual public byte sync/async witnesses for the policy matrix above, split
+  bootstrap/declaration/payload/EOF, malformed/truncated UTF, initial admission,
+  quota/depth, exact failure/cause/location/sticky identity, no retry/extra I/O,
+  borrowed lifetime, cold enumeration, cancellation/late transport faults and
+  first-failure settlement. Preserve private/raw and experimental witnesses.
+- Preserve original native encoding/BOM/signature/alias/corpus and namespace/error
+  controls by explicitly selecting UseNativeByteReader=true before freezing/input;
+  keep DTD-enabled native eager/default/entity/PE controls unchanged. Do not replace
+  old native assertions with candidate assertions or weaken exact exception types.
+  Extend the already documented public decoded diagnostic/context migrations to
+  corresponding byte cases, adding distinct candidate expectations/witnesses.
+- Reconcile the new public option with the public API inventory/snapshots and actual
+  copy/default/freeze/context binding controls. W1/source/PE/package/finite deployment
+  and final regression/build evidence must qualify the final integrated routing;
+  old native-only receipts do not qualify this candidate. No warning annotation was
+  removed and no general trim/AOT, host, backend or conformance claim is made.
+- Inherited materialization/PI output limits below remain; #249/#250 are outside P3.
+  Neither wider native encoding parity nor public DTD migration is delivered here.
+
+Only source inspection and git diff whitespace/scope checks were performed. No tests
+were authored or run; no build, SDK, parser runtime, network, commit or publication
+was performed. Fresh independent exact-patch review and coordinator-authorized gates
+remain due. This is SOURCE authorship, not execution/readiness approval. Historical
+sections below retain their own revision-scoped claims and evidence.
 
 ## Public candidate materialization review (#7, R-materialization; source only)
 

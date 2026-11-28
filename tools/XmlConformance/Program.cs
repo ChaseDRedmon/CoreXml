@@ -91,13 +91,15 @@ namespace XmlConformance
         public static string? PolicyReason(XmlException error)
         {
             string message = error.Message;
-            // The public decoded facade normalizes Core's private ParserFailure to XmlException.
+            // The public candidate facade normalizes Core's private ParserFailure to XmlException.
             // Match only known raw diagnostics (or their standard XmlException location rendering),
             // without referencing the inaccessible Core type or parsing/inventing coordinates.
             bool KnownDiagnostic(string raw) => string.Equals(message, raw, StringComparison.Ordinal)
                 || string.Equals(message, new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
                     StringComparison.Ordinal);
             if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
+            if (KnownDiagnostic("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.")
+                || KnownDiagnostic("Unsupported XML byte signature/order.")) return "encoding-profile-policy";
             if (KnownDiagnostic("XML document character limit exceeded.")
                 || KnownDiagnostic("XML expanded entity character limit exceeded.")
                 || KnownDiagnostic("XML element nesting limit exceeded.")
