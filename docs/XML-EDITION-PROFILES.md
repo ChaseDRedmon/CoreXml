@@ -137,6 +137,41 @@ a pass threshold nor conformance, certification or milestone closure evidence.
 Source authorship is not execution/readiness approval; independent review and the
 coordinator-authorized verification gate remain required.
 
+### Production policy classification (#4 / #7 / #148, source only)
+
+`Selection.PolicyReason(XmlException)` also recognizes the finite diagnostics
+emitted by the decoded candidate behind public `CreateReader(TextReader)` with
+`AllowDtd=false`. Core's internal `ParserFailure` is not accessible to this tool;
+the public facade wraps its raw diagnostic and original line/position in an
+ordinary `XmlException`. No public API, reflection or friend access is added.
+
+Exact known diagnostics cover document/expanded-entity character quotas,
+element/entity/content-model nesting, entity invocation identifier exhaustion,
+and line/column counter exhaustion (`resource-limit-policy`), and DTD prohibition
+(`dtd-prohibited-policy`). Matching accepts only the exact raw diagnostic or its
+standard `XmlException` rendering with the actual exception coordinates. Unknown
+messages and malformed syntax are not newly classified as policy; recursion,
+malformed DTDs and entity-boundary violations are not resource-limit synonyms.
+Existing native external-resource, quota, namespace-work and depth rules remain.
+
+The classifier does not rewrite `Message`, `Reason`, or exception coordinates.
+The production matrix applies it before recording `ProductionEvaluation`, so a
+recognized policy yields `policy-excluded`, never a syntax rejection/pass. The
+structured schema and strict/status-location comparison rules below are unchanged;
+policy agreement still requires exact raw Reason equality and is not syntax success.
+This does not reroute the production matrix's native original-byte Stream engine
+to the decoded candidate, change default report fields, or merge production,
+experimental token, or experimental decoded axes. Their independent typed-failure
+paths and processing limits remain distinct.
+
+Source authorship only: no tests, build, runtime or corpus qualification was run;
+no expectations, accepted counts or historical evidence are changed. Deferred
+coordinator qualification must exercise actual public decoded normalized quota,
+depth and DTD failures versus malformed/unknown diagnostics, retain raw messages
+and locations, and verify unchanged native/default/strict reports and the separate
+status-location policy comparison. Fresh independent review and authorized
+regression/corpus execution remain required before acceptance.
+
 ### Opt-in status/location equivalence (#148, source only)
 
 Add `--production-structured-outcomes` to **both** production matrix invocations:
