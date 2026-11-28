@@ -40,10 +40,15 @@ public static partial class XmlSerializer
         XmlConvert.VerifyNCName(root.Name);
         if (root.Namespace == Xmlns)
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
-        var settings = useCandidate ? null : options.ReaderSettings();
+        bool publicCandidate = !useCandidate && options.UsesCandidateByteReader;
+        bool candidateRoute = useCandidate || publicCandidate;
+        var settings = candidateRoute ? null : options.ReaderSettings();
         if (settings is not null) settings.Async = true;
-        using var transport = useCandidate ? null : new AsyncReadStream(xml, cancellationToken);
-        using var reader = useCandidate ? options.CreateCandidateReader(xml) : XmlReader.Create(transport!, settings!);
+        using var transport = candidateRoute ? null : new AsyncReadStream(xml, cancellationToken);
+        // Both candidate factories are lazy. Never call the synchronous public factory/prime here.
+        // Private qualification keeps its full finite byte profile and raw parser failures.
+        using var reader = useCandidate ? options.CreateCandidateReader(xml)
+            : publicCandidate ? options.CreatePublicByteReader(xml) : XmlReader.Create(transport!, settings!);
 
         ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken, transport);
         while (await ReadNode().ConfigureAwait(false) && reader.NodeType is XmlNodeType.XmlDeclaration or

@@ -12,6 +12,7 @@ internal sealed class XmlStreamTextReader : TextReader
 {
     private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii }
     private readonly Stream _source;
+    private readonly bool _strictUtf8Utf16;
     private readonly byte[] _bytes = new byte[4096];
     private readonly char[] _characters = new char[2];
     private ParserInput? _input;
@@ -25,7 +26,11 @@ internal sealed class XmlStreamTextReader : TextReader
     private readonly object _operationGate = new();
     private bool _reading;
 
-    internal XmlStreamTextReader(Stream source) => _source = source ?? throw new ArgumentNullException(nameof(source));
+    internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false)
+    {
+        _source = source ?? throw new ArgumentNullException(nameof(source));
+        _strictUtf8Utf16 = strictUtf8Utf16;
+    }
     internal string? EncodingName => _encoding?.WebName;
     internal void Attach(ParserInput input)
     {
@@ -153,6 +158,14 @@ internal sealed class XmlStreamTextReader : TextReader
     {
         RejectPendingRead();
         if (_configured) return;
+        // The public profile is deliberately smaller than either retained qualification profile.
+        // Check the declaration before payload decoding, not after selecting another decoder.
+        if (_strictUtf8Utf16 && name is not null &&
+            !name.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
+            !name.Equals("utf-16", StringComparison.OrdinalIgnoreCase) &&
+            !name.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) &&
+            !name.Equals("utf-16be", StringComparison.OrdinalIgnoreCase))
+            _input!.Throw(ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
         Kind requested;
 #if XML_EXPERIMENTAL_READER
         // Retain the original experimental allowlist and folding bound.
@@ -265,6 +278,9 @@ internal sealed class XmlStreamTextReader : TextReader
         else if (prefix.StartsWith(new byte[] { 0, 0x3C, 0, 0x3F })) _kind = Kind.Utf16Be;
         else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0x3F, 0 })) _kind = Kind.Utf16Le;
         else _kind = Kind.Utf8;
+        // Reject excluded signatures before creating a decoder or publishing any characters.
+        if (_strictUtf8Utf16 && _kind is not (Kind.Utf8 or Kind.Utf16Le or Kind.Utf16Be))
+            UnsupportedSignature();
         _bom = skip != 0;
         _bytePosition = skip;
         SetDecoder(_kind);

@@ -107,7 +107,10 @@ public static partial class XmlSerializer
                 if (!started)
                 {
                     started = true;
+                    // Selection uses the actual frozen options retained by this cold enumeration.
+                    // Lazy candidate construction performs no synchronous transport/initial prime.
                     if (useCandidate) reader = options.CreateCandidateReader(input);
+                    else if (options.UsesCandidateByteReader) reader = options.CreatePublicByteReader(input);
                     else
                     {
                         var settings = options.ReaderSettings();
