@@ -90,6 +90,51 @@ class OptionalReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(row, schema)
 
+    def test_every_schema_requires_exactly_one_original_root(self):
+        for schema in v.SCHEMAS:
+            for events in ([], [dict(self.events[0], Depth=1), self.events[1]], self.events * 2):
+                with self.subTest(schema=schema, events=events):
+                    with self.assertRaisesRegex(ValueError, 'one original root'):
+                        v.verify_optional(self.row(schema), schema, events, 'control')
+
+    def test_member_observations_require_list_shape_and_exact_cardinality(self):
+        for schema, field in (('name-event-roundtrip-metadata-v1', 'MetadataPaths'),
+                              ('name-event-roundtrip-member-v1', 'MemberRoundtrip')):
+            original = self.row(schema)[field]
+            for observations in ([], original * 2, original[0]):
+                with self.subTest(schema=schema, observations=observations):
+                    row = self.row(schema)
+                    row[field] = observations
+                    with self.assertRaisesRegex(ValueError, 'ordered distinct eligible members'):
+                        self.check(row, schema)
+
+    def test_dependency_routes_and_root_shape_are_exact(self):
+        schema = 'name-event-roundtrip-v4'
+        for extra in (False, True):
+            row = self.row(schema)
+            if extra:
+                row['DependencyPaths']['UnexpectedReader'] = copy.deepcopy(row['DependencyPaths']['ProductionReader'])
+            else:
+                del row['DependencyPaths']['ProductionTextReader']
+            with self.assertRaisesRegex(ValueError, 'dependency routes'):
+                self.check(row, schema)
+        for key, wrong in (('Name', 'other'), ('LocalName', 'other'),
+                           ('Prefix', 'p'), ('NamespaceUri', 'urn:other')):
+            row = self.row(schema)
+            row['DependencyPaths']['ProductionReader']['Root'][key] = wrong
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, 'root expanded/lexical identity'):
+                    self.check(row, schema)
+        for extra in (False, True):
+            row = self.row(schema)
+            root = row['DependencyPaths']['ProductionReader']['Root']
+            if extra:
+                root['Unexpected'] = ''
+            else:
+                del root['Prefix']
+            with self.assertRaisesRegex(ValueError, 'root expanded/lexical identity'):
+                self.check(row, schema)
+
     def test_constructor_rejection_is_not_postconstruction_failure(self):
         for member in (False, True):
             rejection = dict(self.scalar, Classification='argument-exception-rejection',
