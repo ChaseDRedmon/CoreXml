@@ -2007,6 +2007,41 @@ types, mapped namespaces, omission/predicates, callbacks, construction plans and
 remain excluded. Wrapping metadata does not inherit the handler. Runtime dispatch guards remain
 authoritative; this source-only slice is not execution, deployment, backend or performance approval.
 
+### Private explicit Fifth Edition metadata witness (#7 / #9)
+
+Internal `XmlTypeInfo.CreateFifthEdition` and `XmlPropertyInfo.CreateFifthEdition`
+construct explicit root and Element/Attribute metadata using the existing
+`XmlNameCharacters.IsNCName` XML 1.0 Fifth Edition predicate. They share the basic
+constructors' validation and initialization; only mapped-name admission changes.
+Text still skips name verification. Null/empty mapped names, invalid kinds,
+reserved xmlns namespaces/names and xsi:nil attributes, null collaborators,
+duplicate members, scalar-only Attribute/Text and mixed-content restrictions
+retain their guards. Existing public constructor chains still call native
+`XmlConvert.VerifyNCName` at the same validation point and in the same exception
+order. Derived registrations and discriminator tokens retain native checks.
+
+The finite intended witness is an ordinary parameterless object root with
+explicit scalar Element/Attribute members, testing U+037F and U+10000 in each
+mapped-name position alongside native-compatible controls. Pass these objects
+directly to the existing internal synchronous `SerializeCandidate` and
+`DeserializeCandidate` Stream/TextWriter/TextReader explicit-metadata overloads;
+they use the common `WriteRoot`/`ReadRoot` binders with operation-local metadata,
+not a new resolver, cache or payload engine. These basic factories add no
+callback/constructor-plan/handler configuration. They neither modify nor select
+the generated owned-byte handler carrier, nor widen the schema profile.
+
+Qualification still requires fresh independent source review and authorized
+actual execution: literal UTF-8/character output and typed input values through
+those private synchronous routes; preserved root/member spelling and namespaces;
+invalid/empty/colon/lone-surrogate rejection, reserved-name and duplicate guards,
+Text special cases, and native public-constructor rejection/exception-order
+controls. Authored source is not that evidence. Public constructors, reflection,
+generator diagnostics, public/default serializer routing and native reader/writer
+behavior are unchanged; passing private metadata to a public native route does
+not promise Fifth Edition support. This is ordinary conformance work, not backend
+adoption, certification, whole-library name parity, deployment or performance
+approval.
+
 Current UTF-8 stream output and copying span deserialization do not implement these token APIs.
 [Parser feasibility](PARSER-FEASIBILITY.md) already shows reader-only changes cannot provide whole-library
 Fifth Edition name support; native writers and metadata validation also need coordinated work.
