@@ -112,12 +112,11 @@ no declaration bytes are emitted; with an explicit end, Close only flushes. The 
 Content; private epilog whitespace/comments/PIs now preserve Content rather than reporting
 Prolog. Before the root those operations report Prolog; inside it they report Content.
 These are source corrections, not an executed native differential or wider state-machine claim.
-DOCTYPE, native converter/DOM compatibility, async and all inherited XmlWriter helpers remain
-unqualified. Optional QName/name/reference/binary content modes remain off; ordinary
-comment/PI/CDATA retain the existing finite lexical
-behavior, including CDATA terminator rejection. No wider name admission is claimed; existing
-serializer/name guards are untouched. This is not full parity, backend adoption, readiness,
-bounded-allocation, performance, trimming or AOT evidence.
+DOCTYPE, general native converter/DOM compatibility, async and inherited XmlWriter helpers
+remain unqualified. The finite private helper coverage below enables selected existing content
+modes and CDATA splitting, not every experimental capability. Existing serializer/name guards
+are untouched. This is not full parity, backend adoption, readiness, bounded-allocation,
+performance, trimming or AOT evidence.
 
 ### Private literal element-layout capability (#9/#7; source only)
 
@@ -146,8 +145,8 @@ cannot commit a pending tag; quota/sink failures can leave prior effects and nev
 
 This does not implement native automatic indentation or give converters a general raw API.
 Private settings/declaration-transition/balanced-document support is limited to the policy
-above; it does not qualify converters or general raw fragments. QName/name/reference/binary
-modes remain disabled. Private `WriteWhitespace` at depth zero reuses existing
+above; it does not qualify converters or general raw fragments. QName and Base64 modes
+remain disabled; selected element-only helpers are described below. Private `WriteWhitespace` at depth zero reuses existing
 `DocumentWhitespace` for nonempty XML S (space/tab/CR/LF), emitted literally in prolog
 or epilog before completion. Null normalizes to empty; private empty document whitespace
 now consumes the same state transition without a Core call or destination output. It still
@@ -165,6 +164,74 @@ Fresh independent exact-patch source review and coordinator-authorized qualifica
 required for actual Core factories, options freezing/depth, exact bytes/characters, namespaces,
 flush/close effects, borrowed ownership and sticky callback/failure behavior. Preserve all
 old experimental/native oracles; historical gates do not verify this transport seam.
+
+### Private ordinary lexical helpers (#9; source only)
+
+Only the Core transport factory enables the existing `nameContent`, `nmTokenContent`,
+`characterReferenceContent`, `predefinedEntityReferenceContent`, `binHexContent` and
+`splitCDataSections` capabilities. Experimental constructor defaults, parameter positions,
+opt-in semantics and old oracles are unchanged. These are **element-content-only** operations:
+open ordinary attributes and namespace declarations reject, as do prolog/post-root content
+and completed documents. Native XmlWriter also supports helper calls in attributes; the
+candidate deliberately does not claim that coverage. No reference strings are appended to
+attribute text (which would escape the ampersand and change the value).
+
+Source trace and finite coverage:
+
+- The four `XmlSerializer.SerializeCandidate` output routes in `XmlSerializer.Candidate.cs`
+  select `CreateCandidateWriter`, then the actual existing `WriteRoot`/`WriteElement` engine.
+  Built-in scalars and Text members use `Scalar.Format`/`FormatDeclared` plus `WriteString`;
+  attributes use `WriteAttributeString`, and serializer layout uses the narrow `WriteRaw` path.
+  These helpers do not replace scalar formatting, select a generated fast path or alter public
+  routes. Only an explicitly selected converter/DOM caller can exercise the added operations.
+- Primitive inherited `WriteValue` calls that format through `WriteString` already reach the
+  existing escaped `Text` path (including attribute staging); no typed override or new general
+  object converter is added. This is not qualification of every object, list, QName, DateTimeOffset
+  or inherited convenience overload, nor of exceptions occurring before virtual dispatch into `Run`.
+- `WriteName` validates one NCName or exactly two NCNames separated by a colon, then calls
+  `Text`; `WriteNmToken` validates nonempty Fifth Edition NameChar+ and calls `Text`.
+  Neither resolves namespaces: unbound lexical prefixes are text, not new declarations.
+  The pinned native `XmlWriter.WriteName` VerifyQName-to-WriteString trace and the common
+  native differential test-source are recorded in [the experimental contract](FIFTH-EDITION-WRITER.md#optional-lexical-name-element-content).
+  Fifth Edition-only name admission is not native grammar parity.
+- `WriteCharEntity` and low-first `WriteSurrogateCharEntity` reuse Core `CharacterReference`:
+  XML-legal scalars only, shortest uppercase hexadecimal `&#x...;`, with operand validation
+  before tag commitment. `WriteEntityRef` reuses the exact five-name Core allowlist
+  (`amp`, `lt`, `gt`, `apos`, `quot`), preserving reference spelling, never general entities/DTD.
+  These do not have the same wire spelling as ordinary escaped character text.
+- `WriteBinHex` validates the complete byte-array slice, then reuses bounded Core uppercase
+  hex encoding for nonempty element data. There is no carry/modal state: later text/children
+  remain allowed. Input must stay stable and disjoint from sink storage through callbacks.
+  The existing `FifthEditionBinHexContentTests.Empty_slice_commits_start_and_matches_native_content_state`
+  source explicitly records a native empty-slice difference: native can still emit `<r />`,
+  whereas experimental Core text commitment forces `<r></r>`. Private empty slices therefore
+  seal adapter attributes and enter Content **without** calling Core Text/BinHex or publishing
+  a pending tag; end/full-end retain `<r />`/`<r></r>` respectively. The experimental empty-slice
+  oracle is not migrated. Empty calls after earlier content do not remove that content.
+- `WriteCData` now reuses `CDataSections`: `a]]>b` emits
+  `<![CDATA[a]]]]><![CDATA[>b]]>`, preserving text rather than a single DOM node identity.
+  Inputs without terminators retain the old section bytes, including an empty section for null/empty.
+  Core validates the entire literal before committing the tag. Literal CR remains rejected rather
+  than silently normalized; comment `--`/trailing `-`, PI `?>`/leading XML S and reserved-target
+  constraints remain unchanged. No general DOM reproduction is established.
+
+Concrete holds: `qualifiedNameContent` stays off. Its current lookup requires a visible binding,
+rejects empty/no namespace under a nonempty default, offers no stable multiple-alias byte choice
+and cannot generate attribute-value namespace declarations; enabling it is not ordinary native
+QName parity. `base64Content` stays off: its sequence fence permits only more slices or element
+end (plus flush/observations), retains padding until end and rejects ordinary intervening content.
+It cannot be advertised as native binary-helper sequencing. Attribute name/reference/binary helpers,
+arbitrary raw XML, DTD/general entities, automatic close/completion, general converter/DOM handling
+and async remain outside this slice. All enabled calls still pass through the existing `Run`,
+Core validation/quota and borrowed-sink/reentry/failure/completion fences; no late fallback or
+retry is added. Inherited helpers can validate, return or throw before virtual dispatch; no new
+universal fencing guarantee is made.
+
+This is source authorship and existing test-source comparison, not newly executed native evidence.
+Fresh exact-candidate review and coordinator-authorized differential/regression checks are still
+required, including private empty BinHex bytes/state/late-attribute rejection, attribute negatives,
+CDATA split/readback, mixed helpers, namespace stability and sticky sink/completion failures.
+No tests, build or runtime checks were authored/run for this slice; prior gates do not qualify it.
 
 ## Explicit private synchronous qualification factory (#7; source only)
 
