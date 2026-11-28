@@ -31,6 +31,9 @@ public sealed class Utf8XmlWriter
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private readonly Utf8XmlNamespaceScope? _namespaceScope;
     private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
+    // Private ordinary transport only: validation keeps staging order; wire order defers implicit bindings.
+    private readonly Dictionary<string, int>? _automaticDeclarations;
+    private readonly List<int>? _explicitAttributeOrder;
     private long _pendingTagBytes;
     private long _bytesWritten;
     private bool _startOpen;
@@ -69,7 +72,7 @@ public sealed class Utf8XmlWriter
 
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
-        long maxPendingTagBytes, bool spaceBeforeEmptyClose = false)
+        long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
@@ -86,6 +89,12 @@ public sealed class Utf8XmlWriter
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
         _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope() : null;
+        if (deferAutomaticDeclarations)
+        {
+            if (!namespaceMode) throw new ArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
+            _automaticDeclarations = new(StringComparer.Ordinal);
+            _explicitAttributeOrder = new();
+        }
     }
 
     public long BytesWritten => _bytesWritten;
@@ -134,7 +143,27 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void Attribute(string name, string value)
+    public void Attribute(string name, string value) => Attribute(name, value, automaticDeclaration: false);
+
+    internal void AutomaticNamespaceDeclaration(string name, string value) =>
+        Attribute(name, value, automaticDeclaration: true);
+
+    // The adapter has already validated the explicit URI against this generated binding.
+    // Promote its existing slot, rather than charging/staging a duplicate declaration.
+    internal void MakeNamespaceDeclarationExplicit(string name)
+    {
+        EnsureActive();
+        try
+        {
+            if (!_startOpen || _automaticDeclarations is null ||
+                !_automaticDeclarations.Remove(name, out int index))
+                throw new InvalidOperationException("No automatic declaration is pending.");
+            _explicitAttributeOrder!.Add(index);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    private void Attribute(string name, string value, bool automaticDeclaration)
     {
         EnsureActive();
         try
@@ -154,7 +183,13 @@ public sealed class Utf8XmlWriter
             {
                 ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
                 ReservePendingValue(value);
+                int index = _pendingAttributes.Count;
                 _pendingAttributes.Add(new(name, value));
+                if (_automaticDeclarations is not null)
+                {
+                    if (automaticDeclaration) _automaticDeclarations.Add(name, index);
+                    else _explicitAttributeOrder!.Add(index);
+                }
             }
             else
             {
@@ -602,16 +637,33 @@ public sealed class Utf8XmlWriter
         if (shortEnd && _spaceBeforeEmptyClose) ReservePendingBytes(1);
         Write("<");
         Write(_elements[^1]);
-        foreach (KeyValuePair<string, string> attribute in _pendingAttributes)
+        if (_automaticDeclarations is null)
         {
-            Write(" ");
-            Write(attribute.Key);
-            Write("=\"");
-            WriteEscaped(attribute.Value, attribute: true);
-            Write("\"");
+            foreach (var attribute in _pendingAttributes) WriteAttribute(attribute);
+        }
+        else
+        {
+            foreach (int index in _explicitAttributeOrder!) WriteAttribute(_pendingAttributes[index]);
+            // Native XmlWellFormedWriter emits pending implicit bindings newest first.
+            for (int i = _pendingAttributes.Count - 1; i >= 0; i--)
+            {
+                var attribute = _pendingAttributes[i];
+                if (_automaticDeclarations.ContainsKey(attribute.Key)) WriteAttribute(attribute);
+            }
+            _explicitAttributeOrder!.Clear();
+            _automaticDeclarations.Clear();
         }
         _pendingAttributes.Clear();
         _pendingTagBytes = 0;
+    }
+
+    private void WriteAttribute(KeyValuePair<string, string> attribute)
+    {
+        Write(" ");
+        Write(attribute.Key);
+        Write("=\"");
+        WriteEscaped(attribute.Value, attribute: true);
+        Write("\"");
     }
 
     private void ReservePendingBytes(long bytes)
