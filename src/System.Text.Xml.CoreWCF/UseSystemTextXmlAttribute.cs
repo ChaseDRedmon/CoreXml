@@ -15,13 +15,14 @@ namespace System.Text.Xml.CoreWCF
     /// message format with System.Text.Xml.
     /// </summary>
     /// <remarks>
-    /// Apply this attribute to an operation (or its interface) to use the STX serializer
-    /// for that operation. The operation must also use the XML serializer format
-    /// (<see cref="XmlSerializerFormatAttribute"/>). Only headers with default
-    /// mustUnderstand/actor/relay settings are supported; contracts declaring non-default
-    /// settings are rejected when the behavior is applied.
+    /// Apply this attribute to an operation method to use the STX serializer for that
+    /// operation. CoreWCF discovers IOperationBehavior attributes on the operation method
+    /// (not on the contract), so it is applied per operation. The operation must also use
+    /// the XML serializer format (<see cref="XmlSerializerFormatAttribute"/>). Only headers
+    /// with default mustUnderstand/actor/relay settings are supported; contracts declaring
+    /// non-default settings are rejected when the behavior is applied.
     /// </remarks>
-    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Interface, AllowMultiple = false)]
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     public sealed class UseSystemTextXmlAttribute : Attribute, IOperationBehavior
     {
         public void Validate(OperationDescription operationDescription)

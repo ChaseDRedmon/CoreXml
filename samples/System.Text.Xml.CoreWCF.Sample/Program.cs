@@ -5,8 +5,9 @@
 //
 // Demonstrates the two parts of using the adapter:
 //   1. Opt-in registration: services.AddSystemTextXmlCoreWcf() registers the adapter,
-//      and [UseSystemTextXml] on a service contract opts that contract into the STX
-//      serializer for body and header serialization.
+//      and [UseSystemTextXml] on an operation method opts that operation into the STX
+//      serializer for body and header serialization. (CoreWCF discovers operation
+//      behaviors on the operation method, not the contract.)
 //   2. A request: a standard System.ServiceModel client calls EchoHeader, sending
 //      APIKey in a header, and receives EchoKey in the response header.
 //
@@ -27,9 +28,9 @@ namespace System.Text.Xml.CoreWCF.Sample
     // ---- Contract (server side: CoreWCF + adapter opt-in) ----
     [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
     [global::CoreWCF.XmlSerializerFormat]
-    [UseSystemTextXml]
     public interface IHeaderService
     {
+        [UseSystemTextXml]
         [global::CoreWCF.OperationContract] HeaderResponse EchoHeader(HeaderRequest req);
     }
 

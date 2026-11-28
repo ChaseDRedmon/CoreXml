@@ -49,27 +49,42 @@ namespace System.Text.Xml.CoreWCF.Tests
     // ---- Body service: server contract (CoreWCF) ----
     namespace Server
     {
-        // [UseSystemTextXml] opts every operation of this contract into the STX
-        // adapter. CoreWCF discovers the IOperationBehavior on the interface.
+        // [UseSystemTextXml] opts each operation of this contract into the STX adapter.
+        // CoreWCF discovers IOperationBehavior attributes on the operation method
+        // (not on the contract), so the attribute is applied per operation.
         [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
         [global::CoreWCF.XmlSerializerFormat]
-        [UseSystemTextXml]
         public interface ITypeService
         {
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] byte GetByte(byte b);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] short GetShort(short s);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] int GetInt(int n);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] long GetLong(long n);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] float GetFloat(float f);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] double GetDouble(double d);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] decimal GetDecimal(decimal d);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] string GetString(string s);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] bool GetBool(bool b);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] DateTime GetDateTime(DateTime dt);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] TimeSpan GetTimeSpan(TimeSpan ts);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] SimpleComplex GetSimple(SimpleComplex c);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] AllPrimitives GetAllPrimitives(AllPrimitives p);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] NestedComplex GetNested(NestedComplex c);
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] string GetCombined(SimpleComplex c, int n);
         }
 
@@ -138,9 +153,9 @@ namespace System.Text.Xml.CoreWCF.Tests
 
         [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
         [global::CoreWCF.XmlSerializerFormat]
-        [UseSystemTextXml]
         public interface IHeaderService
         {
+            [UseSystemTextXml]
             [global::CoreWCF.OperationContract] HeaderResponse EchoHeader(HeaderRequest req);
         }
 
@@ -150,6 +165,35 @@ namespace System.Text.Xml.CoreWCF.Tests
             {
                 return new HeaderResponse { Text = req.Text, EchoKey = req.APIKey };
             }
+        }
+
+        // Service with a header whose MustUnderstand setting is non-default. The adapter
+        // rejects this; it is used to prove CoreWCF actually discovers and applies the
+        // adapter (the stock formatter would silently process the header instead).
+        [global::CoreWCF.MessageContract]
+        public class BadHeaderRequest
+        {
+            [global::CoreWCF.MessageBodyMember] public string Text { get; set; }
+            [global::CoreWCF.MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo", MustUnderstand = true)] public string APIKey { get; set; }
+        }
+
+        [global::CoreWCF.MessageContract]
+        public class BadHeaderResponse
+        {
+            [global::CoreWCF.MessageBodyMember] public string Text { get; set; }
+        }
+
+        [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+        [global::CoreWCF.XmlSerializerFormat]
+        public interface IBadHeaderService
+        {
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] BadHeaderResponse Echo(BadHeaderRequest req);
+        }
+
+        public class StxBadHeaderService : IBadHeaderService
+        {
+            public BadHeaderResponse Echo(BadHeaderRequest req) => new BadHeaderResponse { Text = req.Text };
         }
     }
 

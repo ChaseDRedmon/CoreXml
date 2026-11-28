@@ -27,10 +27,12 @@ builder.Services.AddServiceModelServices();   // CoreWCF
 builder.Services.AddSystemTextXmlCoreWcf();    // this adapter
 ```
 
-### 2. Opt in per contract
+### 2. Opt in per operation
 
-Apply `[UseSystemTextXml]` to an operation or its interface. The operation must also use
-the XML serializer format (`[XmlSerializerFormat]`):
+Apply `[UseSystemTextXml]` to each operation method that should use the STX serializer.
+CoreWCF discovers `IOperationBehavior` attributes on the **operation method**, not on the
+contract, so the attribute is applied per operation. The operation must also use the XML
+serializer format (`[XmlSerializerFormat]`):
 
 ```csharp
 using System.Text.Xml.CoreWCF;
@@ -38,9 +40,9 @@ using CoreWCF;
 
 [ServiceContract(Namespace = "http://tempuri.org/")]
 [XmlSerializerFormat]
-[UseSystemTextXml]
 public interface IHeaderService
 {
+    [UseSystemTextXml]
     [OperationContract] HeaderResponse EchoHeader(HeaderRequest req);
 }
 ```

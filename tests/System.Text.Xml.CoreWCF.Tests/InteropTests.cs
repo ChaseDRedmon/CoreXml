@@ -123,6 +123,28 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
+        // ---- Adapter activity: proves CoreWCF discovers and applies the adapter ----
+        // The adapter is an IOperationBehavior discovered on the operation method. A service
+        // whose header has a non-default MustUnderstand setting is rejected by the adapter's
+        // Validate at host start. If the adapter were not active, the stock formatter would
+        // process the header and no exception would be thrown. This is the only test in this
+        // suite that proves the adapter is actually applied by CoreWCF.
+        [Fact] public void AdapterIsAppliedByCoreWcf()
+        {
+            var host = new WebHostBuilder()
+                .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
+                .UseStartup<BadHeaderStartup>()
+                .Build();
+            try
+            {
+                Assert.Throws<NotSupportedException>(() => host.Start());
+            }
+            finally
+            {
+                host.Dispose();
+            }
+        }
+
         private static AllPrimitives BuildAllPrimitives()
         {
             return new AllPrimitives
@@ -203,6 +225,27 @@ namespace System.Text.Xml.CoreWCF.Tests
                 builder.AddService<Server.StxHeaderService>();
                 builder.AddServiceEndpoint<Server.StxHeaderService, Server.IHeaderService>(
                     new global::CoreWCF.BasicHttpBinding(), "/HeaderService/header.svc");
+            });
+        }
+    }
+
+    // Host for the AdapterIsAppliedByCoreWcf test. Registers a service with a non-default
+    // header setting; the adapter (if active) rejects it at host start.
+    internal class BadHeaderStartup
+    {
+        public void ConfigureServices(IServiceCollection services)
+        {
+            services.AddServiceModelServices();
+            services.AddSystemTextXmlCoreWcf();
+        }
+
+        public void Configure(IApplicationBuilder app)
+        {
+            app.UseServiceModel(builder =>
+            {
+                builder.AddService<Server.StxBadHeaderService>();
+                builder.AddServiceEndpoint<Server.StxBadHeaderService, Server.IBadHeaderService>(
+                    new global::CoreWCF.BasicHttpBinding(), "/BadService/bad.svc");
             });
         }
     }
