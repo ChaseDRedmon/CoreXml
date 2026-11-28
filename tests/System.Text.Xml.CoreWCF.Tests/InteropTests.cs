@@ -12,8 +12,11 @@
 // Each test makes one call through the STX-serialized server and asserts the value
 // matches what was sent.
 using System;
+using System.IO;
 using System.Net;
 using System.ServiceModel;
+using System.Text;
+using System.Xml;
 using global::CoreWCF.Configuration;
 using global::CoreWCF.Description;
 using Microsoft.AspNetCore.Hosting;
@@ -112,14 +115,42 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Equal("secret", resp.EchoKey);
         }
 
-        // ---- Unsupported settings: the adapter reports them, it does not silently drop ----
+        // ---- Unsupported layouts: the adapter reports them, it does not silently drop ----
+        // Each test builds an OperationDescription with an unsupported layout and verifies
+        // the adapter's Validate rejects it with NotSupportedException. The adapter only
+        // supports single, non-char body parts and headers with default settings.
         [Fact] public void UnsupportedHeaderSettingIsRejected()
         {
-            // A header with a non-default MustUnderstand setting is not supported by the
-            // adapter. Applying the behavior must throw NotSupportedException rather than
-            // silently dropping the setting.
             var behavior = new UseSystemTextXmlAttribute();
             var operationDescription = BuildOperationWithMustUnderstandHeader();
+            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+        }
+
+        [Fact] public void RepeatedBodyPartIsRejected()
+        {
+            var behavior = new UseSystemTextXmlAttribute();
+            var operationDescription = BuildOperationWithRepeatedBodyPart();
+            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+        }
+
+        [Fact] public void CharBodyPartIsRejected()
+        {
+            var behavior = new UseSystemTextXmlAttribute();
+            var operationDescription = BuildOperationWithCharBodyPart();
+            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+        }
+
+        [Fact] public void RepeatedHeaderIsRejected()
+        {
+            var behavior = new UseSystemTextXmlAttribute();
+            var operationDescription = BuildOperationWithRepeatedHeader();
+            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+        }
+
+        [Fact] public void CharHeaderIsRejected()
+        {
+            var behavior = new UseSystemTextXmlAttribute();
+            var operationDescription = BuildOperationWithCharHeader();
             Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
@@ -173,6 +204,81 @@ namespace System.Text.Xml.CoreWCF.Tests
             return operationDescription;
         }
 
+        // Builds an OperationDescription whose request message carries a repeated (collection)
+        // body part. The adapter must reject it.
+        private static OperationDescription BuildOperationWithRepeatedBodyPart()
+        {
+            var contract = new ContractDescription("ITypeService", "http://tempuri.org/");
+            contract.ContractType = typeof(Server.ITypeService);
+
+            var operationDescription = new OperationDescription("GetList", contract);
+            var message = new MessageDescription("http://tempuri.org/GetList", MessageDirection.Input);
+            message.Body.WrapperName = "GetList";
+            message.Body.WrapperNamespace = "http://tempuri.org/";
+            message.Body.Parts.Add(new MessagePartDescription("items", "http://tempuri.org/")
+            {
+                Type = typeof(int[]),
+                Multiple = true,
+                Index = 0
+            });
+            operationDescription.Messages.Add(message);
+            return operationDescription;
+        }
+
+        // Builds an OperationDescription whose request message carries a char body part.
+        // The adapter must reject it (BCL and STX serialize char differently).
+        private static OperationDescription BuildOperationWithCharBodyPart()
+        {
+            var contract = new ContractDescription("ITypeService", "http://tempuri.org/");
+            contract.ContractType = typeof(Server.ITypeService);
+
+            var operationDescription = new OperationDescription("GetChar", contract);
+            var message = new MessageDescription("http://tempuri.org/GetChar", MessageDirection.Input);
+            message.Body.WrapperName = "GetChar";
+            message.Body.WrapperNamespace = "http://tempuri.org/";
+            message.Body.Parts.Add(new MessagePartDescription("c", "http://tempuri.org/")
+            {
+                Type = typeof(char),
+                Index = 0
+            });
+            operationDescription.Messages.Add(message);
+            return operationDescription;
+        }
+
+        // Builds an OperationDescription whose request message carries a repeated header.
+        // The adapter must reject it.
+        private static OperationDescription BuildOperationWithRepeatedHeader()
+        {
+            var contract = new ContractDescription("IHeaderService", "http://tempuri.org/");
+            contract.ContractType = typeof(Server.IHeaderService);
+
+            var operationDescription = new OperationDescription("EchoHeader", contract);
+            var message = new MessageDescription("http://tempuri.org/EchoHeader", MessageDirection.Input);
+            message.Headers.Add(new MessageHeaderDescription("DevKey", "http://EchoNamespace.org/Echo")
+            {
+                Multiple = true
+            });
+            operationDescription.Messages.Add(message);
+            return operationDescription;
+        }
+
+        // Builds an OperationDescription whose request message carries a char header.
+        // The adapter must reject it (BCL and STX serialize char differently).
+        private static OperationDescription BuildOperationWithCharHeader()
+        {
+            var contract = new ContractDescription("IHeaderService", "http://tempuri.org/");
+            contract.ContractType = typeof(Server.IHeaderService);
+
+            var operationDescription = new OperationDescription("EchoHeader", contract);
+            var message = new MessageDescription("http://tempuri.org/EchoHeader", MessageDirection.Input);
+            message.Headers.Add(new MessageHeaderDescription("DevKey", "http://EchoNamespace.org/Echo")
+            {
+                Type = typeof(char)
+            });
+            operationDescription.Messages.Add(message);
+            return operationDescription;
+        }
+
         private ChannelFactory<T> CreateFactory<T>(string path) where T : class
         {
             var binding = new BasicHttpBinding();
@@ -205,14 +311,130 @@ namespace System.Text.Xml.CoreWCF.Tests
 
 namespace System.Text.Xml.CoreWCF.Tests
 {
-    // ASP.NET Core host wiring the CoreWCF service model. The adapter is opted in on the
-    // server interfaces via [UseSystemTextXml].
+    // Wire-level tests for the adapter's body layout and inbound XML copier. These
+    // exercise StxXmlSerializer directly so the exact output is asserted, independent of
+    // how CoreWCF happens to build the message descriptions.
+    public class StxXmlSerializerLayoutTests
+    {
+        // The wrapper is only written when the message declares one (WrapperName). When
+        // there is no wrapper the body parts are written at the top level.
+        [Fact] public void UnwrappedMessageHasNoWrapper()
+        {
+            var part = new StxXmlSerializer.PartInfo("n", typeof(int), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var serializer = new StxXmlSerializer(null, "http://tempuri.org/", false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+
+            var ms = new MemoryStream();
+            string xml;
+            using (var writer = XmlDictionaryWriter.CreateTextWriter(ms))
+            {
+                writer.WriteStartElement("Body", "http://schemas.xmlsoap.org/soap/envelope/");
+                serializer.SerializeBody(writer, null, new object[] { 42 });
+                writer.WriteEndElement();
+                writer.Flush();
+                ms.Position = 0;
+                xml = new StreamReader(ms).ReadToEnd();
+            }
+
+            Assert.False(xml.Contains("GetInt"), "An unwrapped message must not contain a wrapper element.");
+            Assert.True(xml.Contains("<n xmlns=\"http://tempuri.org/\">42</n>"), "The body part must be written.");
+        }
+
+        // A body part keeps its own namespace even when it differs from the wrapper's
+        // namespace; the part is not forced into the wrapper namespace.
+        [Fact] public void PartUsesOwnNamespace()
+        {
+            var part = new StxXmlSerializer.PartInfo("n", typeof(int), 0, "http://other.org/", "http://other.org/");
+            var serializer = new StxXmlSerializer("GetInt", "http://tempuri.org/", false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+
+            var ms = new MemoryStream();
+            string xml;
+            using (var writer = XmlDictionaryWriter.CreateTextWriter(ms))
+            {
+                writer.WriteStartElement("Body", "http://schemas.xmlsoap.org/soap/envelope/");
+                serializer.SerializeBody(writer, null, new object[] { 42 });
+                writer.WriteEndElement();
+                writer.Flush();
+                ms.Position = 0;
+                xml = new StreamReader(ms).ReadToEnd();
+            }
+
+            // The wrapper is in the contract namespace; the part carries its own namespace.
+            Assert.True(xml.Contains("<GetInt xmlns=\"http://tempuri.org/\">"), "The wrapper must use its own namespace.");
+            Assert.True(xml.Contains("<n xmlns=\"http://other.org/\">42</n>"), "The part must use its own namespace.");
+        }
+
+        // Inbound: a body part whose element name does not match the declared part is
+        // rejected instead of being deserialized into the wrong part.
+        [Fact] public void InboundMisnamedScalarPartIsRejected()
+        {
+            var part = new StxXmlSerializer.PartInfo("n", typeof(int), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var serializer = new StxXmlSerializer("GetInt", "http://tempuri.org/", false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+
+            const string xml = "<GetInt xmlns=\"http://tempuri.org/\"><wrong>42</wrong></GetInt>";
+            using (var reader = CreateReaderAtRoot(xml))
+            {
+                Assert.Throws<XmlException>(() => serializer.DeserializeBody(reader, new object[1]));
+            }
+        }
+
+        // Inbound: the XML copier preserves the attribute's namespace. A prefix-only copy
+        // (without the namespace URI) would drop the namespace.
+        [Fact] public void InboundCopierPreservesAttributeNamespace()
+        {
+            const string xml = "<n xmlns:foo=\"http://example.com/\" foo:attr=\"value\">42</n>";
+            using (var reader = CreateReaderAtRoot(xml))
+            {
+                var copied = StxXmlSerializer.ReadElementToString(reader);
+                var doc = new XmlDocument();
+                doc.Load(new StringReader(copied));
+                bool preserved = false;
+                foreach (XmlAttribute a in doc.DocumentElement.Attributes)
+                {
+                    if (a.LocalName == "attr" && a.NamespaceURI == "http://example.com/" && a.Value == "value")
+                    {
+                        preserved = true;
+                        break;
+                    }
+                }
+                Assert.True(preserved, "The attribute's namespace must be preserved by the copier.");
+            }
+        }
+
+        // Inbound: the XML copier preserves CDATA text content.
+        [Fact] public void InboundCopierPreservesContent()
+        {
+            const string xml = "<n><![CDATA[<hello>]]></n>";
+            using (var reader = CreateReaderAtRoot(xml))
+            {
+                var copied = StxXmlSerializer.ReadElementToString(reader);
+                var doc = new XmlDocument();
+                doc.Load(new StringReader(copied));
+                Assert.Equal("<hello>", doc.DocumentElement.InnerText);
+            }
+        }
+
+        private static XmlDictionaryReader CreateReaderAtRoot(string xml)
+        {
+            var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            var reader = XmlDictionaryReader.CreateTextReader(stream, new XmlDictionaryReaderQuotas());
+            while (reader.NodeType != XmlNodeType.Element)
+            {
+                reader.Read();
+            }
+            return reader;
+        }
+    }
+}
+
+namespace System.Text.Xml.CoreWCF.Tests
+{
+    // ASP.NET Core host wiring the CoreWCF service model. The adapter is opted in on each
+    // operation method via [UseSystemTextXml].
     internal class Startup
     {
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddServiceModelServices();
-            services.AddSystemTextXmlCoreWcf();
         }
 
         public void Configure(IApplicationBuilder app)
@@ -236,7 +458,6 @@ namespace System.Text.Xml.CoreWCF.Tests
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddServiceModelServices();
-            services.AddSystemTextXmlCoreWcf();
         }
 
         public void Configure(IApplicationBuilder app)
@@ -245,7 +466,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             {
                 builder.AddService<Server.StxBadHeaderService>();
                 builder.AddServiceEndpoint<Server.StxBadHeaderService, Server.IBadHeaderService>(
-                    new global::CoreWCF.BasicHttpBinding(), "/BadService/bad.svc");
+                    new global::CoreWCF.BasicHttpBinding(), "/BadHeaderService/badhttp.svc");
             });
         }
     }

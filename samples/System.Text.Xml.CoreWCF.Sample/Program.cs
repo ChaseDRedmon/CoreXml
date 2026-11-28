@@ -3,11 +3,11 @@
 //
 // System.Text.Xml.CoreWCF sample.
 //
-// Demonstrates the two parts of using the adapter:
-//   1. Opt-in registration: services.AddSystemTextXmlCoreWcf() registers the adapter,
-//      and [UseSystemTextXml] on an operation method opts that operation into the STX
-//      serializer for body and header serialization. (CoreWCF discovers operation
-//      behaviors on the operation method, not the contract.)
+// Demonstrates using the adapter:
+//   1. Opt-in: [UseSystemTextXml] on an operation method opts that operation into the
+//      STX serializer for body and header serialization. (CoreWCF discovers operation
+//      behaviors on the operation method, not the contract.) The attribute is the sole
+//      opt-in; no service registration is required.
 //   2. A request: a standard System.ServiceModel client calls EchoHeader, sending
 //      APIKey in a header, and receives EchoKey in the response header.
 //
@@ -84,7 +84,6 @@ namespace System.Text.Xml.CoreWCF.Sample
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddServiceModelServices();
-            services.AddSystemTextXmlCoreWcf(); // adapter opt-in registration
         }
 
         public void Configure(IApplicationBuilder app)

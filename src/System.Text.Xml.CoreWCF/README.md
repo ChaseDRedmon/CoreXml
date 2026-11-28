@@ -16,18 +16,11 @@ The stock `XmlSerializerOperationFormatter` is internal, so this package builds 
 
 ## Opt-in
 
-The adapter is registered once and applied per operation.
+The adapter is opted in per operation. There is no service registration: `[UseSystemTextXml]`
+is the sole opt-in. You only need to register CoreWCF itself (`AddServiceModelServices()`);
+the adapter is discovered through the operation behavior attribute.
 
-### 1. Register the adapter
-
-```csharp
-using System.Text.Xml.CoreWCF;
-
-builder.Services.AddServiceModelServices();   // CoreWCF
-builder.Services.AddSystemTextXmlCoreWcf();    // this adapter
-```
-
-### 2. Opt in per operation
+### Opt in per operation
 
 Apply `[UseSystemTextXml]` to each operation method that should use the STX serializer.
 CoreWCF discovers `IOperationBehavior` attributes on the **operation method**, not on the

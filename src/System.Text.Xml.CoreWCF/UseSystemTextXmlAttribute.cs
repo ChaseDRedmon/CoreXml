@@ -28,7 +28,7 @@ namespace System.Text.Xml.CoreWCF
         public void Validate(OperationDescription operationDescription)
         {
             if (operationDescription == null) throw new ArgumentNullException(nameof(operationDescription));
-            ValidateHeaders(operationDescription);
+            ValidateOperation(operationDescription);
         }
 
         public void AddBindingParameters(OperationDescription operationDescription, BindingParameterCollection bindingParameters)
@@ -41,7 +41,7 @@ namespace System.Text.Xml.CoreWCF
             if (description == null) throw new ArgumentNullException(nameof(description));
             if (dispatch == null) throw new ArgumentNullException(nameof(dispatch));
 
-            ValidateHeaders(description);
+            ValidateOperation(description);
             var (isRpc, isEncoded) = GetFormat(description);
             dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
             dispatch.DeserializeRequest = true;
@@ -53,29 +53,85 @@ namespace System.Text.Xml.CoreWCF
             if (description == null) throw new ArgumentNullException(nameof(description));
             if (proxy == null) throw new ArgumentNullException(nameof(proxy));
 
-            ValidateHeaders(description);
+            ValidateOperation(description);
             var (isRpc, isEncoded) = GetFormat(description);
             proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
             proxy.SerializeRequest = true;
             proxy.DeserializeReply = true;
         }
 
-        // Only headers with default mustUnderstand/actor/relay settings are supported.
-        // Silently dropping a declared setting would change the SOAP contract, so fail clearly.
-        private static void ValidateHeaders(OperationDescription description)
+        // Validates that the operation's body parts and headers are within the set of
+        // layouts the adapter supports. Unsupported layouts are rejected at startup so
+        // the adapter never silently drops or mis-serializes them.
+        private static void ValidateOperation(OperationDescription description)
         {
             foreach (MessageDescription message in description.Messages)
             {
-                foreach (MessageHeaderDescription header in message.Headers)
+                ValidateBody(message);
+                ValidateHeaders(message);
+            }
+        }
+
+        // Body parts must be single (not repeated/collection) and must not be char: BCL
+        // writes the char code point while System.Text.Xml writes the character, so a
+        // char part cannot be serialized wire-compatibly by this adapter.
+        private static void ValidateBody(MessageDescription message)
+        {
+            if (message.Body.ReturnValue != null)
+            {
+                ValidatePart("return value", message.Body.ReturnValue);
+            }
+            foreach (MessagePartDescription part in message.Body.Parts)
+            {
+                ValidatePart(part.Name, part);
+            }
+        }
+
+        private static void ValidatePart(string name, MessagePartDescription part)
+        {
+            if (part.Multiple)
+            {
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter does not support the repeated body part '{name}'.");
+            }
+            if (IsCharType(part.Type))
+            {
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter does not support the char body part '{name}': BCL and " +
+                    "System.Text.Xml serialize char differently (code point vs character).");
+            }
+        }
+
+        // Headers must have default mustUnderstand/actor/relay settings, must not be
+        // repeated or a catch-all collection, and must not be char. Silently dropping a
+        // declared setting would change the SOAP contract, so fail clearly.
+        private static void ValidateHeaders(MessageDescription message)
+        {
+            foreach (MessageHeaderDescription header in message.Headers)
+            {
+                if (header.Multiple)
                 {
-                    if (header.MustUnderstand || header.Relay || (header.Actor != null && header.Actor.Length > 0))
-                    {
-                        throw new NotSupportedException(
-                            $"The STX CoreWCF adapter does not support the '{header.Name}' header with non-default " +
-                            $"mustUnderstand/actor/relay settings. Use the stock formatter for such headers.");
-                    }
+                    throw new NotSupportedException(
+                        $"The STX CoreWCF adapter does not support the repeated or catch-all header '{header.Name}'.");
+                }
+                if (header.MustUnderstand || header.Relay || (header.Actor != null && header.Actor.Length > 0))
+                {
+                    throw new NotSupportedException(
+                        $"The STX CoreWCF adapter does not support the '{header.Name}' header with non-default " +
+                        $"mustUnderstand/actor/relay settings. Use the stock formatter for such headers.");
+                }
+                if (IsCharType(header.Type))
+                {
+                    throw new NotSupportedException(
+                        $"The STX CoreWCF adapter does not support the char header '{header.Name}': BCL and " +
+                        "System.Text.Xml serialize char differently (code point vs character).");
                 }
             }
+        }
+
+        private static bool IsCharType(Type type)
+        {
+            return type == typeof(char) || Nullable.GetUnderlyingType(type) == typeof(char);
         }
 
         private static (bool IsRpc, bool IsEncoded) GetFormat(OperationDescription description)

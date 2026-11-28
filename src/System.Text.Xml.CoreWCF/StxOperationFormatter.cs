@@ -32,13 +32,13 @@ namespace System.Text.Xml.CoreWCF
         public StxOperationFormatter(OperationDescription description, bool isRpc, bool isEncoded)
             : base(description, isRpc, isEncoded)
         {
-            _requestBodySerializer = CreateBodySerializer(RequestDescription, OperationName);
+            _requestBodySerializer = CreateBodySerializer(RequestDescription);
             _requestHeaderSerializer = CreateHeaderSerializer(RequestDescription, OperationName);
             _replyBodySerializer = null;
             _replyHeaderSerializer = null;
             if (ReplyDescription != null)
             {
-                _replyBodySerializer = CreateBodySerializer(ReplyDescription, OperationName);
+                _replyBodySerializer = CreateBodySerializer(ReplyDescription);
                 _replyHeaderSerializer = CreateHeaderSerializer(ReplyDescription, OperationName);
             }
         }
@@ -151,47 +151,18 @@ namespace System.Text.Xml.CoreWCF
 
         private static object DeserializeHeader(string xml, MessageHeaderDescription headerDescription)
         {
-            if (IsScalarType(headerDescription.Type))
+            if (StxXmlSerializer.IsScalarType(headerDescription.Type))
             {
                 XmlDocument doc = new XmlDocument();
                 doc.Load(new StringReader(xml));
-                return ConvertScalar(doc.DocumentElement!.InnerText ?? string.Empty, headerDescription.Type);
+                return StxXmlSerializer.ConvertScalar(doc.DocumentElement!.InnerText ?? string.Empty, headerDescription.Type);
             }
             // Complex header: deserialize the full element (root name = header name) via STX.
             var options = StxXmlSerializer.CreatePartOptions(headerDescription.Name, headerDescription.Type, headerDescription.Namespace);
             return XmlSerializer.Deserialize(xml, headerDescription.Type, options);
         }
 
-        private static bool IsScalarType(Type type)
-        {
-            Type t = Nullable.GetUnderlyingType(type) ?? type;
-            // DateTime and other non-XmlConvert scalars are deserialized through STX below.
-            return t == typeof(string) || t == typeof(bool) || t == typeof(int) || t == typeof(long)
-                || t == typeof(short) || t == typeof(byte) || t == typeof(char)
-                || t == typeof(double) || t == typeof(float) || t == typeof(decimal)
-                || t == typeof(Guid);
-        }
-
-        private static object ConvertScalar(string text, Type type)
-        {
-            Type t = Nullable.GetUnderlyingType(type) ?? type;
-            object value;
-            if (t == typeof(string)) value = text;
-            else if (t == typeof(bool)) value = XmlConvert.ToBoolean(text);
-            else if (t == typeof(int)) value = XmlConvert.ToInt32(text);
-            else if (t == typeof(long)) value = XmlConvert.ToInt64(text);
-            else if (t == typeof(short)) value = XmlConvert.ToInt16(text);
-            else if (t == typeof(byte)) value = XmlConvert.ToByte(text);
-            else if (t == typeof(char)) value = text.Length == 1 ? text[0] : throw new FormatException($"A char requires one UTF-16 code unit.");
-            else if (t == typeof(double)) value = XmlConvert.ToDouble(text);
-            else if (t == typeof(float)) value = XmlConvert.ToSingle(text);
-            else if (t == typeof(decimal)) value = XmlConvert.ToDecimal(text);
-            else if (t == typeof(Guid)) value = XmlConvert.ToGuid(text);
-            else throw new NotSupportedException($"Unsupported scalar header type: {t.FullName}.");
-            return value;
-        }
-
-        private static StxXmlSerializer CreateBodySerializer(MessageDescription message, string operationName)
+        private static StxXmlSerializer CreateBodySerializer(MessageDescription message)
         {
             MessagePartDescriptionCollection bodyParts = message.Body.Parts;
             MessagePartDescription returnValue = message.Body.ReturnValue;
@@ -199,19 +170,22 @@ namespace System.Text.Xml.CoreWCF
             // A typed message (message contract) has a void return value; the return value
             // is the container and the body parts are its members, so it is not a part itself.
             bool isTypedMessage = hasReturnValue && returnValue!.Type == typeof(void);
-            string rootNamespace = hasReturnValue ? returnValue!.Namespace : (bodyParts.Count > 0 ? bodyParts[0].Namespace : string.Empty);
 
+            // Each body part carries its own namespace; the wrapper uses the message's
+            // WrapperName/WrapperNamespace (both may be null, in which case the message
+            // is not wrapped).
             var bodyPartInfos = new List<StxXmlSerializer.PartInfo>();
             if (hasReturnValue && !isTypedMessage)
             {
-                bodyPartInfos.Add(new StxXmlSerializer.PartInfo(returnValue!.Name, returnValue.Type, returnValue.Index, rootNamespace, rootNamespace));
+                bodyPartInfos.Add(new StxXmlSerializer.PartInfo(returnValue!.Name, returnValue.Type, returnValue.Index, returnValue.Namespace, returnValue.Namespace));
             }
             foreach (MessagePartDescription part in bodyParts)
             {
-                bodyPartInfos.Add(new StxXmlSerializer.PartInfo(part.Name, part.Type, part.Index, rootNamespace, rootNamespace));
+                bodyPartInfos.Add(new StxXmlSerializer.PartInfo(part.Name, part.Type, part.Index, part.Namespace, part.Namespace));
             }
 
-            string rootName = message.Body.WrapperName ?? operationName;
+            string rootName = message.Body.WrapperName;
+            string rootNamespace = message.Body.WrapperNamespace;
             return new StxXmlSerializer(rootName, rootNamespace, hasReturnValue, bodyPartInfos.ToArray(), Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage);
         }
 

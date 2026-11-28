@@ -72,7 +72,11 @@ namespace System.Text.Xml.CoreWCF
             if (writer == null) throw new ArgumentNullException(nameof(writer));
             if (parameters == null) throw new ArgumentNullException(nameof(parameters));
 
-            writer.WriteStartElement(_rootName, _rootNamespace);
+            // The wrapper is written only when the message declares one (WrapperName).
+            if (_rootName != null)
+            {
+                writer.WriteStartElement(_rootName, _rootNamespace);
+            }
             // For a typed message (message contract) the return value is the container and
             // the body parts are its members; CoreWCF passes the member values in
             // parameters, so the return value is not written as a part.
@@ -86,7 +90,10 @@ namespace System.Text.Xml.CoreWCF
             {
                 WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i]);
             }
-            writer.WriteEndElement();
+            if (_rootName != null)
+            {
+                writer.WriteEndElement();
+            }
         }
 
         public object DeserializeBody(XmlDictionaryReader reader, object[] parameters)
@@ -94,18 +101,37 @@ namespace System.Text.Xml.CoreWCF
             if (reader == null) throw new ArgumentNullException(nameof(reader));
             if (parameters == null) throw new ArgumentNullException(nameof(parameters));
 
-            if (reader.IsEmptyElement)
+            // The reader is positioned on the body root element (the wrapper) when the
+            // message declares one. Verify the wrapper and advance into it.
+            if (_rootName != null)
             {
-                return null;
+                if (!reader.IsStartElement(_rootName, _rootNamespace))
+                {
+                    throw new XmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                }
+                if (reader.IsEmptyElement)
+                {
+                    return null;
+                }
+                reader.Read();
             }
 
-            // The reader is positioned on the body root element (e.g. <Get>).
-            // Advance with Read() to the first body part.
-            reader.Read();
             object[] results = new object[_bodyParts.Length];
             for (int i = 0; i < _bodyParts.Length; i++)
             {
-                results[i] = DeserializePart(ReadElementToString(reader), _bodyParts[i]);
+                PartInfo part = _bodyParts[i];
+                if (!reader.IsStartElement())
+                {
+                    results[i] = null;
+                    continue;
+                }
+                // Content-based matching: the element must match the part's name and
+                // namespace before it is deserialized as that part.
+                if (!reader.IsStartElement(part.Name, part.DeserializeNamespace))
+                {
+                    throw new XmlException($"Expected body part '{part.Name}' in namespace '{part.DeserializeNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                }
+                results[i] = DeserializePart(ReadElementToString(reader), part);
             }
 
             object returnValue = null;
@@ -211,7 +237,11 @@ namespace System.Text.Xml.CoreWCF
         // (and cannot be overridden through the public API), so the scalar element is
         // written directly. The text content is produced by STX (BCL-compatible) for
         // serialization and parsed with XmlConvert for deserialization.
-        private static bool IsScalarType(Type type)
+        //
+        // This is the single shared scalar path used for both body parts and headers. It
+        // covers only the types that serialize identically to BCL XmlSerializer; char is
+        // excluded because BCL writes the code point while STX writes the character.
+        internal static bool IsScalarType(Type type)
         {
             Type t = Nullable.GetUnderlyingType(type) ?? type;
             return t == typeof(string) || t == typeof(bool) || t == typeof(int) || t == typeof(long)
@@ -241,7 +271,7 @@ namespace System.Text.Xml.CoreWCF
             return doc.DocumentElement.InnerText ?? string.Empty;
         }
 
-        private static object ConvertScalar(string text, Type type)
+        internal static object ConvertScalar(string text, Type type)
         {
             Type t = Nullable.GetUnderlyingType(type) ?? type;
             if (t == typeof(string)) return text;
@@ -286,7 +316,8 @@ namespace System.Text.Xml.CoreWCF
             writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
             while (reader.MoveToNextAttribute())
             {
-                writer.WriteAttributeString(reader.LocalName, reader.Value);
+                // Preserve the attribute's namespace (a prefix-only copy would lose it).
+                writer.WriteAttributeString(reader.LocalName, reader.NamespaceURI, reader.Value);
             }
             if (isEmpty)
             {
@@ -303,7 +334,7 @@ namespace System.Text.Xml.CoreWCF
                         writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
                         while (reader.MoveToNextAttribute())
                         {
-                            writer.WriteAttributeString(reader.LocalName, reader.Value);
+                            writer.WriteAttributeString(reader.LocalName, reader.NamespaceURI, reader.Value);
                         }
                         writer.WriteEndElement();
                         reader.Read();
@@ -314,7 +345,7 @@ namespace System.Text.Xml.CoreWCF
                         reader.Read();
                     }
                 }
-                else if (reader.NodeType == XmlNodeType.Text)
+                else if (reader.NodeType == XmlNodeType.Text || reader.NodeType == XmlNodeType.CDATA)
                 {
                     writer.WriteString(reader.Value);
                     reader.Read();
