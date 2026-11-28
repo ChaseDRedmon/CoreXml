@@ -11,71 +11,72 @@ namespace System.Text.Xml.Internal.Reader;
 
 internal sealed partial class InternalSubsetReader
 {
-    private void ReadNotationDeclaration(DeclarationOrigin origin)
+    private async ValueTask ReadNotationDeclarationAsync(DeclarationOrigin origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        RequireWhitespace();
-        SkipWhitespace();
-        string name = ReadNameToken(false, NameTokenContext.Declaration);
-        RequireWhitespace();
-        SkipWhitespace();
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string name = await ReadNameTokenAsync(false, NameTokenContext.Declaration, asynchronous, cancellationToken).ConfigureAwait(false);
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
 
         bool retain = !_notations.ContainsKey(name);
         string? publicId = null;
         string? systemId = null;
-        string keyword = ReadName();
-        if (_input.Peek() < 0) Truncated("Truncated notation external identifier keyword.");
+        string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated notation external identifier keyword.");
         if (keyword == "SYSTEM")
         {
-            RequireWhitespace();
-            SkipWhitespace();
-            systemId = ReadExternalIdLiteral(false, retain);
+            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            systemId = await ReadExternalIdLiteralAsync(false, retain, asynchronous, cancellationToken).ConfigureAwait(false);
         }
         else if (keyword == "PUBLIC")
         {
-            RequireWhitespace();
-            SkipWhitespace();
-            publicId = ReadExternalIdLiteral(true, retain);
-            bool separated = _input.Peek() is ' ' or '\t' or '\r' or '\n';
-            SkipWhitespace();
-            if (_input.Peek() is '\'' or '"')
+            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            publicId = await ReadExternalIdLiteralAsync(true, retain, asynchronous, cancellationToken).ConfigureAwait(false);
+            bool separated = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n';
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is '\'' or '"')
             {
                 if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required before notation system identifier.");
-                systemId = ReadExternalIdLiteral(false, retain);
+                systemId = await ReadExternalIdLiteralAsync(false, retain, asynchronous, cancellationToken).ConfigureAwait(false);
             }
             else systemId = null;
         }
         else _input.Throw(ParserErrorCode.MalformedSubset, "Notation requires SYSTEM or PUBLIC identifier.");
 
-        SkipWhitespace();
-        Expect('>');
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         if (retain) _notations.Add(name, new DtdNotationDefinition(name, publicId, systemId, origin));
     }
 
-    private string ReadExternalIdLiteral(bool publicId, bool retain)
+    private async ValueTask<string> ReadExternalIdLiteralAsync(bool publicId, bool retain,
+        bool asynchronous, CancellationToken cancellationToken)
     {
-        int quote = _input.Peek();
+        int quote = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (quote is not ('\'' or '"'))
         {
             if (quote < 0) Truncated("Truncated external identifier.");
             _input.Throw(ParserErrorCode.MalformedSubset, "Quoted external identifier required.");
         }
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         var value = retain ? new StringBuilder() : null;
         bool fragment = false;
         while (true)
         {
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0) Truncated("Unterminated external identifier.");
             if (ch == quote)
             {
-                _input.Read();
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (fragment) _input.Throw(ParserErrorCode.SystemIdentifierFragment, "System identifier must not contain a fragment.");
                 return value?.ToString() ?? string.Empty;
             }
             if (publicId && !IsPublicIdCharacter(ch))
                 _input.Throw(ParserErrorCode.MalformedSubset, "Invalid character in public identifier.");
             if (!publicId && ch == '#') fragment = true;
-            ReadXmlCharacter(value);
+            await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
     }
 

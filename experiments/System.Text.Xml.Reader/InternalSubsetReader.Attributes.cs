@@ -11,34 +11,34 @@ namespace System.Text.Xml.Internal.Reader;
 
 internal sealed partial class InternalSubsetReader
 {
-    private void ReadAttlistDeclaration(DeclarationOrigin origin)
+    private async ValueTask ReadAttlistDeclarationAsync(DeclarationOrigin origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        RequireWhitespace();
-        SkipWhitespace();
-        string elementName = ReadQName();
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string elementName = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         while (true)
         {
             bool separated = false;
-            while (_input.Peek() is ' ' or '\t' or '\r' or '\n') { _input.Read(); separated = true; }
-            if (_input.Peek() < 0) Truncated("Truncated ATTLIST declaration.");
-            if (_input.Peek() == '>') { _input.Read(); return; }
+            while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); separated = true; }
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated ATTLIST declaration.");
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); return; }
             if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required between ATTLIST definitions.");
-            string name = ReadQName();
-            RequireWhitespace();
-            SkipWhitespace();
+            string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             var key = (elementName, name);
             bool firstBinding = !_attributes.ContainsKey(key);
-            var (type, allowed) = ReadAttributeType(firstBinding);
-            RequireWhitespace();
-            SkipWhitespace();
+            var (type, allowed) = await ReadAttributeTypeAsync(firstBinding, asynchronous, cancellationToken).ConfigureAwait(false);
+            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             DtdDefaultKind kind;
             string? value = null;
             IReadOnlyList<AttributeValuePart>? parts = null;
-            if (_input.Peek() == '#')
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '#')
             {
-                _input.Read();
-                string keyword = ReadName();
-                if (_input.Peek() < 0) Truncated("Truncated attribute default keyword.");
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+                if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated attribute default keyword.");
                 kind = keyword switch
                 {
                     "REQUIRED" => DtdDefaultKind.Required,
@@ -49,14 +49,14 @@ internal sealed partial class InternalSubsetReader
                 if ((int)kind < 0) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid attribute default declaration.");
                 if (kind == DtdDefaultKind.Fixed)
                 {
-                    RequireWhitespace(); SkipWhitespace();
-                    value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts, firstBinding);
+                    await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken).ConfigureAwait(false);
                 }
             }
             else
             {
                 kind = DtdDefaultKind.Default;
-                value = ReadAttributeLiteral(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, out parts, firstBinding);
+                (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken).ConfigureAwait(false);
             }
             if (firstBinding)
                 _attributes.Add(key, new DtdAttributeDefinition(
@@ -64,14 +64,15 @@ internal sealed partial class InternalSubsetReader
         }
     }
 
-    private (DtdAttributeType Type, IReadOnlyList<string> Allowed) ReadAttributeType(bool retain)
+    private async ValueTask<(DtdAttributeType Type, IReadOnlyList<string> Allowed)> ReadAttributeTypeAsync(bool retain,
+        bool asynchronous, CancellationToken cancellationToken)
     {
-        if (_input.Peek() == '(')
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '(')
         {
             if (_xml11SimpleAttributes) RejectSimpleAttributesProfile();
-            return (DtdAttributeType.Enumeration, ReadEnumeration(true, retain));
+            return (DtdAttributeType.Enumeration, await ReadEnumerationAsync(true, retain, asynchronous, cancellationToken).ConfigureAwait(false));
         }
-        string token = ReadName();
+        string token = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         DtdAttributeType type = token switch
         {
             "CDATA" => DtdAttributeType.CData,
@@ -87,32 +88,31 @@ internal sealed partial class InternalSubsetReader
         if (_xml11SimpleAttributes && type is not (DtdAttributeType.CData or DtdAttributeType.Id or
             DtdAttributeType.IdRef or DtdAttributeType.IdRefs or DtdAttributeType.NmToken or DtdAttributeType.NmTokens))
             RejectSimpleAttributesProfile();
-        if (_input.Peek() < 0) Truncated("Truncated attribute type.");
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated attribute type.");
         if ((int)type >= 0) return (type, Array.Empty<string>());
         if (token == "NOTATION")
         {
-            RequireWhitespace(); SkipWhitespace();
-            return (DtdAttributeType.Notation, ReadEnumeration(false, retain));
+            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            return (DtdAttributeType.Notation, await ReadEnumerationAsync(false, retain, asynchronous, cancellationToken).ConfigureAwait(false));
         }
         _input.Throw(ParserErrorCode.MalformedSubset, "Invalid attribute type.");
         return default;
     }
 
-    private IReadOnlyList<string> ReadEnumeration(bool nmtokens, bool retain)
+    private async ValueTask<IReadOnlyList<string>> ReadEnumerationAsync(bool nmtokens, bool retain,
+        bool asynchronous, CancellationToken cancellationToken)
     {
-        Expect('('); SkipWhitespace();
+        await ExpectAsync('(', asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         var values = retain ? new List<string>() : null;
         while (true)
         {
-            string token = nmtokens ? ReadNmToken() : ReadNameToken(false, NameTokenContext.NotationAttributeMember);
+            string token = nmtokens ? await ReadNameTokenAsync(true, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false) : await ReadNameTokenAsync(false, NameTokenContext.NotationAttributeMember, asynchronous, cancellationToken).ConfigureAwait(false);
             values?.Add(token);
-            SkipWhitespace();
-            if (_input.Peek() == ')') { _input.Read(); return values is null ? Array.Empty<string>() : values.AsReadOnly(); }
-            Expect('|'); SkipWhitespace();
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == ')') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); return values is null ? Array.Empty<string>() : values.AsReadOnly(); }
+            await ExpectAsync('|', asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
     }
-
-    private string ReadNmToken() => ReadNameToken(true);
 
     internal string ReadQName() => ParserInput.Complete(ReadQNameCoreAsync(false, default));
 
