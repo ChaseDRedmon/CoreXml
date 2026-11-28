@@ -29,6 +29,56 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Retained awaited DTD grammar closure (#7, R-dtd-await; source only)
+
+Based on `413b3b9b0ad060cd2dec340f9e2c399ff4a2eb38`, the remaining existing subset
+orchestration and declaration grammar now use single maintained mode/token ValueTask cores:
+ReadModel, declaration dispatch/ENTITY values, parameter-entity references, ATTLIST/type/default/
+enumerations, ELEMENT/mixed/children/occurrence models, NOTATION/external literals and required
+external identifiers/external ENTITY declarations. They await the retained lexical, QName,
+comment, PI, reference and attribute-value cores directly; no synchronous grammar is replayed.
+ReadAll and every existing internal synchronous signature/default/tuple remain unchanged.
+ReadModel and ReadRequiredExternalIdentifier use Complete with false/default; new internal
+ReadModelAsync and ReadRequiredExternalIdentifierAsync pass true/the supplied token for a
+future document dispatcher. CandidateXmlReader and actual root wiring are untouched.
+
+Structural proof (source inspection, not compilation or execution evidence):
+
+- All 14 converted grammar bodies match their base bodies after explicitly normalizing awaited
+  calls/mode-token forwarding, Name/Nmtoken adapters, PI's default null target and the attribute
+  literal out-parts adapter to its existing tuple core. All 14 contain no synchronous acquisition
+  or grammar calls. Each await forwards the same mode/token and uses ConfigureAwait(false).
+- The call graph ends at the unchanged ParserInput PeekAsync/ReadAsync and RawPeekAsync.
+  RawPeekAsync selects synchronous acquisition before any RefillAsync call when mode is false.
+  Thus each false-mode leaf and, inductively, each enclosing grammar ValueTask is completed,
+  including faults. Complete checks IsCompleted before GetResult; no incomplete task is blocked
+  on, no task is scheduled and no true-mode transport can be reached from a false-mode call.
+- True mode follows that same grammar to awaited refill, retaining subset entity identity,
+  saved markup/declaration/value origins, quote/name/keyword progress, first-binding/retention
+  decisions, builders, enumeration members, model frames/separators/particle state and pending
+  tuple results across suspension. No source, quota, decoder or frame ownership changes.
+- ReadModel's one-shot active-input admission, preloaded-frame profile rejection, top-level PE
+  pop/separator behavior, nonconsuming closing bracket and both PublishModel sites retain their
+  order. PublishModel and standalone/reference postchecks remain synchronous and unchanged.
+  Entity lookup/PushEntity/PopEntity, PE-history assignment, profile/limit checks, predefined
+  validation, token normalization, dictionary insertion and all pure operations stay synchronous.
+- Losing declarations still fully parse without retaining unused replacement/default/model/
+  enumeration/identifier text. First binding, reference retention, forward-unparsed checks,
+  declaration diagnostics, XML11 policy/depth/replacement bounds and external denial are unchanged.
+  NOTATION PUBLIC still permits an optional system literal; required PUBLIC still requires it.
+  Identifiers remain inert syntax/metadata, not resolution or expansion permission.
+- Comment/PI observer selection and invocation remain at the same grammar points, after complete
+  delimiters through the unchanged callback fence. Already-canceled async admission does no
+  grammar/I/O work or faulting; escaping failures after admission fault input. The unchanged
+  transport awaits settlement, observes late failures and retains its pending-read lifetime fence.
+
+Deferred dependencies: fresh independent exact-patch review; coordinator-authorized compiler and
+full synchronous regression; dedicated genuine split-refill, callback/publication, cancellation/
+late-fault, retained-origin/first-binding and allocation witnesses. No tests were authored or run;
+no .NET, build, parser runtime, network or external-resolution gate was executed. Existing oracles
+are untouched. Async document/root dispatch, public wiring, serializer/host adoption, general
+concurrency safety and conformance/deployment approval remain outside this SOURCE assignment.
+
 ## Retained awaited reference/attribute slice (#7, R-reference-attribute-await; source only)
 
 Based on `b91597b2e42a9f7fdd1d06c1867435e219e782b3`, ReadValueReference and
