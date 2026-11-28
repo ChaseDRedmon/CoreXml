@@ -86,12 +86,20 @@ class ComparisonTests(unittest.TestCase):
             report['Rows'][0]['Results'][0]['ProductionEvaluation'] = copy.deepcopy(evidence)
         return left, right
 
+    def binding(self, report):
+        # Synthetic binder response only, with the real exact-bound record shape.
+        # No original archive bytes or reported parser outcomes are authenticated.
+        return dict(ArchiveSha256=v.index.ARCHIVE, Profiles=[dict(Id=row['Profile']['Id'],
+            Bindings=[dict(Ordinal=c['Ordinal'], Id=c['Id'], Sha256=c['InputSha256'],
+                           CatalogInputMember='xmlconf/control.xml', Member='xmlconf/control.xml', Bytes=9)
+                      for c in row['Results'] if c['InputSha256'] is not None])
+            for row in report['Rows']])
+
     def test_status_location_keeps_raw_disagreement_and_equal_failure(self):
         left, right = self.structured_pair()
         right['Rows'][0]['Results'][0]['Reason'] = 'short-read wording'
         archive = Path('fixture-only.zip')
-        binding = dict(ArchiveSha256=v.index.ARCHIVE,
-                       Profiles=[dict(Id='XML10-ed5', Bindings=[{}])])
+        binding = self.binding(left)
         with mock.patch.object(v, 'validate', return_value={'fail': 1}) as validate, \
                 mock.patch.object(v.index, 'bind_archive', return_value=binding) as bind:
             strict = v.compare(left, right)
@@ -127,6 +135,102 @@ class ComparisonTests(unittest.TestCase):
         with mock.patch.object(v, 'validate', return_value={}):
             with self.assertRaisesRegex(ValueError, 'cross production profile'):
                 v.compare(left, right)
+
+    def test_status_location_requires_exact_binding_not_another_original_member(self):
+        for uri in (None, 'file:///fixture.xml'):
+            for field, value in (('Profile', 'NS10-ed3'), ('Profile', 'XML10-ed4'),
+                                 ('Ordinal', 2), ('Id', 'another-original'), ('Sha256', 'b' * 64),
+                                 ('OtherMember', None), ('Missing', None)):
+                left, right = self.structured_pair()
+                for report in (left, right):
+                    report['Rows'][0]['Results'][0]['ProductionEvaluation']['SourceUri'] = uri
+                binding = self.binding(left)
+                profile = binding['Profiles'][0]
+                item = profile['Bindings'][0]
+                if field == 'Profile':
+                    profile['Id'] = value
+                elif field == 'OtherMember':
+                    # Synthetic stand-in for another original member, not this binding.
+                    item.update(Ordinal=2, Id='another-original', Sha256='b' * 64,
+                                Member='xmlconf/another-original.xml',
+                                CatalogInputMember='xmlconf/another-original.xml')
+                elif field == 'Missing':
+                    profile['Bindings'] = []
+                else:
+                    item[field] = value
+                with self.subTest(uri=uri, field=field, value=value), \
+                        mock.patch.object(v, 'validate', return_value={'fail': 1}), \
+                        mock.patch.object(v.index, 'bind_archive', return_value=binding):
+                    result = v.compare(left, right, 'status-location', Path('synthetic-only.zip'))
+                self.assertFalse(result['Agreement'])
+                self.assertEqual(result['OutcomeAgreementCounts']['rejected'], 0)
+                self.assertEqual(result['EqualExpectationMismatchCount'], 0)
+                self.assertIn('InsufficientEvidence', result['Differences'][0]['Fields'])
+
+    def test_status_location_changed_outcome_and_type_keep_raw_evidence(self):
+        for change in (dict(Outcome='accepted-to-eof', ExceptionType=None, LineNumber=None,
+                            LinePosition=None, SourceUri=None), dict(ExceptionType='Other.Exception')):
+            left, right = self.structured_pair()
+            right['Rows'][0]['Results'][0]['ProductionEvaluation'].update(change)
+            right['Rows'][0]['Results'][0]['Reason'] = 'different synthetic reason'
+            with mock.patch.object(v, 'validate', return_value={'fail': 1}), \
+                    mock.patch.object(v.index, 'bind_archive', return_value=self.binding(left)):
+                result = v.compare(left, right, 'status-location', Path('synthetic-only.zip'))
+            self.assertFalse(result['Agreement'])
+            self.assertIn('ProductionEvaluation', result['Differences'][0]['Fields'])
+            self.assertEqual(result['RawReasonDifferenceCount'], 1)
+            self.assertFalse(any(result['OutcomeAgreementCounts'].values()))
+
+    def test_policy_unexecuted_and_harness_reasons_are_not_waived(self):
+        # Comparison isolation: these synthetic single rows bypass matrix validation.
+        for status, execution, digest, outcome in (
+                ('policy-excluded', 'policy-excluded', 'a' * 64, 'policy-excluded'),
+                ('not-run', 'not-run', None, None),
+                ('harness-error', 'indeterminate', 'a' * 64, None),
+                ('harness-error', 'not-run', None, None),
+                ('unverified', 'indeterminate', 'a' * 64, None)):
+            for different_reason in (False, True):
+                left, right = self.structured_pair()
+                for report in (left, right):
+                    case = report['Rows'][0]['Results'][0]
+                    case.update(Status=status, ExecutionStatus=execution, InputSha256=digest)
+                    if outcome is None:
+                        case['ProductionEvaluation'] = None
+                    else:
+                        case['ProductionEvaluation']['Outcome'] = outcome
+                if different_reason:
+                    right['Rows'][0]['Results'][0]['Reason'] = 'different synthetic reason'
+                with self.subTest(status=status, digest=digest, different_reason=different_reason), \
+                        mock.patch.object(v, 'validate', return_value={status: 1}), \
+                        mock.patch.object(v.index, 'bind_archive', return_value=self.binding(left)):
+                    result = v.compare(left, right, 'status-location', Path('synthetic-only.zip'))
+                self.assertEqual(result['RawReasonDifferenceCount'], int(different_reason))
+                if different_reason:
+                    self.assertFalse(result['Agreement'])
+                    self.assertIn('Reason', result['Differences'][0]['Fields'])
+                if status in ('harness-error', 'unverified'):
+                    self.assertFalse(result['Agreement'])
+                    self.assertIn('InsufficientEvidence', result['Differences'][0]['Fields'])
+                self.assertEqual(result['OutcomeAgreementCounts']['rejected'], 0)
+                self.assertEqual(result['EqualExpectationMismatchCount'], 0)
+                if status != 'policy-excluded' or different_reason:
+                    self.assertFalse(any(result['OutcomeAgreementCounts'].values()))
+
+    def test_binding_failure_precedes_output_creation(self):
+        left, right = self.structured_pair()
+        with mock.patch.object(v.sys, 'argv', ['compare-production-transports.py',
+                '--ordinary', 'synthetic-left.json', '--short-read', 'synthetic-right.json',
+                '--archive', 'synthetic-only.zip', '--equivalence', 'status-location',
+                '--output', 'must-not-be-created.json']), \
+                mock.patch.object(v.sys, 'flags', mock.Mock(isolated=1)), \
+                mock.patch.object(v.index, 'load', side_effect=[(left, 'c' * 64), (right, 'd' * 64)]), \
+                mock.patch.object(v, 'validate', return_value={'fail': 1}), \
+                mock.patch.object(v.index, 'bind_archive', side_effect=ValueError('synthetic binding failure')) as bind, \
+                mock.patch.object(Path, 'open') as output:
+            with self.assertRaisesRegex(ValueError, 'synthetic binding failure'):
+                v.main()
+            bind.assert_called_once_with(left, Path('synthetic-only.zip'))
+            output.assert_not_called()
 
     def test_decoded_and_missing_structured_opt_in_refused(self):
         with self.assertRaisesRegex(ValueError, 'decoded observer'):
@@ -286,6 +390,64 @@ class CompleteSyntheticMatrixTests(unittest.TestCase):
                 self.assertEqual(result['ObservationCount'], 31020)
                 self.assertEqual(result['OrdinaryCounts']['fail'], 1)
                 self.assertIn('not pass', result['Claim'])
+
+    def test_complete_exact_bound_null_uri_agreement_and_location_controls(self):
+        # Real matrix validation and comparison; explicitly synthetic binder records.
+        # This does not authenticate an archive, XML execution or parser result.
+        for candidate in (False, True):
+            left, right, fingerprint = self.reports(candidate)
+            for report in (left, right):
+                report['Rows'][4]['Results'][1]['ProductionEvaluation']['SourceUri'] = None
+            right['Rows'][4]['Results'][1]['Reason'] = 'different synthetic raw wording'
+            binding = ComparisonTests().binding(left)
+            before = copy.deepcopy((left, right, binding))
+            with self.subTest(candidate=candidate), \
+                    mock.patch.object(v.index, 'FINGERPRINT', fingerprint), \
+                    mock.patch.object(v.index, 'bind_archive', return_value=binding):
+                self.assertFalse(v.compare(left, right)['Agreement'])
+                result = v.compare(left, right, 'status-location', Path('synthetic-only.zip'))
+                self.assertTrue(result['Agreement'])
+                self.assertEqual(result['OutcomeAgreementCounts'],
+                                 {'accepted-to-eof': 2, 'rejected': 1, 'policy-excluded': 0})
+                self.assertEqual(result['EqualExpectationMismatchCount'], 1)
+                self.assertEqual(result['RawReasonDifferenceCount'], 1)
+                self.assertEqual(result['RawReasonDifferences'][0]['ShortRead'],
+                                 'different synthetic raw wording')
+                self.assertEqual(result['ArchiveBinding']['BoundProfiles']['XML10-ed5'], 2)
+                self.assertEqual(result['ArchiveBinding']['BoundProfiles']['NS10-ed3'], 1)
+                self.assertIsNone(left['Rows'][4]['Results'][1]['ProductionEvaluation']['SourceUri'])
+                self.assertEqual((left, right, binding), before)
+                for field, value in (('SourceUri', ''), ('SourceUri', 'file:///synthetic.xml'),
+                                     ('LineNumber', 4), ('LinePosition', 5),
+                                     ('ExceptionType', 'Synthetic.OtherFailure')):
+                    changed = copy.deepcopy(right)
+                    changed['Rows'][4]['Results'][1]['ProductionEvaluation'][field] = value
+                    with self.subTest(field=field, value=value):
+                        mismatch = v.compare(left, changed, 'status-location', Path('synthetic-only.zip'))
+                        self.assertFalse(mismatch['Agreement'])
+                        self.assertEqual(mismatch['OutcomeAgreementCounts']['rejected'], 0)
+                        self.assertIn('ProductionEvaluation', mismatch['Differences'][0]['Fields'])
+                        self.assertEqual(mismatch['RawReasonDifferenceCount'], 1)
+                for coordinates in ((None, None), (0, 3), (2, 0)):
+                    pair = copy.deepcopy((left, right))
+                    for report in pair:
+                        evidence = report['Rows'][4]['Results'][1]['ProductionEvaluation']
+                        evidence.update(LineNumber=coordinates[0], LinePosition=coordinates[1])
+                    with self.subTest(coordinates=coordinates):
+                        missing = v.compare(*pair, 'status-location', Path('synthetic-only.zip'))
+                        self.assertFalse(missing['Agreement'])
+                        self.assertEqual(missing['OutcomeAgreementCounts']['rejected'], 0)
+                        self.assertIn('InsufficientEvidence', missing['Differences'][0]['Fields'])
+                for field in ('LineNumber', 'LinePosition'):
+                    for value in (True, None, 'absent'):
+                        changed = copy.deepcopy(right)
+                        evidence = changed['Rows'][4]['Results'][1]['ProductionEvaluation']
+                        if value == 'absent':
+                            evidence.pop(field)
+                        else:
+                            evidence[field] = value
+                        with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                            v.compare(left, changed, 'status-location', Path('synthetic-only.zip'))
 
     def test_complete_raw_mismatch_is_not_agreement(self):
         for candidate in (False, True):
