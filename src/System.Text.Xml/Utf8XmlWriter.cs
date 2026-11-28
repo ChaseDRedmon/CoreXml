@@ -709,7 +709,7 @@ public sealed class Utf8XmlWriter
         }
     }
 
-    private static void ValidateCharacters(ReadOnlySpan<char> value)
+    internal static void ValidateCharacters(ReadOnlySpan<char> value)
     {
         for (int i = 0; i < value.Length;)
         {
