@@ -9,14 +9,16 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 {
     private ExceptionDispatchInfo? _failure;
     private readonly bool _factoryCandidateReader;
+    private readonly bool _normalizeParserFailures;
     private readonly XmlReaderSettings? _candidateSettings;
 
     // Only this typed seam proves candidate provenance; factories pass the same frozen
     // options used to construct the parser. Injected readers keep prior behavior.
-    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options)
+    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
         : this(candidate, options.MaxDepth, trustedDtdSubset: options.AllowDtd)
     {
         _factoryCandidateReader = true;
+        _normalizeParserFailures = normalizeParserFailures;
         _candidateSettings = new XmlReaderSettings
         {
             Async = true,
@@ -82,7 +84,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         catch (Exception error)
         {
             ThrowIfFailed();
-            _failure ??= ExceptionDispatchInfo.Capture(error);
+            _failure ??= CaptureFailure(error);
+            if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
             throw;
         }
         finally
@@ -133,6 +136,25 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     internal void ThrowIfFailed() => _failure?.Throw();
 
+    private ExceptionDispatchInfo CaptureFailure(Exception error) => ExceptionDispatchInfo.Capture(
+        _normalizeParserFailures && error is Internal.Reader.ParserFailure failure
+            ? new XmlException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
+            : error);
+
+    private void CheckCandidateNavigation()
+    {
+        // Normalize resolver-fence failures even when caller code catches them inside its callback.
+        // Passive observations remain available; private/injected candidates retain their old path.
+        if (!_normalizeParserFailures) return;
+        try { ((Internal.Reader.CandidateXmlReader)inner).CheckTypedContentConversion(); }
+        catch (Internal.Reader.ParserFailure error)
+        {
+            _failure ??= CaptureFailure(error);
+            _failure.Throw();
+            throw;
+        }
+    }
+
     public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
     {
         if (inner is not Internal.Reader.CandidateXmlReader candidate)
@@ -158,7 +180,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             // Lexical/conversion errors are nonterminal. Resolver-navigation failures
             // fault the candidate even when the callback swallowed the initial error.
             if (candidate.ReadState == ReadState.Error)
-                _failure = ExceptionDispatchInfo.Capture(error);
+            {
+                _failure = CaptureFailure(error);
+                if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
+            }
             throw;
         }
     }
@@ -234,7 +259,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         catch (Exception error)
         {
             if (FactoryReader) ThrowIfFailed();
-            _failure ??= ExceptionDispatchInfo.Capture(error);
+            _failure ??= CaptureFailure(error);
+            if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
             throw;
         }
         finally
@@ -404,7 +430,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             catch (Exception error)
             {
                 ThrowIfFailed();
-                _failure ??= ExceptionDispatchInfo.Capture(error);
+                _failure ??= CaptureFailure(error);
+                if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
                 throw;
             }
             finally
@@ -451,48 +478,57 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     public override bool MoveToAttribute(string name)
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         return inner.MoveToAttribute(name);
     }
     public override bool MoveToAttribute(string name, string? ns)
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         return inner.MoveToAttribute(name, ns);
     }
     public override void MoveToAttribute(int i)
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         if (FactoryReader) inner.MoveToAttribute(i);
         else base.MoveToAttribute(i);
     }
     public override bool MoveToElement()
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         return inner.MoveToElement();
     }
     public override bool MoveToFirstAttribute()
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         return inner.MoveToFirstAttribute();
     }
     public override bool MoveToNextAttribute()
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         return inner.MoveToNextAttribute();
     }
     public override bool ReadAttributeValue()
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         return inner.ReadAttributeValue();
     }
     public override bool CanResolveEntity => inner.CanResolveEntity;
     public override void ResolveEntity()
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         inner.ResolveEntity();
     }
     public override void Close()
     {
         CheckFactoryOperationPending();
+        CheckCandidateNavigation();
         inner.Close();
     }
     public bool HasLineInfo() => inner is IXmlLineInfo info && info.HasLineInfo();
