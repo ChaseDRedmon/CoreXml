@@ -33,6 +33,14 @@ public sealed class Utf8XmlStreamWriter
     public Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
         bool namespaceMode = false, bool lexicalMode = false)
+        : this(destination, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes,
+            stagingBudget, namespaceMode, lexicalMode, spaceBeforeEmptyClose: false)
+    {
+    }
+
+    internal Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, int stagingBudget,
+        bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (stagingBudget is < 1 or > 1024 * 1024)
@@ -40,7 +48,7 @@ public sealed class Utf8XmlStreamWriter
         _destination = destination;
         _stage = new Stage(stagingBudget);
         _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
-            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget);
+            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget, spaceBeforeEmptyClose);
     }
 
     // Counts bytes staged by the model, not acknowledged transport bytes. After a fault
