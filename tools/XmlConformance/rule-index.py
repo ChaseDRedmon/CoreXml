@@ -3587,7 +3587,7 @@ for suffix, production, token, sha in (
 
 
 # Errata errors are prose requirements, not failed grammar or named constraints.
-for number, sha, key, rationale, references in (
+for number, sha, key, rationale, recommendation_anchors in (
     ('34', '17f5638ff6b2da0c01729b41e708f7fc98fc29034ecd31afa1336751a9a77312', '49',
      'Unused bar has (foo|foo): either occurrence can match the same foo. The choice is not malformed [49]; section 3.2.1 calls this a compatibility error even without a bar instance. This is separate from the adjacent Proper Group/PE Nesting MUST and the interoperability guidance on PE replacement text inside groups; no parameter entity occurs here. Error reporting/recovery is MAY under dt-error, not mandatory fatal rejection from TYPE=error. Appendix E explains determinism but is non-normative. No syntax satisfaction or violation credit is claimed.',
      ('sec-element-content', 'dt-compat', 'dt-error', 'vc-PEinGroup', 'determinism')),
@@ -3606,7 +3606,7 @@ for number, sha, key, rationale, references in (
         'Sha256': sha, 'Profile': 'XML10-ed5', 'Kind': 'production', 'Key': key,
         'Expectation': 'related-prose-error', 'RequiredCompanions': [],
         'RecommendationLinks': ['https://www.w3.org/TR/2008/REC-xml-20081126/#' + anchor
-                                for anchor in references],
+                                for anchor in recommendation_anchors],
         'Rationale': rationale + ' Static original-byte relevance only; no parser, validation, retrieval, output-comparison or execution verdict. Catalog OUTPUT is absent, hence historical OUTPUT is null.'
     }
 

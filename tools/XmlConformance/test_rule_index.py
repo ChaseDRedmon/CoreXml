@@ -32,13 +32,23 @@ def vc_case(id, status='pass'):
                   SECTIONS='3.3.2', OUTPUT='invalid/P60/out/ibm60i02.xml')
              if id.startswith('ibm-') else
              dict(URI=f'invalid/{id}.xml', ID=id, SECTIONS='3.3.1', TYPE='invalid'))
+    if id == 'id09':
+        attrs.update(ENTITIES='none', RECOMMENDATION='XML1.0', NAMESPACE='yes')
     return dict(Id=id, Attributes=attrs, Status=status,
                 InputSha256=None if status == 'not-run' else sha)
 
 
+def vc_links(id):
+    links = [('VC', key) for key in VC_FIXTURES[id][1]]
+    # IDREFS "d36 ee38" satisfies Names [6]; only ee38 lacks an ID target.
+    # REC 2.3/3.3.1 makes this a validation-only value grammar, not a WFC.
+    return links + ([('production', '6')] if id == 'id09' else [])
+
+
 def vc_rules():
     return [dict(Kind='VC', Key=key, Anchor=key, Name=key)
-            for key in ('id-default', 'elementvalid', 'idref', 'FixedAttr')]
+            for key in ('id-default', 'elementvalid', 'idref', 'FixedAttr')] + [
+                dict(Kind='production', Key='6', Anchor='NT-Names', Name='Names')]
 
 
 class RuleIndexTests(unittest.TestCase):
@@ -165,29 +175,31 @@ class RuleIndexTests(unittest.TestCase):
             self.assertEqual((pin['Profile'], pin['Kind'], pin['Key']),
                              ('XML10-ed5', 'VC', keys[0]))
             additional = pin.get('AdditionalRules', [])
-            self.assertEqual([(r['Kind'], r['Key']) for r in additional],
-                             [('VC', key) for key in keys[1:]])
+            self.assertEqual([(r['Kind'], r['Key']) for r in additional], vc_links(id)[1:])
             for rule in [pin, *additional]:
-                self.assertEqual(rule['Expectation'], 'constraint-violated')
+                self.assertEqual(rule['Expectation'],
+                                 'production-satisfied' if rule['Kind'] == 'production' else 'constraint-violated')
                 self.assertTrue(rule['Rationale'].strip())
             for status in ('pass', 'fail', 'policy-excluded', 'not-run'):
                 with self.subTest(id=id, status=status):
                     case = vc_case(id, status)
                     before = copy.deepcopy(case)
                     evidence = index.curated(case, 'XML10-ed5', vc_rules())
-                    self.assertEqual([(e['Kind'], e['Key']) for e in evidence],
-                                     [('VC', key) for key in keys])
+                    self.assertEqual([(e['Kind'], e['Key']) for e in evidence], vc_links(id))
                     self.assertEqual(case, before)
                     for e in evidence:
                         self.assertTrue(e['RequiresValidation'])
-                        self.assertEqual(e['Expectation'], 'constraint-violated')
+                        self.assertEqual(e['Expectation'],
+                                         'production-satisfied' if e['Kind'] == 'production' else 'constraint-violated')
+                        if e['Kind'] == 'production':
+                            self.assertEqual(e['Claim'], 'Reviewed fixture relevance only; nonvalidating observations cannot prove validity.')
                         self.assertEqual(e['InputHashMatched'], status != 'not-run')
                         self.assertEqual(e['CatalogAttributes'], before['Attributes'])
                         self.assertNotIn('Status', e)
                         self.assertNotIn('Diagnostic', e)
                     self.assertEqual(index.curated(case, 'NS10-ed3', vc_rules()), [])
-            for key in keys:
-                rules = [r for r in vc_rules() if r['Key'] != key]
+            for kind, key in vc_links(id):
+                rules = [r for r in vc_rules() if (r['Kind'], r['Key']) != (kind, key)]
                 with self.assertRaisesRegex(ValueError, 'rule missing'):
                     index.curated(vc_case(id), 'XML10-ed5', rules)
                 rules.append(dict(Kind='WFC', Key=key))
@@ -249,16 +261,15 @@ class RuleIndexTests(unittest.TestCase):
         self.assertEqual(report['ProcessingAxes']['Validation'], 'nonvalidating')
         profile = report['Profiles'][0]
         for case in profile['Cases'][:len(VC_FIXTURES)]:
-            keys = VC_FIXTURES[case['Id']][1]
             self.assertEqual([(e['Kind'], e['Key']) for e in case['CuratedFixtureEvidence']],
-                             [('VC', key) for key in keys])
+                             vc_links(case['Id']))
             self.assertEqual(case['Citation']['RawSections'], vc_case(case['Id'])['Attributes']['SECTIONS'])
             self.assertEqual(case['Citation']['ExactRuleKeys'], [])
             self.assertEqual(case['Observation']['Status'], 'pass')
         for rule in profile['Rules']:
             self.assertEqual(rule['ExplicitCitationIds'], [])
             self.assertEqual(rule['CuratedFixtureIds'],
-                             [id for id, (_, keys) in VC_FIXTURES.items() if rule['Key'] in keys])
+                             [id for id in VC_FIXTURES if (rule['Kind'], rule['Key']) in vc_links(id)])
         self.assertTrue(all(not c['CuratedFixtureEvidence'] for c in report['Profiles'][1]['Cases']))
         duplicate_registry = copy.deepcopy(registry)
         duplicate_registry['Profiles'][0]['Rules'].append(copy.deepcopy(vc_rules()[0]))
@@ -564,7 +575,12 @@ class RuleIndexTests(unittest.TestCase):
                     attrs = {k: v for k, quote, v in re.findall(r'''([A-Z]+)\s*=\s*(["'])(.*?)\2''', tag)}
                     if attrs.get('ID') == id:
                         entries.append(attrs)
-                self.assertEqual(entries, [vc_case(id)['Attributes']])
+                attrs = vc_case(id)['Attributes']
+                if id == 'id09':
+                    # Raw TEST omits these DTD defaults; retain exact raw-entry equality.
+                    attrs = {k: v for k, v in attrs.items()
+                             if k not in ('ENTITIES', 'RECOMMENDATION', 'NAMESPACE')}
+                self.assertEqual(entries, [attrs])
                 pin = index.CURATED_NAMED[id]
                 self.assertEqual((pin['Member'], pin['Catalog'], pin['Sha256']), (member, catalog, sha))
         rec = Path('/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html')
