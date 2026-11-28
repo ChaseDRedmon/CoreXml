@@ -1,0 +1,88 @@
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Xml;
+using Xunit;
+using S = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+public sealed class P3MappedNamesTests
+{
+    [Fact]
+    public void Explicit_reflection_and_generated_names_preserve_literal_wire_and_typed_values()
+    {
+        var bmp = new XmlTypeInfo<P3BmpMappedName>("\u037F", () => new(), [
+            new XmlPropertyInfo("\u037F", typeof(int), o => ((P3BmpMappedName)o).Id, (o, v) => ((P3BmpMappedName)o).Id = (int)v!, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("\u037F", typeof(int), o => ((P3BmpMappedName)o).Value, (o, v) => ((P3BmpMappedName)o).Value = (int)v!)]);
+        var supplementary = new XmlTypeInfo<P3SupplementaryMappedName>("\U00010000", () => new(), [
+            new XmlPropertyInfo("\U00010000", typeof(int), o => ((P3SupplementaryMappedName)o).Id, (o, v) => ((P3SupplementaryMappedName)o).Id = (int)v!, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("\U00010000", typeof(int), o => ((P3SupplementaryMappedName)o).Value, (o, v) => ((P3SupplementaryMappedName)o).Value = (int)v!)]);
+        Check(new P3BmpMappedName { Id = 4, Value = 7 }, "\u037F", bmp, P3NamesDefault.Default.P3BmpMappedName, P3NamesDefault.Default,
+            value => { Assert.Equal(7, value.Value); Assert.Equal(4, value.Id); });
+        Check(new P3BmpMappedName { Id = 4, Value = 7 }, "\u037F", bmp, P3NamesMetadata.Default.P3BmpMappedName, P3NamesMetadata.Default,
+            value => { Assert.Equal(7, value.Value); Assert.Equal(4, value.Id); });
+        Check(new P3SupplementaryMappedName { Id = 4, Value = 7 }, "\U00010000", supplementary, P3NamesDefault.Default.P3SupplementaryMappedName, P3NamesDefault.Default,
+            value => { Assert.Equal(7, value.Value); Assert.Equal(4, value.Id); });
+        Check(new P3SupplementaryMappedName { Id = 4, Value = 7 }, "\U00010000", supplementary, P3NamesMetadata.Default.P3SupplementaryMappedName, P3NamesMetadata.Default,
+            value => { Assert.Equal(7, value.Value); Assert.Equal(4, value.Id); });
+    }
+
+    private static void Check<T>(T value, string name, XmlTypeInfo<T> explicitInfo, XmlTypeInfo<T> generated, XmlSerializerContext context, Action<T> assertValue)
+    {
+        string literal = $"<{name} {name}=\"4\"><{name}>7</{name}></{name}>";
+        var reflected = new XmlSerializerOptions().GetTypeInfo(typeof(T));
+        foreach (var info in new XmlTypeInfo[] { explicitInfo, reflected, generated })
+        {
+            Assert.Equal(name, info.RootName.Name);
+            Assert.All(info.Properties, p => Assert.Equal(name, p.Name));
+            var options = new XmlSerializerOptions();
+            Assert.Equal(literal, S.Serialize(value, options, info));
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, options, info));
+            using var sink = new MemoryStream();
+            S.Serialize(sink, value, options, info);
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), sink.ToArray());
+            Assert.True(sink.CanWrite);
+            assertValue((T)S.Deserialize(literal, options, info)!);
+            // Broader public metadata does not authorize native output or native name validation.
+            var native = P3PublicWriterProfileTests.NativeOptions();
+            Assert.Throws<XmlException>(() => S.Serialize(value, native, info));
+        }
+        Assert.Equal(literal, S.Serialize(value, context));
+        Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));
+        assertValue(S.Deserialize<T>(literal, context)!);
+        Assert.Throws<XmlException>(() => XmlConvert.VerifyNCName(name));
+        using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
+            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
+        using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
+        {
+            native.WriteStartElement("root");
+            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartAttribute(name));
+        }
+    }
+}
+
+[XmlRoot("\u037F")]
+public sealed class P3BmpMappedName
+{
+    [XmlAttribute("\u037F")] public int Id { get; set; }
+    [XmlElement("\u037F")] public int Value { get; set; }
+}
+
+[XmlRoot("\U00010000")]
+public sealed class P3SupplementaryMappedName
+{
+    [XmlAttribute("\U00010000")] public int Id { get; set; }
+    [XmlElement("\U00010000")] public int Value { get; set; }
+}
+
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Default)]
+[XmlSerializable(typeof(P3BmpMappedName))]
+[XmlSerializable(typeof(P3SupplementaryMappedName))]
+public partial class P3NamesDefault : XmlSerializerContext;
+
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(P3BmpMappedName))]
+[XmlSerializable(typeof(P3SupplementaryMappedName))]
+public partial class P3NamesMetadata : XmlSerializerContext;
