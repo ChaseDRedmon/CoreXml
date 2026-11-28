@@ -124,7 +124,7 @@ public sealed class ContextSerializerOverloadsTests
     [Fact]
     public void Stream_failures_leave_callers_open_and_writer_may_leave_partial_output()
     {
-        var context = new OwnedOptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
+        var context = new OwnedOptionsContext(P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { MaxDepth = 1 }));
         using var output = new MemoryStream();
         Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
         Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());
