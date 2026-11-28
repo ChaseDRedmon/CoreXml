@@ -164,6 +164,93 @@ public sealed class P3PublicReaderProfileTests
         AssertOpen(input);
     }
 
+    public static TheoryData<string, bool, string, bool> DeclarationPrecedence => new()
+    {
+        // Recognized contradictions win over the smaller public declaration allowlist.
+        { "utf8", true, "iso-8859-1", true }, // Original hst-lhs-007 family.
+        { "utf8", true, "ASCII", true },
+        { "utf8", true, "unicode", true },
+        { "utf8", true, "ucs-2", true },
+        { "utf8", true, "utf-32", true },
+        { "le", true, "latin1", true },
+        { "be", true, "us-ascii", true },
+        { "le", true, "unicodeFFFE", true },
+        { "be", true, "unicode", true },
+        { "le", true, "ucs-4", true },
+        { "be", true, "utf-32le", true },
+        { "le", false, "iso-8859-1", true },
+        { "be", false, "ascii", true },
+        { "le", false, "unicodefffe", true },
+        { "be", false, "unicode-1-1-utf-8", true },
+        { "be", false, "iso-10646-ucs-4", true },
+        // Matching aliases remain excluded: classification must not widen the decoder profile.
+        { "utf8", true, "unicode-1-1-utf-8", false },
+        { "le", true, "unicode", false },
+        { "be", true, "unicodeFFFE", false },
+        { "le", false, "ucs-2", false },
+        { "be", false, "iso-10646-ucs-2", false },
+        // Unknown and overbound but grammatically valid EncNames cannot prove a conflict.
+        { "utf8", true, "x-ordinary-codec", false },
+        { "be", true, "x-ordinary-codec", false },
+        { "le", false, "x-ordinary-codec-name", false }, // 21 characters; folding bound is 19.
+        // Default BOMless UTF-8 alone is not an authoritative signature.
+        { "utf8", false, "iso-8859-1", false },
+        { "utf8", false, "ascii", false },
+        { "utf8", false, "unicodefffe", false },
+        { "utf8", false, "ucs-2", false },
+        { "utf8", false, "utf-32", false }
+    };
+
+    [Theory]
+    [MemberData(nameof(DeclarationPrecedence))]
+    public async Task Public_declaration_precedence_is_shared_by_actual_sync_and_async_entries(
+        string order, bool bom, string declaration, bool conflict)
+    {
+        Code expected = conflict ? Code.InvalidEncoding : Code.UnsupportedEncoding;
+        void Check(XmlException error)
+        {
+            var cause = AssertPublicFailure(error, expected);
+            Assert.Equal(1, cause.LineNumber);
+            Assert.Equal(Declaration(declaration).Length + 1, cause.LinePosition);
+            if (!conflict)
+                Assert.Equal("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.", cause.RawMessage);
+        }
+        byte[] wire = Wire(order, bom, declaration, "<String>éΩ😀</String>");
+        foreach (var options in new[] { XmlSerializerOptions.Default, new XmlSerializerOptions
+            { MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16 } })
+        {
+            Assert.False(options.UseNativeReader);
+            foreach (int chunk in new[] { 1, 31 })
+            {
+                using var factory = new ShortInput(wire, chunk);
+                Check(Assert.Throws<XmlException>(() =>
+                {
+                    using var reader = options.CreateReader(factory);
+                    while (reader.Read()) { }
+                }));
+                AssertOpen(factory);
+                using var sync = new ShortInput(wire, chunk);
+                Check(Assert.Throws<XmlException>(() => S.Deserialize<string>(sync, options)));
+                AssertOpen(sync);
+            }
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var scalar = new ShortInput(wire, 1, asyncOnly: true);
+            Check(await Assert.ThrowsAsync<XmlException>(async () =>
+                { await S.DeserializeAsync<string>(scalar, options, deadline.Token); }));
+            Assert.True(scalar.AsyncReads > 0);
+            AssertOpen(scalar);
+            using var list = new ShortInput(Wire(order, bom, declaration, "<List><Item>éΩ😀</Item></List>"), 1, asyncOnly: true);
+            var values = new List<string?>();
+            Check(await Assert.ThrowsAsync<XmlException>(async () =>
+            {
+                await foreach (var value in S.DeserializeAsyncEnumerable<string>(list, options, deadline.Token)) values.Add(value);
+            }));
+            Assert.Empty(values);
+            Assert.True(list.AsyncReads > 0);
+            AssertOpen(list);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
