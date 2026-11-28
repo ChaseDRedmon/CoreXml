@@ -158,15 +158,15 @@ internal sealed class XmlStreamTextReader : TextReader
     {
         RejectPendingRead();
         if (_configured) return;
-        // The public profile is deliberately smaller than either retained qualification profile.
-        // Check the declaration before payload decoding, not after selecting another decoder.
-        if (_strictUtf8Utf16 && name is not null &&
+        // Classify names without selecting a decoder. A recognized physical conflict must
+        // not be masked by the public profile's smaller declaration allowlist.
+        bool unsupportedPublicDeclaration = _strictUtf8Utf16 && name is not null &&
             !name.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
             !name.Equals("utf-16", StringComparison.OrdinalIgnoreCase) &&
             !name.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) &&
-            !name.Equals("utf-16be", StringComparison.OrdinalIgnoreCase))
-            _input!.Throw(ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
-        Kind requested;
+            !name.Equals("utf-16be", StringComparison.OrdinalIgnoreCase);
+        bool authoritativeSignature = _bom || _kind != Kind.Utf8;
+        Kind requested = _kind;
 #if XML_EXPERIMENTAL_READER
         // Retain the original experimental allowlist and folding bound.
         const int maxEncodingNameLength = 15;
@@ -193,14 +193,18 @@ internal sealed class XmlStreamTextReader : TextReader
             // Unlike generic utf-16 above, these aliases also admit its no-BOM signature.
             case "ucs-2":
             case "iso-10646-ucs-2":
-                if (_kind is not (Kind.Utf16Le or Kind.Utf16Be)) Fail("UCS-2 declaration contradicts the byte signature.");
+                if (_kind is not (Kind.Utf16Le or Kind.Utf16Be) &&
+                    (!unsupportedPublicDeclaration || authoritativeSignature))
+                    Fail("UCS-2 declaration contradicts the byte signature.");
                 requested = _kind;
                 break;
             case "ucs-4":
 #endif
             case "utf-32":
             case "iso-10646-ucs-4":
-                if (_kind is not (Kind.Utf32Le or Kind.Utf32Be)) Fail("UTF-32 declaration contradicts the byte signature.");
+                if (_kind is not (Kind.Utf32Le or Kind.Utf32Be) &&
+                    (!unsupportedPublicDeclaration || authoritativeSignature))
+                    Fail("UTF-32 declaration contradicts the byte signature.");
                 requested = _kind;
                 break;
 #if !XML_EXPERIMENTAL_READER
@@ -244,13 +248,20 @@ internal sealed class XmlStreamTextReader : TextReader
             case "us-ascii":
             case "ascii": requested = Kind.Ascii; break;
             default:
+                if (unsupportedPublicDeclaration) break;
                 _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
                     (name is { Length: > 64 } ? name[..64] + "..." : name));
                 return;
         }
+        if (requested != _kind && authoritativeSignature)
+            Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+        // Reject excluded declarations before decoder selection or any payload decoding.
+        // Unknown names and names without an authoritative conflict keep this exact reason.
+        if (unsupportedPublicDeclaration)
+            _input!.Throw(ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
         if (requested != _kind)
         {
-            if (_kind != Kind.Utf8 || _bom || requested is not (Kind.Latin1 or Kind.Ascii))
+            if (requested is not (Kind.Latin1 or Kind.Ascii))
                 Fail("XML encoding declaration contradicts the byte-order mark or signature.");
             // The declaration parser has consumed its final ASCII '>' before this hook.
             // No payload has been decoded, and published characters are never replayed.
