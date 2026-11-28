@@ -81,6 +81,54 @@ acceptance, readiness or permission to replace the remaining native routes. Fres
 exact-candidate review and coordinator-authorized matching verification remain outstanding.
 Historical placement/qualification sections below describe their own revisions.
 
+## Initial public decoded physical fill (#7, R-decoded-prime; source only)
+
+On base `d4596c806c2e464c8517fcc1fb3253aa91d9089b`, the actual public
+DTD-prohibited TextReader factory now primes its guarded candidate before returning it.
+The facade uses its existing pending-operation and first-failure normalization boundary;
+CandidateXmlReader holds its navigation fence and faults on admission failure. The call
+uses the existing ParserInput.Peek path in XML 1.0 mode, where Peek directly returns
+RawPeek's result without EOL normalization. It performs one existing synchronous
+TextReader.Read into ParserInput's sole physical buffer, requesting at most
+`min(4096, remaining document quota + 1)` characters. Short reads are accepted without
+trying to fill the buffer or probing EOF again. The existing callback fence, active-frame
+and count checks, and quota charge occur before buffer publication. At most one excess
+code unit is admitted for quota detection; an over-limit initial fill fails at creation.
+No grammar is parsed, no character is consumed or replayed, and no wrapper buffer,
+seek, source Peek, ReadToEnd or second parser is introduced.
+
+Successful creation leaves the public cursor Initial with NodeType.None and EOF=false,
+including when the physical fill returned zero. Empty-document rejection still belongs
+to the first Read, which needs no second source read after that zero result. Source
+location, namespace scope and normalization remain untouched until grammar consumption.
+A genuine ParserFailure is normalized to exact XmlException with the original failure
+as its inner exception; other source exceptions retain their object identity. Failure
+and Close never close the borrowed TextReader. Private CreateCandidateReader and raw
+experimental construction remain lazy; public Stream and AllowDtd=true remain native.
+
+Retained native authority inspected:
+`/var/tmp/stx-p3-native-v10.0.8-source-authority18/XmlTextReaderImpl.cs`, SHA-256
+`5766642f85ee315ab84d36552b5184fe5c5d2b85411a27575fda6aae4df4d3f1`.
+Its synchronous TextReader constructor calls FinishInitTextReader (756–794), then
+InitTextReaderInput calls ReadData (2910–2941); the TextReader branch reads physical
+characters and RegisterConsumedCharacters charges them (3462–3482). This establishes
+an eager physical-admission predecessor, not grammar parsing at creation or equality
+of native/candidate read counts, request sizes, messages or whole-parser timing.
+PublicReaderNamespaceTests.Native_document_quota_can_reject_during_factory_initialization_without_closing_input
+explicitly uses AllowDtd=true; preserve both its native Stream and TextReader cases and
+exact message comparison unchanged. This prime does not migrate DTD behavior.
+
+Deferred test authorship/migration must add actual public AllowDtd=false factory cases
+for bounded initial admission/short reads, creation-time quota rejection, exact-limit
+EOF, arbitrary source-error identity, exact normalized parser-error type/cause/location,
+Initial/empty state, buffered-prefix continuity/normalization and borrowed lifetime.
+Keep private lazy and native Stream/AllowDtd=true controls, old oracles and the separately
+listed diagnostic/context migrations above. Expectations that this public decoded route
+performs zero creation-time I/O or defers an initial quota/source failure to Read need
+explicit migration; do not replace them with native read-count or message equality.
+No tests, builds, runtime or network checks were performed. Independent exact-candidate
+review and coordinator-authorized verification remain required; this is SOURCE only.
+
 ## Private shared-source placement (#7; historical source only)
 
 The source closure is CandidateXmlReader.cs + CandidateXmlReader.Navigation.cs, DtdModel.cs,

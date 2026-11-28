@@ -331,14 +331,16 @@ public sealed class XmlSerializerOptions
     private XmlReader CreateNativeReader(TextReader input) =>
         new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
 
-    /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding.</summary>
+    /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. Performs an initial bounded physical read, without parsing, when DTDs are prohibited. Leaves input open; freezes these options.</summary>
     public XmlReader CreateReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
         // Byte encoding and eager DTD behavior remain native until their separate migrations.
         if (AllowDtd) return CreateNativeReader(input);
-        return new DepthLimitedXmlReader(CreateDecodedCandidate(input), this, normalizeParserFailures: true);
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input), this, normalizeParserFailures: true);
+        reader.PrimeDecodedInput();
+        return reader;
     }
 
     // Private qualification retains raw parser failures, independently of public selection.
