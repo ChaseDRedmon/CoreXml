@@ -409,12 +409,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     if (!ValidateType(coreAssembly, module, binding, property.Type, context, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
             if (reason is null) reason = ValidateFields(coreAssembly, binding, model, parameterized);
-            if (reason is null) reason = ValidateMappings(coreAssembly, model);
+            bool useFifthEditionNames = SupportsFifthEditionNames(coreAssembly, binding);
+            if (reason is null) reason = ValidateMappings(coreAssembly, model, useFifthEditionNames);
             if (reason is null && GetRootNamespace(coreAssembly, model) == "http://www.w3.org/2000/xmlns/") reason = "root uses a reserved xmlns name or namespace";
             if (reason is null)
             {
                 var root = GetRoot(coreAssembly, model);
-                reason = ValidateXmlName(root, "root");
+                // Keep implicit CLR spelling and its old admission; reflection encodes Fifth-only CLR names.
+                bool explicitRoot = Find(coreAssembly, model, Root)?.ConstructorArguments.FirstOrDefault().Value is string;
+                reason = ValidateXmlName(root, "root", useFifthEditionNames: useFifthEditionNames && explicitRoot);
             }
         }
         if (reason is null) return true;
@@ -1083,6 +1086,34 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return SymbolEqualityComparer.Default.Equals(actual, property);
     }
 
+    // UseNativeReader and public Fifth Edition metadata admission ship together. Older Core keeps native admission.
+    private static bool SupportsFifthEditionNames(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding)
+    {
+        const string name = "System.Text.Xml.XmlSerializerOptions";
+        var owner = coreAssembly.GetTypeByMetadataName(name);
+        if (owner is not { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } ||
+            !CanEmitCoreType(coreAssembly, binding, name) || IsErrorObsolete(owner)) return false;
+        var members = owner.GetMembers("UseNativeReader");
+        var boolean = binding.Model.Compilation.GetSpecialType(SpecialType.System_Boolean);
+        if (members.Length != 1 || members[0] is not IPropertySymbol
+            { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false,
+              ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 0,
+              GetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, Parameters.Length: 0 } getter,
+              SetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsInitOnly: false,
+                  ReturnsVoid: true, Parameters.Length: 1 } setter } property ||
+            !SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) ||
+            !SymbolEqualityComparer.Default.Equals(property.Type, boolean) ||
+            !SymbolEqualityComparer.Default.Equals(getter.ContainingType, owner) ||
+            !SymbolEqualityComparer.Default.Equals(getter.ReturnType, boolean) ||
+            !SymbolEqualityComparer.Default.Equals(setter.ContainingType, owner) ||
+            setter.Parameters[0].RefKind != RefKind.None ||
+            !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, boolean) ||
+            IsErrorObsolete(property) || IsErrorObsolete(getter) || IsErrorObsolete(setter)) return false;
+        var access = SyntaxFactory.ParseExpression("default(global::" + name + ")!.UseNativeReader");
+        return SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
+            binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol);
+    }
+
     private static bool CanEmitCoreType(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, string metadataName) =>
         coreAssembly.GetTypeByMetadataName(metadataName) is { } expected && CanEmitType(binding, expected);
 
@@ -1200,8 +1231,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;
     }
 
-    private static string? ValidateXmlName(string name, string kind, string? member = null)
+    private static string? ValidateXmlName(string name, string kind, string? member = null, bool useFifthEditionNames = false)
     {
+        if (useFifthEditionNames && XmlNameCharacters.IsNCName(name)) return null;
         try { System.Xml.XmlConvert.VerifyNCName(name); }
         catch (Exception ex) when (ex is System.Xml.XmlException or ArgumentException)
         {
@@ -1213,7 +1245,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static string? ValidateMappings(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
+    private static string? ValidateMappings(IAssemblySymbol coreAssembly, INamedTypeSymbol model, bool useFifthEditionNames)
     {
         var expanded = new HashSet<(string Name, string Namespace, string Kind)>();
         var textCount = 0;
@@ -1229,7 +1261,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 continue;
             }
             var name = GetMemberName(coreAssembly, p); var ns = GetNamespace(coreAssembly, p);
-            var nameReason = ValidateXmlName(name, "property", p.Name);
+            var nameReason = ValidateXmlName(name, "property", p.Name, useFifthEditionNames);
             if (nameReason is not null) return nameReason;
             if ((kind == "Attribute" && name == "xmlns") || ns == "http://www.w3.org/2000/xmlns/" || (kind == "Attribute" && name == "nil" && ns == "http://www.w3.org/2001/XMLSchema-instance")) return $"property '{p.Name}' uses a reserved XML name or namespace";
             if (kind != "Element" && !IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as {kind}";
@@ -1238,7 +1270,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         foreach (var field in MappedFields(coreAssembly, model))
         {
             var name = FieldName(coreAssembly, field); var ns = FieldNamespace(coreAssembly, field);
-            var nameReason = ValidateXmlName(name, "field", field.Name);
+            var nameReason = ValidateXmlName(name, "field", field.Name, useFifthEditionNames);
             if (nameReason is not null) return nameReason;
             if (ns == "http://www.w3.org/2000/xmlns/") return $"field '{field.Name}' uses a reserved XML namespace";
             if (!expanded.Add((name, ns, "Element"))) return $"duplicate Element mapping '{{{ns}}}{name}'";
