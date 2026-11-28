@@ -65,6 +65,17 @@ class ProductionReportContractTests(unittest.TestCase):
         capped['Validation']['Validity'] = 'Valid'
         self.assertNotEqual(v.encode(ordinary), v.encode(capped))
 
+    def test_canonical_overlay_matches_tracked_control(self):
+        self.assertEqual(v.OVERLAY['Correction']['FromBaseUri'], 'eduni/namespaces/misc/')
+        self.assertEqual(v.OVERLAY['Correction']['ToBaseUri'], 'eduni/misc/')
+        self.assertEqual(v.OVERLAY['CaseIds'], [f'hst-bh-{i:03d}' for i in range(1, 7)] +
+                         [f'hst-lhs-{i:03d}' for i in range(7, 10)])
+        self.assertEqual(v.OVERLAY_SHA256, 'c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f')
+        overlay, sha = v.load(Path(__file__).parent / 'overlays' / 'w3c-20130923-paths.json', v.LIMIT)
+        self.assertEqual(sha, v.OVERLAY_SHA256)
+        self.assertEqual(overlay, v.OVERLAY['Correction'])
+        # The real event verifier checks the actual single XML row and EOF.
+
     def test_complete_report_qualification_and_comparison(self):
         rows = v.oracle()
         authentication = [dict(Case=row['Id'], Member=pin['Path'], Bytes=pin['Length'], Sha256=pin['Sha256'])
