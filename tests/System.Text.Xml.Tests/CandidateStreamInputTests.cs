@@ -99,14 +99,16 @@ public sealed class CandidateStreamInputTests
     public void UTF8_illegal_or_truncated_bytes_are_never_replacement_decoded(string hex)
     {
         byte[] bytes = Encoding.UTF8.GetBytes("<r>").Concat(Convert.FromHexString(hex)).ToArray();
-        foreach (int chunk in new[] { 1, 2, 7 })
-        foreach (int buffer in new[] { 1, 64 })
+        foreach (int chunk in new[] { 1, 2, 7, 4096 })
+        foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingStream(bytes, chunk);
             using var reader = new CandidateXmlReader(source, bufferSize: buffer);
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
             Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
             Assert.IsType<DecoderFallbackException>(error.InnerException);
+            // The existing malformed suffix starts after <r>, independent of byte/character splits.
+            Assert.Equal(new SourceLocation("", 1, 4, 0), error.Location);
             AssertTerminal(reader, source);
         }
     }
