@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -84,11 +85,7 @@ public static partial class XmlSerializer
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerOptions? options = null)
-    {
-        using var stream = new MemoryStream();
-        Serialize(stream, value, options);
-        return stream.ToArray();
-    }
+        => SerializeToUtf8BytesCore(value, typeof(T), Prepare(options));
 
     /// <summary>Serializes to UTF-8 without a BOM using the supplied declared root type and actual options.</summary>
     /// <remarks>Null options use the shared defaults. This owned-buffer convenience does not bound output size.</remarks>
@@ -98,10 +95,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
-        options = Prepare(options);
-        using var stream = new MemoryStream();
-        WriteRoot(XmlWriter.Create(stream, options.WriterSettings()), value, inputType, options);
-        return stream.ToArray();
+        return SerializeToUtf8BytesCore(value, inputType, Prepare(options));
     }
 
     /// <summary>Serializes to UTF-8 without a BOM using explicit options and operation-local typed metadata.</summary>
@@ -111,9 +105,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        using var stream = new MemoryStream();
-        Serialize(stream, value, options, typeInfo);
-        return stream.ToArray();
+        return SerializeToUtf8BytesCore(value, typeof(T), Prepare(options), typeInfo);
     }
 
     /// <summary>Serializes to UTF-8 without a BOM using metadata.Type as the root and required explicit options.</summary>
@@ -123,9 +115,37 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        _ = ValidateRootType(typeInfo.Type);
+        var type = ValidateRootType(typeInfo.Type);
+        return SerializeToUtf8BytesCore(value, type, Prepare(options), typeInfo);
+    }
+
+    private static byte[] SerializeToUtf8BytesCore(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    {
+        // Do not probe converters (including factories) or metadata ahead of their native precedence.
+        // Options are the actual frozen operation options, not defaults inferred from a context or handler.
+        if (options.Converters.Count == 0 && !options.WriteIndented && !options.IgnoreNullValues &&
+            options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles &&
+            options.MaxDepth >= 2 && value is not null && value.GetType() == type &&
+            !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
+        {
+            var info = rootInfo ?? options.GetTypeInfoCore(type);
+            if (info.Type == type && info.SerializeHandler is { } handler)
+            {
+                int maxNameLength = info.RootName.Name.Length;
+                foreach (var property in info.Properties)
+                    maxNameLength = Math.Max(maxNameLength, property.Name.Length);
+                var buffer = new ArrayBufferWriter<byte>();
+                var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
+                    maxAttributes: 0, maxDocumentBytes: long.MaxValue);
+                handler(writer, value);
+                writer.Complete();
+                return buffer.WrittenSpan.ToArray();
+            }
+            // Keep the original explicit-root authority. Implicit lookup above uses the same cached
+            // instance as RootName/ResolveTypeInfo below, including misses/faults; never retry a resolver.
+        }
         using var stream = new MemoryStream();
-        Serialize(stream, value, options, typeInfo);
+        WriteRoot(XmlWriter.Create(stream, options.WriterSettings()), value, type, options, rootInfo);
         return stream.ToArray();
     }
 
