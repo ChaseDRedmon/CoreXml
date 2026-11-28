@@ -14,7 +14,7 @@ public sealed class XmlSerializerOptions
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
     private bool _ignoreReferenceCycles;
-    private bool _useNativeByteReader;
+    private bool _useNativeReader;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
     private char _indentCharacter = ' ';
@@ -67,7 +67,7 @@ public sealed class XmlSerializerOptions
         _ignoreReferenceCycles = options._ignoreReferenceCycles;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
-        _useNativeByteReader = options._useNativeByteReader;
+        _useNativeReader = options._useNativeReader;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
         _respectNullableAnnotations = options._respectNullableAnnotations;
@@ -140,12 +140,13 @@ public sealed class XmlSerializerOptions
     /// reading its nil may fail a nonnullable input contract. Converters remain opaque and take precedence.</remarks>
     public bool IgnoreReferenceCycles { get => _ignoreReferenceCycles; set { VerifyMutable(); _ignoreReferenceCycles = value; } }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
-    /// <summary>Selects the whole native XML parser for byte input before any input is read; defaults to false.</summary>
+    /// <summary>Selects the whole native XML parser for byte and decoded-text input before any input is read; defaults to false.</summary>
     /// <remarks>Compatibility option, not a decoder-only switch or a retry on candidate failure.
-    /// The default DTD-prohibited byte reader accepts strict UTF-8 and UTF-16 only.
-    /// AllowDtd=true retains the native parser regardless of this option. Decoded TextReader input is unaffected.
+    /// The default byte reader accepts strict UTF-8 and UTF-16 only. AllowDtd enables the selected parser's
+    /// internal-DTD profile, not native DTD parity; external resources remain prohibited on both routes.
+    /// Asynchronous scalar/list reads use this selection but do not support DTDs.
     /// Copied with options and immutable after freezing; supplied context options retain this setting.</remarks>
-    public bool UseNativeByteReader { get => _useNativeByteReader; set { VerifyMutable(); _useNativeByteReader = value; } }
+    public bool UseNativeReader { get => _useNativeReader; set { VerifyMutable(); _useNativeReader = value; } }
     /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
     public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
     /// <summary>Requires the selected metadata's declared constructor-argument subset on read; defaults to false.</summary>
@@ -323,27 +324,26 @@ public sealed class XmlSerializerOptions
     }
 
     /// <summary>Creates a bounded document reader implementing <see cref="IXmlNamespaceResolver"/>. Leaves input open; freezes these options.</summary>
-    /// <remarks>Defaults to strict UTF-8/UTF-16 with prohibited DTDs and a bounded initial physical fill.
-    /// UseNativeByteReader or AllowDtd selects the whole native reader before input; no retry or replay.</remarks>
+    /// <remarks>Defaults to strict UTF-8/UTF-16 and a bounded initial physical fill. DTDs are prohibited unless
+    /// AllowDtd enables the bounded internal-DTD candidate. UseNativeReader selects the whole native reader
+    /// before input; no retry or replay. Neither route permits external resources.</remarks>
     public XmlReader CreateReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        if (!UsesCandidateByteReader) return CreateNativeReader(input);
+        if (UseNativeReader) return CreateNativeReader(input);
         var reader = CreatePublicByteReader(input);
         reader.PrimeDecodedInput();
         return reader;
     }
 
     // Callers select from these actual frozen options, never from decoder/input failure.
-    internal bool UsesCandidateByteReader => !AllowDtd && !UseNativeByteReader;
-
     // No initial fill here: awaited serializer construction must never perform synchronous I/O.
     internal DepthLimitedXmlReader CreatePublicByteReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var candidate = new Internal.Reader.CandidateXmlReader(input,
+        var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true);
@@ -359,13 +359,14 @@ public sealed class XmlSerializerOptions
     private XmlReader CreateNativeReader(TextReader input) =>
         new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
 
-    /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. Performs an initial bounded physical read, without parsing, when DTDs are prohibited. Leaves input open; freezes these options.</summary>
+    /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. The default candidate performs an initial bounded physical read without parsing. Leaves input open; freezes these options.</summary>
+    /// <remarks>AllowDtd enables the selected parser's internal-DTD profile. UseNativeReader selects the whole
+    /// native parser before input; no retry or replay. Neither route permits external resources.</remarks>
     public XmlReader CreateReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        // Eager DTD behavior remains native until its separate migration.
-        if (AllowDtd) return CreateNativeReader(input);
+        if (UseNativeReader) return CreateNativeReader(input);
         var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input), this, normalizeParserFailures: true);
         reader.PrimeDecodedInput();
         return reader;

@@ -31,7 +31,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         };
     }
 
-    // Called only before the actual public decoded factory publishes this facade.
+    // Called only before the actual public byte/decoded factory publishes this facade.
     // Keep physical admission inside the same callback/failure boundary as later reads.
     internal void PrimeDecodedInput()
     {
@@ -42,7 +42,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         _factoryOperationPending = true;
         try
         {
-            ((Internal.Reader.CandidateXmlReader)inner).PrimeDecodedInput();
+            ((Internal.Reader.CandidateXmlReader)inner).PrimeDecodedInput(allowDtd: trustedDtdSubset);
             ThrowIfFailed();
         }
         catch (Exception error)
