@@ -29,7 +29,46 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
-## Synchronous refill seams (#7, R-refill; source only)
+## Bounded awaited transport prerequisite (#7, R-await-refill; source only)
+
+XmlStreamTextReader explicitly overrides ReadAsync(Memory<char>, CancellationToken). Its awaited
+Stream.ReadAsync driver and synchronous Read driver share the same Span-based, no-await
+TryReadBuffered stage and bounded raw request/commit helpers. Bootstrap, strict valid-prefix
+publication, saved decoder errors, one-byte preselection, encoding selection, two-character staging
+and physical-EOF flush remain shared; no declaration or grammar is replayed or consumed by refill.
+The caller still commits encoding only after the synchronous declaration parser consumes its end.
+
+ParserInput.RefillAsync is an internal, explicit refill only for an exhausted, nonterminal physical
+frame. It uses the existing remaining-quota-plus-one bounded request and count/state/frame/quota
+commit with TextReader.ReadAsync(Memory<char>, token). Entity frames and buffered physical frames
+reject and fault; terminal input rejects admission. Refill never pops an entity, consumes a character,
+normalizes EOLs, changes location or captures text. A zero count records physical document EOF. No current grammar
+caller invokes it; future use requires retained grammar continuation, not restarting synchronous Read.
+
+Tokens are checked at admission and after awaited transport settlement, before publishing a read.
+There is no cancellation race/abandonment: a noncooperative source can delay completion indefinitely,
+and a late transport exception is observed and remains primary over cancellation or guard failures.
+Admitted refill/transport exceptions and observed post-admission cancellation terminally fault input;
+already-canceled admission performs no I/O and leaves state unchanged. A TextReader supplied by the
+caller may implement its async API using synchronous work; only this byte bridge explicitly awaits
+Stream.ReadAsync, and this is not proof of the underlying source's implementation or host safety.
+
+ParserInput's callback fence spans the await, with an atomic pending-refill admission guard; ordinary
+read/push/pop/callback/capture/dispose operations reject while pending, even if the source swallows the
+reentry failure. Fault releases frame registrations without clearing its fixed character buffer or
+disposing the borrowed source. The awaited operation retains its frame and memory until settlement
+and cannot commit after terminal failure. The byte bridge separately excludes overlapping reads,
+encoding commit, attach and disposal while reading. Such reentry marks failure immediately, but byte/
+character buffer clearing and decoder release are deferred until the active driver exits after
+settlement. Source exceptions escape unchanged; borrowed streams/readers are never disposed. These
+are single-owner operation fences, not general thread safety for grammar/state observations.
+
+No public factory wiring, CandidateXmlReader async grammar, async XmlReader claim, async host
+acceptance, external resolution, sync-over-async, Task.Run, replay or document buffering is added.
+No tests were authored or run, and no build, runtime or network verification was performed for this
+SOURCE candidate; independent exact-candidate review and coordinator-authorized gates remain outstanding.
+
+## Synchronous refill seams (#7, R-refill; historical source-only extraction)
 
 ParserInput now separates the I/O-free bounded physical-character request and commit from
 RawPeek's existing TextReader.Read callback. The request is still buffer size or remaining
@@ -49,11 +88,11 @@ and returns any produced prefix before another acquisition. Conversion still off
 one byte, uses the same two-character staging/flush/progress rules and catches only decoder
 fallback; valid-prefix publication and failure ordering are not batched or replayed.
 
-These are private extraction seams, not asynchronous APIs or a resumable grammar. No awaited
-driver, cancellation/concurrency/lifetime policy, serializer wiring, ownership transfer or
-async host compatibility is implemented or claimed. Caller TextReader/Stream ownership and
-fault/close behavior are unchanged. No tests, builds or runtime verification were performed
-for this source-only refactor; independent review and coordinator-authorized gates remain due.
+At that extraction revision these were private synchronous seams, not asynchronous APIs or a
+resumable grammar. The bounded awaited transport prerequisite above supersedes only its lack of an
+awaited refill driver and pending-operation lifetime policy. It does not establish grammar continuation,
+serializer wiring, ownership transfer or async host compatibility. No tests, builds or runtime
+verification were performed for the extraction; its historical evidence is not current acceptance.
 
 ## Guarded QName conversion seam (#7, R-qname; source only)
 

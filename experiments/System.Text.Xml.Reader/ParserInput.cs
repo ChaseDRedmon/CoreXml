@@ -33,6 +33,7 @@ internal sealed class ParserInput : IDisposable
     private SourceLocation _lastLocation;
     private long _nextEntityId;
     private bool _inCallback;
+    private int _asyncRefill;
     private StringBuilder? _capture;
     private long _captureEntityId;
 
@@ -115,6 +116,37 @@ internal sealed class ParserInput : IDisposable
             Fault();
             throw;
         }
+    }
+
+    // Refill only an exhausted physical frame. No Peek/Read, EOL normalization, capture,
+    // location change or entity pop occurs here; a future grammar driver must retain its state.
+    internal async ValueTask RefillAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RequireActive();
+        if (Interlocked.CompareExchange(ref _asyncRefill, 1, 0) != 0)
+            Throw(ParserErrorCode.ReentrantOperation, "A physical refill is already in progress.");
+        try
+        {
+            var frame = _current!;
+            if (frame.Entity is not null || frame.Position != frame.Length || frame.SourceExhausted)
+                throw new InvalidOperationException("Async refill requires an exhausted, nonterminal physical frame.");
+            int request = GetPhysicalReadRequest();
+            int count;
+            _inCallback = true;
+            try
+            {
+                // Do not abandon an uncooperative read on cancellation: its memory remains leased.
+                // An escaping transport failure, including a late failure, retains its identity.
+                count = await _source.ReadAsync(_readBuffer.AsMemory(0, request), cancellationToken).ConfigureAwait(false);
+            }
+            finally { _inCallback = false; }
+            cancellationToken.ThrowIfCancellationRequested();
+            CommitPhysicalRead(frame, request, count);
+            if (count == 0) State = ParserInputState.EndOfInput;
+        }
+        catch { Fault(); throw; }
+        finally { Volatile.Write(ref _asyncRefill, 0); }
     }
 
     // I/O-free request/commit seam; the driver retains the callback fence and fault boundary.
@@ -238,7 +270,8 @@ internal sealed class ParserInput : IDisposable
 
     private void RejectReentrancy()
     {
-        if (_inCallback) Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
+        if (_inCallback || Volatile.Read(ref _asyncRefill) != 0)
+            Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
     }
 
     private void RequireActive()
@@ -266,6 +299,8 @@ internal sealed class ParserInput : IDisposable
 
     internal void Fault()
     {
+        // Releasing frames does not clear or dispose the fixed read buffer/source. An awaited
+        // refill retains both until settlement, then rejects commit because State is terminal.
         _capture = null;
         _lastLocation = Location;
         _current = null;

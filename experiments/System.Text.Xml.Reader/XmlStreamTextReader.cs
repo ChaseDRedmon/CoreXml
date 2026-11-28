@@ -20,12 +20,16 @@ internal sealed class XmlStreamTextReader : TextReader
     private DecoderFallbackException? _decodingError;
     private Kind _kind;
     private int _bytePosition, _byteLength, _characterPosition, _characterLength;
-    private bool _initialized, _configured, _bom, _eof, _failed, _closed;
+    private bool _initialized, _configured, _bom, _eof, _closed;
+    private volatile bool _failed;
+    private readonly object _operationGate = new();
+    private bool _reading;
 
     internal XmlStreamTextReader(Stream source) => _source = source ?? throw new ArgumentNullException(nameof(source));
     internal string? EncodingName => _encoding?.WebName;
     internal void Attach(ParserInput input)
     {
+        RejectPendingRead();
         if (_input is not null) throw new InvalidOperationException("Byte input is already attached.");
         _input = input;
     }
@@ -36,31 +40,53 @@ internal sealed class XmlStreamTextReader : TextReader
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (index > buffer.Length || count > buffer.Length - index) throw new ArgumentOutOfRangeException(nameof(count));
-        ObjectDisposedException.ThrowIf(_closed, this);
-        if (_failed || count == 0) return 0;
-        if (_input is null) throw new InvalidOperationException("Byte input needs a parser owner.");
+        BeginRead(needsOwner: count != 0);
         try
         {
+            if (_failed || count == 0) return 0;
+            CheckReadState();
             int written;
-            while (!TryReadBuffered(buffer, index, count, out written))
+            while (!TryReadBuffered(buffer.AsSpan(index, count), out written))
             {
-                if (!_initialized)
-                    _byteLength += ReadRaw(_byteLength, 4 - _byteLength);
-                else
-                {
-                    _bytePosition = 0;
-                    // ponytail: preselection reads one byte; add bounded raw read-ahead if header IO dominates.
-                    _byteLength = ReadRaw(0, _configured ? _bytes.Length : 1);
-                }
+                var (offset, request) = GetRawReadRequest();
+                int read = _source.Read(_bytes, offset, request);
+                CommitRawRead(offset, request, read);
             }
+            CheckReadState();
             return written;
         }
         catch { Fault(); throw; }
+        finally { EndRead(); }
+    }
+
+    public override async ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        BeginRead(needsOwner: !buffer.IsEmpty);
+        try
+        {
+            if (_failed || buffer.IsEmpty) return 0;
+            CheckReadState();
+            int written;
+            while (!TryReadBuffered(buffer.Span, out written))
+            {
+                var (offset, request) = GetRawReadRequest();
+                // Await settlement even if cancellation is ignored. A late source exception wins.
+                int read = await _source.ReadAsync(_bytes.AsMemory(offset, request), cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                CommitRawRead(offset, request, read);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            CheckReadState();
+            return written;
+        }
+        catch { Fault(); throw; }
+        finally { EndRead(); }
     }
 
     // I/O-free buffered stage: false requests raw input with no output; true completes this Read,
-    // possibly with zero characters at EOF. Only the driver above acquires more bytes.
-    private bool TryReadBuffered(char[] buffer, int index, int count, out int written)
+    // possibly with zero characters at EOF. Only the drivers acquire more bytes.
+    private bool TryReadBuffered(Span<char> buffer, out int written)
     {
         written = 0;
         if (!_initialized)
@@ -68,12 +94,12 @@ internal sealed class XmlStreamTextReader : TextReader
             if (_byteLength < 4 && !_eof) return false;
             SelectSignature();
         }
-        while (written < count)
+        while (written < buffer.Length)
         {
             if (_characterPosition < _characterLength)
             {
-                int copy = Math.Min(count - written, _characterLength - _characterPosition);
-                _characters.AsSpan(_characterPosition, copy).CopyTo(buffer.AsSpan(index + written));
+                int copy = Math.Min(buffer.Length - written, _characterLength - _characterPosition);
+                _characters.AsSpan(_characterPosition, copy).CopyTo(buffer[written..]);
                 _characterPosition += copy;
                 written += copy;
                 if (!_configured) return true;
@@ -90,8 +116,8 @@ internal sealed class XmlStreamTextReader : TextReader
             // Before selection this also prevents decoding past the declaration's final '>'.
             // ponytail: one Convert per byte; batch only with strict prefix-preserving decoding if profiling warrants it.
             int offered = Math.Min(1, _byteLength - _bytePosition);
-            bool staged = !_configured || count - written == 1;
-            Span<char> destination = staged ? _characters : buffer.AsSpan(index + written, count - written);
+            bool staged = !_configured || buffer.Length - written == 1;
+            Span<char> destination = staged ? _characters : buffer[written..];
             bool flush = _eof && offered == _byteLength - _bytePosition;
             int bytesUsed, charsUsed;
             bool completed;
@@ -125,6 +151,7 @@ internal sealed class XmlStreamTextReader : TextReader
 
     internal void CompleteEncoding(string? name)
     {
+        RejectPendingRead();
         if (_configured) return;
         Kind requested;
         // The longest supported EncName is iso-10646-ucs-4 (15 ASCII characters).
@@ -201,15 +228,61 @@ internal sealed class XmlStreamTextReader : TextReader
         _initialized = true;
     }
 
-    private int ReadRaw(int offset, int count)
+    private (int Offset, int Count) GetRawReadRequest()
     {
-        int read = _source.Read(_bytes, offset, count);
-        // ParserInput is inside its source callback; only inspect state, not its reentrancy guard.
-        if (_input!.State != ParserInputState.Active)
-            _input.Throw(ParserErrorCode.ReentrantOperation, "Stream callback changed parser input state.");
+        CheckReadState();
+        return !_initialized ? (_byteLength, 4 - _byteLength)
+            // ponytail: preselection reads one byte; add bounded raw read-ahead if header IO dominates.
+            : (0, _configured ? _bytes.Length : 1);
+    }
+
+    private void CommitRawRead(int offset, int count, int read)
+    {
+        CheckReadState();
         if (read < 0 || read > count) throw new IOException("Stream returned an invalid byte count.");
         if (read == 0) _eof = true;
-        return read;
+        if (!_initialized) _byteLength = offset + read;
+        else { _bytePosition = 0; _byteLength = read; }
+    }
+
+    private void BeginRead(bool needsOwner)
+    {
+        lock (_operationGate)
+        {
+            RejectPendingRead();
+            ObjectDisposedException.ThrowIf(_closed, this);
+            // A missing owner is an admission error, not a terminal transport fault.
+            if (!_failed && needsOwner && _input is null)
+                throw new InvalidOperationException("Byte input needs a parser owner.");
+            _reading = true;
+        }
+    }
+
+    private void CheckReadState()
+    {
+        // ParserInput is inside its source callback; do not enter its reentrancy guard.
+        if (_failed || _input!.State != ParserInputState.Active)
+            _input!.Throw(ParserErrorCode.ReentrantOperation, "Stream callback changed parser input state.");
+    }
+
+    private void RejectPendingRead()
+    {
+        lock (_operationGate)
+        {
+            if (!_reading) return;
+            Fault();
+            if (_input is null) throw new InvalidOperationException("A byte input read is already in progress.");
+            _input.Throw(ParserErrorCode.ReentrantOperation, "A byte input read is already in progress.");
+        }
+    }
+
+    private void EndRead()
+    {
+        lock (_operationGate)
+        {
+            if (_failed) ClearBuffers();
+            _reading = false;
+        }
     }
 
     private void SetDecoder(Kind kind)
@@ -241,7 +314,16 @@ internal sealed class XmlStreamTextReader : TextReader
     private void UnsupportedSignature() => _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML byte signature/order.");
     internal void Fault()
     {
-        _failed = true;
+        lock (_operationGate)
+        {
+            _failed = true;
+            // A pending transport still owns the byte memory until its await settles.
+            if (!_reading) ClearBuffers();
+        }
+    }
+
+    private void ClearBuffers()
+    {
         _bytePosition = _byteLength = _characterPosition = _characterLength = 0;
         Array.Clear(_bytes);
         Array.Clear(_characters);
@@ -250,8 +332,12 @@ internal sealed class XmlStreamTextReader : TextReader
     }
     protected override void Dispose(bool disposing)
     {
-        Fault();
-        _closed = true;
+        lock (_operationGate)
+        {
+            RejectPendingRead();
+            Fault();
+            _closed = true;
+        }
         base.Dispose(disposing);
         // Own this wrapper only. Never dispose/close/seek the caller's stream.
     }
