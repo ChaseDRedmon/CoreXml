@@ -2,7 +2,77 @@
 
 Issue [#7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7), following80416d1.
 **Result: the unchanged four-file seed is not a standalone public-XmlReader implementation.**
-No replacement parser was adopted; production still uses native System.Xml. Later wrapper/API changes are recorded below.
+This branch stages public candidate selection for DTD-prohibited decoded TextReader input (see reader PROVENANCE.md) and the bounded scalar output dispatch below. Byte/DTD input and other ordinary output remain native System.Xml. These source changes are unqualified, not merged or released.
+
+## Public owned synchronous writer dispatch — bounded scalar stage (#9; source only)
+
+`XmlSerializer.cs` now selects the existing candidate transport before writer creation in
+all three owned synchronous output families: string, borrowed Stream, and the owned-byte
+fallback after the unchanged generated fast path. Every route still calls `WriteRoot`.
+Selection uses the actual `Prepare`-frozen options, including shared defaults or the exact
+`context.Options`; it does not copy options, resolve metadata, inspect a contract graph,
+format values, or call converter `Type`, `CanConvert` or `CreateConverter`.
+
+**Actual candidate selection is bounded:** no registered converters, no explicit root
+metadata, a nonnull supported built-in scalar, and an exact runtime type (underlying type
+for Nullable). Enums remain native to avoid widening user-defined root-name admission.
+Memory<byte>/ReadOnlyMemory<byte> remain native because `Scalar.Format` may invoke a custom
+memory manager before text reaches the writer. Null, mismatched values, explicit metadata,
+all object/collection/dictionary graphs and polymorphic roots remain native. This is a
+public scalar stage, **not a broad ordinary-object switch**. All formatting options remain
+those of the actual frozen instance; scalar roots have no serializer-owned internal layout.
+No new public selector, wrapper, binder, name rule, graph preflight or after-effect retry is
+introduced. Explicit metadata/root/self authority and reached dependency precedence are
+unchanged on their retained native route. Async output remains native.
+
+Converter registration was traced through `XmlSerializerOptions.Converters`, its copy
+constructor, context `BindOptions`/`CreateGeneratedOptions` in `Serialization/Attributes.cs`,
+and `FindConverter`/`ResolveConverter`. The options list is the only registration source;
+metadata has no independent converter slot/attribute. Any nonempty registration list retains
+the native writer for the entire operation, even an unrelated converter or a factory that
+would miss. The list count is not a converter probe. Factory results are cached from that
+list, so a frozen empty list cannot conceal a previously resolved factory converter.
+Supplied context options bypass generated defaults; custom generated-options hooks and
+copied registrations are covered by inspecting the actual frozen operation options.
+The existing byte-handler admission and invocation remain untouched, including their
+existing collection/metadata lookup timing. Ordinary fallback adds no such lookup.
+
+### Concrete broad-switch blockers retained before effects
+
+- Native nil bytes place `xsi:nil` before the implicit `xmlns:xsi`; the candidate's `Bind`
+  stages the declaration first. `RuntimeTypeBytesTests` pins the former, and
+  `SafeIndentedWritingTests`/`FormattingOptionsTests` pin it inside literal layout.
+  Ordinary namespaced attributes likewise pass through candidate `Bind` before attribute
+  staging. Namespace-equivalent XML is not an excuse to change these byte oracles.
+- Candidate `Close` requires balanced elements and cannot auto-close a pending root on
+  model failure. `ContextSerializerOverloadsTests.Stream_failures_leave_callers_open_and_writer_may_leave_partial_output`
+  requires nonempty output when MaxDepth=1 fails before the first child. A candidate root
+  is still staged there and strict cleanup emits nothing. `WriterPrimaryFailureTests`
+  additionally requires attempted native cleanup writes/flushes after getter/callback/
+  character/depth failures. The candidate's terminal and strict-close fences cannot supply
+  those effects. Retaining only MaxDepth=1 would not fix callback/getter failures in other
+  options profiles. These decisions cannot safely be made by probing model delegates or
+  resolving metadata ahead of their existing precedence.
+
+The bounded stage avoids model callbacks, namespace declarations and user-defined names;
+`WriteRoot` still owns writer completion/disposal and preserves primary failures. Successful
+scalar output is BOMless escaped UTF-8 (decoded through the candidate TextWriter sink for
+strings), with no declaration and no indentation added to scalar content, including empty
+text and CR entitization. Borrowed streams stay open at their current position. Candidate
+sink writes are incremental rather than native-buffered, and successful close flushes once,
+not a promise of native write/flush counts. Lexical or transport failure can leave partial
+output; terminal candidate errors prevent cleanup output, and there is no rollback or retry.
+Invalid-character and write-error exception/ownership assertions were inspected in
+`RuntimeTypeStreamTests`; they do not require an exact failed-scalar byte prefix. The
+stronger graph cleanup and literal-layout oracles remain on the native route unchanged.
+
+Only source inspection was performed. No tests were authored/run, and no build, runtime or
+network command was run. Fresh independent exact-candidate review and coordinator-authorized
+public-route qualification remain required, including normal/empty/escaped scalar bytes,
+nullable/context options, frozen registrations/factory precedence, generated fast-path
+retention, failure identity, partial output, final flush and borrowed ownership. Historical
+receipts below do not verify this dispatch. No broad converter/helper, namespace/layout,
+backend readiness, performance, AOT, merge or release qualification is claimed.
 
 ## Current private shared-source placement (#7; source only)
 
@@ -42,9 +112,9 @@ execution accompanies this placement; it does not establish behavior adoption or
 `XmlSerializerOptions.CreateCandidateWriter(Stream|TextWriter)` now explicitly constructs
 Core's shared `FifthEditionXmlWriter`. Both internal overloads reject null, freeze the actual
 options instance and pass its `MaxDepth` and actual `WriterSettings()` policy after freezing.
-There is no public backend selector; only the internal serializer qualification routes below
-select this factory. All public serializer output routes, injected native-writer/converter behavior and
-async routes remain unchanged/native. The experimental adapter's public constructor signature,
+There is no public backend selector. The internal serializer qualification routes below and
+the bounded public scalar dispatch above select this factory. Other public ordinary output,
+injected native-writer/converter behavior and async routes remain native. The experimental adapter's public constructor signature,
 defaults and opt-in behavior remain unchanged; its namespace, source link and helper binding
 are preserved. The transport factories are excluded by `XML_EXPERIMENTAL_WRITER`.
 
@@ -355,8 +425,9 @@ Stream/TextWriter output and `DeserializeCandidate` overloads for borrowed Strea
 input. These are explicitly private qualification entry points, not a public backend switch.
 Each transport has a runtime-Type/options route and a required-options/explicit-XmlTypeInfo
 route. Typed generated definitions can be supplied as their base `XmlTypeInfo`; no generic,
-context, string/span, owned-buffer or async convenience routes are added. Existing public
-signatures, routing, native oracles and the generated UTF-8 fast path are unchanged.
+context, string/span, owned-buffer or async convenience routes were added by that private
+slice. Public signatures, native oracles and the generated UTF-8 fast path remain unchanged;
+the subsequent bounded public scalar routing change is described above.
 
 The source trace is the public synchronous Stream runtime-Type/metadata overloads in
 `XmlSerializer.cs` -> `Prepare` -> transport creation -> `ReadRoot`/`WriteRoot`. The private
