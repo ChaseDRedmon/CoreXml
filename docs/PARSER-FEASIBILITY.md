@@ -42,8 +42,8 @@ execution accompanies this placement; it does not establish behavior adoption or
 `XmlSerializerOptions.CreateCandidateWriter(Stream|TextWriter)` now explicitly constructs
 Core's shared `FifthEditionXmlWriter`. Both internal overloads reject null, freeze the actual
 options instance and pass its `MaxDepth` and actual `WriterSettings()` policy after freezing.
-There is no public backend selector or serializer caller: all public serializer output
-routes, injected native-writer/converter behavior and
+There is no public backend selector; only the internal serializer qualification routes below
+select this factory. All public serializer output routes, injected native-writer/converter behavior and
 async routes remain unchanged/native. The experimental adapter's public constructor signature,
 defaults and opt-in behavior remain unchanged; its namespace, source link and helper binding
 are preserved. The transport factories are excluded by `XML_EXPERIMENTAL_WRITER`.
@@ -156,7 +156,8 @@ Core-linked `System.Text.Xml.Internal.Reader.CandidateXmlReader` and returns the
 `DepthLimitedXmlReader`. It validates nonnull input and freezes the actual options instance
 before reading settings; it neither copies options nor selects a public backend flag.
 Public `CreateReader`, default serializer reads and both asynchronous read families remain
-native. This seam has no production serializer caller and does not authorize adoption.
+native. Only the internal serializer qualification routes below select this seam; it does not
+authorize adoption.
 
 Both overloads map `AllowDtd` to `allowDtd`, `MaxCharactersInDocument` to `documentLimit`,
 `MaxCharactersFromEntities` to `entityLimit`, and `MaxDepth` to `elementDepthLimit` AND the
@@ -207,6 +208,68 @@ and materialized-value behavior, DTD-on completeness/namespaces, typed/QName con
 borrowed ownership and sticky operation exclusion, while preserving all native/injected and
 historical oracle coverage. Run final applicable regression before the separate build only
 at that authorized gate; historical results below are not evidence for this seam.
+
+## Private synchronous serializer qualification routes (#7/#9; source only)
+
+`XmlSerializer.Candidate.cs` adds internal `SerializeCandidate` overloads for borrowed
+Stream/TextWriter output and `DeserializeCandidate` overloads for borrowed Stream/TextReader
+input. These are explicitly private qualification entry points, not a public backend switch.
+Each transport has a runtime-Type/options route and a required-options/explicit-XmlTypeInfo
+route. Typed generated definitions can be supplied as their base `XmlTypeInfo`; no generic,
+context, string/span, owned-buffer or async convenience routes are added. Existing public
+signatures, routing, native oracles and the generated UTF-8 fast path are unchanged.
+
+The source trace is the public synchronous Stream runtime-Type/metadata overloads in
+`XmlSerializer.cs` -> `Prepare` -> transport creation -> `ReadRoot`/`WriteRoot`. The private
+routes substitute only `CreateCandidateReader`/`CreateCandidateWriter` and reuse those same
+binders, without another binding engine, graph preflight, metadata cache or transport wrapper.
+Null guards precede root validation and preparation: input/output then Type for runtime-Type
+routes; input/output then typeInfo then options for explicit definitions. Invalid root shapes
+are rejected by `ValidateRootType` before freeze or transport creation. Null optional options
+select the existing shared defaults; supplied options are the actual instance frozen by
+`Prepare`, not a copy or options inferred from metadata/context. Explicit metadata declares
+`typeInfo.Type`, remains authoritative for root/self references under the existing binder
+rules, and is never inserted into the options cache. Other reached dependencies still use
+those actual options, including configured resolver misses/wrong types and converter precedence.
+There is no speculative resolver/converter probe, alternate owner, catch-and-retry or fallback
+to native parsing/writing, even after partial I/O or user callbacks.
+
+The bounded ordinary qualification contract is one complete XML 1.0 document using existing
+scalar/nil binding, ordinary reflected or explicit/generated object metadata with mapped
+elements/attributes/Text, namespaces, and the existing supported collection/dictionary shapes.
+The common binders retain assignability, required/nullable/omission, case/unmapped-member,
+construction/callback, cycle and registered root-polymorphism rules and their existing timing;
+this does not extend any of those contracts. Indented element-only output uses the existing
+serializer layout controller and the candidate's narrow XML-S literal-layout capability,
+including effective xml:space suppression; no automatic native indentation is introduced.
+These are contracts to qualify, **not executed acceptance or full native parity**.
+
+Readers remain owned/disposed by the route while the source stays open. `ReadRoot` retains
+its depth-limited-reader provenance, sticky `ThrowIfFailed` checks, root-name admission and
+trailing `MoveToContent`/EOF validation before returning a result. Factory character/depth
+quotas, independent entity/content-model ceilings, DTD prohibition by default, external-resource
+denial and unresolved-value rejection are unchanged. Stream encoding detection and decoded
+TextReader semantics are those of the candidate factories described above, not a new native
+encoding-equivalence claim. Writers are owned by `WriteRoot`: successful disposal completes
+and flushes the balanced candidate document without closing the destination; operation failures
+retain the common best-effort disposal that cannot replace the primary exception. Final
+completion/flush failures still propagate. Adapter terminal-failure fences remain in force;
+no extra flush, auto-close repair, replay or rollback is added. Failure can freeze options,
+consume input, emit partial output and retain model/collaborator effects.
+
+Arbitrary converters (including inherited XmlReader/XmlWriter helpers), DOM/subtree fidelity,
+raw fragments, binary/QName writer modes, unrestricted DTD/encoding profiles, diagnostics/state
+parity and full native acceptance are not qualified. Common converter dispatch is deliberately
+not bypassed or pre-scanned: unsupported adapter operations fail where reached, without retry.
+Reader quotas are not output-byte or total-memory bounds; writer staging, materialized reader
+values and user contracts retain their documented limits. No async/host, performance, trimming,
+AOT, backend adoption or readiness approval follows from this source-only seam.
+
+No tests were authored or run and no build/runtime/network command was run. Fresh independent
+exact-candidate source review and coordinator-authorized qualification of actual routes,
+options/metadata identity, admission/effect ordering, depth/EOF, layout, borrowed ownership,
+flush and primary/sticky failures remain required. Historical gates below do not verify these
+routes; preserve all old native/experimental oracles when adding that evidence.
 
 ## Current P3 decision update — restricted standalone EntityValue policy (#7)
 
