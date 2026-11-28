@@ -175,6 +175,16 @@ internal sealed class XmlStreamTextReader : TextReader
                     Fail("Generic UTF-16 requires a matching byte-order mark.");
                 requested = _kind;
                 break;
+#if !XML_EXPERIMENTAL_READER
+            // Native CheckEncoding preserves detected UTF-16 order for UCS-2 names.
+            // Unlike generic utf-16 above, these aliases also admit its no-BOM signature.
+            case "ucs-2":
+            case "iso-10646-ucs-2":
+                if (_kind is not (Kind.Utf16Le or Kind.Utf16Be)) Fail("UCS-2 declaration contradicts the byte signature.");
+                requested = _kind;
+                break;
+            case "ucs-4":
+#endif
             case "utf-32":
             case "iso-10646-ucs-4":
                 if (_kind is not (Kind.Utf32Le or Kind.Utf32Be)) Fail("UTF-32 declaration contradicts the byte signature.");
@@ -187,7 +197,13 @@ internal sealed class XmlStreamTextReader : TextReader
             case "x-unicode-2-0-utf-8":
 #endif
             case "utf-8": requested = Kind.Utf8; break;
+#if !XML_EXPERIMENTAL_READER
+            case "unicode":
+#endif
             case "utf-16le": requested = Kind.Utf16Le; break;
+#if !XML_EXPERIMENTAL_READER
+            case "unicodefffe":
+#endif
             case "utf-16be": requested = Kind.Utf16Be; break;
             case "utf-32le": requested = Kind.Utf32Le; break;
             case "utf-32be": requested = Kind.Utf32Be; break;
