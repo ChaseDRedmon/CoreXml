@@ -14,11 +14,71 @@ when XML_EXPERIMENTAL_READER is absent; the original experimental project retain
 System.Text.Xml.Experimental.Reader namespace, helper link and reference contracts.
 Core uses its existing enclosing System.Text.Xml.Internal.XmlNameCharacters, with no duplicate
 source, new project reference or friend assembly. Both MIT notices/headers are preserved.
-No public API, engine identity, factory wiring or parser behavior changes are included.
+That placement introduced no public API, engine identity, factory wiring or parser behavior
+changes. The explicit internal qualification seam below is a subsequent source-only change.
 
 This is source closure/placement, not execution or readiness approval: no build, tests or
 execution were run. All historical gates below concern their recorded revisions and do not
 verify this Core-linked candidate. Serializer backend adoption remains separate.
+
+## Explicit private synchronous qualification factory (#7; source only)
+
+`XmlSerializerOptions.CreateCandidateReader(Stream|TextReader)` explicitly constructs the
+Core-linked `System.Text.Xml.Internal.Reader.CandidateXmlReader` and returns the existing
+`DepthLimitedXmlReader`. It validates nonnull input and freezes the actual options instance
+before reading settings; it neither copies options nor selects a public backend flag.
+Public `CreateReader`, default serializer reads and both asynchronous read families remain
+native. This seam has no production serializer caller and does not authorize adoption.
+
+Both overloads map `AllowDtd` to `allowDtd`, `MaxCharactersInDocument` to `documentLimit`,
+`MaxCharactersFromEntities` to `entityLimit`, and `MaxDepth` to `elementDepthLimit` AND the
+wrapper depth check, without quota inflation or zero/unlimited substitution. Existing setters
+admit positive character quotas and element depth 1–1024; `CharacterBudget` and the candidate
+also validate them. Entity nesting and content-model nesting are separate explicit finite
+ceilings of **64** (`CandidateEntityDepthLimit`/`CandidateContentModelDepthLimit`), not derived
+from MaxDepth and not a claim of native acceptance/accounting parity. Buffer size remains4096,
+base URI empty, XML11 and all four XML11 subprofile switches false. No input preloading,
+subset observer, resolver, external retrieval or retry is installed. Existing restricted
+standalone/PE and unresolved-reference policies remain candidate limitations.
+
+Candidate provenance is established only by the typed wrapper constructor accepting the
+actual private candidate, independently of `factoryNativeReader`. The original XmlReader
+constructor retains injected-reader semantics, even for an injected candidate. Native
+factories still pass `factoryNativeReader:true` and `trustedDtdSubset:AllowDtd`; injected
+callers retain their previous defaults. Only the proven factory candidate skips the native
+DTD name guard, DTD namespace correction/comparison work and declaration/BOM recheck:
+`ReadDeclaration`/`XmlStreamTextReader.CompleteEncoding` and
+`ReadStartElement`/`AddNamespace` already own candidate validation and normalized bindings.
+The wrapper still rejects unresolved entity events (including every attribute-value segment),
+checks element depth and the reserved xmlns element prefix before publishing a node, and
+retains first-failure capture and typed-content/QName conversion guards.
+
+Both factory provenances share operation exclusion around Read, Value and value chunks,
+post-operation sticky-failure checks (including swallowed borrowed-input callbacks), guarded
+cursor/navigation access and successful-node publication before chunks. Candidate chunks
+are exposed only with DTDs OFF, just as the existing native factory contract requires;
+injected readers gain no chunk capability. They copy already materialized values, not
+incrementally scanned tokens, and do not establish bounded total memory or reduced peak
+allocation. DTD-enabled readers keep inherited guarded collection, not direct inner chunking.
+Both input overloads borrow their source: candidate Close releases parser/decoder state;
+ParserInput never closes the TextReader and XmlStreamTextReader never closes the Stream.
+
+Source trace: the seven synchronous owning serializer reads call public `CreateReader`;
+`DeserializeAsync` and `ScalarAsyncEnumerator` use unchanged `ReaderSettings` plus native
+`XmlReader.Create`. `ReadRoot` and converter/subtree paths retain `ThrowIfFailed` checks;
+nil whitespace, discarded object text and mapped Text consumers select chunks through
+`CanReadValueChunk`, not an assumed native identity. Candidate typed conversion still uses
+inherited wrapper collection and the candidate's guarded QName resolver, never compound
+unguarded inner reads. All original native/injected constructors and defensive checks remain.
+
+**Deferred qualification:** no tests were authored or run, no build/runtime/network command
+was run for this slice. Fresh independent exact-patch source review and coordinator-authorized
+qualification must cover actual Core-linked Stream/TextReader factories, option identity and
+freezing, positive quota/depth boundaries and separate64 ceilings, DTD-off chunk publication
+and materialized-value behavior, DTD-on completeness/namespaces, typed/QName conversion,
+borrowed ownership and sticky operation exclusion, while preserving all native/injected and
+historical oracle coverage. Run final applicable regression before the separate build only
+at that authorized gate; historical results below are not evidence for this seam.
 
 ## Current P3 decision update — restricted standalone EntityValue policy (#7)
 
