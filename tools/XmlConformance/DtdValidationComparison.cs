@@ -106,24 +106,36 @@ internal static class DtdValidationComparison
     private sealed record ChildrenResult(string Id, string Expected, string Rule, DtdFilePin Input,
         ChildrenObservation LocalRule, Result NativeValidation, SyntaxObservation NonvalidatingOriginal);
 
+    private sealed record RequiredAttributeCheck(string ElementName, string AttributeName, int Line, int Position,
+        bool Present, bool? IsDefault);
+    private sealed record RequiredAttributeObservation(string Status, string Stage, bool Eof, string ReadState,
+        bool? HasExternalSubset, bool DeclarationsComplete, bool UnresolvedReferenceObserved, bool EvidenceIncomplete,
+        IReadOnlyList<RequiredAttributeCheck> Checks, RequiredAttributeCheck? FirstLocalViolation,
+        string ExpectedLocalObservation, bool RuleAgreement, string Detail);
+    private sealed record RequiredAttributeResult(string Id, string Expected, string Rule, DtdFilePin Input,
+        RequiredAttributeObservation LocalRule, Result NativeValidation, SyntaxObservation NonvalidatingOriginal);
+
     internal static int Run(string[] args)
     {
+        bool required = args.Length == 4 && args[0] == "--validate-dtd" && args[1] == "--probe-required-attribute-rule";
         bool children = args.Length > 0 && args[0] == "--probe-children-content-rule";
         bool paired = args.Length == 4 && args[1] == "--paired-originals";
-        int archiveIndex = paired ? 2 : 1, reportIndex = paired ? 3 : 2;
-        if ((!paired && args.Length != 3) || (children ? paired : args[0] != "--validate-dtd")
+        int archiveIndex = paired || required ? 2 : 1, reportIndex = paired || required ? 3 : 2;
+        if ((!paired && !required && args.Length != 3) || (children ? paired : args[0] != "--validate-dtd")
             || string.IsNullOrWhiteSpace(args[archiveIndex]) || string.IsNullOrWhiteSpace(args[reportIndex])
             || args[archiveIndex].StartsWith("--", StringComparison.Ordinal)
             || args[reportIndex].StartsWith("--", StringComparison.Ordinal))
         {
             Console.Error.WriteLine(children
                 ? "Usage: XmlConformance --probe-children-content-rule <pinned-archive> <new-report.json>"
+                : required ? "Usage: XmlConformance --validate-dtd --probe-required-attribute-rule <pinned-archive> <new-report.json>"
                 : "Usage: XmlConformance --validate-dtd [--paired-originals] <pinned-archive> <new-report.json>");
             return 2;
         }
         string stage = "archive-authentication";
         var results = new List<Result>();
         var childrenResults = new List<ChildrenResult>();
+        var requiredResults = new List<RequiredAttributeResult>();
         var authentication = new List<object>();
         string? failure = null, failureClassification = null;
         try
@@ -156,7 +168,7 @@ internal static class DtdValidationComparison
                 expanded += entry.Length;
             }
             stage = "fixture-authentication";
-            var pins = children
+            var pins = required ? DtdValidationOracle.RequiredAttributeCases.Select(p => p.Original).ToArray() : children
                 ? ChildrenPins.Select(p => DtdValidationOracle.Cases.Single(c => c.Id == p.Id)).ToArray()
                 : DtdValidationOracle.Cases.ToArray();
             if (pins.Length is 0 or > CaseLimit || pins.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != pins.Length)
@@ -186,13 +198,20 @@ internal static class DtdValidationComparison
                 }
                 var fixture = new Fixture(pin, files);
                 if (children) QualifyChildren(fixture, false);
+                if (required) QualifyRequiredAttribute(fixture);
                 fixtures.Add(fixture);
             }
             // No XML reader is created until ALL case inputs and dependencies have authenticated.
             stage = "validation";
             for (int i = 0; i < fixtures.Count; i++)
             {
-                if (children)
+                if (required)
+                {
+                    var fixture = fixtures[i];
+                    requiredResults.Add(new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, fixture.Pin.Input,
+                        ObserveRequiredAttributeRule(fixture), Validate(fixture, i), ObserveOriginalSyntax(fixture, i)));
+                }
+                else if (children)
                 {
                     var fixture = fixtures[i];
                     var local = ObserveChildrenRule(fixture);
@@ -244,6 +263,20 @@ internal static class DtdValidationComparison
                     ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
                 Authentication = authentication, Results = childrenResults
             };
+            if (required) report = new
+            {
+                Mode = "finite-pinned-required-attribute-rule", Stage = stage, Failure = failure,
+                FailureClassification = failureClassification,
+                Scope = "XML 1.0 Fifth Edition section 3.3.2 VC: Required Attribute only, on two authenticated internal-only IBM P60 originals. No local violation is not general validity. Native diagnostics/statuses are independent, not the local oracle. No general validator, certification, backend or external resolution claim.",
+                Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                ArchiveSha256 = ArchiveHash, Authenticated = stage is "validation" or "complete",
+                Limits = new { FileLimit, TotalLimit, Cases = 2, DocumentLimit, EntityLimit, DepthLimit,
+                    DiagnosticLimit, TextLimit, OutputLimit, DependencyLimit = 0, RequestLimit = 0,
+                    ArchiveLimit = MatrixArchiveVerification.ArchiveLimit,
+                    ArchiveMemberLimit = MatrixArchiveVerification.MemberLimit,
+                    ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
+                Authentication = authentication, Results = requiredResults
+            };
             byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
             if (output.Length > OutputLimit) throw new PolicyError("Report byte limit.");
             using var destination = new FileStream(args[reportIndex], FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -251,6 +284,11 @@ internal static class DtdValidationComparison
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { Console.Error.WriteLine("Report failure: " + Clip(e.Message)); return 2; }
+        if (required) return failure is not null || stage != "complete" || requiredResults.Count != 2
+            || requiredResults.Any(r => r.LocalRule.Status != "pass"
+                || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
+                || r.NativeValidation is not { Stage: "complete", Classification: "schema-validity", Eof: true }
+                || r.NativeValidation.Requests.Count != 0 || r.NonvalidatingOriginal.Requests.Count != 0) ? 1 : 0;
         if (children) return failure is not null || stage != "complete" || childrenResults.Count != 4
             || childrenResults.Any(r => r.LocalRule.Status != "pass"
                 || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
@@ -258,6 +296,115 @@ internal static class DtdValidationComparison
                 || r.NativeValidation.Requests.Count != 0 || r.NonvalidatingOriginal.Requests.Count != 0) ? 1 : 0;
         return failure is not null || results.Any(r => r.Status != "pass"
             || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
+    }
+
+    private static DtdValidationOracle.RequiredAttributeRulePin QualifyRequiredAttribute(Fixture fixture)
+    {
+        var contract = DtdValidationOracle.RequiredAttributeCases.Single(p => p.Original.Id == fixture.Pin.Id);
+        var pin = contract.Original;
+        if (fixture.Pin != pin || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency
+            || fixture.Files.Count != 1 || !fixture.Files.TryGetValue(pin.Input.Path, out var content)
+            || content.Length != pin.Input.Length || Hash(content) != pin.Input.Sha256)
+            throw new InvalidDataException("Required Attribute original qualification failed.");
+        return contract;
+    }
+
+    // Finite declaration-shape qualification, not a declaration synthesized for the reader.
+    // Missing declarations make evidence incomplete; only an observed #REQUIRED can yield a violation.
+    private static bool CompleteRequiredAttributeModel(DtdModel? model) => model is not null
+        && !model.HasParameterEntityReferences && model.Entities.Count == 0 && model.Notations.Count == 0
+        && model.Elements.Count == 3 && model.Attributes.Count == 2
+        && new[] { "Java", "one", "two" }.All(name => model.Elements.TryGetValue(name, out var d)
+            && d.Name == name && !d.Origin.IsExternalMarkupDeclaration
+            && d.ContentKind == (name == "Java" ? DtdContentKind.Any : DtdContentKind.Empty))
+        && new[] { "one", "two" }.All(name => model.Attributes.TryGetValue((name, "chapter"), out var d)
+            && d.ElementName == name && d.Name == "chapter" && d.Type == DtdAttributeType.CData
+            && d.DefaultKind == DtdDefaultKind.Required && d.DefaultValue is null && d.ValueParts is null
+            && d.AllowedValues.Count == 0 && !d.Origin.IsExternalMarkupDeclaration);
+
+    private static RequiredAttributeObservation ObserveRequiredAttributeRule(Fixture fixture)
+    {
+        var contract = QualifyRequiredAttribute(fixture);
+        var checks = new List<RequiredAttributeCheck>();
+        var elements = new List<string>();
+        RequiredAttributeCheck? violation = null;
+        bool eof = false, unresolved = false, incomplete = true, declarationsComplete = false;
+        bool? external = null;
+        string stage = "reader-create", state = "Initial", detail = "";
+        try
+        {
+            using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
+            using var reader = new CandidateXmlReader(input, allowDtd: true,
+                documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
+            try
+            {
+                stage = "read-to-eof";
+                bool missingDeclaration = false;
+                while (reader.Read())
+                {
+                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
+                    if (reader.NodeType != XmlNodeType.Element) continue;
+                    if (elements.Count == 3) throw new PolicyError("Finite Required Attribute element limit.");
+                    string name = reader.Name;
+                    elements.Add(name);
+                    missingDeclaration |= reader.Dtd is null || !reader.Dtd.Elements.ContainsKey(name);
+                    if (reader.Depth != (name == "Java" ? 0 : 1)) missingDeclaration = true;
+                    int line = reader.LineNumber, position = reader.LinePosition;
+                    var attributes = new Dictionary<string, bool>(StringComparer.Ordinal);
+                    for (int i = 0; i < reader.AttributeCount; i++)
+                    {
+                        reader.MoveToAttribute(i);
+                        // XML DTD names are lexical QNames, NOT namespace URI/local-name pairs.
+                        attributes.Add(reader.Name, reader.IsDefault);
+                        while (reader.ReadAttributeValue())
+                            unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
+                    }
+                    reader.MoveToElement();
+                    if (reader.Dtd is not { } dtd) continue;
+                    foreach (var declaration in dtd.Attributes.Values.Where(d => d.ElementName == name
+                        && d.DefaultKind == DtdDefaultKind.Required))
+                    {
+                        if (checks.Count == 2) throw new PolicyError("Finite Required Attribute check limit.");
+                        bool present = attributes.TryGetValue(declaration.Name, out bool isDefault);
+                        var check = new RequiredAttributeCheck(name, declaration.Name, line, position, present,
+                            present ? isDefault : null);
+                        checks.Add(check);
+                        if (!present) violation ??= check;
+                        // #REQUIRED cannot be supplied by defaulting; do not grant a false pass.
+                        if (present && isDefault) missingDeclaration = true;
+                    }
+                }
+                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                declarationsComplete = CompleteRequiredAttributeModel(reader.Dtd);
+                incomplete = missingDeclaration || !declarationsComplete
+                    || !elements.SequenceEqual(new[] { "Java", "one", "two" }, StringComparer.Ordinal)
+                    || checks.Count != 2 || checks[0].ElementName != "one" || checks[1].ElementName != "two"
+                    || checks.Any(c => c.AttributeName != "chapter");
+                stage = "complete";
+            }
+            finally
+            {
+                state = reader.ReadState.ToString();
+                external = reader.HasExternalSubset;
+            }
+        }
+        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            incomplete = true;
+            detail = Clip(e.Message);
+        }
+        bool qualified = detail.Length == 0 && stage == "complete" && eof && state == "EndOfFile"
+            && external == false && !unresolved && !incomplete;
+        bool agreement = qualified && (contract.ExpectedLocalObservation == "no-local-violation"
+            ? violation is null && checks.All(c => c.Present && c.IsDefault == false)
+            : contract.ExpectedLocalObservation == "missing:two.chapter"
+                && checks[0] is { Present: true, IsDefault: false }
+                && checks[1] is { Present: false, IsDefault: null }
+                && violation is { ElementName: "two", AttributeName: "chapter" });
+        if (detail.Length == 0 && !qualified) detail = "Missing successful EOF or complete declared internal-only evidence; not rule agreement.";
+        else if (detail.Length == 0 && !agreement) detail = "Local observation differs from the source-authored Required Attribute expectation.";
+        return new(agreement ? "pass" : "fail", stage, eof, state, external, declarationsComplete, unresolved, incomplete,
+            checks, violation, contract.ExpectedLocalObservation, agreement, detail);
     }
 
     private static ChildrenObservation ObserveChildrenRule(Fixture fixture)
