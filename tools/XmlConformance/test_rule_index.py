@@ -1,8 +1,10 @@
 """Small offline checks: python3 -m unittest discover -s tools/XmlConformance -p test_rule_index.py"""
 import copy
+from collections import Counter
 import hashlib
 import importlib.util
 import json
+import os
 import zipfile
 from pathlib import Path
 import tempfile
@@ -379,7 +381,8 @@ class RuleIndexTests(unittest.TestCase):
                         index.build(candidate, registry)
 
     def archive_inventory(self):
-        archive = Path('/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip')
+        archive = Path(os.environ.get('STX_NAMESPACE_COPY_ARCHIVE',
+            '/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip'))
         if not archive.is_file():
             self.skipTest('shared pinned original ZIP unavailable')
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
@@ -410,6 +413,213 @@ class RuleIndexTests(unittest.TestCase):
                 InputSha256=None, ExecutionStatus='not-run', CoverageStatus='not-applicable',
                 CoverageReason='static inventory only', Reason='no execution') for i, c in enumerate(inventory, 1)]
         return archive, inventory, matrix
+
+    def candidate_fixture(self):
+        """Synthetic observations, real catalog/ZIP binding; never parser evidence.
+
+        Reuse the transport tests' full profile schema, not their invented catalog,
+        patched fingerprint or synthetic binder. Only three ordinary observations
+        are supplied; all remaining original identities stay unexecuted.
+        """
+        archive, inventory, original = self.archive_matrix()
+        spec = importlib.util.spec_from_file_location('transport_test_helpers',
+            Path(__file__).with_name('test_compare_production_transports.py'))
+        helpers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helpers)
+        matrix, _, _ = helpers.CompleteSyntheticMatrixTests().reports(candidate=True)
+        matrix.update(AppliedOverlay=original['AppliedOverlay'], BehaviorSelection='all-applicable',
+                      SelectedCases=[], Executions=3, ReservedWork=50331648)
+        # Independent expectations, not outcomes derived by the validator or a parser.
+        observations = {
+            'id04': ('xmlconf/sun/invalid/id04.xml', VC_FIXTURES['id04'][0], 'pass', 'pass',
+                     dict(Outcome='accepted-to-eof', ExceptionType=None, LineNumber=None,
+                          LinePosition=None, SourceUri=None)),
+            'id05': ('xmlconf/sun/invalid/id05.xml', VC_FIXTURES['id05'][0], 'fail', 'mismatch',
+                     dict(Outcome='rejected', ExceptionType='System.Xml.XmlException',
+                          LineNumber=2, LinePosition=3, SourceUri=None)),
+            'rmt-e3e-13': ('xmlconf/eduni/errata-3e/E13.xml',
+                '40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14',
+                'policy-excluded', 'policy-excluded', dict(Outcome='policy-excluded',
+                    ExceptionType='System.NotSupportedException', LineNumber=None,
+                    LinePosition=None, SourceUri=None)),
+        }
+        with zipfile.ZipFile(archive) as source:
+            members = []
+            for name in sorted(['xmlconf/xmlconf.xml', *(o[0] for o in observations.values())]):
+                raw = source.read(name)
+                members.append(dict(Member=name, Bytes=len(raw), Sha256=hashlib.sha256(raw).hexdigest()))
+        snapshot = matrix['Provenance']['SelectedSnapshot']
+        snapshot.update(Members=members, Files=4, Bytes=sum(m['Bytes'] for m in members), ArchiveMembers=3697)
+        matrix['SnapshotBytes'] = snapshot['Bytes']
+
+        def summary(cases):
+            statuses = Counter(c['Status'] for c in cases)
+            attempted = sum(c['InputSha256'] is not None for c in cases)
+            return dict(matrix['ReportAcceptance'], Total=len(cases), Attempted=attempted,
+                Mismatch=statuses['fail'], Unverified=0, Excluded=statuses['policy-excluded'],
+                NotRun=statuses['not-run'], HarnessErrors=0,
+                Acceptance='mismatch-or-harness-error' if statuses['fail'] else
+                           'bounded-observations-only' if attempted else 'not-run')
+
+        for row in matrix['Rows']:
+            xml = row['Profile']['Id'] == 'XML10-ed5'
+            row['Results'] = []
+            for ordinal, entry in enumerate(inventory, 1):
+                case = dict(Id=entry['Id'], Attributes=copy.deepcopy(entry['Attributes']), Ordinal=ordinal,
+                    Status='not-run', ExecutionStatus='not-run', CoverageStatus='not-applicable',
+                    CoverageReason='Synthetic report control only', Reason='No parser execution',
+                    InputSha256=None, OriginalCoverageStatus=None, OriginalCoverageReason=None,
+                    ProductionEvaluation=None)
+                if xml and entry['Id'] in observations:
+                    member, sha, status, execution, evidence = observations[entry['Id']]
+                    self.assertEqual(entry['InputMember'], member)
+                    self.assertEqual(entry['Attributes']['TYPE'], 'invalid')
+                    self.assertEqual(next(m['Sha256'] for m in members if m['Member'] == member), sha)
+                    case.update(Status=status, ExecutionStatus=execution, InputSha256=sha,
+                        CoverageStatus='applicable',
+                        Reason='Invented schema observation; not empirical acceptance',
+                        ProductionEvaluation=copy.deepcopy(evidence))
+                row['Results'].append(case)
+            row['Counts'] = dict(Counter(c['Status'] for c in row['Results']))
+            row['ReportAcceptance'] = summary(row['Results'])
+        matrix['ReportAcceptance'] = summary([c for row in matrix['Rows'] for c in row['Results']])
+        pins = {**index.CURATED_PRODUCTIONS, **index.CURATED_NAMED}
+        registry = dict(Profiles=[])
+        for target, uri in index.TARGETS.items():
+            pairs = {(link['Kind'], link['Key']) for pin in pins.values() if pin['Profile'] == target
+                     for link in (pin, *pin.get('AdditionalRules', []))}
+            if target == 'XML10-ed5':
+                pairs.update(('production', key) for _, key, _ in index.CURATED_TRANSPORT.values())
+            registry['Profiles'].append(dict(Id=target, RecommendationUri=uri,
+                SourceSha256=index.NAMED_SOURCES[target], Rules=[dict(Kind=kind, Key=key,
+                    Name=key, Anchor=key) for kind, key in sorted(pairs)]))
+        return archive, matrix, registry
+
+    def test_candidate_api_and_cli_real_binding_synthetic_observations(self):
+        archive, matrix, registry = self.candidate_fixture()
+        before = copy.deepcopy(matrix)
+        report = index.build(matrix, registry, archive=archive)
+        self.assertEqual(matrix, before)
+        self.assertEqual(report['ProductionPolicy'], matrix['ProductionPolicy'])
+        self.assertIs(report['ProductionStructuredOutcomes'], True)
+        self.assertEqual(report['Baseline'], dict(ExpectedCases=2585, ActualCases=2585,
+            CountMatches=True, IdentityVerified=False, HistoricalIdentity=None, TransitionLedger=None))
+        self.assertIs(report['ProductionPolicy']['CompleteProfile'], False)
+        self.assertIs(report['EngineIdentity']['VerifiedSourceBinaryProvenance'], False)
+        self.assertEqual(report['ArchiveBinding']['SelectedSnapshot'], matrix['Provenance']['SelectedSnapshot'])
+        for profile, bound in zip(report['Profiles'], report['ArchiveBinding']['Profiles']):
+            originals = next(r['Results'] for r in matrix['Rows'] if r['Profile']['Id'] == profile['Id'])
+            expected_ids = [c['Id'] for c in originals if c['InputSha256'] is not None]
+            self.assertEqual(bound['Id'], profile['Id'])
+            self.assertEqual([b['Id'] for b in bound['Bindings']], expected_ids)
+            for binding in bound['Bindings']:
+                original = originals[binding['Ordinal'] - 1]
+                self.assertEqual(binding['Id'], original['Id'])
+                self.assertEqual(binding['CatalogInputMember'], binding['Member'])
+                self.assertEqual({k: binding[k] for k in ('Member', 'Bytes', 'Sha256')}, next(
+                    m for m in matrix['Provenance']['SelectedSnapshot']['Members'] if m['Member'] == binding['Member']))
+            for identity in expected_ids:
+                actual = next(c for c in profile['Cases'] if c['Id'] == identity)
+                original = next(c for c in originals if c['Id'] == identity)
+                self.assertEqual(actual['ProductionEvaluation'], original['ProductionEvaluation'])
+                self.assertIsNone(actual['ProductionEvaluation']['SourceUri'])
+                self.assertEqual(actual['Observation']['Status'], original['Status'])
+            e13 = next(c for c in profile['Cases'] if c['Id'] == 'rmt-e3e-13')
+            if profile['Id'] == 'XML10-ed5':
+                self.assertEqual(e13['Observation']['Status'], 'policy-excluded')
+                self.assertEqual(e13['ProductionEvaluation']['Outcome'], 'policy-excluded')
+            else:
+                self.assertEqual(e13['Observation']['Status'], 'not-run')
+                self.assertIsNone(e13['ProductionEvaluation'])
+        # Real file loading, CLI argument handling, validation and exclusive output;
+        # no subprocess, parser, fingerprint replacement or binder mocking.
+        with tempfile.TemporaryDirectory() as root:
+            paths = [Path(root) / name for name in ('matrix.json', 'registry.json', 'report.json')]
+            paths[0].write_text(json.dumps(matrix))
+            paths[1].write_text(json.dumps(registry))
+            argv = ['rule-index', '--matrix', str(paths[0]), '--registry', str(paths[1]),
+                    '--output', str(paths[2]), '--archive', str(archive)]
+            with patch('sys.argv', argv):
+                index.main()
+            actual = json.loads(paths[2].read_text())
+            self.assertEqual(actual.pop('Inputs'), dict(MatrixSha256=hashlib.sha256(paths[0].read_bytes()).hexdigest(),
+                RegistrySha256=hashlib.sha256(paths[1].read_bytes()).hexdigest()))
+            self.assertEqual(actual, report)
+
+    def test_candidate_requires_archive_without_output(self):
+        matrix = dict(ProductionPolicy={})
+        with self.assertRaisesRegex(ValueError, 'requires a real pinned archive'):
+            index.build(matrix, {})
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / 'refused.json'
+            argv = ['rule-index', '--matrix', 'unused', '--registry', 'unused', '--output', str(output)]
+            with patch('sys.argv', argv), patch.object(index, 'load', side_effect=[(matrix, '0' * 64), ({}, '0' * 64)]):
+                with self.assertRaisesRegex(ValueError, 'requires a real pinned archive'):
+                    index.main()
+            self.assertFalse(output.exists())
+
+    def test_candidate_schema_binding_and_structured_refusals_leave_no_output(self):
+        archive, matrix, registry = self.candidate_fixture()
+        snapshot = ('Provenance', 'SelectedSnapshot')
+        rejected = next(i for i, c in enumerate(matrix['Rows'][4]['Results']) if c['Id'] == 'id05')
+        case = ('Rows', 4, 'Results', rejected)
+        evidence = (*case, 'ProductionEvaluation')
+        changes = [
+            ((*snapshot, 'ArchiveMembers'), 3697.0),
+            ((*snapshot, 'Files'), 4.0),
+            ((*snapshot, 'Bytes'), float(matrix['SnapshotBytes'])),
+            ((*snapshot, 'Members', 0, 'Sha256'), '0' * 64),
+            (('ProcessingAxes', 'Validation'), 'validating'),
+            (('ProcessingAxes', 'Transport'), 'original-byte-stream-bom-and-declaration'),
+            (('ProductionPolicy', 'ExternalResolution'), 'allowed'),
+            (('EngineIdentity', 'Components', 0, 'Role'), 'production-secure-wrapper'),
+            (('ExecutionLimit',), 3),
+            (('Transport',), 'Stream'),
+            (('Transport',), 'Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16'),
+            (('ProductionDecodedPolicy',), {}),
+            (('DecodedPolicy',), {}),
+            (('BehaviorSelection',), 'selected-ids'),
+            (('Baseline', 'IdentityVerified'), True),
+            ((*case, 'Attributes', 'URI'), 'changed-original.xml'),
+            ((*case, 'Attributes', 'TYPE'), 'not-wf'),
+            ((*case, 'Ordinal'), rejected + 2),
+            ((*case, 'InputSha256'), '0' * 64),
+            ((*case, 'InputSha256'), None),
+            ((*evidence, 'Outcome'), 'unknown'),
+            (('status-disagreement',), None),
+            # Invalid documents can be accepted by a nonvalidating reader; rejection
+            # is a mismatch here. The fixture must not turn TYPE=invalid into not-wf.
+            ((*case, 'ProductionEvaluation'), dict(Outcome='accepted-to-eof', ExceptionType=None,
+                LineNumber=None, LinePosition=None, SourceUri=None)),
+            ((*evidence, 'InputSha256'), VC_FIXTURES['id05'][0]),
+            ((*evidence, 'ExceptionType'), 'System.NotSupportedException'),
+            ((*evidence, 'LineNumber'), True),
+            ((*evidence, 'LinePosition'), None),
+            ((*evidence, 'SourceUri'), 42),
+            (('ProductionStructuredOutcomes',), False),
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / 'refused.json'
+            argv = ['rule-index', '--matrix', 'unused', '--registry', 'unused',
+                    '--output', str(output), '--archive', str(archive)]
+            for path, value in changes + [(('indeterminate',), None)]:
+                altered = copy.deepcopy(matrix)
+                if path == ('indeterminate',):
+                    altered['Rows'][4]['Results'][rejected].update(Status='unverified', ExecutionStatus='indeterminate')
+                elif path == ('status-disagreement',):
+                    altered['Rows'][4]['Results'][rejected].update(Status='pass', ExecutionStatus='pass')
+                else:
+                    owner = altered
+                    for key in path[:-1]:
+                        owner = owner[key]
+                    owner[path[-1]] = value
+                # Only file loading is substituted to avoid serializing the full
+                # inventory for each mutation. The schema and archive binder are real.
+                with self.subTest(path=path), patch('sys.argv', argv), patch.object(index, 'load',
+                        side_effect=[(altered, '0' * 64), (registry, '0' * 64)]):
+                    with self.assertRaises(ValueError):
+                        index.main()
+                    self.assertFalse(output.exists())
 
     def test_full_source_coverage_presence_not_runtime_credit(self):
         archive, inventory, matrix = self.archive_matrix()
