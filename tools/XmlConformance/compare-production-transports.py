@@ -32,7 +32,38 @@ def exact(actual, expected, label):
     require(index.encode(actual) == index.encode(expected), label)
 
 
-def validate(report, short):
+def validate_evaluation(case):
+    evidence = case['ProductionEvaluation']  # Required even when null; never infer from Reason.
+    if case['InputSha256'] is None or case['ExecutionStatus'] == 'indeterminate':
+        require(evidence is None, 'unexecuted/indeterminate structured evidence must be null')
+        return
+    require(isinstance(evidence, dict) and set(evidence) ==
+            {'Outcome', 'ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri'}, 'structured evidence schema')
+    outcome = evidence['Outcome']
+    require(outcome in ('accepted-to-eof', 'rejected', 'policy-excluded'), 'structured outcome')
+    if outcome == 'accepted-to-eof':
+        require(all(evidence[k] is None for k in ('ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri')),
+                'EOF must not carry exception evidence')
+    else:
+        require(isinstance(evidence['ExceptionType'], str) and 0 < len(evidence['ExceptionType']) <= 65536,
+                'exception type')
+        for key in ('LineNumber', 'LinePosition'):
+            require(evidence[key] is None or (type(evidence[key]) is int and 0 <= evidence[key] <= 2147483647),
+                    'exception coordinate')
+        require((evidence['LineNumber'] is None) == (evidence['LinePosition'] is None), 'partial coordinates')
+        require(evidence['SourceUri'] is None or
+                (isinstance(evidence['SourceUri'], str) and len(evidence['SourceUri']) <= 65536), 'source URI')
+    if outcome == 'policy-excluded':
+        require(case['Status'] == 'policy-excluded', 'policy/outcome disagreement')
+    else:
+        expected_acceptance = case['Attributes'].get('TYPE') in ('valid', 'invalid')
+        expected_status = 'pass' if (outcome == 'accepted-to-eof') == expected_acceptance else 'fail'
+        require(case['Status'] == expected_status, 'syntax/outcome disagreement')
+
+
+def validate(report, short, structured=False):
+    if structured:
+        require(report['ProductionStructuredOutcomes'] is True, 'both reports must opt in to structured outcomes')
     require(report['Mode'] == 'edition-matrix' and report['Engine'] == 'production', 'mode/engine')
     exact(report['Transport'], 'Original-byte nonseekable Stream (maximum 3 bytes/read)' if short else 'Stream', 'transport')
     axes = dict(Xml='XML10-ed5', Namespaces='NS10-ed3', PairingAuthority='harness-choice-not-w3c-required',
@@ -104,6 +135,7 @@ def validate(report, short):
     hashes = {m['Sha256'] for m in members}
     executed = set()
     counts = Counter()
+    cached = {}
     for row, pid, date in zip(rows, IDS, DATES):
         profile = row['Profile']
         supported = pid in ('XML10-ed5', 'NS10-ed3')
@@ -133,6 +165,13 @@ def validate(report, short):
             require(all(isinstance(case[k], str) and len(case[k]) <= 65536 for k in FIELDS), 'outcome fields')
             require(h is None or (sha(h) and h in hashes), 'input hash')
             index.validate_case_status(case, pid)
+            if structured:
+                validate_evaluation(case)
+                if h is not None:
+                    observation = [h, case['Status'], case['Reason'], case['ProductionEvaluation']]
+                    if ordinal in cached:
+                        exact(observation, cached[ordinal], 'incoherent cached structured evaluation')
+                    cached[ordinal] = observation
             require(case['OriginalCoverageStatus'] is None and case['OriginalCoverageReason'] is None, 'unsupported adjudication')
             if h is not None:
                 require(supported and (not selected or case['Id'] in selected), 'execution outside selection/profile')
@@ -166,25 +205,72 @@ def validate_summary(summary, cases):
         exact(summary[key], value, 'acceptance summary ' + key)
 
 
-def compare(left, right):
-    counts = [validate(left, False), validate(right, True)]
+def compare(left, right, equivalence='strict', archive=None):
+    require(equivalence in ('strict', 'status-location'), 'unknown equivalence')
+    structured = equivalence == 'status-location'
+    require(not structured or archive is not None, 'status-location requires --archive authentication')
+    counts = [validate(left, False, structured), validate(right, True, structured)]
     # Everything except the explicit transport and original outcomes must agree.
     keys = ('EngineIdentity', 'Runtime', 'ManifestSha256', 'AppliedOverlay', 'Provenance', 'Baseline',
             'BehaviorSelection', 'SelectedCases', 'SnapshotBytes', 'Executions', 'ReservedWork')
     for key in keys:
         exact(left[key], right[key], 'incompatible ' + key)
     differences = []
+    raw_reason_differences = []
+    outcome_agreements = Counter()
+    equal_mismatches = 0
+    attempted = 0
     for a, b in zip(left['Rows'], right['Rows']):
         exact(a['Profile'], b['Profile'], 'profile identity')
         for x, y in zip(a['Results'], b['Results']):
             for key in ('Ordinal', 'Id', 'Attributes', 'InputSha256'):
                 exact(x[key], y[key], 'case identity ' + key)
+            identity = dict(Profile=a['Profile']['Id'], Ordinal=x['Ordinal'], Id=x['Id'])
             changed = {k: {'Ordinary': x[k], 'ShortRead': y[k]} for k in FIELDS if x[k] != y[k]}
+            if structured:
+                if x['Reason'] != y['Reason']:
+                    raw_reason_differences.append(dict(**identity, Ordinary=x['Reason'], ShortRead=y['Reason']))
+                p, q = x['ProductionEvaluation'], y['ProductionEvaluation']
+                if index.encode(p) != index.encode(q):
+                    changed['ProductionEvaluation'] = dict(Ordinary=p, ShortRead=q)
+                harness_failure = any(c['Status'] == 'harness-error' or c['CoverageStatus'] == 'harness-error'
+                                      for c in (x, y))
+                if x['InputSha256'] is not None:
+                    attempted += 1
+                    # Equal missing/unknown evidence cannot earn equivalence, even for equal failures.
+                    located = all(e is not None and (e['Outcome'] != 'rejected' or
+                                  (type(e['LineNumber']) is int and e['LineNumber'] > 0 and
+                                   type(e['LinePosition']) is int and e['LinePosition'] > 0 and
+                                   isinstance(e['SourceUri'], str))) for e in (p, q))
+                    if not located or harness_failure:
+                        changed['InsufficientEvidence'] = 'Harness/indeterminate outcome or rejection without known positive coordinates and SourceUri.'
+                    elif all(e['Outcome'] != 'policy-excluded' for e in (p, q)):
+                        changed.pop('Reason', None)
+                    if not changed:
+                        outcome_agreements[p['Outcome']] += 1
+                        equal_mismatches += x['Status'] == 'fail'
+                elif harness_failure:
+                    changed['InsufficientEvidence'] = 'Harness failure without an executed observation.'
             if changed:
-                differences.append(dict(Profile=a['Profile']['Id'], Ordinal=x['Ordinal'], Id=x['Id'], Fields=changed))
-    return dict(SchemaVersion=1, Claim='Agreement is not pass, acceptance, conformance or milestone closure. Input provenance is asserted; on-disk hashes do not authenticate source revision or loaded images.',
+                differences.append(dict(**identity, Fields=changed))
+    result = dict(SchemaVersion=1, Claim='Agreement is not pass, acceptance, conformance or milestone closure. Input provenance is asserted; on-disk hashes do not authenticate source revision or loaded images.',
                 Agreement=not differences, ObservationCount=12 * 2585, DifferenceCount=len(differences),
                 OrdinaryCounts=counts[0], ShortReadCounts=counts[1], Differences=differences)
+    if structured:
+        result.update(SchemaVersion=2, Equivalence='status-location',
+                      Claim='Agreement is not pass, acceptance, conformance or milestone closure. The pinned archive authenticates inputs, not reported outcomes, source revision or loaded images.',
+                      ExecutedObservationCount=attempted, NotExecutedObservationCount=12 * 2585 - attempted,
+                      OutcomeAgreementCounts={name: outcome_agreements[name] for name in
+                                              ('accepted-to-eof', 'rejected', 'policy-excluded')},
+                      EqualExpectationMismatchCount=equal_mismatches,
+                      RawReasonDifferenceCount=len(raw_reason_differences), RawReasonDifferences=raw_reason_differences)
+    if archive is not None:
+        bound = index.bind_archive(left, archive)
+        # Validation/comparison proved both snapshots and ordered input identities equal.
+        result['ArchiveBinding'] = dict(ArchiveSha256=bound['ArchiveSha256'],
+                                        BoundProfiles={profile['Id']: len(profile['Bindings'])
+                                                       for profile in bound['Profiles']})
+    return result
 
 
 def main():
@@ -193,18 +279,18 @@ def main():
     parser.add_argument('--short-read', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--archive', type=Path, action='append', default=[])
+    parser.add_argument('--equivalence', choices=('strict', 'status-location'), action='append', default=[],
+                        help='strict (default) compares raw reasons; status-location requires structured opt-ins and --archive')
     args = parser.parse_args()
     require(len(args.archive) <= 1, 'duplicate --archive')
+    require(len(args.equivalence) <= 1, 'duplicate --equivalence')
+    equivalence = args.equivalence[0] if args.equivalence else 'strict'
+    require(equivalence != 'status-location' or len(args.archive) == 1,
+            'status-location requires --archive authentication')
     require(sys.flags.isolated, 'run with python3 -I')
     left, lh = index.load(args.ordinary)
     right, rh = index.load(args.short_read)
-    result = compare(left, right)
-    if args.archive:
-        bound = index.bind_archive(left, args.archive[0])
-        # Comparison has already proved both report snapshots and all ordered input identities equal.
-        result['ArchiveBinding'] = dict(ArchiveSha256=bound['ArchiveSha256'],
-                                        BoundProfiles={profile['Id']: len(profile['Bindings'])
-                                                       for profile in bound['Profiles']})
+    result = compare(left, right, equivalence, args.archive[0] if args.archive else None)
     result['InputReportSha256'] = dict(Ordinary=lh, ShortRead=rh)
     raw = index.encode(result) + b'\n'
     require(len(raw) <= index.OUTPUT_LIMIT, 'output size limit')

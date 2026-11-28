@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
@@ -14,6 +15,9 @@ internal static class EditionMatrix
     private const int ExecutionLimit = 10000;
     // Reserve the full per-case character allowance; this is not a CPU-time budget.
     private const long WorkLimit = (long)ExecutionLimit * CaseCharacters;
+    private sealed record ProductionOutcome(string Outcome, string? ExceptionType,
+        int? LineNumber, int? LinePosition, string? SourceUri);
+
     private sealed record Result(int Ordinal, string Id, string Status, string Reason,
         Dictionary<string, string> Attributes, string? InputSha256, string CoverageStatus, string CoverageReason)
     {
@@ -21,6 +25,7 @@ internal static class EditionMatrix
         // Coverage, optionality and exclusions are not execution outcomes.
         public string? OriginalCoverageStatus { get; init; }
         public string? OriginalCoverageReason { get; init; }
+        public ProductionOutcome? ProductionEvaluation { get; init; }
         public string ExecutionStatus => InputSha256 is null ? "not-run" : Status switch
         {
             "pass" => "pass",
@@ -42,9 +47,14 @@ internal static class EditionMatrix
             var selected = new HashSet<string>(StringComparer.Ordinal);
             bool allApplicable = false, historicalEditions = false, simpleAttributes = false, contentModels = false, textEntities = false;
             bool tokenXml10VersionNumbers = false, probeOptionalEncodings = false, probeInternalDtdValidity = false;
-            bool productionShortRead = false;
+            bool productionShortRead = false, productionStructuredOutcomes = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--production-structured-outcomes")
+                {
+                    if (productionStructuredOutcomes) throw new ArgumentException("Duplicate --production-structured-outcomes.");
+                    productionStructuredOutcomes = true; continue;
+                }
                 if (args[i] == "--production-short-read")
                 {
                     if (productionShortRead) throw new ArgumentException("Duplicate --production-short-read.");
@@ -86,6 +96,8 @@ internal static class EditionMatrix
             if ((allApplicable && selected.Count != 0)
                 || (engine is null) != (!allApplicable && selected.Count == 0))
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
+            if (productionStructuredOutcomes && (engine != "production" || (!allApplicable && selected.Count == 0)))
+                throw new ArgumentException("--production-structured-outcomes requires --engine production and --case or --all-applicable.");
             if (productionShortRead && (engine != "production" || archivePath is null
                 || (!allApplicable && selected.Count == 0) || probeOptionalEncodings || probeInternalDtdValidity
                 || historicalEditions || baselinePath is not null))
@@ -206,7 +218,7 @@ internal static class EditionMatrix
                 .Where(g => g.Count() > 1).Select(g => g.Key!).ToHashSet(StringComparer.Ordinal);
             // Both supported rows use exactly the same namespace-aware XML10 Fifth / NS10 Third parser.
             // Cache by catalog ordinal (not URI): separate cases retain their independent expectations.
-            var evaluated = new Dictionary<int, (string Status, string Reason, string Hash)>();
+            var evaluated = new Dictionary<int, (string Status, string Reason, string Hash, ProductionOutcome? Outcome)>();
             var validityInputs = new Dictionary<string, (byte[] Input, string Hash)>(StringComparer.Ordinal);
             var validityObservations = new List<object>();
             int validityFailures = 0, validityExecutions = 0;
@@ -247,6 +259,7 @@ internal static class EditionMatrix
                         throw new InvalidDataException("Unknown classifier status: " + status);
                     string coverageStatus = status, coverageReason = reason;
                     string? inputHash = null;
+                    ProductionOutcome? productionOutcome = null;
                     // Inventory still checks paths: an absent input is never counted as applicable success.
                     try
                     {
@@ -278,7 +291,7 @@ internal static class EditionMatrix
                             else
                             {
                                 if (evaluated.TryGetValue(ordinal, out var previous))
-                                    (status, reason, inputHash) = previous;
+                                    (status, reason, inputHash, productionOutcome) = previous;
                                 else if (executions >= ExecutionLimit - validityReservedExecutions || reservedWork > WorkLimit - CaseCharacters)
                                 {
                                     status = "not-evaluated"; reason = "Global execution/work reservation budget exhausted.";
@@ -291,20 +304,22 @@ internal static class EditionMatrix
                                     if (probeInternalDtdValidity && selected.Contains(Get("ID")))
                                         validityInputs.Add(Get("ID"), (input, inputHash));
                                     executions++; reservedWork += CaseCharacters;
-                                    (status, reason) = Evaluate(input, engine!, Get("TYPE"), simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead);
-                                    evaluated.Add(ordinal, (status, reason, inputHash));
+                                    (status, reason) = EvaluateObserved(input, engine!, Get("TYPE"), out productionOutcome,
+                                        simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead, productionStructuredOutcomes);
+                                    evaluated.Add(ordinal, (status, reason, inputHash, productionOutcome));
                                 }
                             }
                         }
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or UriFormatException)
-                    { status = "harness-error"; reason = e.Message; }
+                    { status = "harness-error"; reason = e.Message; productionOutcome = null; }
                     failed |= status is "fail" or "harness-error" || coverageStatus == "harness-error";
                     results.Add(new(ordinal, Get("ID"), status, reason,
                         attributes[ordinal - 1], inputHash, coverageStatus, coverageReason)
                     {
                         OriginalCoverageStatus = adjudicated ? original.Status : null,
-                        OriginalCoverageReason = adjudicated ? original.Reason : null
+                        OriginalCoverageReason = adjudicated ? original.Reason : null,
+                        ProductionEvaluation = productionOutcome
                     });
                 }
                 observations.AddRange(results);
@@ -344,10 +359,20 @@ internal static class EditionMatrix
                 }
                 failed |= validityFailures != 0;
             }
+            // Remove only the opt-in fields, preserving every legacy null and default field.
+            var reportResolver = new DefaultJsonTypeInfoResolver();
+            if (!productionStructuredOutcomes)
+                reportResolver.Modifiers.Add(info =>
+                {
+                    for (int i = info.Properties.Count - 1; i >= 0; i--)
+                        if (info.Properties[i].Name is "ProductionStructuredOutcomes" or "ProductionEvaluation")
+                            info.Properties.RemoveAt(i);
+                });
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
                 Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : engine == "production" ? (productionShortRead ? "Original-byte nonseekable Stream (maximum 3 bytes/read)" : "Stream") : engine is "decoded" or "decoded-xml11" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : tokenXml10VersionNumbers ? "UTF8 byte chunks (4096); XML10 VersionNum opt-in" : "UTF8 byte chunks (4096)",
+                ProductionStructuredOutcomes = productionStructuredOutcomes,
                 EngineIdentity = MatrixEngineIdentity.Capture(engine),
                 ProcessingAxes = new {
                     Xml = engine == "decoded-xml11" ? "XML11-ed2" : "XML10-ed5", Namespaces = engine == "decoded-xml11" ? "NS11-ed2" : "NS10-ed3",
@@ -411,7 +436,7 @@ internal static class EditionMatrix
                     FailedObservations = validityFailures, Observations = validityObservations
                 },
                 Rows = rows
-            }, new JsonSerializerOptions { WriteIndented = true });
+            }, new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = reportResolver });
             boundedReport.Position = 0;
             using var report = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write);
             boundedReport.CopyTo(report);
@@ -520,7 +545,19 @@ internal static class EditionMatrix
     }
 
     private static (string, string) Evaluate(byte[] input, string engine, string kind, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false, bool tokenXml10VersionNumbers = false, bool productionShortRead = false)
+        => EvaluateObserved(input, engine, kind, out _, simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead);
+
+    private static ProductionOutcome? ObserveProduction(bool enabled, string engine, string outcome, Exception? error = null)
+        => !enabled || engine != "production" ? null : new(outcome, error?.GetType().FullName,
+            (error as XmlException)?.LineNumber, (error as XmlException)?.LinePosition,
+            (error as XmlException)?.SourceUri);
+
+    private static (string, string) EvaluateObserved(byte[] input, string engine, string kind,
+        out ProductionOutcome? outcome, bool simpleAttributes = false, bool contentModels = false,
+        bool textEntities = false, bool tokenXml10VersionNumbers = false, bool productionShortRead = false,
+        bool productionStructuredOutcomes = false)
     {
+        outcome = null;
         if (engine is "decoded" or "decoded-xml11") return EvaluateDecoded(input, kind, engine == "decoded-xml11", simpleAttributes, contentModels, textEntities);
         bool accepted = true;
         string detail = "Document consumed to EOF; syntax-only expectation.";
@@ -549,13 +586,21 @@ internal static class EditionMatrix
         }
         catch (XmlException e)
         {
-            if (Selection.PolicyReason(e) is { } policy) return ("policy-excluded", policy + ": " + e.Message);
+            if (Selection.PolicyReason(e) is { } policy)
+            {
+                outcome = ObserveProduction(productionStructuredOutcomes, engine, "policy-excluded", e);
+                return ("policy-excluded", policy + ": " + e.Message);
+            }
+            outcome = ObserveProduction(productionStructuredOutcomes, engine, "rejected", e);
             accepted = false; detail = e.Message;
         }
         catch (Utf8XmlReader.PolicyException e) { return ("policy-excluded", e.Kind + ": " + e.Message); }
-        catch (FormatException e) { accepted = false; detail = e.Message; }
+        catch (FormatException e)
+        { outcome = ObserveProduction(productionStructuredOutcomes, engine, "rejected", e); accepted = false; detail = e.Message; }
         // Unsupported encodings/features are not evidence that negative XML is malformed.
-        catch (NotSupportedException e) { return ("policy-excluded", e.Message); }
+        catch (NotSupportedException e)
+        { outcome = ObserveProduction(productionStructuredOutcomes, engine, "policy-excluded", e); return ("policy-excluded", e.Message); }
+        if (accepted) outcome = ObserveProduction(productionStructuredOutcomes, engine, "accepted-to-eof");
         return (accepted == (kind is "valid" or "invalid") ? "pass" : "fail", detail);
     }
 
@@ -705,5 +750,5 @@ internal static class EditionMatrix
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--production-short-read (production, pinned archive, --case or --all-applicable; no probes, historical editions or baseline report)] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--production-short-read (production, pinned archive, --case or --all-applicable; no probes, historical editions or baseline report)] [--production-structured-outcomes (production behavior only; additive actual outcome/exception/location evidence)] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
 }

@@ -137,6 +137,94 @@ a pass threshold nor conformance, certification or milestone closure evidence.
 Source authorship is not execution/readiness approval; independent review and the
 coordinator-authorized verification gate remain required.
 
+### Opt-in status/location equivalence (#148, source only)
+
+Add `--production-structured-outcomes` to **both** production matrix invocations:
+
+```text
+--edition-matrix <manifest> <new-ordinary.json> --engine production --archive <pinned-archive.zip> --overlay <canonical-overlay.json> --all-applicable --production-structured-outcomes
+--edition-matrix <manifest> <new-short-read.json> --engine production --archive <pinned-archive.zip> --overlay <canonical-overlay.json> --all-applicable --production-short-read --production-structured-outcomes
+```
+
+The single-use flag requires production behavior (`--case` or `--all-applicable`),
+regardless of option order. It changes evidence only, not the reader, policy,
+selection, EOF loop, raw `Reason`, old statuses, counts, budgets or exit threshold.
+It can accompany otherwise admissible production options; comparison still refuses
+probes, historical adjudication and baseline ledgers. The evidence flag itself does
+not require an archive; the equivalence comparator below does.
+
+Opted-in reports add top-level `ProductionStructuredOutcomes: true` and a
+`ProductionEvaluation` on every result. Without the flag, **both new fields are
+omitted**, leaving the default report schema unchanged. An actual production
+observation contains exactly:
+
+- `Outcome`: `accepted-to-eof`, `rejected`, or `policy-excluded`, independently of
+  whether the catalog expectation passed or mismatched.
+- `ExceptionType`: actual exception runtime full type name, or null at EOF.
+- `LineNumber`, `LinePosition`, `SourceUri`: direct `XmlException` properties;
+  null for EOF or a non-XML exception. Zero coordinates and empty source URIs
+  remain exactly as supplied; nothing is inferred from diagnostic text.
+
+The whole immutable observation is cached with status, reason and input hash by
+catalog ordinal and reused coherently across supported rows. Unexecuted results
+and harness failures carry null, never invented acceptance/rejection/location.
+No new message parsing or normalization is introduced; existing policy attribution
+and all old oracles remain unchanged. The existing private `Evaluate` signature
+and tuple return, and the internal decoded evaluator APIs, are retained.
+
+```sh
+python3 -I tools/XmlConformance/compare-production-transports.py \
+  --ordinary new-ordinary.json --short-read new-short-read.json \
+  --equivalence status-location --archive /path/to/pinned-archive.zip \
+  --output new-status-location-comparison.json
+```
+
+Default comparison (also explicit `--equivalence strict`) retains schema version 1,
+raw-Reason-sensitive agreement and the existing 0/1/2 exit contract. The new mode
+requires both opt-in markers, the structured fields and actual pinned archive
+binding through the existing canonical-overlay/catalog-member authentication.
+Missing/invalid fields or archive authentication produce exit 2 without a comparison
+report. All existing input, schema, catalog, profile, selection, status, count,
+runtime/component and provenance checks remain; structured outcomes are additionally
+checked against expectation/status and cached-row coherence.
+
+Status/location comparison retains exact `Status`, `ExecutionStatus`,
+`CoverageStatus` and `CoverageReason` comparisons and compares the entire structured
+observation exactly, including exception type and unmodified source URI. A rejection
+can agree only with positive integer line/position and an observed string SourceUri
+(an empty string is retained as an actual value, not resolved to a file). Unknown,
+zero or absent rejection coordinates, attempted indeterminate outcomes and harness
+failures (including before input hashing) cannot earn agreement: insufficient
+evidence yields exit 1 even if both sides lack the same evidence. Unexecuted
+records require exact raw Reason correspondence and are excluded from outcome
+agreement counts. Policy agreement requires exact raw Reason equality and is
+reported separately from EOF acceptance and syntax rejection, not as syntax success.
+
+Schema version 2 adds `Equivalence`, `ExecutedObservationCount`,
+`NotExecutedObservationCount`, `OutcomeAgreementCounts`,
+`EqualExpectationMismatchCount`, and `RawReasonDifferenceCount`/
+`RawReasonDifferences`. Counts are recommendation-row observations, not unique
+physical executions. Raw Reason differences retain both complete original strings
+in profile/ordinal order, separately from `Differences`. Only comparable executed
+structured EOF/rejection observations can agree despite different raw Reasons; all other
+Reason differences remain in `Differences`. No message is parsed, scrubbed,
+normalized or discarded.
+Equal expectation failures remain failures in both original status histograms and
+the explicit equal-mismatch count; agreement is never acceptance or certification.
+Archive binding authenticates inputs, not the observations, source build or loaded
+images. Existing bounded I/O, exclusive output creation and limitations still apply.
+
+Source only: no test authorship, CLI/parser execution, SDK, build or behavioral
+verification was performed. Deferred coordinator gates: flag duplicates/order and
+engine/selection admission; default schema/raw Reason/status/count/oracle regression;
+EOF acceptance and expectation mismatch versus located rejection and policy; direct
+exception fields including empty URI, zero/unknown/non-XML locations; unexecuted,
+indeterminate and harness-null evidence; cross-row cache coherence; strict comparator
+schema/exit regression; opt-ins/required-field failures; exact outcome/type/location
+and URI differences; raw-Reason-only divergence; equal failures without acceptance;
+missing/wrong archive and catalog/member/overlay authentication; bounded exclusive
+output. Fresh independent candidate review and authorized verification remain required.
+
 ## Pinned catalog authority
 
 Inspected local inputs:
