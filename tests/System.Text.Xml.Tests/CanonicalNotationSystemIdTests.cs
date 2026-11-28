@@ -95,6 +95,50 @@ public sealed class CanonicalNotationSystemIdTests
         Assert.Equal("Canonical output byte limit.", error.InnerException.Message);
     }
 
+    [Theory]
+    [InlineData("file:/one/base/image.gif", "file:///one/base/input.xml", "image.gif")]
+    [InlineData("file:/two/base/image.gif", "file:///two/base/input.xml", "image.gif")]
+    [InlineData("file:/a/icons/image.gif", "file:///a/input.xml", "icons/image.gif")]
+    [InlineData("file:/a/image.gif", "file:///a/b/input.xml", "../image.gif")]
+    [InlineData("file:/images/icon.gif", "file:///a/b/c/input.xml", "/images/icon.gif")]
+    [InlineData("file:/a/x", "file:///a/b/input.xml", "../x")] // Equal lengths retain the segment-relative spelling.
+    [InlineData("file:/A/x", "file:///a/input.xml", "/A/x")]
+    [InlineData("file:/a/INPUT.xml", "file:///a/input.xml", "INPUT.xml")]
+    public void Local_file_identifiers_use_supplied_base_and_shortest_ordinal_roundtrip(
+        string systemId, string basis, string expectedId)
+    {
+        var documentUri = new Uri(basis);
+        string expected = "<!DOCTYPE r [\n<!NOTATION n SYSTEM '" + expectedId + "'>\n]>\n<?before data?><r></r>";
+        Assert.Equal(Encoding.UTF8.GetBytes(expected), Render(Document(systemId), documentUri: documentUri));
+        // URI arithmetic only. Neither the document nor notation target is opened or probed.
+        Assert.Equal("file://" + systemId[5..], new Uri(documentUri, expectedId).AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("input.xml")]
+    [InlineData("https://example.invalid/input.xml")]
+    [InlineData("file:///a/input.xml?query")]
+    [InlineData("file:///a/input.xml#fragment")]
+    [InlineData("file://example.invalid/a/input.xml")]
+    [InlineData("file:///a/space%20name/input.xml")]
+    public void Local_file_normalization_does_not_expand_unsupported_bases(string basis)
+    {
+        var error = Assert.Throws<TargetInvocationException>(() =>
+            Render(Document("file:/a/image.gif"), documentUri: new Uri(basis, UriKind.RelativeOrAbsolute)));
+        Assert.IsType<NotSupportedException>(error.InnerException);
+    }
+
+    [Theory]
+    [InlineData("file:/a/input.xml")]
+    [InlineData("file:/a/input.xml/image.gif")]
+    [InlineData("file:/a")]
+    public void Local_file_normalization_keeps_self_and_containing_directory_exclusions(string systemId)
+    {
+        var error = Assert.Throws<TargetInvocationException>(() =>
+            Render(Document(systemId), documentUri: new Uri("file:///a/input.xml")));
+        Assert.IsType<NotSupportedException>(error.InnerException);
+    }
+
     private static string Document(string systemId) =>
         "<?before data?><!DOCTYPE r [<!NOTATION n SYSTEM '" + systemId + "'>]><r/>";
 
@@ -104,12 +148,13 @@ public sealed class CanonicalNotationSystemIdTests
         Assert.IsType<NotSupportedException>(error.InnerException);
     }
 
-    private static byte[] Render(string input, string? fileName = "input.xml", int maxOutputBytes = 4096)
+    private static byte[] Render(string input, string? fileName = "input.xml", int maxOutputBytes = 4096,
+        Uri? documentUri = null)
     {
         // Exercise the actual internal renderer without widening its production visibility.
         MethodInfo method = typeof(Catalog).Assembly.GetType("XmlConformance.CandidateCanonicalOutput", throwOnError: true)!
             .GetMethod("Render", BindingFlags.Public | BindingFlags.Static)!;
         return (byte[])method.Invoke(null,
-            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), maxOutputBytes, true, fileName, null])!;
+            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), maxOutputBytes, true, fileName, documentUri])!;
     }
 }
