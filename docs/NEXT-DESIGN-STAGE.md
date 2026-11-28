@@ -2014,17 +2014,20 @@ The two existing public `SerializeAsync<T>` Stream overloads now select the boun
 `Prepare(options)` and `PrepareAsyncWrite` still run once, with the actual frozen
 operation options and authoritative explicit root metadata where supplied. Selection
 inside the existing `WriteFlatRootAsync` binder reads only that metadata and options:
-compact output (`WriteIndented == false`), empty root/member namespaces, Element-only
-int/bool/nullable int/bool members, and root/member names of 1–1024 ASCII characters
+no registered converters (`Converters.Count == 0`), compact output
+(`WriteIndented == false`), empty root/member namespaces, Element-only
+string/int/bool/nullable int/bool members, and root/member names of 1–1024 ASCII characters
 matching `[A-Za-z_][A-Za-z0-9_.-]*`. Empty member lists are allowed. Null roots remain
 supported. This deliberately conservative name subset does not widen native public
 name admission; broader ordinary names require coordination, not implicit Fifth
 Edition adoption. No getter, callback, ShouldSerialize/default predicate, converter,
 resolver or destination capability is probed to select the candidate.
 
-Strings (including declared strings whose values happen to be short/null), Attribute,
-Text, mapped namespaces, layout and names outside that subset retain the native
-asynchronous XmlWriter route **before model/output effects**. Previously unsupported
+Attribute, Text, mapped namespaces, layout, names outside that subset and any
+registered converter (even unrelated to the root or members) retain the native
+asynchronous XmlWriter route **before model/output effects**. Converter exclusion
+reads the frozen collection count only: admission's existing converter checks remain
+unchanged and selection makes no additional converter probes. Previously unsupported
 contracts still reject in admission. There is no candidate attempt followed by native
 retry, output replay, new residual output cap, or inferred context/default options.
 The earlier generated synchronous handler selection above remains independent; this
@@ -2037,13 +2040,27 @@ actual candidate StartElement/Attribute/Text/EndElement operations. Nil emits
 `xsi:nil="true"` before `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`,
 with native ` />` empty-close spelling, for both a nil root and nil child. The spaced
 close is an internal stream-writer constructor setting only; public token-writer
-constructors/defaults are unchanged. No general attributes or unbounded strings
-enter this branch. The stage is fixed at 4096 bytes: ASCII names consume at most
-1024 bytes each, the two fixed nil attributes consume less than 128 bytes together,
-and scalar text consumes at most 11 bytes. Even a conservative two-name plus nil
-attributes/markup/scalar allowance is below the stage capacity. Pending namespace
-start tags share that bound. Document bytes use `long.MaxValue`, not a new payload
-quota; this is bounded operation staging, not a total-memory/output-size promise.
+constructors/defaults are unchanged. No general attributes enter this branch.
+String values have no arbitrary length cap. After existing declared scalar formatting
+and type checks, the shared Core character validator scans the complete immutable
+value before any value emission or pending-tag commit; a later invalid XML character
+or unpaired surrogate cannot allow an earlier range of that value to escape. Earlier
+document output can still be partial. Only the existing validator's internal visibility
+changes; XML character rules and escaping remain shared with the token writer.
+
+Text uses awaited `TextAsync(value,index,count)` operations of at most 512 UTF-16
+units, shortening a range by one when needed to keep a surrogate pair together.
+Each unit costs at most five escaped UTF-8 bytes (`&amp;` or `&#xD;`); non-ASCII
+scalars cost less. A text operation can also commit its ordinary pending start tag:
+`512 * 5 + 1024 + 2 = 3586 < 4096`. A non-null text value never follows the fixed
+nil attributes. Empty strings still execute one empty text range, sealing the start
+tag and producing an explicit end tag; null values retain xsi:nil and ` />`.
+Core escaping preserves CR as `&#xD;`, escapes ampersand/less-than/greater-than
+(including `]]>` across ranges), and leaves LF/tab and text quotes literal.
+The fixed 4096-byte stage also fits name/end-tag operations and the two fixed nil
+attributes (less than 128 bytes together). No whole-value encoding, substring copy
+or whole-document buffer is introduced. Document bytes use `long.MaxValue`, not a
+new payload quota; bounded operation staging is not a total-memory/output-size promise.
 
 After closing the root the candidate awaits `CompleteAsync` and then explicit
 `FlushAsync`. Every transport operation is awaited to settlement, including
@@ -2054,6 +2071,25 @@ closes/disposes the borrowed destination. Candidate failure has no implicit flus
 close; native success/failure still sets the existing facade's Discard flag before
 native disposal, preserving cleanup-output suppression and primary failures.
 No Task.Run, blocking bridge, second binder or whole-document buffer is introduced.
+
+Source migration revision **W-public-async-string #9**, based on
+`6dad7ec3716cb642e35d40e87fc31b5e4c3d1588`: retain
+`AsyncStreamContractTests.Caller_flush_fault_is_preserved_without_retry_or_close`
+as a native residual witness by registering an unrelated converter in its actual
+options (without changing admission's existing checks). Keep its int metadata/getter
+returning `1`, or migrate to string metadata/getter returning `"1"`; either must
+preserve exact `<root><value>1</value></root>` bytes, the same flush exception,
+one write/one flush, zero active work and the borrowed-open assertion. Short strings
+alone no longer select native output. Do not weaken the one-write oracle to fit
+candidate operation boundaries; qualify candidate flush-fault behavior separately.
+Also retain `AsyncStreamContractTests.Getter_failure_preserves_primary_fault_and_discards_buffered_tail`
+as a native residual witness with an unrelated converter and its exact zero-write,
+empty-output, primary-fault and open-stream assertions. The admitted candidate string
+route instead completes three submissions (`<root>`, `<first>buffered`, `</first>`)
+before the failing getter; qualify that exact partial UTF-8 prefix, fault identity,
+settlement and absence of later cleanup effects as a separate witness. Do not remove
+or relax the original buffered-native oracle.
+These are required test migrations, not test authorship or execution.
 
 Qualification remains **UNRUN** pending fresh independent source review and the
 coordinator-authorized gates. Preserve existing async literal/effect/ownership and

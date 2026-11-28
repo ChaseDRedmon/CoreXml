@@ -62,13 +62,14 @@ public static partial class XmlSerializer
     {
         // Read only admitted metadata and actual frozen options, not getters, predicates,
         // converters or stream capabilities.
-        if (options.WriteIndented || info.RootName.Namespace.Length != 0 ||
+        if (options.Converters.Count != 0 || options.WriteIndented || info.RootName.Namespace.Length != 0 ||
             !BoundedOrdinaryName(info.RootName.Name)) return false;
         foreach (var p in info.Properties)
         {
             var scalar = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
             if (p.Kind != XmlMemberKind.Element || p.NamespaceUri.Length != 0 ||
-                (scalar != typeof(int) && scalar != typeof(bool)) || !BoundedOrdinaryName(p.Name))
+                (scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
+                !BoundedOrdinaryName(p.Name))
                 return false;
         }
         return true;
@@ -103,8 +104,8 @@ public static partial class XmlSerializer
                 throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
             if (CanWriteFlatCandidate(info, options))
             {
-                // ASCII names <= 1024 bytes, two fixed nil attributes and <= 11 scalar
-                // bytes fit 4096 even when committing a pending tag with the next operation.
+                // ASCII names <= 1024 bytes and two fixed nil attributes fit 4096.
+                // Text chunks below also include room for the pending start tag.
                 // This is not a document cap; residual contracts stay native.
                 candidate = new Utf8XmlStreamWriter(destination, options.MaxDepth, AsyncFlatMaxNameLength,
                     maxAttributes: 2, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
@@ -210,9 +211,31 @@ public static partial class XmlSerializer
             ? candidate.StartElementAsync(name, token)
             : new ValueTask(writer!.WriteStartElementAsync(null, name, ns));
 
-        ValueTask TextAsync(string text) => candidate is not null
-            ? candidate.TextAsync(text, token)
-            : new ValueTask(writer!.WriteStringAsync(text));
+        async ValueTask TextAsync(string text)
+        {
+            if (candidate is null)
+            {
+                await writer!.WriteStringAsync(text).ConfigureAwait(false);
+                return;
+            }
+            token.ThrowIfCancellationRequested();
+            // Validate the complete immutable value before committing its pending tag
+            // or emitting any value bytes, not just the first bounded range.
+            Utf8XmlWriter.ValidateCharacters(text);
+            int index = 0;
+            do
+            {
+                // Each UTF-16 unit costs at most 5 escaped UTF-8 bytes (& or CR).
+                // 512 * 5 + 1024 + 2 (<name>) = 3586 < 4096. Text never follows
+                // a nil attribute here; its pending tag is an ordinary element.
+                int count = Math.Min(512, text.Length - index);
+                if (count != 0 && char.IsHighSurrogate(text[index + count - 1])) count--;
+                await candidate.TextAsync(text, index, count, token).ConfigureAwait(false);
+                index += count;
+            } while (index < text.Length);
+            // The empty range is intentional: empty string seals the start tag,
+            // producing <name></name>, unlike a null member's xsi:nil short close.
+        }
 
         ValueTask EndElementAsync() => candidate is not null
             ? candidate.EndElementAsync(token)
