@@ -110,7 +110,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     }
 
 #if !XML_EXPERIMENTAL_WRITER
-    // Transport qualification only; no serializer route selects this factory.
+    // Private synchronous serializer qualification only; public/default routes remain native.
     internal static FifthEditionXmlWriter Create(Stream output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -545,9 +545,13 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         ws ??= string.Empty;
         if (_documentOperations && _depth == 0 && _attribute is null)
         {
-            _writer.DocumentWhitespace(ws);
-            _startOpen = false;
-            _state = WriteState.Prolog;
+#if !XML_EXPERIMENTAL_WRITER
+            // Native ordinary whitespace accepts null/empty without emitting bytes.
+            // Keep the experimental constructor's nonempty document-whitespace contract.
+            if (_settings is null || ws.Length != 0)
+#endif
+                _writer.DocumentWhitespace(ws);
+            AfterLexical();
             return;
         }
         foreach (char c in ws)
@@ -555,12 +559,21 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         Text(ws);
     });
 
+    private void AfterLexical()
+    {
+        _startOpen = false;
+#if !XML_EXPERIMENTAL_WRITER
+        // A balanced private root leaves Content; epilog events must not return to Prolog.
+        if (_settings is not null && _state == WriteState.Content) return;
+#endif
+        _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
+    }
+
     private void Lexical(Action action) => Run(() =>
     {
         NoAttribute();
         action();
-        _startOpen = false;
-        _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
+        AfterLexical();
     });
     public override void WriteComment(string? text) => Lexical(() => _writer.Comment(text ?? string.Empty));
     public override void WriteCData(string? text) => Lexical(() =>
@@ -568,13 +581,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (_splitCDataSections) _writer.CDataSections(text ?? string.Empty);
         else _writer.CData(text ?? string.Empty);
     });
-    public override void WriteProcessingInstruction(string name, string? text) => Run(() =>
+    public override void WriteProcessingInstruction(string name, string? text) => Lexical(() =>
     {
-        NoAttribute();
         Name(null, name, null, false);
         _writer.ProcessingInstruction(name, text ?? string.Empty);
-        _startOpen = false;
-        _state = _depth == 0 ? WriteState.Prolog : WriteState.Content;
     });
 
     public override void Flush() => Run(() => _flush?.Invoke(), allowCompleted: true, allowBase64: true);
