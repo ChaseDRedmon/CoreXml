@@ -101,6 +101,57 @@ source authorship only, not execution, readiness, certification or backend adopt
 fresh independent review and coordinator-authorized verification remain due.
 No new payloads, attack inputs or vulnerability/exploit work are included.
 
+### Separate finite local-rule report (source only)
+
+`XmlConformance --probe-children-content-rule <pinned-archive> <new-report.json>`
+selects exactly E15e/f/g/h, in that order, from the existing oracle and authenticates
+all four unchanged originals before creating any reader. It reuses the bounded
+archive snapshot, archive/member pins and `QualifyChildren`; no case selector,
+new payload, external dependency, extraction or retrieval is added. The existing
+`--validate-dtd` and `--validate-dtd --paired-originals` schemas and exits are unchanged.
+
+The separate `finite-pinned-children-content-rule` report contains original `Id`,
+`Expected` (valid/valid/invalid/invalid), `Rule` and `Input` path/hash/length,
+plus `LocalRule`, `NativeValidation` and `NonvalidatingOriginal`. Native validation
+uses the existing original/control path, including the already-defined g/h repairs;
+those controls remain labeled derived, never originals. All native statuses and
+diagnostics are retained without relabeling, replacing expectations or manufacturing
+validity errors. Native validity disagreement does not decide `LocalRule.RuleAgreement`
+or fail this mode by itself. Actual native nonvalidating syntax completion and native
+validating completion with schema-validity classification and zero resolver requests
+remain required infrastructure evidence. Native syntax, policy or harness failures
+cannot earn exit zero. No additional repairs are introduced.
+
+`LocalRule` enables the candidate observation before reading. Passing independently
+requires exception-free completion including capture/disposal, a successful read loop
+ending in both EOF and `ReadState.EndOfFile`, one
+actual depth-zero lexical root declared `Children` in the published DTD,
+`HasExternalSubset=false`, no unresolved reference event and no incomplete evidence.
+The report captures the actual first local violation's parent name, parent/source
+locations and kind before disposal, including when a later read fails. E15g/h
+require actual `ReferenceCharacterData` under that root; E15e/f require no local
+violation. Missing evidence or a different observation fails, never a synthetic
+pass. No local observation is **not** general validity, even with successful EOF:
+this does not validate child order/cardinality or other validity constraints.
+
+The new gate returns 0 only for four qualified local agreements with complete
+independent native syntax/infrastructure evidence, 1 for missing or failed required
+evidence/authentication, and 2 for usage/report-write failure. Reports
+use the existing output byte bound and exclusive `CreateNew` writer; existing
+reports are never overwritten. The report has a separate mode/schema, not an
+extension or reinterpretation of paired native results.
+
+Deferred acceptance evidence: fresh independent exact-diff review, then only at
+the coordinator-authorized gate compile and invoke this mode against the shared
+pinned ZIP with a fresh report path. Retain exact revision, command, exit, report
+hash, all four identities and raw native results; check both local expectations,
+actual EOF/EndOfFile, Children declaration and completeness fields. Retain any
+native contradiction as native failure, independently of a successful local gate.
+Verify the old default/paired schemas, expectations and exits are unchanged and
+report reuse rejects without overwriting. Source authorship is not runtime
+acceptance, general DTD validation, certification or backend readiness. No tests,
+build or execution were performed for this source-only addition.
+
 All paths below are under `xmlconf/eduni/errata-2e/`; each original and
 nonvalidating original retains its own ID, input metadata and catalog expectation.
 All forms have zero dependencies and require zero resolver requests.

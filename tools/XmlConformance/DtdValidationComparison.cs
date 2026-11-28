@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
+using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Schema;
 
@@ -96,20 +97,33 @@ internal static class DtdValidationComparison
         string? RepairedMember = null);
     internal sealed record Fixture(DtdCasePin Pin, Dictionary<string, byte[]> Files, bool RepairedDependency = false);
 
+    private sealed record ChildrenViolation(string ParentName, SourceLocation ParentLocation,
+        SourceLocation Location, string Kind);
+    private sealed record ChildrenObservation(string Status, string Stage, bool Eof, string ReadState,
+        string? RootName, string? RootContentKind, bool DtdDeclaredChildren, bool? HasExternalSubset,
+        bool UnresolvedReferenceObserved, bool EvidenceIncomplete, ChildrenViolation? FirstLocalViolation,
+        string ExpectedLocalObservation, bool RuleAgreement, string Detail);
+    private sealed record ChildrenResult(string Id, string Expected, string Rule, DtdFilePin Input,
+        ChildrenObservation LocalRule, Result NativeValidation, SyntaxObservation NonvalidatingOriginal);
+
     internal static int Run(string[] args)
     {
+        bool children = args.Length > 0 && args[0] == "--probe-children-content-rule";
         bool paired = args.Length == 4 && args[1] == "--paired-originals";
         int archiveIndex = paired ? 2 : 1, reportIndex = paired ? 3 : 2;
-        if ((!paired && args.Length != 3) || args[0] != "--validate-dtd"
+        if ((!paired && args.Length != 3) || (children ? paired : args[0] != "--validate-dtd")
             || string.IsNullOrWhiteSpace(args[archiveIndex]) || string.IsNullOrWhiteSpace(args[reportIndex])
             || args[archiveIndex].StartsWith("--", StringComparison.Ordinal)
             || args[reportIndex].StartsWith("--", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --validate-dtd [--paired-originals] <pinned-archive> <new-report.json>");
+            Console.Error.WriteLine(children
+                ? "Usage: XmlConformance --probe-children-content-rule <pinned-archive> <new-report.json>"
+                : "Usage: XmlConformance --validate-dtd [--paired-originals] <pinned-archive> <new-report.json>");
             return 2;
         }
         string stage = "archive-authentication";
         var results = new List<Result>();
+        var childrenResults = new List<ChildrenResult>();
         var authentication = new List<object>();
         string? failure = null, failureClassification = null;
         try
@@ -142,7 +156,9 @@ internal static class DtdValidationComparison
                 expanded += entry.Length;
             }
             stage = "fixture-authentication";
-            var pins = DtdValidationOracle.Cases.ToArray();
+            var pins = children
+                ? ChildrenPins.Select(p => DtdValidationOracle.Cases.Single(c => c.Id == p.Id)).ToArray()
+                : DtdValidationOracle.Cases.ToArray();
             if (pins.Length is 0 or > CaseLimit || pins.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != pins.Length)
                 throw new InvalidDataException("Invalid finite case set.");
             int total = 0;
@@ -168,15 +184,27 @@ internal static class DtdValidationComparison
                     total += content.Length;
                     authentication.Add(new { Case = pin.Id, Member = file.Path, Bytes = content.Length, Sha256 = Hash(content) });
                 }
-                fixtures.Add(new(pin, files));
+                var fixture = new Fixture(pin, files);
+                if (children) QualifyChildren(fixture, false);
+                fixtures.Add(fixture);
             }
             // No XML reader is created until ALL case inputs and dependencies have authenticated.
             stage = "validation";
             for (int i = 0; i < fixtures.Count; i++)
             {
-                var result = Validate(fixtures[i], i);
-                if (paired) result = result with { NonvalidatingOriginal = ObserveOriginalSyntax(fixtures[i], i) };
-                results.Add(result);
+                if (children)
+                {
+                    var fixture = fixtures[i];
+                    var local = ObserveChildrenRule(fixture);
+                    childrenResults.Add(new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, fixture.Pin.Input,
+                        local, Validate(fixture, i), ObserveOriginalSyntax(fixture, i)));
+                }
+                else
+                {
+                    var result = Validate(fixtures[i], i);
+                    if (paired) result = result with { NonvalidatingOriginal = ObserveOriginalSyntax(fixtures[i], i) };
+                    results.Add(result);
+                }
             }
             stage = "complete";
         }
@@ -187,7 +215,7 @@ internal static class DtdValidationComparison
         }
         try
         {
-            var report = new
+            object report = new
             {
                 Mode = paired ? "finite-pinned-dtd-validation-paired-originals" : "finite-pinned-dtd-validation", Stage = stage, Failure = failure, FailureClassification = failureClassification,
                 Scope = "System.Xml DTD schema-validity for immutable finite fixtures only; syntax/policy/harness failures are not validity evidence. No OUTPUT3 comparison, general certification, production behavior or general resolver claim.",
@@ -202,6 +230,20 @@ internal static class DtdValidationComparison
                     ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
                 Authentication = authentication, Results = results
             };
+            if (children) report = new
+            {
+                Mode = "finite-pinned-children-content-rule", Stage = stage, Failure = failure,
+                FailureClassification = failureClassification,
+                Scope = "XML 1.0 Fifth Edition Element Valid children character-content rule only, on four authenticated E15 originals. No local observation is not general validity. Native results retain their own expectations and failures; they do not determine local rule agreement. No general validation, certification, backend or external resolver claim.",
+                Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                ArchiveSha256 = ArchiveHash, Authenticated = stage is "validation" or "complete",
+                Limits = new { FileLimit, TotalLimit, Cases = 4, DocumentLimit, EntityLimit, DepthLimit,
+                    DiagnosticLimit, TextLimit, OutputLimit, DependencyLimit = 0, RequestLimit = 0,
+                    ArchiveLimit = MatrixArchiveVerification.ArchiveLimit,
+                    ArchiveMemberLimit = MatrixArchiveVerification.MemberLimit,
+                    ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
+                Authentication = authentication, Results = childrenResults
+            };
             byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
             if (output.Length > OutputLimit) throw new PolicyError("Report byte limit.");
             using var destination = new FileStream(args[reportIndex], FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -209,8 +251,75 @@ internal static class DtdValidationComparison
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { Console.Error.WriteLine("Report failure: " + Clip(e.Message)); return 2; }
+        if (children) return failure is not null || stage != "complete" || childrenResults.Count != 4
+            || childrenResults.Any(r => r.LocalRule.Status != "pass"
+                || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
+                || r.NativeValidation is not { Stage: "complete", Classification: "schema-validity", Eof: true }
+                || r.NativeValidation.Requests.Count != 0 || r.NonvalidatingOriginal.Requests.Count != 0) ? 1 : 0;
         return failure is not null || results.Any(r => r.Status != "pass"
             || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
+    }
+
+    private static ChildrenObservation ObserveChildrenRule(Fixture fixture)
+    {
+        QualifyChildren(fixture, false);
+        bool expectViolation = fixture.Pin.Id is "rmt-e2e-15g" or "rmt-e2e-15h";
+        string expected = expectViolation ? "ReferenceCharacterData" : "no-local-violation";
+        bool eof = false, declaredChildren = false, unresolved = false, incomplete = true;
+        bool? external = null;
+        string stage = "reader-create", state = "Initial", detail = "";
+        string? rootName = null, rootKind = null;
+        int roots = 0;
+        ChildrenViolation? violation = null;
+        try
+        {
+            using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
+            using var reader = new CandidateXmlReader(input, allowDtd: true,
+                documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
+            try
+            {
+                reader.EnableChildrenContentObservation();
+                stage = "read-to-eof";
+                while (reader.Read())
+                {
+                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
+                    if (reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
+                    {
+                        roots++;
+                        rootName = reader.Name;
+                        if (reader.Dtd is { } dtd && dtd.Elements.TryGetValue(reader.Name, out var declaration))
+                        {
+                            rootKind = declaration.ContentKind.ToString();
+                            declaredChildren = declaration.ContentKind == DtdContentKind.Children;
+                        }
+                    }
+                }
+                // Capture successful completion before disposal; Error/Closed returning false is not EOF.
+                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                stage = "complete";
+            }
+            finally
+            {
+                state = reader.ReadState.ToString();
+                external = reader.HasExternalSubset;
+                incomplete = reader.ChildrenContentEvidenceIncomplete;
+                if (reader.FirstChildrenContentViolation is { } first)
+                    violation = new(first.ParentName, first.ParentLocation, first.Location, first.Kind.ToString());
+            }
+        }
+        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            detail = Clip(e.Message);
+        }
+        bool qualified = detail.Length == 0 && stage == "complete" && eof && roots == 1 && declaredChildren
+            && external == false && !unresolved && !incomplete;
+        bool agreement = qualified && (expectViolation
+            ? violation is { Kind: "ReferenceCharacterData" } && violation.ParentName == rootName
+            : violation is null);
+        if (detail.Length == 0 && !qualified) detail = "Missing successful EOF, declared lexical Children root, or complete internal-only evidence.";
+        else if (detail.Length == 0 && !agreement) detail = "Local observation differs from the independent E15 rule expectation.";
+        return new(agreement ? "pass" : "fail", stage, eof, state, rootName, rootKind, declaredChildren,
+            external, unresolved, incomplete, violation, expected, agreement, detail);
     }
 
     private static void QualifyDuplicateTokens(Fixture fixture, bool repaired, string expected)
