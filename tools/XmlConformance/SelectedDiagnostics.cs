@@ -24,6 +24,18 @@ internal static class SelectedDiagnostics
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DiagnosticBasis = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImmediateInnerExceptionType = null);
 
+    private sealed record PublicError(string ExceptionType, int HResult, string Message,
+        int? Line, int? Column, string? SourceUri, PublicError? Cause);
+
+    private sealed record PublicObservation(string Engine, string Outcome, string? PolicyReason,
+        string? Category, string? DiagnosticBasis, PublicError? Error);
+
+    private sealed record PublicTransport(int MaxReadSize, long BytesDelivered, long ReadCalls,
+        PublicObservation Observation, bool MatchesOutcomeLocation, bool MatchesWording);
+
+    private sealed record PublicCandidateResult(PublicObservation Observation, PublicTransport[]? Transports,
+        string Gate, string[] MissingEvidence);
+
     private sealed record TransportObservation(string Engine, int MaxReadSize, long BytesDelivered,
         long ReadCalls, Observation Observation, bool MatchesBaseline);
 
@@ -46,7 +58,8 @@ internal static class SelectedDiagnostics
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodedControl[]? DecodedControls = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SpanObservation? Utf8Span = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8FeedSplitObservation[]? Utf8FeedSplits = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SequenceObservation? Utf8Sequence = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SequenceObservation? Utf8Sequence = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicCandidateResult? PublicCandidate = null);
 
     internal static int Run(string[] args)
     {
@@ -57,9 +70,11 @@ internal static class SelectedDiagnostics
             string root = Path.GetDirectoryName(manifest)!;
             string? overlayPath = null;
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            bool transportParity = false;
+            bool transportParity = false, publicCandidate = false;
             for (int i = 3; i < args.Length; i += 2)
             {
+                if (args[i] == "--public-candidate" && !publicCandidate)
+                { publicCandidate = true; i--; continue; }
                 if (args[i] == "--transport-parity" && !transportParity)
                 { transportParity = true; i--; continue; }
                 if (i + 1 == args.Length) throw new ArgumentException(Usage);
@@ -184,10 +199,11 @@ internal static class SelectedDiagnostics
                     transportParity && IsRawCharData(s.Oracle.Id)
                         ? Enumerable.Range(0, s.Bytes.Length + 1).Select(split => ObserveUtf8FeedSplit(s.Bytes, s.Oracle, split)).ToArray()
                         : null,
-                    transportParity && IsRawCharData(s.Oracle.Id) ? ObserveUtf8Sequence(s.Bytes, s.Oracle) : null);
+                    transportParity && IsRawCharData(s.Oracle.Id) ? ObserveUtf8Sequence(s.Bytes, s.Oracle) : null,
+                    publicCandidate ? ObservePublicCandidate(s.Bytes, s.Oracle, transportParity) : null);
             }).ToArray();
             using var buffer = new MatrixSnapshot.BoundedReport();
-            JsonSerializer.Serialize(buffer, new { Mode = "selected-original-diagnostics", Manifest = manifest,
+            JsonSerializer.Serialize(buffer, new { Mode = publicCandidate ? "selected-original-diagnostics-with-public-candidate" : "selected-original-diagnostics", Manifest = manifest,
                 ManifestSha256 = Hash(manifestBytes), Overlay = overlay, OverlaySha256 = overlayHash,
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 ExtractedCorpusVerified = false, Results = results,
@@ -212,6 +228,103 @@ internal static class SelectedDiagnostics
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
     }
 
+    private static PublicCandidateResult ObservePublicCandidate(byte[] bytes, DiagnosticCase oracle, bool transportParity)
+    {
+        using var ordinary = new MemoryStream(bytes, false);
+        var baseline = ObservePublic(ordinary);
+        var transports = transportParity ? new[] { 1, 7 }.Select(cap => {
+            using var input = new ShortReadStream(bytes, cap);
+            var actual = ObservePublic(input);
+            return new PublicTransport(cap, input.BytesDelivered, input.ReadCalls, actual,
+                baseline.Outcome == actual.Outcome && baseline.PolicyReason == actual.PolicyReason
+                    && SamePublicError(baseline.Error, actual.Error, wording: false),
+                SamePublicError(baseline.Error, actual.Error, wording: true));
+        }).ToArray() : null;
+        var missing = new List<string> { "Fresh independent review and coordinator-authorized runtime qualification." };
+        if (baseline.Category is null)
+            missing.Add("No accessible exact rule diagnostic evidence; expected category is not observation evidence.");
+        if (!transportParity) missing.Add("Capped public-candidate transports were not requested.");
+        if (baseline.PolicyReason is not null)
+            missing.Add("Policy exclusion, including unresolved DTD policy or unsupported encoding families (#249/#250), is not syntax credit.");
+        string gate = baseline.Outcome == "policy-excluded" ? "report-only-policy-excluded"
+            : baseline.Outcome != "rejected" ? "report-only-noncorroborating-outcome"
+            : baseline.Category is null ? "report-only-missing-rule-evidence"
+            : baseline.Category == oracle.Category ? "report-only-rule-corroborated" : "report-only-wrong-category";
+        if (transports?.Any(t => !t.MatchesOutcomeLocation) == true)
+            gate = "report-only-transport-outcome-location-mismatch";
+        return new(baseline, transports, gate, missing.ToArray());
+    }
+
+    private static PublicObservation ObservePublic(Stream input)
+    {
+        const string engine = "public-candidate-original-byte-stream-strict-utf8-utf16";
+        try
+        {
+            // Intentionally leave UseNativeReader at its actual public default (false).
+            using var reader = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
+                MaxCharactersInDocument = 16 * 1024 * 1024,
+                MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
+            while (reader.Read())
+                if (reader.NodeType == XmlNodeType.EntityReference)
+                    return new(engine, "policy-excluded", "unresolved-entity-policy", null, null, null);
+            return new(engine, "accepted-to-eof", null, null, null, null);
+        }
+        catch (XmlException error)
+        {
+            // Core's ParserFailure is private and distinct from the experimental type.
+            // Retain actual public properties/cause chain; never cast it or infer its code.
+            string? policy = Selection.PolicyReason(error);
+            string? category = null, basis = null;
+            if (policy is null)
+            {
+                foreach (var rule in new (string Message, string Category)[] {
+                    ("']]>' is forbidden in character data.", "raw-cdata-close-in-character-data"),
+                    ("Invalid XML version.", "invalid-version-number"),
+                    ("An XML version must match '1.' followed by ASCII digits.", "invalid-version-number"),
+                    ("Processing-instruction targets must not contain a colon.", "colon-in-pi-target"),
+                    ("DTD entity and notation declaration names must not contain a colon.", "colon-in-dtd-declaration-name"),
+                    ("The xmlns prefix cannot name an element.", "reserved-xmlns-element-prefix"),
+                    ("Element names must not have the reserved 'xmlns' prefix.", "reserved-xmlns-element-prefix"),
+                    ("Duplicate expanded attribute name.", "duplicate-expanded-attribute"),
+                    ("Duplicate expanded XML attribute name.", "duplicate-expanded-attribute"),
+                    ("Generic UTF-16 requires a matching byte-order mark.", "encoding-declaration-byte-mismatch"),
+                    ("XML encoding declaration contradicts the byte-order mark or signature.", "encoding-bom-conflict") })
+                {
+                    if (!ExactPublicDiagnostic(error, rule.Message)) continue;
+                    category = rule.Category;
+                    basis = "exact-owned-public-diagnostic: " + rule.Message;
+                    break;
+                }
+            }
+            return new(engine, policy is null ? "rejected" : "policy-excluded", policy,
+                category, basis, CapturePublicError(error));
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            return new(engine, error is NotSupportedException ? "policy-excluded" : "harness-error",
+                error is NotSupportedException ? "unsupported-operation-policy" : null,
+                null, null, CapturePublicError(error));
+        }
+    }
+
+    private static bool ExactPublicDiagnostic(XmlException error, string raw) =>
+        error.Message.Equals(raw, StringComparison.Ordinal)
+        || error.Message.Equals(new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
+            StringComparison.Ordinal);
+
+    private static PublicError CapturePublicError(Exception error) => new(error.GetType().FullName!,
+        error.HResult, error.Message, (error as XmlException)?.LineNumber,
+        (error as XmlException)?.LinePosition, (error as XmlException)?.SourceUri,
+        error.InnerException is { } cause ? CapturePublicError(cause) : null);
+
+    private static bool SamePublicError(PublicError? baseline, PublicError? actual, bool wording) =>
+        baseline is null || actual is null ? baseline is null && actual is null
+        : (wording ? baseline.Message == actual.Message
+            : baseline.ExceptionType == actual.ExceptionType && baseline.HResult == actual.HResult
+                && baseline.Line == actual.Line && baseline.Column == actual.Column
+                && baseline.SourceUri == actual.SourceUri)
+            && SamePublicError(baseline.Cause, actual.Cause, wording);
+
     private static bool HasUtf8Bom(byte[] bytes) => bytes.Length >= 3
         && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
 
@@ -235,7 +348,7 @@ internal static class SelectedDiagnostics
             using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
             using XmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
-                : new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
+                : new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
             while (reader.Read())
             {
@@ -264,7 +377,7 @@ internal static class SelectedDiagnostics
         {
             using XmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
-                : new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
+                : new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
             while (reader.Read())
             {
@@ -526,5 +639,5 @@ internal static class SelectedDiagnostics
             throw new InvalidDataException("Overlay requires plain relative directories.");
     }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json>] [--transport-parity] --case <exact-original-id> (maximum 32)";
+    private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json>] [--transport-parity] [--public-candidate] --case <exact-original-id> (maximum 32)";
 }

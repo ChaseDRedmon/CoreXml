@@ -999,6 +999,72 @@ roles, comparator refusal and unchanged default schemas, exits and old oracles.
 This is ordinary bounded conformance observation tooling, not certification,
 backend adoption, broader encoding support or execution/readiness approval.
 
+## Selected public-candidate diagnostics (#4 / #7 / #148, source only)
+
+```text
+--diagnostics <manifest> <new-report.json> --case <exact-original-id> [--overlay <local-json>] --public-candidate [--transport-parity]
+```
+
+`--public-candidate` is a single-use additive observation flag. Existing selected
+IDs, manifest/attribute/path/byte pins, overlay requirements, bounded snapshots,
+report creation and original-byte oracles are unchanged. No original is rewritten.
+The historical `production-secure` Stream and decoded TextReader controls now
+explicitly set `UseNativeReader=true`; experimental, token/span/sequence/feed-split
+controls retain their exact old paths and predicates. Without the flag, the old
+mode, schema, statuses and 0/1/2 exit contract are unchanged.
+
+With the flag, Mode is `selected-original-diagnostics-with-public-candidate` and
+each result adds `PublicCandidate`, separate from historical `Observations` and
+`TransportParity`. Its ordinary observation uses the actual public
+`XmlSerializerOptions.CreateReader(Stream)` default `UseNativeReader=false`,
+`AllowDtd=true`, strict UTF8/UTF16 bytes, bounded internal DTDs, denied external
+resolution, element depth 64, 16 Mi document characters and 1 Mi expanded entity
+characters (Core entity/content-model depths remain independently 64). It reads
+the same authenticated original byte array to EOF, not decoded/re-encoded input.
+There is no fallback to System.Xml and no broader encoding or DTD parity claim.
+
+`Observation` retains actual `Outcome` (`accepted-to-eof`, `rejected`,
+`policy-excluded`, or `harness-error`), `PolicyReason`, nullable `Category` and
+`DiagnosticBasis`, plus `Error`. Error recursively retains actual runtime type,
+HResult, unmodified Message, direct XmlException Line/Column/SourceUri and Cause.
+Thus the normalized outer XmlException and private cause type/message/coordinates
+remain distinguishable. No Core-private code, entity ID or boundary discriminator
+is accessed, reconstructed or copied from experimental observations or expected
+categories. Zero coordinates and empty URIs are retained as supplied.
+
+Policy classification uses the existing `Selection.PolicyReason` first, including
+strict encoding exclusions, unresolved values/context, bounded standalone/PE DTD
+exclusions and quotas. Exposed unresolved EntityReference nodes are also policy
+exclusions, never EOF acceptance. Unsupported families #249/#250 and unresolved
+DTD policy do not earn syntax credit. Unknown diagnostics remain unclassified.
+A category is recorded only for a finite exact owned rule message, either raw or
+its standard XmlException rendering with the actual coordinates. No prefix or
+expected-ID matching establishes a category. Generic byte-decoder failures and
+parsed-entity boundary failures retain raw evidence but no category where the
+public evidence does not establish the required rule distinction.
+
+`--transport-parity` additionally observes the public candidate on the unchanged
+bytes through nonseekable 1-byte and 7-byte capped streams, retaining caps, actual
+read calls/bytes and complete observations. `MatchesOutcomeLocation` compares
+actual outcomes/policy reasons and exception/cause types, HResults and locations,
+**independently of wording**; `MatchesWording` separately compares exact messages
+through the cause chain. Neither compares to historical native/experimental
+observations or treats the oracle byte span as a parser coordinate.
+
+`Gate` is explicitly `report-only-*`: it distinguishes actual policy exclusions,
+noncorroborating outcomes, missing rule evidence, wrong categories, finite rule
+corroboration and transport outcome/location mismatch. `MissingEvidence` always
+retains the independent-review/runtime qualification requirement, and identifies
+missing rule or capped-transport evidence and policy noncredit as applicable.
+These additions do not alter historical success predicates or exits, **even when
+opted in**: exit 0 is not public-candidate acceptance. Inspect the separate gate
+and evidence; no supported parity or readiness follows from a historical pass.
+
+Source authorship only. No tests, build, runtime, network or corpus qualification
+was run. Fresh independent exact-diff review and coordinator-authorized default
+schema/oracle/exit controls, public normalized diagnostics, policy exclusions and
+independent wording-versus-outcome/location transport checks remain required.
+
 ## Source handoff evidence
 
 On 2026-11-26, all twelve dated W3C URLs returned HTTP 200 and their document titles
