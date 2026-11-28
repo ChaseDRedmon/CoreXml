@@ -204,15 +204,27 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     }
 
     // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now; bypass general refs in EntityValue.
-    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder? value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
+    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder? value, EntityReferenceContext context = EntityReferenceContext.EntityValue) =>
+        ParserInput.Complete(ReadValueReferenceCoreAsync(value, context, false, default));
+
+    internal async ValueTask<UnresolvedEntityReference?> ReadValueReferenceAsync(System.Text.StringBuilder? value,
+        EntityReferenceContext context = EntityReferenceContext.EntityValue, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadValueReferenceCoreAsync(value, context, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private async ValueTask<UnresolvedEntityReference?> ReadValueReferenceCoreAsync(System.Text.StringBuilder? value,
+        EntityReferenceContext context, bool asynchronous, CancellationToken cancellationToken)
     {
         var location = _input.Location;
-        Expect('&');
-        if (_input.Peek() != '#')
+        await ExpectAsync('&', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) != '#')
         {
             if (_xml11TextEntities && context == EntityReferenceContext.EntityValue) RejectTextEntitiesProfile();
-            string name = ReadNameToken(false, NameTokenContext.GeneralEntityReference);
-            Expect(';');
+            string name = await ReadNameTokenAsync(false, NameTokenContext.GeneralEntityReference, asynchronous, cancellationToken).ConfigureAwait(false);
+            await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
             if (context == EntityReferenceContext.EntityValue)
             {
                 _entityValueReferences.Add((name, location));
@@ -251,14 +263,14 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             return null;
         }
 
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         int radix = 10;
-        if (_input.Peek() == 'x') { _input.Read(); radix = 16; }
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == 'x') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); radix = 16; }
         int scalar = 0;
         bool hasDigit = false;
         while (true)
         {
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0) Truncated("Truncated character reference.");
             int digit = ch is >= '0' and <= '9' ? ch - '0'
                 : radix == 16 && ch is >= 'a' and <= 'f' ? ch - 'a' + 10
@@ -268,10 +280,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 _input.Throw(ParserErrorCode.MalformedSubset, "Character reference exceeds the Unicode range.");
             scalar = scalar * radix + digit;
             hasDigit = true;
-            _input.Read();
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
         if (!hasDigit) _input.Throw(ParserErrorCode.MalformedSubset, "Character reference requires digits.");
-        Expect(';');
+        await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
         if (!IsXmlCharacter(scalar)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character reference.");
         // This character is not rescanned as syntax or subjected to source EOL normalization.
         value?.Append(char.ConvertFromUtf32(scalar));

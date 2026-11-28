@@ -29,6 +29,42 @@ This is source placement only: no build, tests or execution were run for this ca
 Historical evidence below describes its original revisions/experimental placement, not
 verification of this Core-linked closure or approval for backend adoption.
 
+## Retained awaited reference/attribute slice (#7, R-reference-attribute-await; source only)
+
+Based on `b91597b2e42a9f7fdd1d06c1867435e219e782b3`, ReadValueReference and
+ReadAttributeLiteral now each have one maintained mode/token ValueTask core. Existing synchronous
+signatures and defaults remain: Complete receives false/default, and the attribute adapter sets
+its out parts to null before invoking the core, publishing the returned tuple's parts only on
+success. Internal ReadValueReferenceAsync and tuple-returning ReadAttributeLiteralAsync provide
+true-mode awaited entries for a later dispatcher; no root dispatch or public wiring changes.
+
+Source invariants (not compilation or execution evidence):
+
+- Every peek/read, Expect, context-specific name scan and XML-character scan in these cores
+  awaits the existing mode/token helpers. The attribute core awaits the reference core directly.
+  False mode is structurally completed through the retained synchronous acquisition branch and
+  unchanged Complete checks; no incomplete operation is blocked on. True mode reaches existing
+  awaited refill without replay, Task.Run or whole-document buffering.
+- The reference location is saved before Expect('&'). Numeric radix/digit/overflow/scalar checks,
+  semicolon ordering, unrescanned character results, general-reference name context, predefined
+  decoding, EntityValue bypass/reference retention and unresolved-reference provenance are unchanged.
+  Profile guards, entity lookup, unparsed/external policy and PushEntity remain synchronous in
+  their original positions. No entity policy, limits or attack inputs are added or weakened.
+- Attribute quote/opening entity identity, nullable retention sink, unresolved offsets/parts,
+  closing-delimiter publication, '<' rejection, EOL/whitespace handling and character validation
+  retain their order. PopEntity and pure tokenized normalization remain synchronous at their
+  original points. Saved locations, scalar/digit progress, quote/frame identity, builders and
+  reference lists survive suspension; no grammar is rescanned or normalized twice.
+- Async entries reject already-canceled tokens before grammar/I/O work or input faulting.
+  After admission, escaping failure/cancellation faults input. All acquisitions receive the same
+  token; the unchanged refill awaits transport settlement and observes late failures before
+  releasing its pending-operation fence. No pending read is abandoned.
+
+No tests were authored or executed; no .NET, build, runtime or network gate was run. Fresh
+independent exact-patch review and coordinator-authorized verification remain outstanding.
+Existing oracles and other grammar/dispatch are untouched. This is source authorship only,
+not whole-reader async readiness, concurrency safety, backend adoption or conformance approval.
+
 ## Retained awaited name/PI slice (#7, R-name-PI-await; source only)
 
 Based on `7f54bff17f816e558476899a81f3a48ac3bbdef0`, this slice moves the existing
