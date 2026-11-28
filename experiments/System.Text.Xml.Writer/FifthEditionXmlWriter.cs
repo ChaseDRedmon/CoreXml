@@ -144,9 +144,10 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
-            qualifiedNameContent: false, base64Content: false, binHexContent: false,
-            nmTokenContent: false, nameContent: false, characterReferenceContent: false,
-            predefinedEntityReferenceContent: false, splitCDataSections: false,
+            // Element-only helpers; QName resolution and modal Base64 are not native-compatible.
+            qualifiedNameContent: false, base64Content: false, binHexContent: true,
+            nmTokenContent: true, nameContent: true, characterReferenceContent: true,
+            predefinedEntityReferenceContent: true, splitCDataSections: true,
             flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
@@ -846,7 +847,17 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         if (_depth == 0)
             throw new InvalidOperationException("BinHex content requires an active element.");
 
-        // Seal attributes even for empty input; payload callbacks observe Content.
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && count == 0)
+        {
+            // Native empty BinHex enters Content but can still abbreviate an empty element.
+            // Seal adapter attributes without publishing Core's pending tag.
+            _startOpen = false;
+            _state = WriteState.Content;
+            return;
+        }
+#endif
+        // Seal attributes even for empty experimental input; payload callbacks observe Content.
         _writer.Text(string.Empty);
         _startOpen = false;
         _state = WriteState.Content;
