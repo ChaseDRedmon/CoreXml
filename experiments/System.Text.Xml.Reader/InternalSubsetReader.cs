@@ -295,21 +295,26 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         _input.Throw(ParserErrorCode.MalformedSubset, $"Invalid declaration of predefined entity '{name}'.");
     }
 
-    internal void ReadXmlCharacter(System.Text.StringBuilder? value)
+    internal void ReadXmlCharacter(System.Text.StringBuilder? value) =>
+        ParserInput.Complete(ReadXmlCharacterAsync(value, false, default));
+
+    private async ValueTask ReadXmlCharacterAsync(System.Text.StringBuilder? value,
+        bool asynchronous, CancellationToken cancellationToken)
     {
-        int ch = _input.Read();
+        int ch = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (ch < 0) Truncated("Truncated XML token.");
         if (ch == '\r' && !_input.EolNormalized)
         {
-            if (_input.Peek() == '\n') _input.Read();
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '\n')
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             value?.Append('\n');
         }
         else if (char.IsHighSurrogate((char)ch))
         {
-            int low = _input.Peek();
+            int low = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (low < 0) Truncated("Truncated XML surrogate pair.");
             if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML surrogate pair.");
-            int consumedLow = _input.Read();
+            int consumedLow = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             value?.Append((char)ch).Append((char)consumedLow);
         }
         else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch) ||
@@ -413,18 +418,24 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         }
     }
 
-    private void Expect(char expected)
+    private void Expect(char expected) => ParserInput.Complete(ExpectAsync(expected, false, default));
+
+    private async ValueTask ExpectAsync(char expected, bool asynchronous, CancellationToken cancellationToken)
     {
-        RejectContentModelParameterReference();
-        int actual = _input.Peek();
+        await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        int actual = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (actual < 0) Truncated("Truncated entity declaration.");
         if (actual != expected) _input.Throw(ParserErrorCode.MalformedSubset, $"Expected '{expected}'.");
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
     }
 
-    private void RejectContentModelParameterReference()
+    private void RejectContentModelParameterReference() =>
+        ParserInput.Complete(RejectContentModelParameterReferenceAsync(false, default));
+
+    private async ValueTask RejectContentModelParameterReferenceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        if (_xml11ContentModels && _inContentModel && _input.Peek() == '%')
+        if (_xml11ContentModels && _inContentModel &&
+            await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '%')
             _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
                 "Parameter references are excluded from the XML 1.1 content-model profile.");
     }
