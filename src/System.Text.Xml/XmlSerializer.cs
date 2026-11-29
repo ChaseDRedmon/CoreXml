@@ -612,7 +612,7 @@ public static partial class XmlSerializer
             if (token is not null)
             {
                 if (isNil) throw Error(reader, "A nil root cannot carry a discriminator.");
-                XmlConvert.VerifyNCName(token);
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
                 if (!rootInfo.DerivedTypes!.TryGetValue(token, out selected!))
                     throw Error(reader, "Unknown root discriminator.");
             }
@@ -651,7 +651,7 @@ public static partial class XmlSerializer
     // Check only the actual reached native name/contract, never dependencies or opaque metadata.
     private static void VerifyNativeName(string name)
     {
-        try { XmlConvert.VerifyNCName(name); }
+        try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); }
         catch (XmlException error)
         {
             throw new NotSupportedException("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error);
