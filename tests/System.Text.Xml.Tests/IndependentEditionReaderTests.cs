@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 using static SystemTextXml.Tests.P3InternalDtdValidationTests;
 using Serializer = System.Text.Xml.XmlSerializer;
 using R = System.Text.Xml.Utf8XmlReader;
@@ -419,22 +420,61 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText("<Int32>42</Int32>");
             using var stream = new ObservedStream("<Int32>42</Int32>");
             var factory = new ObservedFactory();
-            var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, UseNativeReader = true, AllowDtd = operation == "validation" };
+            var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, AllowDtd = operation == "validation" };
             options.Converters.Add(factory);
-            Assert.Throws<NotSupportedException>(() =>
+            if (operation == "reader")
             {
-                if (operation == "validation") _ = Validate(options, text, stream, bytes);
-                else if (operation == "deserialize")
+                // Preserve the genuine historical Fourth refusal, without a replacement binder.
+                var error = Assert.Throws<NotSupportedException>(() =>
+                {
+                    using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options)
+                        : HistoricalNativeReaderFactory.CreateReader(text, options);
+                });
+                Assert.Equal("The native XML reader does not support explicit XML 1.0 Fourth Edition selection.", error.Message);
+            }
+            else if (operation == "events")
+            {
+                // Retired native refusal: the actual owned Fourth event route now admits this literal.
+                using var reader = Open(options, text, stream, bytes, events: true);
+                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
+                Assert.Equal(Xml10Edition.Fourth, settings.XmlEdition);
+                Assert.True(settings.EventObservation); Assert.False(settings.AllowDtd); Assert.False(settings.CloseInput);
+                Assert.Equal(options.MaxDepth, settings.MaxDepth);
+                Assert.Equal(options.MaxCharactersInDocument, settings.MaxCharactersInDocument);
+                Assert.Equal(options.MaxCharactersFromEntities, settings.MaxCharactersFromEntities);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("Int32", reader.Name);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("42", reader.Value);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("Int32", reader.Name);
+                Assert.False(reader.Read()); Assert.True(reader.EOF);
+            }
+            else if (operation == "validation")
+            {
+                // Retired native refusal: no DTD yields incomplete evidence, not a valid verdict.
+                var result = Validate(options, text, stream, bytes);
+                Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
+                Assert.True(result.ReachedEndOfFile); Assert.False(result.IsComplete);
+                Assert.Null(result.DocumentTypeName);
+            }
+            else
+            {
+                // Retired native refusal: reader/root selection precedes the invalid factory result.
+                var error = Assert.Throws<InvalidOperationException>(() =>
                 {
                     if (bytes) _ = Serializer.Deserialize<int>(stream, options);
                     else _ = Serializer.Deserialize<int>("<Int32>42</Int32>", options);
-                }
-                else { using var reader = Open(options, text, stream, bytes, operation == "events"); }
-            });
+                });
+                Assert.Equal("Converter factory returned an invalid converter for 'System.Int32'.", error.Message);
+            }
             Assert.True(options.IsReadOnly);
-            Assert.Equal(0, text.Reads); Assert.Equal(0, text.Disposals);
-            Assert.Equal(0, stream.CapabilityReads); Assert.Equal(0, stream.SyncReads); Assert.Equal(0, stream.AsyncReads); Assert.Equal(0, stream.Disposals);
-            Assert.Equal(0, factory.CanConvertCalls); Assert.Equal(0, factory.CreateCalls);
+            Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
+            bool readsInput = operation != "reader";
+            if (readsInput && !bytes && operation != "deserialize") Assert.True(text.Reads > 0);
+            else Assert.Equal(0, text.Reads);
+            if (readsInput && bytes) Assert.True(stream.SyncReads > 0);
+            else { Assert.Equal(0, stream.CapabilityReads); Assert.Equal(0, stream.SyncReads); }
+            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.AsyncReads); Assert.Equal(0, stream.Disposals);
+            Assert.Equal(operation == "deserialize" ? 1 : 0, factory.CanConvertCalls);
+            Assert.Equal(operation == "deserialize" ? 1 : 0, factory.CreateCalls);
         }
     }
 
@@ -444,15 +484,19 @@ public sealed class IndependentEditionReaderTests
     {
         using var stream = new ObservedStream(list ? "<List><Item>42</Item></List>" : "<Int32>42</Int32>");
         var factory = new ObservedFactory();
-        var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, UseNativeReader = true };
+        var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         options.Converters.Add(factory);
+        // Retired native refusal: owned async admission resolves the scalar converter before any input.
+        InvalidOperationException error;
         if (list)
-            Assert.Throws<NotSupportedException>(() => { _ = Serializer.DeserializeAsyncEnumerable<int>(stream, options); });
+            error = Assert.Throws<InvalidOperationException>(() => { _ = Serializer.DeserializeAsyncEnumerable<int>(stream, options); });
         else
-            await Assert.ThrowsAsync<NotSupportedException>(() => Serializer.DeserializeAsync<int>(stream, options).AsTask());
+            error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serializer.DeserializeAsync<int>(stream, options).AsTask());
+        Assert.Equal("Converter factory returned an invalid converter for 'System.Int32'.", error.Message);
         Assert.True(options.IsReadOnly);
+        Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
         Assert.Equal(0, stream.CapabilityReads); Assert.Equal(0, stream.SyncReads); Assert.Equal(0, stream.AsyncReads); Assert.Equal(0, stream.Disposals);
-        Assert.Equal(0, factory.CanConvertCalls); Assert.Equal(0, factory.CreateCalls);
+        Assert.Equal(1, factory.CanConvertCalls); Assert.Equal(1, factory.CreateCalls);
     }
 
     private static CoreXmlReader Open(XmlSerializerOptions options, TextReader text, Stream stream, bool bytes, bool events) =>
