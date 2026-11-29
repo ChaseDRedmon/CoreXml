@@ -7,6 +7,7 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -89,8 +90,10 @@ public sealed class UntypedMetadataIoTests
             using var historicalInput = new BorrowedStream(bytes);
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions())) {
                 Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
+                Assert.Equal("r", historical.LocalName); Assert.Empty(historical.NamespaceURI);
                 Assert.Equal(value, historical.ReadElementContentAsString());
                 Assert.False(historical.Read());
+                Assert.True(historical.EOF);
             }
             Assert.False(historicalInput.Closed);
             using var rejected = new BorrowedStream(bytes);
@@ -253,24 +256,6 @@ public sealed class UntypedMetadataIoTests
         byte[] boxed = S.SerializeToUtf8Bytes((object?)(int?)4, options, nullable);
         Assert.Equal(4, S.Deserialize(boxed.AsSpan(), options, nullable));
         using var boxedInput = new BorrowedStream(boxed); Assert.Equal(4, S.Deserialize(boxedInput, options, nullable)); Assert.False(boxedInput.Closed);
-    }
-
-    // Native exception type/text is retired; these are owned parser reasons.
-    private static void AssertOwnedFailure(XmlProcessingException error, ParserErrorCode code)
-    {
-        var cause = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, cause.Code);
-        string expected = code switch {
-            ParserErrorCode.DocumentLimit => "XML document character limit exceeded.",
-            ParserErrorCode.EntityLimit => "XML expanded entity character limit exceeded.",
-            ParserErrorCode.ElementNestingLimit => "XML element nesting limit exceeded.",
-            ParserErrorCode.DtdProhibited => "DTD processing is prohibited.",
-            ParserErrorCode.ExternalResource => "External XML entities and DTDs are not permitted.",
-            ParserErrorCode.UnsupportedEncoding => "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.",
-            _ => throw new ArgumentOutOfRangeException(nameof(code))
-        };
-        Assert.Equal(expected, cause.RawMessage);
-        Assert.Equal(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message, error.Message);
     }
 
     private static XmlTypeInfo Definition(Func<Node>? factory = null, string root = "r", string ns = "") => new(typeof(Node), root, factory ?? (() => new Node()), [

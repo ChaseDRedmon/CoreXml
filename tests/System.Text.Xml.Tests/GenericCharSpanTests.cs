@@ -6,6 +6,7 @@ using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -231,14 +232,6 @@ public sealed class GenericCharSpanTests
             native.ReadStartElement(); Assert.Equal(XmlNodeType.Whitespace, native.NodeType);
             Assert.Throws<XmlException>(() => native.MoveToContent()); Assert.Equal(1, after); Assert.Equal(1, stringAfter);
         }
-    }
-
-    // Native resource diagnostics are retired; assert the owned normalized failure and actual parser cause.
-    private static void AssertParserFailure(XmlProcessingException error, ParserErrorCode code, string rawMessage)
-    {
-        var failure = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, failure.Code); Assert.Equal(rawMessage, failure.RawMessage);
-        Assert.Contains(rawMessage, error.Message);
     }
 
     private static XmlPropertyInfo Property() => new("v", typeof(int), _ => throw new Exception("no getters"), (o,v) => ((Model)o).Value = (int)v!);

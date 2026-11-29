@@ -6,6 +6,7 @@ using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -191,24 +192,6 @@ public sealed class UntypedMetadataStringTests
         if (success) Assert.Equal(original, S.Serialize(value, typeof(Model), options));
         else Assert.Same(failure, Assert.Throws<NotSupportedException>(() => S.Serialize(value, typeof(Model), options)));
         Assert.Equal(1, resolver.Calls);
-    }
-
-    // Native exception type/text is retired; these are owned parser reasons.
-    private static void AssertOwnedFailure(XmlProcessingException error, ParserErrorCode code)
-    {
-        var cause = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, cause.Code);
-        string expected = code switch {
-            ParserErrorCode.DocumentLimit => "XML document character limit exceeded.",
-            ParserErrorCode.EntityLimit => "XML expanded entity character limit exceeded.",
-            ParserErrorCode.ElementNestingLimit => "XML element nesting limit exceeded.",
-            ParserErrorCode.DtdProhibited => "DTD processing is prohibited.",
-            ParserErrorCode.ExternalResource => "External XML entities and DTDs are not permitted.",
-            ParserErrorCode.UnsupportedEncoding => "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.",
-            _ => throw new ArgumentOutOfRangeException(nameof(code))
-        };
-        Assert.Equal(expected, cause.RawMessage);
-        Assert.Equal(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message, error.Message);
     }
 
     private static XmlTypeInfo ModelInfo(string root, string ns = "") => new(typeof(Model), root, () => new Model(), [
