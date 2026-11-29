@@ -46,6 +46,8 @@ The initial conversion and edition-selection slices are followed by the public A
 
 The finite schema projection now emits its bounded XSD vocabulary directly. On the public normalized candidate reader, synchronous `ReadContentAsString()` and `ReadElementContentAsString()` collect through the guarded owned cursor rather than the inherited framework collectors. Nested scalar-shape errors on this path use `XmlProcessingException`: immediate-child errors retain their location, and the finishing wrong-node diagnostic retains its prior location-free form. An already captured failure takes precedence over later wrong-node errors. Native, injected and private qualification readers retain their previous collectors; named-overload validation, typed conversions, async collectors, subtrees and fragment processing remain transitional dependencies.
 
+Both compiled candidate reader routes now own per-reader atom storage and live namespace declarations, including scoped forward/reverse lookup, detached snapshots, and restoration. `System.Xml.NameTable` and `System.Xml.XmlNamespaceManager` are no longer used for that processing. The public framework `XmlNameTable` signature is still served by a temporary adapter over the owned atom table, and framework resolver/enum signatures remain until the reader ABI migration; this is not yet dependency closure.
+
 ## Dependency order
 
 | Outcomes | Dependencies and acceptance |
