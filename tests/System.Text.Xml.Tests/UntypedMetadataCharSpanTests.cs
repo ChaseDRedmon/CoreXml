@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
@@ -169,11 +170,11 @@ public sealed class UntypedMetadataCharSpanTests
     public void Utf16_document_and_entity_quotas_have_exact_positive_boundaries()
     {
         var scalar = new XmlTypeInfo(typeof(string), "s", null, []); const string xml = "<s>😀</s>"; Assert.Equal(9, xml.Length);
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length - 1 }, scalar)).Message);
-        Assert.Equal("😀", S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length }, scalar));
+        AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }, scalar)), ParserErrorCode.DocumentLimit);
+        Assert.Equal("😀", S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { MaxCharactersInDocument = xml.Length }, scalar));
         const string entity = "<!DOCTYPE s [<!ENTITY e '😀'>]><s>&e;</s>";
-        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 1 }, scalar)).Message);
-        Assert.Equal("😀", S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 }, scalar));
+        AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 1 }, scalar)), ParserErrorCode.EntityLimit);
+        Assert.Equal("😀", S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }, scalar));
     }
 
     [Fact]
@@ -183,8 +184,8 @@ public sealed class UntypedMetadataCharSpanTests
         foreach (bool converter in new[] { false, true }) {
             var info = converter ? new XmlTypeInfo(typeof(string), "r", null, []) : Info(typeof(Model));
             foreach (int depth in new[] { 2, 3 }) {
-                var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = depth }; if (converter) options.Converters.Add(new WalkingConverter());
-                if (depth == 2) Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), options, info)).Message, StringComparison.OrdinalIgnoreCase);
+                var options = new XmlSerializerOptions { MaxDepth = depth }; if (converter) options.Converters.Add(new WalkingConverter());
+                if (depth == 2) AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), options, info)), ParserErrorCode.ElementNestingLimit);
                 else if (converter) Assert.Equal("converted", S.Deserialize(xml.AsSpan(), options, info));
                 else Assert.IsType<Model>(S.Deserialize(xml.AsSpan(), options, info));
             }
@@ -208,6 +209,24 @@ public sealed class UntypedMetadataCharSpanTests
             if (suffix == "tail") Assert.Throws<XmlException>(() => reader.ReadStartElement());
             else { reader.ReadStartElement(); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Throws<XmlException>(() => reader.MoveToContent()); }
         }
+    }
+
+    // Native exception type/text is retired; these are owned parser reasons.
+    private static void AssertOwnedFailure(XmlProcessingException error, ParserErrorCode code)
+    {
+        var cause = Assert.IsType<ParserFailure>(error.InnerException);
+        Assert.Equal(code, cause.Code);
+        string expected = code switch {
+            ParserErrorCode.DocumentLimit => "XML document character limit exceeded.",
+            ParserErrorCode.EntityLimit => "XML expanded entity character limit exceeded.",
+            ParserErrorCode.ElementNestingLimit => "XML element nesting limit exceeded.",
+            ParserErrorCode.DtdProhibited => "DTD processing is prohibited.",
+            ParserErrorCode.ExternalResource => "External XML entities and DTDs are not permitted.",
+            ParserErrorCode.UnsupportedEncoding => "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.",
+            _ => throw new ArgumentOutOfRangeException(nameof(code))
+        };
+        Assert.Equal(expected, cause.RawMessage);
+        Assert.Equal(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message, error.Message);
     }
 
     private static XmlTypeInfo Info(Type type, string root = "r") => new(type, root, type == typeof(Model) ? () => new Model() : null, []);
