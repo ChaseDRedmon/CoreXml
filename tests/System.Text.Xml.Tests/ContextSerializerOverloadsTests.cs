@@ -129,7 +129,7 @@ public sealed class ContextSerializerOverloadsTests
         Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
         Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("<wrong/>"));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
     }
 
     [Theory]

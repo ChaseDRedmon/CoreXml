@@ -227,7 +227,10 @@ public sealed class WideBomDeclarationTests
             using var input = new Fragmented(Wire(order, Declaration(name) + Body(route)), 1, route >= 2);
             // Either native decoding rejects first or the declaration guard does. The isolated
             // test above, not this assertion alone, proves the guard-specific observation.
-            await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
+            if (route >= 2 && name is not ("utf-16" or "windows-1252"))
+                await Assert.ThrowsAsync<XmlProcessingException>(async () => { await Read(route, input); });
+            else
+                await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
             Assert.False(input.Closed);
         }
     }
