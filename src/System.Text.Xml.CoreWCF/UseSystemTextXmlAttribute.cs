@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using CoreWCF;
 using CoreWCF.Channels;
@@ -25,6 +27,32 @@ namespace System.Text.Xml.CoreWCF
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     public sealed class UseSystemTextXmlAttribute : Attribute, IOperationBehavior
     {
+        // CoreWCF instantiates the behavior once per operation, so the operations it
+        // configures are recorded in a static registry. This lets a caller (or a test) observe,
+        // after the host starts, exactly which operations the adapter took over and the
+        // formatter it assigned to each.
+        private static readonly object _appliedLock = new object();
+        private static readonly List<DispatchOperation> _appliedOperations = new List<DispatchOperation>();
+
+        internal static IReadOnlyList<DispatchOperation> ConfiguredOperations
+        {
+            get
+            {
+                lock (_appliedLock)
+                {
+                    return _appliedOperations.ToList();
+                }
+            }
+        }
+
+        internal static void ClearConfiguredOperations()
+        {
+            lock (_appliedLock)
+            {
+                _appliedOperations.Clear();
+            }
+        }
+
         public void Validate(OperationDescription operationDescription)
         {
             if (operationDescription == null) throw new ArgumentNullException(nameof(operationDescription));
@@ -46,6 +74,10 @@ namespace System.Text.Xml.CoreWCF
             dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
             dispatch.DeserializeRequest = true;
             dispatch.SerializeReply = true;
+            lock (_appliedLock)
+            {
+                _appliedOperations.Add(dispatch);
+            }
         }
 
         public void ApplyClientBehavior(OperationDescription description, ClientOperation proxy)

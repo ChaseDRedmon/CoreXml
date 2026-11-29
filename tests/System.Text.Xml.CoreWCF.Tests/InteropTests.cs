@@ -60,6 +60,13 @@ namespace System.Text.Xml.CoreWCF.Tests
         [Fact] public void DoubleRoundTrip()    => Assert.Equal(2.75, _bodyClient.GetDouble(2.75));
         [Fact] public void DecimalRoundTrip()   => Assert.Equal(new decimal(3.14159), _bodyClient.GetDecimal(new decimal(3.14159)));
         [Fact] public void StringRoundTrip()    => Assert.Equal("hello world", _bodyClient.GetString("hello world"));
+        [Fact] public void WhitespaceStringRoundTrip()
+        {
+            // A whitespace-padded string: the STX inbound copier must preserve the leading and
+            // trailing whitespace so the service receives the exact value.
+            const string value = "  hello  ";
+            Assert.Equal(value, _bodyClient.GetString(value));
+        }
         [Fact] public void BoolRoundTrip()      => Assert.True(_bodyClient.GetBool(true));
         [Fact] public void DateTimeRoundTrip()  => Assert.Equal(new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc), _bodyClient.GetDateTime(new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc)));
         [Fact] public void TimeSpanRoundTrip()  => Assert.Equal(new TimeSpan(1, 2, 3, 4, 5, 6), _bodyClient.GetTimeSpan(new TimeSpan(1, 2, 3, 4, 5, 6)));
@@ -169,6 +176,60 @@ namespace System.Text.Xml.CoreWCF.Tests
             try
             {
                 Assert.Throws<NotSupportedException>(() => host.Start());
+            }
+            finally
+            {
+                host.Dispose();
+            }
+        }
+
+        // Per-operation formatter selection: one operation is opted into the STX adapter
+        // ([UseSystemTextXml]) and one is left on the stock formatter. This asserts the
+        // formatter the adapter assigned on the running dispatch operations (it fails if the
+        // dispatch.Formatter assignment is removed, or if the opt-in leaks to the stock
+        // operation) and then calls both operations through the standard WCF client.
+        [Fact] public void FormatterSelectedPerOperation()
+        {
+            UseSystemTextXmlAttribute.ClearConfiguredOperations();
+
+            var host = new WebHostBuilder()
+                .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
+                .UseStartup<MixedStartup>()
+                .Build();
+            try
+            {
+                host.Start();
+
+                var configured = UseSystemTextXmlAttribute.ConfiguredOperations;
+
+                // The adapter configures exactly the opted-in operation; the stock operation
+                // is not in the list, so the opt-in did not leak onto it.
+                Assert.True(configured.Count == 1,
+                    "Only the opted-in operation should be configured by the adapter (no leak to the stock operation).");
+
+                // The configured operation is the opted-in one and uses the STX formatter.
+                var dispatch = configured[0];
+                Assert.True(dispatch.Action.Contains("GetOptedIn"),
+                    "The configured operation should be the opted-in one (GetOptedIn).");
+                Assert.True(dispatch.Formatter is StxOperationFormatter,
+                    "The opted-in operation must use the STX formatter.");
+
+                // Call both operations through the standard WCF client and verify the values.
+                var port = GetHttpPort(host);
+                var factory = new ChannelFactory<Client.IMixedService>(
+                    new BasicHttpBinding(),
+                    new EndpointAddress(new Uri($"http://localhost:{port}/Mixed/mixed.svc")));
+                factory.Open();
+                try
+                {
+                    var client = factory.CreateChannel();
+                    Assert.Equal(42, client.GetOptedIn(42)); // routed through the STX adapter
+                    Assert.Equal(7, client.GetStock(7));     // routed through the stock formatter
+                }
+                finally
+                {
+                    factory.Close();
+                }
             }
             finally
             {
@@ -413,6 +474,19 @@ namespace System.Text.Xml.CoreWCF.Tests
             }
         }
 
+        // Inbound: the XML copier preserves whitespace text, including the xml:space="preserve"
+        // case (a SignificantWhitespace node) and plain whitespace (a Whitespace node), so a
+        // whitespace-only or whitespace-padded string value is not truncated by the copy.
+        [Fact] public void InboundCopierPreservesWhitespace()
+        {
+            Assert.True("<n xml:space=\"preserve\">   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>"))),
+                "The copier must preserve xml:space=\"preserve\" whitespace content.");
+            Assert.True("<n>   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>   </n>"))),
+                "The copier must preserve plain whitespace content.");
+            Assert.True("<n>  hello  </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>"))),
+                "The copier must preserve leading and trailing whitespace around content.");
+        }
+
         private static XmlDictionaryReader CreateReaderAtRoot(string xml)
         {
             var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
@@ -467,6 +541,26 @@ namespace System.Text.Xml.CoreWCF.Tests
                 builder.AddService<Server.StxBadHeaderService>();
                 builder.AddServiceEndpoint<Server.StxBadHeaderService, Server.IBadHeaderService>(
                     new global::CoreWCF.BasicHttpBinding(), "/BadHeaderService/badhttp.svc");
+            });
+        }
+    }
+
+    // Host for the FormatterSelectedPerOperation test. Registers a service with one operation
+    // opted into the STX adapter and one left on the stock formatter.
+    internal class MixedStartup
+    {
+        public void ConfigureServices(IServiceCollection services)
+        {
+            services.AddServiceModelServices();
+        }
+
+        public void Configure(IApplicationBuilder app)
+        {
+            app.UseServiceModel(builder =>
+            {
+                builder.AddService<Server.MixedService>();
+                builder.AddServiceEndpoint<Server.MixedService, Server.IMixedService>(
+                    new global::CoreWCF.BasicHttpBinding(), "/Mixed/mixed.svc");
             });
         }
     }

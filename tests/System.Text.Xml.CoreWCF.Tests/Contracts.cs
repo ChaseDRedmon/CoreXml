@@ -195,6 +195,24 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             public BadHeaderResponse Echo(BadHeaderRequest req) => new BadHeaderResponse { Text = req.Text };
         }
+
+        // Mixed service: one operation opted into the STX adapter ([UseSystemTextXml]) and
+        // one left on the stock formatter. Used to assert per-operation formatter selection
+        // and to prove the opt-in does not leak onto the stock operation.
+        [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+        [global::CoreWCF.XmlSerializerFormat]
+        public interface IMixedService
+        {
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] int GetOptedIn(int n);
+            [global::CoreWCF.OperationContract] int GetStock(int n);
+        }
+
+        public class MixedService : IMixedService
+        {
+            public int GetOptedIn(int n) => n;
+            public int GetStock(int n) => n;
+        }
     }
 
     // ---- Header service: client contract (standard WCF) ----
@@ -219,6 +237,14 @@ namespace System.Text.Xml.CoreWCF.Tests
         public interface IHeaderService
         {
             [System.ServiceModel.OperationContract] HeaderResponse EchoHeader(HeaderRequest req);
+        }
+
+        [System.ServiceModel.ServiceContract(Namespace = "http://tempuri.org/")]
+        [System.ServiceModel.XmlSerializerFormat]
+        public interface IMixedService
+        {
+            [System.ServiceModel.OperationContract] int GetOptedIn(int n);
+            [System.ServiceModel.OperationContract] int GetStock(int n);
         }
     }
 }

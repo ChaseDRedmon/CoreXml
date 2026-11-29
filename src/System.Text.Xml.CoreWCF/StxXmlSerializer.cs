@@ -345,8 +345,12 @@ namespace System.Text.Xml.CoreWCF
                         reader.Read();
                     }
                 }
-                else if (reader.NodeType == XmlNodeType.Text || reader.NodeType == XmlNodeType.CDATA)
+                else if (reader.NodeType == XmlNodeType.Text || reader.NodeType == XmlNodeType.CDATA
+                    || reader.NodeType == XmlNodeType.Whitespace || reader.NodeType == XmlNodeType.SignificantWhitespace)
                 {
+                    // Text, CDATA, and whitespace (including xml:space="preserve") must all be
+                    // preserved so that a whitespace-only or whitespace-padded string value is
+                    // not silently truncated by the copy.
                     writer.WriteString(reader.Value);
                     reader.Read();
                 }
