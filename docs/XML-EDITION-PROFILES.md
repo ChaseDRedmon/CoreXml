@@ -64,7 +64,76 @@ non-name edition differences and post-publication errata require independent
 adjudication. This source change does not certify either complete edition, and
 does not update the historical harness rows or their recorded results below.
 
+## Explicit production Fourth corpus mode (I-fourth-corpus-mode, source only)
+
+Authored against `62d5b8164ed34417498f2065883a60301a48a469`:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-original.zip> --production-fourth-edition --case <exact-id>
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-original.zip> --production-fourth-edition --all-applicable
+```
+
+This single-use flag requires explicit production behavior, the existing pinned
+archive, and either 1–32 unique IDs or all-applicable, never both. It rejects
+native, decoded TextReader, event-reader, baseline, probes, token and XML1.1
+switches and every other engine. It is a matrix-only mode; the ordinary runner
+is unchanged. Optional `--production-short-read` uses the same original bytes
+through the existing nonseekable maximum-three-byte Stream. Optional
+`--authenticated-historical-editions` also works with Fourth short-read; the old
+short-read restrictions remain unchanged when Fourth is absent.
+
+The actual public `XmlSerializerOptions.CreateReader(Stream)` receives
+`XmlEdition=Xml10Edition.Fourth`, `UseNativeReader=false`, `AllowDtd=true` and the
+existing quotas. It consumes complete values and verifies EOF plus EndOfFile
+before acceptance, not event-only or private parser observations, with no fallback,
+decoding/reconstruction or input rewrite.
+Strict UTF8/UTF16, external-resource denial, unresolved-value denial, snapshots,
+budgets, archive authentication, hashes, exclusive bounded reports and original
+TYPE expectations are unchanged. Actual structured outcomes are always included.
+E13 unresolved complete values remain policy-excluded, not passes or replacement
+text. This is standard corpus conformance only, not vulnerability reproduction.
+
+Only XML10-ed4 and NS10-ed3 execute. An invocation-local profile projection labels
+that pairing and marks all other rows inventory-only, including XML10-ed5.
+`EditionProfiles.All` and `Classify` are not modified. Original coverage remains
+separate from the Fourth execution selector. Explicit VERSION including `1.0`
+and EDITION including `4` take precedence over XML provenance, admitting
+`rmt-014`, `rmt-016` and `rmt-019` despite their XML1.1 provenance. Absent VERSION
+with XML1.1 provenance is ineligible; NS1.1, namespace-disabled, external-entity,
+optional and unresolved-edition exclusions remain. No arbitrary VERSION default
+is supplied. Only the authenticated, exact pinned 309-record historical cohort
+may resolve its existing absent-VERSION edition attribution for applicability;
+it never selects the execution mode or changes the catalog.
+
+The pinned-metadata acceptance contract is 1,295 eligible XML records by default,
+or 1,604 with the 309-record authenticated cohort, and 48 NS records. These counts
+are deferred verification obligations, not observations from this source handoff.
+They are metadata eligibility counts, not expected passes, executed counts or
+complete-profile evidence. Missing inputs remain visible path/harness errors.
+The only optional overlay is the existing canonical nine-ID misc correction,
+including its exact reason, manifest pin and ordered IDs; no overlay is also
+allowed. Only its existing in-memory xml:base correction is applied; original
+TEST attributes, expectations, corpus bytes and goldens remain untouched.
+
+Fourth reports alone add `ProductionFourthEdition=true` and selected-edition
+policy metadata; `ProcessingAxes.Xml` is `XML10-ed4`, with NS10-ed3 unchanged.
+Profile processing combinations and limitations describe the actual Fourth mode,
+not historical compatibility or certification. With the flag absent, default
+Fifth/native flags, serialized fields (including nulls), schema and exit semantics
+remain unchanged. Fourth retains existing mismatch/harness-error exits and never
+turns exclusions or exit zero into full acceptance.
+
+No tests, build, runtime, network or fixtures were run/authored in this handoff.
+Fresh independent source review and coordinator-authorized verification remain
+pending, including exact metadata counts, CLI incompatibilities/order/duplicates,
+both transports with/without historical authentication, original bytes and overlay
+identity, E13 policy, structured outcomes, limits, and legacy report/oracle/exit
+regression. Source authorship is not execution readiness or acceptance.
+
 ## Machine-readable support and compatibility disposition (#149 / #150)
+
+The table below describes the unchanged registry/default invocation. The explicit
+Fourth invocation above projects availability without mutating that registry.
 
 `Profile.Status` is retained unchanged for compatibility. New serialized profile
 fields separate `Availability`, `AvailabilityReason`, `CompleteConformance`,

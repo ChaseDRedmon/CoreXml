@@ -148,6 +148,27 @@ namespace XmlConformance
             return null;
         }
 
+        // Explicit Fourth execution only; the legacy Fifth selector and catalog remain unchanged.
+        internal static string? FourthSkipReason(string kind, string recommendation, string version,
+            string edition, string namespaces, string entities, bool authenticatedHistorical)
+        {
+            string[] Tokens(string value) => value.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var versions = Tokens(version);
+            var editions = Tokens(edition);
+            if (recommendation.StartsWith("NS1.1", StringComparison.Ordinal)
+                || (versions.Length != 0 && !versions.Contains("1.0"))
+                || (versions.Length == 0 && recommendation == "XML1.1"))
+                return "unsupported XML/namespace version";
+            if (editions.Length != 0 && !editions.Contains("4")) return "different specification edition";
+            if (editions.Length != 0 && versions.Length != 1 && !authenticatedHistorical)
+                return "unresolved XML edition attribution";
+            if (namespaces == "no") return "namespace-disabled profile";
+            if (entities.Length != 0 && entities != "none") return "external entities required by manifest";
+            if (kind == "error") return "optional-error case";
+            if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
+            return null;
+        }
+
         public static string? SkipReason(string kind, string recommendation, string version, string edition, string namespaces, string entities)
         {
             if (recommendation.Contains("1.1", StringComparison.Ordinal) || (version.Length != 0 && !version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("1.0"))) return "unsupported XML/namespace version";
