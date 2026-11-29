@@ -1233,16 +1233,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static string? ValidateXmlName(string name, string kind, string? member = null, bool useFifthEditionNames = false)
     {
-        if (useFifthEditionNames && XmlNameCharacters.IsNCName(name)) return null;
-        try { System.Xml.XmlConvert.VerifyNCName(name); }
-        catch (Exception ex) when (ex is System.Xml.XmlException or ArgumentException)
-        {
-            string subject = member is null ? kind : $"{kind} '{member}'";
-            return XmlNameCharacters.IsNCName(name)
-                ? $"{subject} name '{name}' is a valid XML 1.0 Fifth Edition NCName but is not supported by the native XML backend"
-                : member is null ? $"root name '{name}' is not a valid XML name" : $"{subject} has invalid XML name '{name}'";
-        }
-        return null;
+        if (useFifthEditionNames ? XmlNameCharacters.IsNCName(name) : XmlNameCharacters.IsFourthEditionNCName(name))
+            return null;
+        string subject = member is null ? kind : $"{kind} '{member}'";
+        return XmlNameCharacters.IsNCName(name)
+            ? $"{subject} name '{name}' is a valid XML 1.0 Fifth Edition NCName but is not supported by the native XML backend"
+            : member is null ? $"root name '{name}' is not a valid XML name" : $"{subject} has invalid XML name '{name}'";
     }
 
     private static string? ValidateMappings(IAssemblySymbol coreAssembly, INamedTypeSymbol model, bool useFifthEditionNames)

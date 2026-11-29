@@ -550,7 +550,7 @@ public static partial class XmlSerializer
             if (type.IsArray) name = "Array";
             int tick = name.IndexOf('`');
             if (tick >= 0) name = name[..tick];
-            return new XmlQualifiedName(XmlConvert.EncodeLocalName(name));
+            return new XmlQualifiedName(Internal.XmlNameCharacters.EncodeLocalName(name));
         }
         var info = options.GetTypeInfoCore(type);
         // Only wrappers participate here; ordinary metadata keeps its existing validation timing.
