@@ -28,8 +28,8 @@ public sealed class OwnedReaderSupportTests
             "<support:entry/></support:entry><tail/></outer>";
         using var first = Open(xml, edition, bytes, raw);
         using var second = Open(xml, edition, bytes, raw);
-        Assert.Equal(ReadState.Initial, first.ReadState);
-        Assert.Equal(ReadState.Initial, second.ReadState);
+        Assert.Equal(CoreXmlReadState.Initial, first.ReadState);
+        Assert.Equal(CoreXmlReadState.Initial, second.ReadState);
         Assert.NotSame(first.NameTable, second.NameTable);
         var firstAtoms = Seed(first.NameTable);
         var secondAtoms = Seed(second.NameTable);
@@ -38,7 +38,7 @@ public sealed class OwnedReaderSupportTests
         Check(first, firstAtoms);
         Check(second, secondAtoms);
 
-        static string[] Seed(XmlNameTable table)
+        static string[] Seed(CoreXmlNameTable table)
         {
             string[] atoms = { Copy("support:entry"), Copy("support"), Copy("entry"), Copy("urn:owned-support") };
             foreach (string atom in atoms)
@@ -68,9 +68,9 @@ public sealed class OwnedReaderSupportTests
             return atoms;
         }
 
-        static void Check(XmlReader reader, string[] atoms)
+        static void Check(CoreXmlReader reader, string[] atoms)
         {
-            XmlNameTable table = reader.NameTable;
+            CoreXmlNameTable table = reader.NameTable;
             Assert.True(reader.Read()); Assert.Equal("outer", reader.Name);
             for (int i = 0; i < 3; i++)
             {
@@ -80,7 +80,7 @@ public sealed class OwnedReaderSupportTests
                 Assert.Same(atoms[2], reader.LocalName);
                 Assert.Same(atoms[3], reader.NamespaceURI);
             }
-            Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal("tail", reader.Name);
             Assert.Null(reader.LookupNamespace("support"));
             foreach (string atom in atoms) Assert.Same(atom, table.Get(atom));
@@ -100,12 +100,12 @@ public sealed class OwnedReaderSupportTests
         Xml10Edition edition, bool bytes, bool raw)
     {
         using var reader = Open("<r/>", edition, bytes, raw);
-        XmlNameTable actual = reader.NameTable;
+        CoreXmlNameTable actual = reader.NameTable;
         var native = new NameTable(); // Independent storage, receiving the same operation sequence.
-        Compare(t => t.Add((string)null!));
-        Compare(t => t.Get((string)null!));
-        Compare(t => t.Add(string.Empty));
-        Compare(t => t.Get(string.Empty));
+        Compare(t => t.Add((string)null!), t => t.Add((string)null!));
+        Compare(t => t.Get((string)null!), t => t.Get((string)null!));
+        Compare(t => t.Add(string.Empty), t => t.Add(string.Empty));
+        Compare(t => t.Get(string.Empty), t => t.Get(string.Empty));
         char[] data = "ordinary".ToCharArray();
         foreach (var (chars, start, length) in new (char[]?, int, int)[]
         {
@@ -115,17 +115,17 @@ public sealed class OwnedReaderSupportTests
             (data, -1, 1), (data, 8, 1), (data, 7, 2)
         })
         {
-            Compare(t => t.Add(chars!, start, length));
-            Compare(t => t.Get(chars!, start, length));
+            Compare(t => t.Add(chars!, start, length), t => t.Add(chars!, start, length));
+            Compare(t => t.Get(chars!, start, length), t => t.Get(chars!, start, length));
         }
-        Assert.Equal(ReadState.Initial, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
         Assert.True(reader.Read()); Assert.Equal("r", reader.Name);
 
-        void Compare(Func<XmlNameTable, string?> operation)
+        void Compare(Func<CoreXmlNameTable, string?> ownedOperation, Func<XmlNameTable, string?> nativeOperation)
         {
             string? expected = null, result = null;
-            Exception? expectedError = Xunit.Record.Exception(() => { expected = operation(native); });
-            Exception? actualError = Xunit.Record.Exception(() => { result = operation(actual); });
+            Exception? expectedError = Xunit.Record.Exception(() => { expected = nativeOperation(native); });
+            Exception? actualError = Xunit.Record.Exception(() => { result = ownedOperation(actual); });
             Assert.Equal(expectedError?.GetType(), actualError?.GetType());
             Assert.Equal((expectedError as ArgumentException)?.ParamName,
                 (actualError as ArgumentException)?.ParamName);
@@ -145,7 +145,7 @@ public sealed class OwnedReaderSupportTests
             "<leaf xmlns:p0='urn:leaf'/></child><sibling/></root>";
         using var reader = Open(xml, edition, bytes, raw);
         using var native = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { XmlResolver = null });
-        var resolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
+        var resolver = Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
         var nativeResolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(native);
         var manager = new XmlNamespaceManager(new NameTable()); // Independent declaration witness.
         manager.PushScope();
@@ -154,24 +154,24 @@ public sealed class OwnedReaderSupportTests
             manager.AddNamespace("p" + i, i is 0 or 17 ? "urn:tie" : "urn:n" + i);
         manager.AddNamespace("xml", XmlUri);
         Assert.True(reader.Read()); Assert.True(native.Read()); Compare();
-        var root = resolver.GetNamespacesInScope(XmlNamespaceScope.Local);
+        var root = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local);
         string[] rootOrder = new[] { "" }.Concat(Enumerable.Range(0, 18).Select(i => "p" + i))
             .Append("xml").ToArray();
         Assert.Equal(rootOrder, root.Keys.ToArray());
         Assert.Equal("p17", resolver.LookupPrefix("urn:tie"));
-        Assert.Equal(XmlUri, resolver.GetNamespacesInScope(XmlNamespaceScope.ExcludeXml)["xml"]);
-        Assert.Equal(XmlnsUri, resolver.GetNamespacesInScope((XmlNamespaceScope)3)["xmlns"]);
+        Assert.Equal(XmlUri, resolver.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml)["xml"]);
+        Assert.Equal(XmlnsUri, resolver.GetNamespacesInScope((CoreXmlNamespaceScope)3)["xmlns"]);
 
         manager.PushScope();
         manager.AddNamespace("", "");
         manager.AddNamespace("p17", "urn:inner");
         manager.AddNamespace("p0", "urn:inner");
         Assert.True(reader.Read()); Assert.True(native.Read()); Compare();
-        var child = resolver.GetNamespacesInScope(XmlNamespaceScope.Local);
+        var child = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local);
         Assert.Equal(new[] { "", "p17", "p0" }, child.Keys.ToArray());
         Assert.Equal(string.Empty, child[""]);
         Assert.Equal(string.Empty, reader.NamespaceURI);
-        Assert.False(resolver.GetNamespacesInScope(XmlNamespaceScope.All).ContainsKey(""));
+        Assert.False(resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All).ContainsKey(""));
         Assert.Equal("p0", resolver.LookupPrefix("urn:inner"));
         Assert.Null(resolver.LookupPrefix("urn:tie"));
         Assert.Equal("urn:inner", resolver.LookupNamespace("p17"));
@@ -181,8 +181,8 @@ public sealed class OwnedReaderSupportTests
         Assert.True(reader.Read()); Assert.True(native.Read()); Compare();
         Assert.Equal("p17", resolver.LookupPrefix("urn:inner"));
         Assert.Equal("p0", resolver.LookupPrefix("urn:leaf"));
-        var detached = resolver.GetNamespacesInScope(XmlNamespaceScope.All);
-        var retained = resolver.GetNamespacesInScope(XmlNamespaceScope.All);
+        var detached = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All);
+        var retained = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All);
         Assert.NotSame(detached, retained);
         var retainedOrder = retained.ToArray();
         detached.Clear(); detached["p0"] = "urn:caller";
@@ -197,7 +197,7 @@ public sealed class OwnedReaderSupportTests
         Assert.Equal("urn:root", reader.NamespaceURI);
         Assert.Equal("p17", resolver.LookupPrefix("urn:tie"));
         Assert.Null(resolver.LookupPrefix("urn:inner"));
-        Assert.Empty(resolver.GetNamespacesInScope(XmlNamespaceScope.Local));
+        Assert.Empty(resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local));
         Assert.Equal(rootOrder, root.Keys.ToArray());
         Assert.Equal("urn:tie", root["p0"]);
         Assert.Equal("urn:inner", child["p0"]);
@@ -218,18 +218,18 @@ public sealed class OwnedReaderSupportTests
 
         void Compare(bool compareManager = true)
         {
-            Assert.Equal(native.NodeType, reader.NodeType);
+            Assert.Equal((CoreXmlNodeType)native.NodeType, reader.NodeType);
             Assert.Equal(native.Name, reader.Name);
             foreach (XmlNamespaceScope scope in new[] { XmlNamespaceScope.All,
                 XmlNamespaceScope.Local, XmlNamespaceScope.ExcludeXml, (XmlNamespaceScope)(-1), (XmlNamespaceScope)3 })
             {
                 Assert.Equal(nativeResolver.GetNamespacesInScope(scope).ToArray(),
-                    resolver.GetNamespacesInScope(scope).ToArray());
+                    resolver.GetNamespacesInScope((CoreXmlNamespaceScope)scope).ToArray());
                 // Invalid scopes remain native-reader controls, not manager contract cases.
                 if (compareManager && scope is XmlNamespaceScope.All or
                     XmlNamespaceScope.Local or XmlNamespaceScope.ExcludeXml)
                     Assert.Equal(manager.GetNamespacesInScope(scope).ToArray(),
-                        resolver.GetNamespacesInScope(scope).ToArray());
+                        resolver.GetNamespacesInScope((CoreXmlNamespaceScope)scope).ToArray());
             }
             foreach (string prefix in new[] { "", "xml", "xmlns", "p0", "p1", "p17", "missing" })
             {
@@ -248,7 +248,7 @@ public sealed class OwnedReaderSupportTests
 
     private static string Copy(string value) => new(value.ToCharArray());
 
-    private static XmlReader Open(string xml, Xml10Edition edition, bool bytes, bool raw)
+    private static CoreXmlReader Open(string xml, Xml10Edition edition, bool bytes, bool raw)
     {
         // Keep the route explicit: the ordinary public candidate factory, never UseNativeReader.
         var options = new XmlSerializerOptions { XmlEdition = edition };

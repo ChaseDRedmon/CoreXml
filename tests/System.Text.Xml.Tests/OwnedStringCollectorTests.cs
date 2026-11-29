@@ -21,7 +21,7 @@ public sealed class OwnedStringCollectorTests
             Assert.Equal("value", reader.Name);
             if (!element) reader.ReadStartElement("value");
             Assert.Equal(" \tABC\n ", element ? reader.ReadElementContentAsString() : reader.ReadContentAsString());
-            Assert.Equal(element ? XmlNodeType.Element : XmlNodeType.EndElement, reader.NodeType);
+            Assert.Equal(element ? CoreXmlNodeType.Element : CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal(element ? "next" : "value", reader.Name);
             if (!element) reader.ReadEndElement();
             Assert.Equal("next", reader.Name);
@@ -44,7 +44,7 @@ public sealed class OwnedStringCollectorTests
             Assert.Equal(2, reader.ReadValueChunk(chunk, 0, chunk.Length));
             Assert.Equal("ab", new string(chunk));
             Assert.Equal("cdef", reader.ReadContentAsString());
-            Assert.Equal(valueNode ? XmlNodeType.Text : XmlNodeType.Attribute, reader.NodeType);
+            Assert.Equal(valueNode ? CoreXmlNodeType.Text : CoreXmlNodeType.Attribute, reader.NodeType);
             Assert.Equal(valueNode ? "" : "a", reader.Name);
             Assert.True(reader.MoveToElement()); Assert.Equal("r", reader.Name);
             Assert.True(reader.Read()); Assert.Equal("next", reader.Name);
@@ -63,7 +63,7 @@ public sealed class OwnedStringCollectorTests
         Assert.Equal("", reader.ReadElementContentAsString()); Assert.Equal("explicit", reader.Name);
         Assert.Equal("", reader.ReadElementContentAsString()); Assert.Equal("next", reader.Name);
         Assert.Equal("last", reader.ReadElementContentAsString("next", ""));
-        Assert.Equal(XmlNodeType.EndElement, reader.NodeType); Assert.Equal("r", reader.Name);
+        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("r", reader.Name);
         Assert.Equal("", reader.ReadContentAsString()); Assert.Equal("r", reader.Name);
         reader.ReadEndElement(); Assert.True(reader.EOF);
     }
@@ -77,12 +77,12 @@ public sealed class OwnedStringCollectorTests
     {
         using var reader = Public("<r>text</r>", bytes, edition);
         Assert.Throws<InvalidOperationException>(() => reader.ReadElementContentAsString());
-        Assert.Equal(ReadState.Initial, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
         Assert.True(reader.Read());
         Assert.Equal("The ReadContentAsString method is not supported on node type Element. If you want to read typed content of an element, use the ReadElementContentAs method. Line 1, position 1.",
             Assert.Throws<InvalidOperationException>(() => reader.ReadContentAsString()).Message);
         Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAsString("other", ""));
-        Assert.Equal(ReadState.Interactive, reader.ReadState); Assert.Equal("r", reader.Name);
+        Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState); Assert.Equal("r", reader.Name);
         Assert.True(reader.Read());
         Assert.Equal("The ReadElementContentAsString method is not supported on node type Text. Line 1, position 4.",
             Assert.Throws<InvalidOperationException>(() => reader.ReadElementContentAsString()).Message);
@@ -91,7 +91,7 @@ public sealed class OwnedStringCollectorTests
         reader.Close();
         Assert.Throws<InvalidOperationException>(() => reader.ReadContentAsString());
         Assert.Throws<InvalidOperationException>(() => reader.ReadElementContentAsString());
-        Assert.Equal(ReadState.Closed, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
     }
 
     [Theory]
@@ -114,9 +114,9 @@ public sealed class OwnedStringCollectorTests
             Assert.Equal(immediate ? 4 : 0, error.LinePosition);
             Assert.Equal(immediate ? "" : null, error.SourceUri);
             Assert.Null(error.InnerException);
-            Assert.Equal(ReadState.Interactive, reader.ReadState);
-            Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("child", reader.Name);
-            var location = Assert.IsAssignableFrom<IXmlLineInfo>(reader);
+            Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("child", reader.Name);
+            var location = reader;
             Assert.Equal(immediate ? 1 : 2, location.LineNumber);
             Assert.Equal(immediate ? 4 : 1, location.LinePosition);
             Assert.Equal("", reader.ReadElementContentAsString());
@@ -125,7 +125,7 @@ public sealed class OwnedStringCollectorTests
             using var native = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(new StringReader(xml));
             Assert.True(native.Read());
             Assert.Throws<XmlException>(() => native.ReadElementContentAsString());
-            Assert.Equal(ReadState.Interactive, native.ReadState); Assert.Equal("child", native.Name);
+            Assert.Equal(CoreXmlReadState.Interactive, native.ReadState); Assert.Equal("child", native.Name);
             Assert.Equal("", native.ReadElementContentAsString());
             native.ReadEndElement(); Assert.True(native.EOF);
         }
@@ -137,8 +137,11 @@ public sealed class OwnedStringCollectorTests
         const string xml = "<r><child/></r>";
         using var raw = new XmlSerializerOptions().CreateCandidateReader(new StringReader(xml));
         Assert.True(raw.Read());
-        Assert.Throws<XmlException>(() => raw.ReadElementContentAsString());
-        using var injected = new DepthLimitedXmlReader(XmlReader.Create(new StringReader(xml)), 64);
+        // Historical fact name retained: private candidate shape helpers now throw owned errors,
+        // while parser failures stay raw; the injected native guard/adapter keeps framework helpers.
+        Assert.Throws<XmlProcessingException>(() => raw.ReadElementContentAsString());
+        using var injected = new FrameworkNativeReaderAdapter(
+            new FrameworkNativeReaderGuard(XmlReader.Create(new StringReader(xml)), 64));
         Assert.True(injected.Read());
         Assert.Throws<XmlException>(() => injected.ReadElementContentAsString());
     }
@@ -151,10 +154,10 @@ public sealed class OwnedStringCollectorTests
         using var reader = new XmlSerializerOptions().CreateReader(input);
         input.Fail = true;
         Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read()));
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Same(failure, Assert.Throws<IOException>(() => reader.ReadContentAsString()));
         Assert.Same(failure, Assert.Throws<IOException>(() => reader.ReadElementContentAsString()));
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
     }
 
     private sealed class OneCharacterReader(string xml, IOException failure) : StringReader(xml)
@@ -164,7 +167,7 @@ public sealed class OwnedStringCollectorTests
             Fail ? throw failure : base.Read(buffer, index, Math.Min(1, count));
     }
 
-    private static XmlReader Public(string xml, bool bytes, Xml10Edition edition)
+    private static CoreXmlReader Public(string xml, bool bytes, Xml10Edition edition)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition };
         return bytes ? options.CreateReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
