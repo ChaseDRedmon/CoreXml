@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
 using System.Xml.Serialization;
@@ -98,7 +100,7 @@ public sealed class FifthEditionBase64ContentTests
         var before = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => { if (dispose) writer.Dispose(); else writer.Close(); });
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         writer.Close(); Assert.False(sink.Disposed);
     }
 
@@ -107,7 +109,7 @@ public sealed class FifthEditionBase64ContentTests
     [InlineData("<s x='1'/>", true)]
     public void Inherited_copy_only_reaches_the_fence_if_it_dispatches_a_write(string xml, bool writes)
     {
-        using var source = XmlReader.Create(new StringReader(xml));
+        using var source = new CandidateXmlReader(new StringReader(xml));
         source.MoveToContent();
         var sink = new Sink();
         using var writer = new FifthEditionXmlWriter(sink, base64Content: true);
@@ -116,7 +118,7 @@ public sealed class FifthEditionBase64ContentTests
         if (writes)
         {
             Assert.Throws<InvalidOperationException>(() => writer.WriteAttributes(source, false));
-            Assert.Equal(WriteState.Error, writer.WriteState);
+            Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
             Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         }
         else
@@ -362,13 +364,13 @@ public sealed class FifthEditionBase64ContentTests
 
     private static void AssertFaulted(FifthEditionXmlWriter writer, Sink sink)
     {
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         int calls = sink.Calls;
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => writer.WriteBase64(Array.Empty<byte>(), 0, 0));
         Assert.Throws<InvalidOperationException>(() => writer.Flush());
         writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         Assert.Equal(calls, sink.Calls);
         Assert.False(sink.Disposed);
@@ -382,7 +384,7 @@ public sealed class FifthEditionBase64ContentTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
         writer.Flush(); writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         Assert.Equal(calls, sink.Calls);
         Assert.False(sink.Disposed);
