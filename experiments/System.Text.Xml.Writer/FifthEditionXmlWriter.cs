@@ -925,12 +925,23 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     }
 #endif
 
+#if !XML_EXPERIMENTAL_WRITER
+    private void WriteRawContentCore(string data)
+    {
+        NoAttribute();
+        ArgumentNullException.ThrowIfNull(data);
+        _writer.ElementContentFragment(data);
+        _startOpen = false;
+        _state = CoreXmlWriteState.Content;
+    }
+#endif
+
     public override void WriteRaw(string data) => Run(() =>
     {
 #if !XML_EXPERIMENTAL_WRITER
         if (_literalLayout)
         {
-            WriteLayoutWhitespaceCore(data);
+            WriteRawContentCore(data);
             return;
         }
 #endif
@@ -961,7 +972,9 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(index));
-            WriteLayoutWhitespaceCore(new string(buffer.AsSpan(index, count)));
+            if (count > RawXmlFragmentValidator.MaxContentLength)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            WriteRawContentCore(new string(buffer.AsSpan(index, count)));
             return;
         }
 #endif
