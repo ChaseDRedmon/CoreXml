@@ -38,14 +38,17 @@ internal sealed class ParserInput : IDisposable
     private long _captureEntityId;
 
     internal ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
-        long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "", bool xml11 = false)
+        long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "", bool xml11 = false, bool fourthEdition = false)
     {
+        if (xml11 && fourthEdition)
+            throw new ArgumentException("XML 1.1 cannot select XML 1.0 Fourth Edition.", nameof(fourthEdition));
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(baseUri);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(entityDepthLimit);
         if (bufferSize is < 1 or > 65536) throw new ArgumentOutOfRangeException(nameof(bufferSize));
         _source = source;
         Xml11 = xml11;
+        FourthEdition = fourthEdition;
         _readBuffer = new char[bufferSize];
         _entityDepthLimit = entityDepthLimit;
         Budget = new CharacterBudget(documentLimit, entityLimit);
@@ -53,6 +56,7 @@ internal sealed class ParserInput : IDisposable
     }
 
     internal bool Xml11 { get; }
+    internal bool FourthEdition { get; }
     // Bootstrap uses XML 1.0 whitespace until the complete declaration and encoding are committed.
     internal bool Xml11DeclarationComplete { get; set; }
     internal CharacterBudget Budget { get; }

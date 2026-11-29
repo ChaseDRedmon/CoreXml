@@ -101,7 +101,8 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         ReadOnlySpan<char> prefixSpan = colon < 0 ? ReadOnlySpan<char>.Empty : name[..colon];
         ReadOnlySpan<char> localSpan = name[(colon + 1)..];
         // IsNCName also rejects extra colons and malformed surrogate pairs.
-        if (!XmlNameCharacters.IsNCName(localSpan) || (colon >= 0 && !XmlNameCharacters.IsNCName(prefixSpan)))
+        if (!XmlNameCharacters.IsNCName(localSpan, _input.FourthEdition) ||
+            (colon >= 0 && !XmlNameCharacters.IsNCName(prefixSpan, _input.FourthEdition)))
             throw new FormatException("The content is not a valid XML qualified name.");
 
         string prefix = colon < 0 ? string.Empty : prefixSpan.ToString();

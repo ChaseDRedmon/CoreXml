@@ -40,7 +40,7 @@ public sealed partial class Utf8XmlReader
                 Unsupported("Unsupported declaration.");
                 break;
             case LexicalState.Target:
-                if (c != ':' && (buffer.Length == 0 ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c)))
+                if (c != ':' && (buffer.Length == 0 ? XmlNameCharacters.IsStart(c, fourthEdition) : XmlNameCharacters.IsCharacter(c, fourthEdition)))
                     AppendName(c);
                 else
                 {
