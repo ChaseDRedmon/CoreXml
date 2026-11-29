@@ -65,21 +65,4 @@ internal sealed class FrameworkNativeWriterAdapter(XmlWriter writer, Xml10Editio
     public override void WriteValue(decimal value) => writer.WriteValue(value);
     public override void WriteValue(int value) => writer.WriteValue(value);
     public override void WriteValue(long value) => writer.WriteValue(value);
-
-    public override void WriteAttributes(CoreXmlReader reader, bool defattr)
-    {
-        // FrameworkReader is the actual selected guard, never its unguarded inner reader.
-        if (reader is FrameworkNativeReaderAdapter native)
-            writer.WriteAttributes(native.FrameworkReader, defattr);
-        else
-            base.WriteAttributes(reader, defattr);
-    }
-
-    public override void WriteNode(CoreXmlReader reader, bool defattr)
-    {
-        if (reader is FrameworkNativeReaderAdapter native)
-            writer.WriteNode(native.FrameworkReader, defattr);
-        else
-            base.WriteNode(reader, defattr);
-    }
 }
