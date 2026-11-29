@@ -908,6 +908,12 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     }
 
 #if !XML_EXPERIMENTAL_WRITER
+    internal override void WriteLayoutWhitespace(string data)
+    {
+        if (_literalLayout) Run(() => WriteLayoutWhitespaceCore(data));
+        else base.WriteLayoutWhitespace(data);
+    }
+
     private void WriteLayoutWhitespaceCore(string data)
     {
         NoAttribute();
