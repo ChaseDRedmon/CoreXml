@@ -1332,22 +1332,39 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         INamedTypeSymbol? Framework(string name) => framework.GetTypeByMetadataName(name) ?? framework.ResolveForwardedType(name);
         var action = Framework("System.Action`2");
         var func = Framework("System.Func`1");
-        var convert = compilation.GetTypeByMetadataName("System.Xml.XmlConvert");
-        // As with the existing framework proofs, references are trusted inputs, not authenticated publishers.
-        // Do not accept a source or name-only formatter in place of the BCL XML assembly.
         if (writer is not { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public, IsSealed: true } ||
             info is null || propertyInfo is null || action is not { TypeKind: TypeKind.Delegate } ||
-            func is not { TypeKind: TypeKind.Delegate } || convert is null ||
-            IsErrorObsolete(writer) || IsErrorObsolete(convert) || IsErrorObsolete(action) || IsErrorObsolete(func) ||
+            func is not { TypeKind: TypeKind.Delegate } ||
+            IsErrorObsolete(writer) || IsErrorObsolete(action) || IsErrorObsolete(func) ||
             !IsFrameworkType(module, action, "System.Action`2") || !IsFrameworkType(module, func, "System.Func`1") ||
-            !IsFrameworkType(module, convert, "System.Xml.XmlConvert") || convert.Locations.Any(l => l.IsInSource) ||
-            !(convert.ContainingAssembly.Identity.Name is "System.Xml.ReaderWriter" or "System.Private.Xml" or "System.Xml") ||
-            !(convert.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a }) ||
-              convert.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51 }) ||
-              convert.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89 })) ||
-            !CanEmitType(binding, writer) || !CanEmitType(binding, convert) ||
+            !CanEmitType(binding, writer) ||
             !CanEmitType(binding, action.Construct(writer, model))) return null;
         var text = compilation.GetSpecialType(SpecialType.System_String);
+        const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
+        IMethodSymbol? intFormat = null;
+        if (properties.Any(p => p.Type.SpecialType == SpecialType.System_Int32))
+        {
+            var integer = compilation.GetSpecialType(SpecialType.System_Int32);
+            var provider = Framework("System.IFormatProvider");
+            var culture = Framework("System.Globalization.CultureInfo");
+            if (!FormatterType(integer, "System.Int32") ||
+                provider is not { TypeKind: TypeKind.Interface } || !FormatterType(provider, "System.IFormatProvider") ||
+                culture is not { TypeKind: TypeKind.Class } || !FormatterType(culture, "System.Globalization.CultureInfo") ||
+                !culture.AllInterfaces.Contains(provider, SymbolEqualityComparer.Default) ||
+                binding.Model.GetSpeculativeSymbolInfo(binding.Position, SyntaxFactory.ParseExpression(invariant),
+                    SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol invariantProperty ||
+                !SymbolEqualityComparer.Default.Equals(invariantProperty.ContainingType, culture) ||
+                !SymbolEqualityComparer.Default.Equals(invariantProperty.Type, culture) ||
+                invariantProperty.DeclaredAccessibility != Accessibility.Public || !invariantProperty.IsStatic ||
+                invariantProperty.IsIndexer || invariantProperty.RefKind != RefKind.None || IsErrorObsolete(invariantProperty) ||
+                invariantProperty.GetMethod is not { IsStatic: true, MethodKind: MethodKind.PropertyGet, Parameters.Length: 0 } getter ||
+                !Ordinary(getter) || !SymbolEqualityComparer.Default.Equals(getter.ReturnType, culture)) return null;
+            intFormat = Bound(SyntaxFactory.ParseExpression("default(int).ToString(" + invariant + ")"));
+            if (intFormat is null || !Ordinary(intFormat) || intFormat.MethodKind != MethodKind.Ordinary || intFormat.IsStatic ||
+                !SymbolEqualityComparer.Default.Equals(intFormat.ContainingType, integer) ||
+                !SymbolEqualityComparer.Default.Equals(intFormat.ReturnType, text) || intFormat.Parameters.Length != 1 ||
+                !SymbolEqualityComparer.Default.Equals(intFormat.Parameters[0].Type, provider)) return null;
+        }
         var members = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T).Construct(propertyInfo);
         ITypeSymbol[] expected = [text, func.Construct(model), members, text, action.Construct(writer, model)];
         var constructors = info.Construct(model).InstanceConstructors.Where(c => Ordinary(c) &&
@@ -1375,21 +1392,18 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(binding.Position,
                 SyntaxFactory.ParseExpression(access), SpeculativeBindingOption.BindAsExpression).Symbol)) return null;
             bool isString = property.Type.SpecialType == SpecialType.System_String;
-            if (!isString)
-            {
-                var format = Bound(SyntaxFactory.ParseExpression("global::System.Xml.XmlConvert.ToString(" + access + ")"));
-                if (format is null || !Ordinary(format) || format.MethodKind != MethodKind.Ordinary || !format.IsStatic ||
-                    !SymbolEqualityComparer.Default.Equals(format.ContainingType, convert) ||
-                    !SymbolEqualityComparer.Default.Equals(format.ReturnType, text) || format.Parameters.Length != 1 ||
-                    !SymbolEqualityComparer.Default.Equals(format.Parameters[0].Type, property.Type)) return null;
-            }
+            if (property.Type.SpecialType == SpecialType.System_Int32 &&
+                !SymbolEqualityComparer.Default.Equals(intFormat,
+                    Bound(SyntaxFactory.ParseExpression(access + ".ToString(" + invariant + ")")))) return null;
             // Match ordinary serialization: evaluate the getter once, before starting its child element.
             b.Append("{ var member = value.").Append(Escape(property.Name)).Append("; writer.StartElement(")
                 .Append(Literal(GetMemberName(coreAssembly, property))).Append("); ");
             if (isString)
                 b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
+            else if (property.Type.SpecialType == SpecialType.System_Boolean)
+                b.Append("writer.Text(member ? \"true\" : \"false\");");
             else
-                b.Append("writer.Text(global::System.Xml.XmlConvert.ToString(member));");
+                b.Append("writer.Text(member.ToString(").Append(invariant).Append("));");
             b.Append(" writer.EndElement(); }");
         }
         b.Append("writer.EndElement(); }");
@@ -1399,6 +1413,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             "(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[0], \"\", " + handler + ")");
         return SymbolEqualityComparer.Default.Equals(constructors[0], Bound(creation)) ? handler : null;
 
+        // References remain trusted inputs, not authenticated publishers. Require genuine framework
+        // definitions and their exact global spellings, never a source or name-only formatter.
+        bool FormatterType(INamedTypeSymbol type, string name) =>
+            SymbolEqualityComparer.Default.Equals(type, Framework(name)) && IsFrameworkType(module, type, name) &&
+            !type.Locations.Any(l => l.IsInSource) && !IsErrorObsolete(type) && CanEmitType(binding, type) &&
+            type.ContainingAssembly.Identity.Name is ("System.Runtime" or "System.Private.CoreLib" or "mscorlib" or "System.Globalization" or "netstandard") &&
+            (type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e }) ||
+             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a }) ||
+             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51 }) ||
+             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89 }));
         IMethodSymbol? Bound(ExpressionSyntax expression) => binding.Model.GetSpeculativeSymbolInfo(binding.Position,
             expression, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
         static bool Ordinary(IMethodSymbol method) => method.DeclaredAccessibility == Accessibility.Public &&
