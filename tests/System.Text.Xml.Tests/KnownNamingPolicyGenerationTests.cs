@@ -281,7 +281,7 @@ public sealed class KnownNamingPolicyGenerationTests
     { public int Calls; public override string ConvertName(string name) { Calls++; throw new InvalidOperationException("Unexpected policy probe"); } }
     private sealed class OpaqueDictionary : XmlConverter<Dictionary<string, int>>
     {
-        public override Dictionary<string, int> Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override Dictionary<string, int> Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public int Writes;
         public override void Write(System.Xml.XmlWriter writer, Dictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }

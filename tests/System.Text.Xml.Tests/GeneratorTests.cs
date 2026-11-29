@@ -2918,7 +2918,7 @@ public sealed class GeneratorTests
         using System.Text.Xml;
         using System.Text.Xml.Serialization;
         public sealed class Offset : XmlConverter<int> {
-            public override int Read(System.Xml.XmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-100;
+            public override int Read(CoreXmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-100;
             public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+100);
         }
         public static class Consumer {
@@ -3080,7 +3080,7 @@ public sealed class GeneratorTests
                 }
             }
             public sealed class Offset(int offset):XmlConverter<int> {
-                public override int Read(System.Xml.XmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-offset;
+                public override int Read(CoreXmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-offset;
                 public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+offset);
             }
             """;
@@ -3415,7 +3415,7 @@ public sealed class GeneratorTests
             using S=System.Text.Xml.XmlSerializer;
             public class Offset : XmlConverter<int> {
                 readonly int amount; public Offset(int value) {amount=value;}
-                public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt()-amount;
+                public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt()-amount;
                 public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options) => writer.WriteValue(value+amount);
             }
             public static class Consumer {
@@ -3549,7 +3549,7 @@ public sealed class GeneratorTests
             using S=System.Text.Xml.XmlSerializer;
             public class Offset : XmlConverter<int> {
                 readonly int amount; public Offset(int value){amount=value;}
-                public override int Read(System.Xml.XmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-amount;
+                public override int Read(CoreXmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-amount;
                 public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+amount);
             }
             public static class Consumer {
@@ -3656,7 +3656,7 @@ public sealed class GeneratorTests
         const string consumer = """
             #nullable enable
             using System;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
-            public class Offset:XmlConverter<int>{readonly int amount;public Offset(int a){amount=a;}public override int Read(System.Xml.XmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-amount;public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+amount);}
+            public class Offset:XmlConverter<int>{readonly int amount;public Offset(int a){amount=a;}public override int Read(CoreXmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-amount;public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+amount);}
             public static class Consumer{public static string Run(){
                 var supplied=new XmlSerializerOptions();supplied.Converters.Add(new Offset(10));var context=new Context(supplied);
                 var external=new XmlSerializerOptions{TypeInfoResolver=context};external.Converters.Add(new Offset(20));
@@ -3755,7 +3755,7 @@ public sealed class GeneratorTests
         const string consumer = """
             #nullable enable
             using System;using System.IO;using System.Text;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;using S=System.Text.Xml.XmlSerializer;
-            public class Offset:XmlConverter<int>{readonly int n;public Offset(int value){n=value;}public override int Read(System.Xml.XmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-n;public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+n);}
+            public class Offset:XmlConverter<int>{readonly int n;public Offset(int value){n=value;}public override int Read(CoreXmlReader r,XmlSerializerOptions o)=>r.ReadElementContentAsInt()-n;public override void Write(System.Xml.XmlWriter w,int v,XmlSerializerOptions o)=>w.WriteValue(v+n);}
             public static class Consumer{public static string Run(){
                 var custom=new XmlSerializerOptions();custom.Converters.Add(new Offset(10));var context=new Context(custom);
                 var external=new XmlSerializerOptions{TypeInfoResolver=context};external.Converters.Add(new Offset(20));
