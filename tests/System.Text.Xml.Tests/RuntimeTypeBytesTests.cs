@@ -213,7 +213,7 @@ public sealed class RuntimeTypeBytesTests
     private sealed class BaseConverter : XmlConverter<Base>
     {
         public int Writes; public XmlSerializerOptions? Options;
-        public override Base Read(XmlReader reader, XmlSerializerOptions options) => throw new Exception("write must not read");
+        public override Base Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new Exception("write must not read");
         public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(XmlConvert.ToString(value.Value)); }
     }

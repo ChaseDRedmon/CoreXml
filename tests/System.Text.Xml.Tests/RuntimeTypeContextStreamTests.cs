@@ -317,7 +317,7 @@ public sealed class RuntimeTypeContextStreamTests
     private sealed class Converter : XmlConverter<Base>
     {
         public int Reads, Writes; public XmlSerializerOptions? Options; public Exception? Fault;
-        public override Base Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
+        public override Base Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
         public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(Fault is null ? XmlConvert.ToString(value.Value) : new string('x', 10000)); if (Fault is not null) throw Fault; }
     }

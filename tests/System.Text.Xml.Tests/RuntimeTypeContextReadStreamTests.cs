@@ -424,7 +424,7 @@ public sealed class RuntimeTypeContextReadStreamTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public int Reads, Writes; public XmlSerializerOptions? Options;
-        public override int Read(XmlReader reader, XmlSerializerOptions options)
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; Options = options; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; }
     }

@@ -204,7 +204,7 @@ public sealed class ContextDefaultFactoryTests
     private sealed class CountingResolver : IXmlTypeInfoResolver { internal int Queries; public XmlTypeInfo? GetTypeInfo(Type type) { Queries++; return null; } }
     private sealed class OffsetConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
         public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 }

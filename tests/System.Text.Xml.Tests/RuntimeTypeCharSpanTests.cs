@@ -268,13 +268,13 @@ public sealed class RuntimeTypeCharSpanTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public int Reads, Writes; public bool Consume = true;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref Reads); return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref Reads); return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Interlocked.Increment(ref Writes); writer.WriteString(XmlConvert.ToString(value)); }
     }
     private sealed class StringConverter : XmlConverter<string>
     {
         public int Reads; public XmlSerializerOptions? SeenOptions;
-        public override string Read(XmlReader reader, XmlSerializerOptions options) { Reads++; SeenOptions = options; while (reader.Read()) { } return "converted"; }
+        public override string Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; SeenOptions = options; while (reader.Read()) { } return "converted"; }
         public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => throw new Exception("write must not run");
     }
 }

@@ -213,7 +213,7 @@ public sealed class MetadataTryQueryTests
     }
     private sealed class EffectConverter(Action invoke) : XmlConverter<Model>
     {
-        public override Model Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { invoke(); reader.ReadElementContentAsString(); return new(); }
+        public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { invoke(); reader.ReadElementContentAsString(); return new(); }
         public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) { invoke(); writer.WriteString("opaque"); }
     }
 
@@ -283,7 +283,7 @@ public sealed class MetadataTryQueryTests
     {
         using var text = new StringReader(xml); using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         try { using var reader = stream ? options.CreateReader(input) : options.CreateReader(text); var value = new StringBuilder();
-            while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Text) value.Append(reader.Value); return value.ToString(); }
+            while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) value.Append(reader.Value); return value.ToString(); }
         finally { Assert.True(input.CanRead); _ = text.Peek(); }
     }
 

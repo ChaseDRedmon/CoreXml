@@ -233,7 +233,7 @@ public sealed class RuntimeTypeContextBytesTests
     private sealed class Converter : XmlConverter<Base>
     {
         public int Reads, Writes; public XmlSerializerOptions? Options; public Exception? Fault;
-        public override Base? Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
+        public override Base? Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
         public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(XmlConvert.ToString(value.Value)); if (Fault is not null) throw Fault; }
     }
