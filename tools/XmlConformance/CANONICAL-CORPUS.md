@@ -61,7 +61,8 @@ bytes are never parsed, transformed, regenerated or supplied by the candidate.
 
 ## Finite notation system identifiers
 
-The Second Form rule in the original ZIP's `sun/cxml.html` requires the shortest
+The Second Form rule in the original ZIP's `sun/cxml.html` (historical **DRAFT 1**,
+not the W3C Canonical XML Recommendation) requires the shortest
 URI relative to the input document where possible. The renderer additionally
 admits already-normalized paths made only of nonempty unreserved ASCII segments,
 excluding `.` and `..`, when declaration origin is the document entity (ID 0,
@@ -72,10 +73,26 @@ Schemes, authorities, escapes, query/fragment, empty segments and other characte
 are not admitted by this relative-path extension. Existing remote authority-root
 support and external-entity profiles are unchanged.
 
-The four pending IBM originals use such direct paths. `sa02` remains unsupported:
-its absolute file URIs can be made relative to a file-based input, but the shortest
-spelling depends on the physical installation base. Leaving them absolute cannot
-be justified independently of that base. No IDs or expected bytes select behavior.
+The four IBM originals use such direct paths. Finite normalization also
+accepts direct local POSIX absolute `file:/` paths, normalizing them against the
+checked input document URI (not by accessing the target on disk). For unreserved
+ASCII path segments it compares the segment-relative spelling with the root-relative
+reference, then requires the selected reference to resolve to the exact target URI.
+Input identifier and document URI are limited to 4096 characters; self-references,
+ambiguous directories, authorities and escaped paths are outside this profile. The original `sa02.xml` declares notation system IDs
+`file:/dev/null` and `file:/dev/tty`; its catalog input URI is distinct from its
+OUTPUT member `out/sa02.xml`. The original OUTPUT retains those absolute spellings,
+so the retained f4c0c42 result below mismatches that OUTPUT when canonicalizing
+against the absolute catalog input URI.
+Keep that mismatch visible as a mismatch; do not relabel it OUTPUT3 or claim a
+pass. Source facts from the pinned archive: input SHA-256
+`c20fd51bcdf156016b201686e0857ca0cea3599cc3764f6a128ce6942d6cb98b` (1310 bytes),
+OUTPUT SHA-256 `41ce20200a223450f8b016aa71a424b4539d9bc0e97b26c7cc754817b592f8cb`
+(454 bytes), and `sun/cxml.html` SHA-256
+`a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc` (5683 bytes).
+Historical baseline remains 225 pass / 1 mismatch / 1 unsupported; the earlier
+source-only contract documented a possible `sa02` mismatch, not an execution result.
+The retained f4c0c42 outcome is recorded separately below.
 
 The retained pre-fix P29 (`ibm29v01`) result omitted the `sound` processing
 instruction: removing the first 25 bytes from its original 326-byte OUTPUT gave
@@ -83,10 +100,10 @@ the hash of the entire 301-byte actual result. The decoded canonical path now
 captures real internal-subset PIs through the subset reader's existing callback,
 without exposing them as XmlReader nodes. External prolog, subset and post-DTD
 prolog PIs retain observation order. The published `CanonXML2 ::= DTD2? CanonXML`
-grammar places the synthesized notation DOCTYPE before all of them. Thus P29 is
-still expected to mismatch the unchanged original OUTPUT (PI before DOCTYPE),
-but the identical PI must now occur after DOCTYPE. This is a source change, not
-a newly executed corpus result.
+grammar places the synthesized notation DOCTYPE before all of them. The original
+source-only change therefore predicted a P29 mismatch against the unchanged
+OUTPUT (PI before DOCTYPE), with the identical PI after DOCTYPE. That prediction
+was not execution evidence; the retained f4c0c42 result below confirms the ordering.
 
 Capture is opt-in for canonical mode and does not scan lexical subset text:
 comments and quoted defaults cannot create extra PI events. Every retained
@@ -98,12 +115,118 @@ reader surfaces, serializer routes and native DTD security are unchanged.
 
 Coordinator gate checks should cover direct paths and relocated inputs, rejected
 self-references, dot/parent/empty segments, escapes, schemes/authorities,
-query/fragment, non-ASCII and parameter-entity origins; retain the P29 mismatch
-and `sa02` unsupported outcome separately from passes. Also check multiple and
+query/fragment, non-ASCII and parameter-entity origins; preserve the historical P29
+mismatch and earlier `sa02` exclusion as history, not current selection. Both are
+selected mismatches in the retained f4c0c42 results below. Also check multiple and
 empty-data subset PIs, external/subset/post-DTD ordering with and without
 notations, PI-looking text in comments and quoted defaults, exact UTF-8 quota
 boundaries and many tiny subset PIs, malformed input after capture, unchanged
 normal-reader node surfaces, and unchanged parameter-entity rejection.
+
+## Retained f4c0c42 adjudication (#148/#4)
+
+Read-only inspection of `/var/tmp/stx-p3-final-f4c0c42-specialists01/canonical/`
+for revision `f4c0c429d222754c04fbd28d5540acca853b19bf` finds **227 selected:
+225 pass / 2 mismatch / 0 unsupported / 0 errors**, with 2,358 originals not
+evaluated. `summary.json` SHA-256 is
+`6f9507eab2ab36f8fc108c3a4dfc036095d7437b8df2f57cde8205a772e52ac7`.
+All 227 selected input/expected length/hash identities match the pinned ZIP;
+summary statuses match the eight batch reports and the ordered-ID pin above.
+
+- **P29** (`ibm-valid-P29-ibm29v01.xml`, `batch-0005.json`, exit 1):
+  expected 326 bytes, SHA-256
+  `d0b12b8b1d1813f4fe901abad6c90e2e81050a6eae1681dc675e5236bd4ef4b9`;
+  actual 326 bytes, SHA-256
+  `70bb1d8fccce8f9a32a0697775d3763f80a28a045081af2d0f44717a9b31c57b`;
+  first differing byte offset 1 (zero-based). Moving only the original leading
+  25-byte `<?sound "This is a PI" ?>` after the 69-byte synthesized notation
+  DOCTYPE reproduces the reported actual hash. The PI is retained, not omitted;
+  the draft's `DTD2? CanonXML` ordering explains the mismatch.
+- **sa02** (`batch-0003.json`, exit 1): expected 454 bytes with the OUTPUT hash
+  above; actual 439 bytes, SHA-256
+  `64d3358312a240c31565208a6c38823c661dc4fdb851e56d96d43630c5e6dc2b`;
+  first differing byte offset 46 (zero-based). Replacing only the three notation
+  system-ID spellings `file:/dev/tty` and `file:/dev/null` with `/dev/tty` and
+  `/dev/null` reproduces the reported actual hash. These shorter root-relative
+  references resolve to the same targets against the catalog input file URI;
+  the draft's shortest-relative-URI rule explains the mismatch.
+
+These in-memory byte reconstructions independently explain retained identities;
+no actual-byte payload is retained in these batch reports. They are not new CLI
+execution or transformations used for acceptance. Original OUTPUT bytes remain
+immutable, and both statuses remain **mismatch**. These are two all-golden-pass
+blockers despite draft-consistent implementation for these cases, not OUTPUT3,
+exclusions, accepted passes, W3C C14N conformance or closure of #148/#4. This
+source-only documentation adjudication runs no tests, runtime or build and
+confers no execution/readiness approval.
+
+## Separate finite draft-rule observations (source only)
+
+`CanonicalComparison --canonical-dtd` additionally accepts
+`--actual-bytes <new-json>` for only `ibm-valid-P29-ibm29v01.xml` and/or `sa02`,
+with original `OUTPUT`. This writes a **separate** capture containing base64 of
+exact successful `CandidateCanonicalOutput.Render` return bytes and the length /
+SHA-256 of the completed ordinary comparison report. A failed/unsupported render
+has null payload; no provisional or reconstructed output is exposed. At most two
+4 MiB outputs are captured. Both files use create-new semantics; a capture-write
+failure is an input/IO error, not a successful observation. Keep both artifacts.
+Without this option the ordinary report schema, statuses and exit are unchanged.
+With it the ordinary comparison still uses raw original OUTPUT and retains its
+original pass/mismatch/unsupported status and exit (including exit 1 for a
+mismatch), independently of any subsequent rule observation.
+
+After separate coordinator authorization, using the shared extraction and an
+already-built candidate, a future capture/observation invocation is:
+
+```sh
+dotnet /approved/XmlConformance.dll --canonical-dtd \
+  /approved/xmlconf/xmlconf.xml /approved/new-original-comparison.json \
+  --actual-bytes /approved/new-actual-bytes.json \
+  --case ibm-valid-P29-ibm29v01.xml OUTPUT --case sa02 OUTPUT
+# Preserve the comparison's exit, even when it is 1; do not relabel it success.
+python3 tools/XmlConformance/verify-canonical-draft-rules.py \
+  --archive /approved/original.zip \
+  --report /approved/new-original-comparison.json \
+  --actual-bytes /approved/new-actual-bytes.json \
+  --output /approved/new-draft-observations.json
+```
+
+The Python observer never invokes the CLI, builds, extracts, downloads or resolves
+external resources. It reuses the existing pinned archive inventory traversal and
+comparison-integrity checks. Archive/layout, `sun/cxml.html`, both inputs and both
+original OUTPUT length/hash pins are mandatory and unchanged. Effective target
+attributes, original catalog member paths and report input/OUTPUT identities must
+match. The capture must bind to the exact comparison report; decoded payloads
+must match its Actual identity **and** reproduce its original OUTPUT status and
+first differing byte. Trusted stable local inputs/CLI are required, as for the
+existing driver; hashes do not authenticate arbitrary producers or source-to-binary
+identity. Missing capture is allowed only as explicit `missing-evidence`, never a
+rule match. Unsupported actual sa02 is reported as `unsupported`, with the actual
+renderer detail and no invented bytes. Other render failures are `not-evaluated`.
+
+Expectations are full, visible, source-authored finite projections, **not** golden
+OUTPUT edits or copied candidate hashes. P29 projects the input's notation, actual
+subset PI, internal `forcat` replacement, significant LF/indentation and empty end
+tags using `CanonXML2 ::= DTD2? CanonXML` and Datachar rules. sa02 projects its three
+notations, normalized/defaulted attributes and explicit end tag; URI arithmetic
+compares segment-relative and root-relative spellings for `/dev/null` and
+`/dev/tty` against the authenticated catalog **input** URI, checking identical
+resolution without opening either target. Only unreserved ASCII local input paths
+up to 4096 characters are supported by that finite calculation. This is not a
+general canonical parser or a new URI-resolution profile. Pin drift rejects before
+observation; it does not silently expand these two source-authored expectations.
+
+The separate JSON records rule-source identity, input/original OUTPUT identities,
+input URI, comparison/capture identities, historical status/detail/offset and,
+where actual bytes permit comparison, the independently derived expected bytes
+(base64 plus identity), rule status and first difference. Exit 0 means **only**
+that both finite rule comparisons match actual payloads; missing evidence,
+unsupported or mismatching rules return 1. Original OUTPUT mismatches remain
+mismatches even when the rule result is `match`. No all-golden-pass, W3C C14N,
+Third Form, certification, issue closure or execution/readiness approval follows.
+This addition has not been run, tested or built; independent review and authorized
+behavioral verification remain due. The retained f4c0c42 identities above are
+historical adjudication, not payloads accepted by this new observer.
 
 ## Bounds and outcomes
 

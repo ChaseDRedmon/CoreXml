@@ -108,6 +108,116 @@ foreach (byte[] output in new[] { referenceSink.WrittenSpan.ToArray(), reference
     var referenceTokens = new Utf8XmlReader().Feed(output, true, out int used);
     Check(used == output.Length && referenceTokens.Single(t => t.Kind == TokenKind.Text).Value == "<\r\t😀", "token reference readback");
 }
+// Ordinary package bindings for the additional public operations. Expected wire and
+// retained values are literals, independent of either writer and either reader route.
+const string ordinaryWire = "\uFEFF<?xml version=\"1.7\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<p:r xmlns:p=\"urn:r\" p:a=\"é&amp;&quot;\">é&lt;&amp;range&lt;&amp;&apos;<![CDATA[more<text]]><p:e></p:e><p:b>AQIDBA==</p:b><p:h>01020304</p:h></p:r>\n";
+byte[] ordinaryBytes = Encoding.UTF8.GetBytes(ordinaryWire);
+Token[] ordinaryExpected =
+[
+    new(TokenKind.XmlDeclaration, "xml", "version=\"1.7\" encoding=\"UTF-8\" standalone=\"yes\""),
+    new(TokenKind.DocumentWhitespace, "", "\n"),
+    new(TokenKind.StartElement, "p:r", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.NamespaceDeclaration, "xmlns:p", "urn:r") { NamespaceUri = "http://www.w3.org/2000/xmlns/" },
+    new(TokenKind.Attribute, "p:a", "é&\"") { NamespaceUri = "urn:r" },
+    new(TokenKind.Text, "", "é<&range<&'"),
+    new(TokenKind.CData, "", "more<text"),
+    new(TokenKind.StartElement, "p:e", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.EndElement, "p:e", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.StartElement, "p:b", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.Text, "", "AQIDBA=="),
+    new(TokenKind.EndElement, "p:b", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.StartElement, "p:h", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.Text, "", "01020304"),
+    new(TokenKind.EndElement, "p:h", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.EndElement, "p:r", "") { NamespaceUri = "urn:r" },
+    new(TokenKind.DocumentWhitespace, "", "\n")
+];
+byte[] binary = [0xFF, 1, 2, 3, 4, 0xFF];
+byte[] utf8Text = "-é<&-"u8.ToArray();
+byte[] utf8Attribute = "-é&\"-"u8.ToArray();
+var ordinarySink = new ArrayBufferWriter<byte>();
+var ordinaryWriter = new Utf8XmlWriter(ordinarySink, 8, 64, 8, 4096,
+    namespaceMode: true, lexicalMode: true);
+ordinaryWriter.Utf8Preamble();
+ordinaryWriter.Xml10Declaration("1.7", true, true);
+ordinaryWriter.DocumentWhitespace("\r\n");
+ordinaryWriter.StartElement("p:r");
+ordinaryWriter.AttributeUtf8("xmlns:p", "urn:r"u8);
+ordinaryWriter.AttributeUtf8("p:a", utf8Attribute.AsSpan(1, utf8Attribute.Length - 2));
+ordinaryWriter.TextUtf8(utf8Text.AsSpan(1, utf8Text.Length - 2));
+ordinaryWriter.Text("--range<&--", 2, 7);
+ordinaryWriter.PredefinedEntityReference("apos");
+ordinaryWriter.CDataSections("more<text");
+ordinaryWriter.StartElement("p:e"); ordinaryWriter.FullEndElement();
+ordinaryWriter.StartElement("p:b"); ordinaryWriter.Base64Value(binary.AsSpan(1, 4)); ordinaryWriter.EndElement();
+ordinaryWriter.StartElement("p:h"); ordinaryWriter.BinHex(binary.AsSpan(1, 4)); ordinaryWriter.EndElement();
+ordinaryWriter.FullEndElement();
+ordinaryWriter.DocumentWhitespace("\n");
+ordinaryWriter.Complete();
+Check(ordinarySink.WrittenSpan.SequenceEqual(ordinaryBytes), "additional buffer operations literal wire including BOM");
+Check(ordinaryWriter.BytesWritten == ordinaryBytes.Length, "additional buffer physical bytes");
+
+using var ordinaryDestination = new MemoryStream();
+var ordinaryAsync = new Utf8XmlStreamWriter(ordinaryDestination, 8, 64, 8, 4096, 1024,
+    namespaceMode: true, lexicalMode: true);
+await ordinaryAsync.Utf8PreambleAsync();
+await ordinaryAsync.Xml10DeclarationAsync("1.7", true, true);
+await ordinaryAsync.DocumentWhitespaceAsync("\r\n");
+await ordinaryAsync.StartElementAsync("p:r");
+await ordinaryAsync.AttributeUtf8Async("xmlns:p", "urn:r"u8.ToArray());
+await ordinaryAsync.AttributeUtf8Async("p:a", utf8Attribute.AsMemory(1, utf8Attribute.Length - 2));
+await ordinaryAsync.TextUtf8Async(utf8Text.AsMemory(1, utf8Text.Length - 2));
+await ordinaryAsync.TextAsync("--range<&--", 2, 7);
+await ordinaryAsync.PredefinedEntityReferenceAsync("apos");
+await ordinaryAsync.CDataSectionsAsync("more<text");
+await ordinaryAsync.StartElementAsync("p:e"); await ordinaryAsync.FullEndElementAsync();
+await ordinaryAsync.StartElementAsync("p:b"); await ordinaryAsync.Base64ValueAsync(binary.AsMemory(1, 4)); await ordinaryAsync.EndElementAsync();
+await ordinaryAsync.StartElementAsync("p:h"); await ordinaryAsync.BinHexAsync(binary.AsMemory(1, 4)); await ordinaryAsync.EndElementAsync();
+await ordinaryAsync.FullEndElementAsync();
+await ordinaryAsync.DocumentWhitespaceAsync("\n");
+await ordinaryAsync.CompleteAsync();
+await ordinaryAsync.FlushAsync();
+Check(ordinaryDestination.ToArray().AsSpan().SequenceEqual(ordinaryBytes), "additional async operations literal wire including BOM");
+Check(ordinaryAsync.BytesWritten == ordinaryBytes.Length && ordinaryAsync.CompletedWriteBytes == ordinaryBytes.Length,
+    "additional async staged and completed physical bytes");
+Check(ordinaryDestination.CanWrite, "additional output remains borrowed/open");
+
+var ordinaryLimits = new Limits(MaxDepth: 8, MaxAttributes: 8, MaxNameCharacters: 64,
+    MaxTokenScalars: 4096, MaxOutputCharacters: 4096, MaxTokens: 64, MaxDocumentBytes: 4096);
+var ordinaryReader = new Utf8XmlReader(ordinaryLimits, namespaceAware: true, lexicalMode: true,
+    allowXml10VersionNumbers: true, preserveDocumentWhitespace: true);
+Check(ordinaryReader.HasUtf8Preamble is null && ordinaryReader.BytesProcessed == 0, "initial span input observations");
+var ordinaryTokens = ordinaryReader.Feed(ordinarySink.WrittenSpan, true, out int ordinaryConsumed);
+Check(ordinaryConsumed == ordinaryBytes.Length && ordinaryReader.BytesProcessed == ordinaryBytes.Length &&
+    ordinaryReader.HasUtf8Preamble == true, "span admitted physical bytes and preamble");
+Check(ordinaryTokens.SequenceEqual(ordinaryExpected), "namespace span feed literal tokens and normalized document whitespace");
+Check(ordinaryTokens[2].HasExpandedName("r".AsSpan(), "urn:r".AsSpan()) &&
+    ordinaryTokens[4].HasExpandedName("a".AsSpan(), "urn:r".AsSpan()) &&
+    ordinaryTokens[8].HasExpandedName("e".AsSpan(), "urn:r".AsSpan()), "stored expanded element attribute and end names");
+Check(reader.HasUtf8Preamble == false && reader.BytesProcessed == bytes.Length, "original BOMless sequence physical bytes");
+
+// Both pull routes read actual borrowed streams through validated EOF, from position one.
+foreach (bool asynchronous in new[] { false, true })
+{
+    using var ordinarySource = new MemoryStream(new byte[] { 0xFF }.Concat(ordinaryDestination.ToArray()).ToArray());
+    ordinarySource.Position = 1;
+    var retained = new List<Token>();
+    using (var ordinaryAdapter = new Utf8XmlStreamReader(ordinarySource, 7, ordinaryLimits,
+        namespaceAware: true, lexicalMode: true, allowXml10VersionNumbers: true,
+        preserveDocumentWhitespace: true, limitReadAheadToDocumentQuota: true))
+    {
+        Check(ordinaryAdapter.HasUtf8Preamble is null && ordinaryAdapter.BytesProcessed == 0 &&
+            ordinaryAdapter.CompletedReadBytes == 0, "initial stream input observations");
+        while ((asynchronous ? await ordinaryAdapter.ReadAsync() : ordinaryAdapter.Read()) is { } batch)
+            retained.AddRange(batch);
+        Check(ordinaryAdapter.Read() is null && await ordinaryAdapter.ReadAsync() is null, "both pull routes stable EOF");
+        Check(ordinaryAdapter.HasUtf8Preamble == true && ordinaryAdapter.BytesProcessed == ordinaryBytes.Length &&
+            ordinaryAdapter.CompletedReadBytes == (ulong)ordinaryBytes.Length, "stream admitted and completed physical bytes including BOM");
+    }
+    Check(ordinarySource.CanRead && ordinarySource.Position == ordinarySource.Length, "additional input remains borrowed/open at EOF");
+    Check(retained.SequenceEqual(ordinaryExpected), "retained ordinary stream values after adapter disposal");
+}
+Check(ordinaryTokens.SequenceEqual(ordinaryExpected), "owned span tokens survive subsequent stream operations");
 Console.WriteLine("PASS: four public UTF-8 token APIs; package-only sequence/namespace/lexical/borrowed-stream consumer; opt-in VersionNum and character references.");
 
 static void Check(bool condition, string name)

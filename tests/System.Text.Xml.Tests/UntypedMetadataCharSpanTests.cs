@@ -169,11 +169,11 @@ public sealed class UntypedMetadataCharSpanTests
     public void Utf16_document_and_entity_quotas_have_exact_positive_boundaries()
     {
         var scalar = new XmlTypeInfo(typeof(string), "s", null, []); const string xml = "<s>😀</s>"; Assert.Equal(9, xml.Length);
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }, scalar)).Message);
-        Assert.Equal("😀", S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { MaxCharactersInDocument = xml.Length }, scalar));
+        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length - 1 }, scalar)).Message);
+        Assert.Equal("😀", S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length }, scalar));
         const string entity = "<!DOCTYPE s [<!ENTITY e '😀'>]><s>&e;</s>";
-        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 1 }, scalar)).Message);
-        Assert.Equal("😀", S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }, scalar));
+        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 1 }, scalar)).Message);
+        Assert.Equal("😀", S.Deserialize(entity.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 }, scalar));
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class UntypedMetadataCharSpanTests
         foreach (bool converter in new[] { false, true }) {
             var info = converter ? new XmlTypeInfo(typeof(string), "r", null, []) : Info(typeof(Model));
             foreach (int depth in new[] { 2, 3 }) {
-                var options = new XmlSerializerOptions { MaxDepth = depth }; if (converter) options.Converters.Add(new WalkingConverter());
+                var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = depth }; if (converter) options.Converters.Add(new WalkingConverter());
                 if (depth == 2) Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), options, info)).Message, StringComparison.OrdinalIgnoreCase);
                 else if (converter) Assert.Equal("converted", S.Deserialize(xml.AsSpan(), options, info));
                 else Assert.IsType<Model>(S.Deserialize(xml.AsSpan(), options, info));

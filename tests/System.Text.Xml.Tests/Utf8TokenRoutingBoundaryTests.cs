@@ -34,14 +34,40 @@ public sealed class Utf8TokenRoutingBoundaryTests
                 (o, v) => ((Message)o).Text = (string?)v, XmlMemberKind.Text)
         });
         using var sync = new MemoryStream(bytes, writable: false);
-        Assert.Equal(expected, S.Deserialize(sync, new XmlSerializerOptions(), info)!.Text);
+        Assert.Equal(expected, S.Deserialize(sync, new XmlSerializerOptions { UseNativeReader = true }, info)!.Text);
         Assert.True(sync.CanRead);
 
         // Async input currently admits built-in scalars, not object metadata.
         using var asyncInput = new MemoryStream(bytes, writable: false);
-        Assert.Equal(expected, await S.DeserializeAsync<string>(asyncInput));
+        Assert.Equal(expected, await S.DeserializeAsync<string>(asyncInput, new XmlSerializerOptions { UseNativeReader = true }));
         Assert.True(asyncInput.CanRead);
         RejectTokens(bytes);
+    }
+
+    [Theory]
+    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    public async Task Default_streams_accept_supported_encoding_declarations(string declaration)
+    {
+        Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><String>éΩ😀</String>")).ToArray();
+        using var sync = new MemoryStream(bytes, writable: false);
+        Assert.Equal("éΩ😀", S.Deserialize<string>(sync));
+        Assert.True(sync.CanRead);
+        using var asyncInput = new MemoryStream(bytes, writable: false);
+        Assert.Equal("éΩ😀", await S.DeserializeAsync<string>(asyncInput));
+        Assert.True(asyncInput.CanRead);
+    }
+
+    [Fact]
+    public async Task Default_streams_reject_unsupported_Latin1_declaration()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>café</String>");
+        using var sync = new MemoryStream(bytes, writable: false);
+        Assert.Throws<XmlException>(() => S.Deserialize<string>(sync));
+        Assert.True(sync.CanRead);
+        using var asyncInput = new MemoryStream(bytes, writable: false);
+        await Assert.ThrowsAsync<XmlException>(() => S.DeserializeAsync<string>(asyncInput).AsTask());
+        Assert.True(asyncInput.CanRead);
     }
 
     [Fact]

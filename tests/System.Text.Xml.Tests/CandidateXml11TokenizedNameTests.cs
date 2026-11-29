@@ -81,7 +81,7 @@ public sealed class CandidateXml11TokenizedNameTests
         foreach (bool entities in new[] { false, true })
         {
             var policy = Assert.IsType<Dictionary<string, object>>(method.Invoke(null,
-                ["decoded-xml11", attributes, models, entities]));
+                ["decoded-xml11", attributes, models, entities, false]));
             Assert.Equal(attributes, policy.ContainsKey("Xml11TokenizedNames"));
             if (attributes) Assert.Equal(true, policy["Xml11TokenizedNames"]);
         }

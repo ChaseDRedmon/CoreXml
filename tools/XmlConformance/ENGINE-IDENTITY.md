@@ -14,7 +14,9 @@ environment discovery, directory search or network request is performed.
 
 Components follow the actual EditionMatrix branches:
 
-- production: System.Text.Xml secure wrapper assembly plus System.Xml parser;
+- production (default): System.Text.Xml public candidate reader assembly plus System.Xml support assembly;
+- production with `--production-native-reader`: System.Text.Xml secure wrapper assembly plus System.Xml parser (retained historical native profile);
+- production with `--production-decoded-text-reader`: System.Text.Xml public decoded candidate reader assembly plus System.Xml support assembly (observation only);
 - experimental: public Utf8XmlReader assembly (not the decoded candidate);
 - decoded: CandidateXmlReader assembly plus System.Xml support assembly (not a
   claim that the production parser evaluated the document);

@@ -3,7 +3,11 @@
 
 using System.Diagnostics.CodeAnalysis;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 // Controlled adaptation of ParsingState, ReadData, PushInternalEntity and quota accounting.
 // This is decoded input machinery, NOT an XmlReader, decoder, or complete DTD parser.
@@ -29,6 +33,7 @@ internal sealed class ParserInput : IDisposable
     private SourceLocation _lastLocation;
     private long _nextEntityId;
     private bool _inCallback;
+    private int _asyncRefill;
     private StringBuilder? _capture;
     private long _captureEntityId;
 
@@ -65,9 +70,11 @@ internal sealed class ParserInput : IDisposable
 
     // Normalize physical input before any grammar decisions, never reference results.
     // RawPeek still charges every decoded physical code unit, including suppressed CR tails.
-    internal int Peek()
+    internal int Peek() => Complete(PeekAsync(false, default));
+
+    internal async ValueTask<int> PeekAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        int value = RawPeek();
+        int value = await RawPeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (!Xml11 || value < 0 || InEntity) return value;
         var frame = _current!;
         if (frame.SkipXml11Lf)
@@ -76,7 +83,7 @@ internal sealed class ParserInput : IDisposable
             if (value == '\n' || (Xml11DeclarationComplete && value == '\u0085'))
             {
                 frame.Position++;
-                value = RawPeek();
+                value = await RawPeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             }
         }
         if (!Xml11DeclarationComplete && value is '\u0085' or '\u2028')
@@ -84,8 +91,10 @@ internal sealed class ParserInput : IDisposable
         return value == '\r' || (Xml11DeclarationComplete && value is '\u0085' or '\u2028') ? '\n' : value;
     }
 
-    private int RawPeek()
+    // False mode has only completed awaits: transport is selected before any async refill call.
+    private async ValueTask<int> RawPeekAsync(bool asynchronous, CancellationToken cancellationToken)
     {
+        if (asynchronous) cancellationToken.ThrowIfCancellationRequested();
         RejectReentrancy();
         if (State is ParserInputState.Error or ParserInputState.Closed or ParserInputState.EndOfInput) return -1;
         try
@@ -94,21 +103,18 @@ internal sealed class ParserInput : IDisposable
             if (frame.Position < frame.Length) return frame.Buffer.Span[frame.Position];
             if (!frame.SourceExhausted)
             {
-                // Admit at most one excess character to distinguish exact-limit EOF from over-limit input.
-                int request = Budget.RemainingDocument >= _readBuffer.Length
-                    ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
-                int count;
-                _inCallback = true;
-                try { count = _source.Read(_readBuffer, 0, request); }
-                finally { _inCallback = false; }
-                if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
-                    Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
-                if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
-                if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
-                frame.Position = 0;
-                frame.Buffer = _readBuffer.AsMemory(0, count);
-                frame.SourceExhausted = count == 0;
-                if (count > 0) return frame.Buffer.Span[0];
+                if (asynchronous)
+                    await RefillAsync(cancellationToken).ConfigureAwait(false);
+                else
+                {
+                    int request = GetPhysicalReadRequest();
+                    int count;
+                    _inCallback = true;
+                    try { count = _source.Read(_readBuffer, 0, request); }
+                    finally { _inCallback = false; }
+                    CommitPhysicalRead(frame, request, count);
+                }
+                if (frame.Length > 0) return frame.Buffer.Span[0];
             }
             // Entity exhaustion is observable; only PopEntity may restore the suspended parent.
             if (!InEntity) State = ParserInputState.EndOfInput;
@@ -121,9 +127,72 @@ internal sealed class ParserInput : IDisposable
         }
     }
 
-    internal int Read()
+    // Refill only an exhausted physical frame. No Peek/Read, EOL normalization, capture,
+    // location change or entity pop occurs here; a future grammar driver must retain its state.
+    internal async ValueTask RefillAsync(CancellationToken cancellationToken = default)
     {
-        int value = Peek();
+        cancellationToken.ThrowIfCancellationRequested();
+        RequireActive();
+        if (Interlocked.CompareExchange(ref _asyncRefill, 1, 0) != 0)
+            Throw(ParserErrorCode.ReentrantOperation, "A physical refill is already in progress.");
+        try
+        {
+            var frame = _current!;
+            if (frame.Entity is not null || frame.Position != frame.Length || frame.SourceExhausted)
+                throw new InvalidOperationException("Async refill requires an exhausted, nonterminal physical frame.");
+            int request = GetPhysicalReadRequest();
+            int count;
+            _inCallback = true;
+            try
+            {
+                // Do not abandon an uncooperative read on cancellation: its memory remains leased.
+                // An escaping transport failure, including a late failure, retains its identity.
+                count = await _source.ReadAsync(_readBuffer.AsMemory(0, request), cancellationToken).ConfigureAwait(false);
+            }
+            finally { _inCallback = false; }
+            cancellationToken.ThrowIfCancellationRequested();
+            CommitPhysicalRead(frame, request, count);
+            if (count == 0) State = ParserInputState.EndOfInput;
+        }
+        catch { Fault(); throw; }
+        finally { Volatile.Write(ref _asyncRefill, 0); }
+    }
+
+    // I/O-free request/commit seam; the driver retains the callback fence and fault boundary.
+    // Admit at most one excess character to distinguish exact-limit EOF from over-limit input.
+    private int GetPhysicalReadRequest() => Budget.RemainingDocument >= _readBuffer.Length
+        ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
+
+    private void CommitPhysicalRead(Frame frame, int request, int count)
+    {
+        if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
+            Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
+        if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
+        if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
+        frame.Position = 0;
+        frame.Buffer = _readBuffer.AsMemory(0, count);
+        frame.SourceExhausted = count == 0;
+    }
+
+    // IsCompleted includes faulted completion: GetResult preserves the original exception.
+    // These adapters never wait, and an incomplete operation is an invariant violation.
+    internal static T Complete<T>(ValueTask<T> operation)
+    {
+        if (!operation.IsCompleted) throw new InvalidOperationException("Synchronous parser operation suspended.");
+        return operation.GetAwaiter().GetResult();
+    }
+
+    internal static void Complete(ValueTask operation)
+    {
+        if (!operation.IsCompleted) throw new InvalidOperationException("Synchronous parser operation suspended.");
+        operation.GetAwaiter().GetResult();
+    }
+
+    internal int Read() => Complete(ReadAsync(false, default));
+
+    internal async ValueTask<int> ReadAsync(bool asynchronous, CancellationToken cancellationToken)
+    {
+        int value = await PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (value < 0) return value;
         var frame = _current!;
         var location = frame.Location;
@@ -208,22 +277,26 @@ internal sealed class ParserInput : IDisposable
     internal void RejectExternal() => Throw(ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
 
     [DoesNotReturn]
-    internal void Throw(ParserErrorCode code, string message, Exception? inner = null) =>
-        Throw(code, message, Location, inner);
+    internal void Throw(ParserErrorCode code, string message, Exception? inner = null,
+        EntityBoundaryFailureReason? entityBoundaryReason = null) =>
+        Throw(code, message, Location, inner, entityBoundaryReason: entityBoundaryReason);
 
     // Deferred declaration checks may run at EOF; report the saved token, without more input access.
     [DoesNotReturn]
     internal void Throw(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
-        UnresolvedEntityReference? unresolvedReference = null)
+        UnresolvedEntityReference? unresolvedReference = null, EntityBoundaryFailureReason? entityBoundaryReason = null)
     {
-        var error = new ParserFailure(code, message, location, inner, unresolvedReference);
+        bool? inReplacement = code == ParserErrorCode.EntityBoundaryMismatch && location.EntityId == Location.EntityId
+            ? InEntity && !InParameterEntity : null;
+        var error = new ParserFailure(code, message, location, inner, unresolvedReference, inReplacement, entityBoundaryReason);
         Fault();
         throw error;
     }
 
     private void RejectReentrancy()
     {
-        if (_inCallback) Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
+        if (_inCallback || Volatile.Read(ref _asyncRefill) != 0)
+            Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
     }
 
     private void RequireActive()
@@ -251,6 +324,8 @@ internal sealed class ParserInput : IDisposable
 
     internal void Fault()
     {
+        // Releasing frames does not clear or dispose the fixed read buffer/source. An awaited
+        // refill retains both until settlement, then rejects commit because State is terminal.
         _capture = null;
         _lastLocation = Location;
         _current = null;

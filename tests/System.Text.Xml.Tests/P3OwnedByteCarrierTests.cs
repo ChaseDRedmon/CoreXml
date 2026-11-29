@@ -1,0 +1,112 @@
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using Xunit;
+using S = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+// Actual generated contracts against the current Core, not a lookalike capability surface.
+public sealed class P3OwnedByteCarrierTests
+{
+    private const string Wire = "<owned><Number>-7</Number><Flag>true</Flag><Text>é&lt;&amp;😀&#xD;</Text><Missing xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></owned>";
+    private static readonly string[] Order = ["Number", "Flag", "Text", "Missing"];
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Six_owned_byte_forms_keep_literal_UTF8_order_and_single_getters(int profile)
+    {
+        XmlSerializerContext? context = profile switch
+        {
+            0 => new P3OwnedDefaultContext(),
+            1 => new P3OwnedMetadataContext(),
+            _ => null
+        };
+        var options = context?.Options ?? new XmlSerializerOptions();
+        XmlTypeInfo info = profile == 2
+            ? Assert.IsType<XmlTypeInfo>(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(P3OwnedPayload)))
+            : Assert.IsType<XmlTypeInfo<P3OwnedPayload>>(context!.GetTypeInfo(typeof(P3OwnedPayload)));
+        if (profile == 0) Assert.NotNull(info.SerializeHandler);
+        else Assert.Null(info.SerializeHandler);
+
+        // Reflection returns base metadata, not typed metadata or a generated context.
+        int[] routes = profile == 2 ? [0, 1, 3] : [0, 1, 2, 3, 4, 5];
+        foreach (int route in routes)
+        {
+            var value = new P3OwnedPayload();
+            byte[] bytes = Write(route, value, options, info, context);
+            Assert.Equal(Encoding.UTF8.GetBytes(Wire), bytes);
+            Assert.Equal(Order, value.Calls);
+            Assert.True(options.IsReadOnly);
+            bytes[0] = 0; // Returned storage belongs to this call, not metadata or a shared buffer.
+            var next = new P3OwnedPayload();
+            Assert.Equal(Encoding.UTF8.GetBytes(Wire), Write(route, next, options, info, context));
+            Assert.Equal(Order, next.Calls);
+        }
+    }
+
+    [Fact]
+    public void Native_UTF8_control_is_distinct_from_the_generated_handler()
+    {
+        var context = new P3OwnedDefaultContext();
+        Assert.NotNull(context.P3OwnedPayload.SerializeHandler);
+        var options = P3PublicWriterProfileTests.NativeOptions();
+        var value = new P3OwnedPayload();
+        Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(value, options, context.P3OwnedPayload));
+        Assert.Equal(Order, value.Calls);
+        Assert.True(options.IsReadOnly);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ordinary_getter_failure_remains_primary_without_retry(bool metadataOnly)
+    {
+        XmlSerializerContext context = metadataOnly ? new P3OwnedMetadataContext() : new P3OwnedDefaultContext();
+        var info = (XmlTypeInfo<P3OwnedPayload>)context.GetTypeInfo(typeof(P3OwnedPayload))!;
+        for (int route = 0; route < 6; route++)
+        {
+            var primary = new InvalidOperationException("ordinary getter failure");
+            var value = new P3OwnedPayload { Failure = primary };
+            Assert.Same(primary, Xunit.Record.Exception(() => Write(route, value, context.Options, info, context)));
+            Assert.Equal(new[] { "Number", "Flag", "Text" }, value.Calls);
+            Assert.True(context.Options.IsReadOnly);
+        }
+    }
+
+    private static byte[] Write(int route, P3OwnedPayload value, XmlSerializerOptions options,
+        XmlTypeInfo info, XmlSerializerContext? context) => route switch
+    {
+        0 => S.SerializeToUtf8Bytes(value, options),
+        1 => S.SerializeToUtf8Bytes(value, typeof(P3OwnedPayload), options),
+        2 => S.SerializeToUtf8Bytes(value, options, (XmlTypeInfo<P3OwnedPayload>)info),
+        3 => S.SerializeToUtf8Bytes((object)value, options, info),
+        4 => S.SerializeToUtf8Bytes(value, context!),
+        _ => S.SerializeToUtf8Bytes(value, typeof(P3OwnedPayload), context!)
+    };
+}
+
+[XmlRoot("owned")]
+public sealed class P3OwnedPayload
+{
+    internal readonly List<string> Calls = [];
+    internal Exception? Failure;
+    [XmlPropertyOrder(2)]
+    public string? Missing { get { Calls.Add(nameof(Missing)); return null; } set { } }
+    [XmlPropertyOrder(-2)]
+    public int Number { get { Calls.Add(nameof(Number)); return -7; } set { } }
+    [XmlPropertyOrder(1)]
+    public string Text { get { Calls.Add(nameof(Text)); if (Failure is not null) throw Failure; return "é<&😀\r"; } set { } }
+    [XmlPropertyOrder(-1)]
+    public bool Flag { get { Calls.Add(nameof(Flag)); return true; } set { } }
+}
+
+[XmlSerializable(typeof(P3OwnedPayload))]
+public partial class P3OwnedDefaultContext : XmlSerializerContext;
+
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(P3OwnedPayload))]
+public partial class P3OwnedMetadataContext : XmlSerializerContext;

@@ -157,11 +157,11 @@ public sealed class TypedMetadataCharSpanTests
         foreach (string xml in new[] { "<!DOCTYPE s SYSTEM 'urn:no'><s/>", "<!DOCTYPE s [<!ENTITY e SYSTEM 'urn:no'>]><s>&e;</s>" })
             Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<string>(xml.AsSpan(), new XmlSerializerOptions { AllowDtd = true }, scalar)).ToString());
         const string text = "<s>😀</s>"; Assert.Equal(9, text.Length);
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(text.AsSpan(), new XmlSerializerOptions { MaxCharactersInDocument = 8 }, scalar)).Message);
-        Assert.Equal("😀", S.Deserialize<string>(text.AsSpan(), new XmlSerializerOptions { MaxCharactersInDocument = 9 }, scalar));
+        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(text.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 }, scalar)).Message);
+        Assert.Equal("😀", S.Deserialize<string>(text.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 9 }, scalar));
         const string entity = "<!DOCTYPE s [<!ENTITY e '😀'>]><s>&e;</s>";
-        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize<string>(entity.AsSpan(), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 1 }, scalar)).Message);
-        Assert.Equal("😀", S.Deserialize<string>(entity.AsSpan(), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }, scalar));
+        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize<string>(entity.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 1 }, scalar)).Message);
+        Assert.Equal("😀", S.Deserialize<string>(entity.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 }, scalar));
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class TypedMetadataCharSpanTests
     {
         const string xml = "<r><missing><deeper/></missing></r>";
         foreach (bool converter in new[] { false, true }) foreach (int depth in new[] { 2, 3 }) {
-            var options = new XmlSerializerOptions { MaxDepth = depth }; if (converter) options.Converters.Add(new WalkingConverter());
+            var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = depth }; if (converter) options.Converters.Add(new WalkingConverter());
             Func<object?> read = converter ? () => S.Deserialize<string>(xml.AsSpan(), options, new XmlTypeInfo<string>("r", null, []))
                 : () => S.Deserialize<Model>(xml.AsSpan(), options, new XmlTypeInfo<Model>("r", () => new Model(), []));
             if (depth == 2) Assert.Contains("depth", Assert.Throws<XmlException>(() => read()).Message, StringComparison.OrdinalIgnoreCase);

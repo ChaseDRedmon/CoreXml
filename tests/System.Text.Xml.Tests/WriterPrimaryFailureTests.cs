@@ -59,7 +59,7 @@ public sealed class WriterPrimaryFailureTests
         {
             var primary = new ApplicationException("model primary");
             var secondary = new IOException("secondary cleanup");
-            var options = new XmlSerializerOptions { MaxDepth = scenario == "depth" ? 1 : 64 };
+            var options = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { MaxDepth = scenario == "depth" ? 1 : 64 });
             var info = new XmlTypeInfo(typeof(Payload), "r", null, [
                 new XmlPropertyInfo("first", typeof(string), _ => "ok", null),
                 new XmlPropertyInfo("bad", typeof(string), _ =>

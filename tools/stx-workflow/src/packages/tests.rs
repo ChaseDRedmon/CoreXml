@@ -147,7 +147,7 @@ fn runtime_policy_rejects_all_original_mismatch_shapes() {
 fn fixture_bytes_are_pinned() {
     assert_eq!(
         sha(CONSUMER.as_bytes()),
-        "dd5fae289b57d3d70830df97273a836ba47ce7cefde8cc1d620d1de1e9500a5a"
+        "2b2cfda87c31f553e8664458ea24a5c9a22e5aebe5ce5ad09b48c6a2127c45c1"
     );
     assert_eq!(
         sha(INVALID.as_bytes()),
@@ -252,13 +252,13 @@ fn walk_finds_nested_suffix_files() {
 fn literal_causes(name: &str) -> Vec<Value> {
     match name {
         "missing-analyzer-build" => vec![
-            json!({"id":"CS0534","line":609,"column":22,"message":"'PackageContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
-            json!({"id":"CS0534","line":619,"column":22,"message":"'PackageNamedDefaultContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
-            json!({"id":"CS0534","line":622,"column":22,"message":"'PackageNamedMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
-            json!({"id":"CS0534","line":640,"column":22,"message":"'PackageLayoutDefaultContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
-            json!({"id":"CS0534","line":643,"column":22,"message":"'PackageLayoutMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
-            json!({"id":"CS0534","line":647,"column":22,"message":"'PackageFormatDefaultContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
-            json!({"id":"CS0534","line":650,"column":22,"message":"'PackageFormatMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":631,"column":22,"message":"'PackageContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":641,"column":22,"message":"'PackageNamedDefaultContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":644,"column":22,"message":"'PackageNamedMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":662,"column":22,"message":"'PackageLayoutDefaultContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":665,"column":22,"message":"'PackageLayoutMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":669,"column":22,"message":"'PackageFormatDefaultContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
+            json!({"id":"CS0534","line":672,"column":22,"message":"'PackageFormatMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
         ],
         "invalid-setting-build" => vec![
             json!({"id":"STXG005","line":5,"column":29,"message":"'MaxDepth' must be an integer constant from 1 through 1024."}),

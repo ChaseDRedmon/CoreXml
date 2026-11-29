@@ -1,12 +1,700 @@
 # Finite DTD validation controls (#4)
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
-Twenty-two original fixtures; no vendored XML and no parser-derived expected
+Twenty-two previously verified originals plus `valid-sa-069`, `rmt-e2e-24`,
+`rmt-e2e-2a`, `rmt-e2e-2b`, E15e/f/g/h and E9a/b in source; no vendored XML or parser-derived expected
 results. This is not a validating implementation, execution approval, full W3C
 coverage, XML certification, or replacement-backend evidence. Existing oracles
 and nonvalidating profiles are unchanged. `Expected` uses catalog TYPE literals:
 `valid` means valid with DTD validation; `invalid` means well-formed but invalid,
 not malformed XML. A nonvalidating reader may accept the invalid control.
+
+## Production opt-in validator integration (source only)
+
+`XmlSerializerOptions.ValidateInternalDtd(Stream/TextReader)` is a separate
+whole-document consumer of the real candidate event facade, not of this oracle
+or its catalog expectations. See [the exact public result contract and remaining
+gates](PARSER-FEASIBILITY.md#p-dtd-public-validator-api-whole-document-validity-source-only).
+It requires frozen `AllowDtd=true`, `UseNativeReader=false` before input and
+retains strict byte decoding, bounded priming, borrowed input, namespaces,
+quotas, failure normalization and unconditional external-resource denial.
+The reviewed content/attribute helpers are unchanged. Declaration evidence and
+parser-site E15 observations are enabled before parse; actual E13 missing
+references yield definitive EntityDeclared invalidity without replacement text.
+Missing content suspends helper observations/Finish, including IDREF reconciliation;
+missing attribute values retain the attribute helper's incomplete-evidence guard.
+The real facade still reads every remaining event to true EOF or throws.
+
+`Valid` requires complete supported declaration/content/attribute evidence and
+EOF. `Invalid` retains the first definite rule/message/actual location and may
+have incomplete evidence. `Incomplete` means no observed definite violation but
+coverage is unavailable (including absent DOCTYPE). An empty declaration set is
+not an absent DOCTYPE: the actual root then has no declaration and is invalid.
+Parser/syntax/policy/resource/I/O failures are thrown separately, without fallback.
+No fabricated URI, fixture IDs, expected-status branch or typed materialization
+is used. Ordinary CreateReader/CreateEventReader/serializer behavior is unchanged.
+
+All prior normative oracles, case order, fixture bytes and reports are preserved.
+No corpus content access, tests authored/run, build/runtime or network occurred.
+Compilation and actual behavior remain unverified; independent source review and
+coordinator-authorized regression/build gates remain required. This source change
+is neither execution/readiness approval nor general validation certification.
+
+## P-production-DTD-report: separate public validation report (source only)
+
+Explicit dispatch only:
+
+```text
+XmlConformance --validate-production-dtd <pinned-archive> <new-report.json>
+```
+
+This calls the actual public
+`System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)` twice per
+original, with fresh options and streams: a read-only original-byte MemoryStream,
+then the existing nonseekable ShortReadStream capped at three bytes/read.
+There is no decoding/re-encoding, derived input, resolver, dependency supply,
+System.Xml validation substitution or expected-driven observed verdict.
+`AllowDtd=true`, `UseNativeReader=false`, `MaxDepth=128`,
+`MaxCharactersInDocument=4194304`, `MaxCharactersFromEntities=1048576`.
+The public candidate's existing entity and content-model depth ceilings are
+both 64; external resources remain denied. These are finite-profile limits,
+not claims about general DTD support or arbitrary parser stack depth.
+
+The existing complete archive snapshot/hash/layout/member authentication runs
+unchanged before **any** XML reader: archive pin
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`,
+then every selected input and dependency in row order, input first. Dependencies
+are authenticated inventory only; their bytes never reach the public validator.
+The production-only case limit is 35; the native limit stays 32. Historical32
+and Required2 pins, expectations and order are unchanged. Results are ordered:
+
+- 0..31: `historical32`, the complete historical oracle in its existing order.
+- 32..33: `required2`, `ibm-valid-P60-ibm60v02.xml`, then
+  `ibm-invalid-P60-ibm60i01.xml`; distinct from historical valid-sa-078.
+- 34: `e13`, separate `rmt-e3e-13`, input
+  `xmlconf/eduni/errata-3e/E13.xml`, 252 bytes, SHA-256
+  `40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`
+  (the existing EditionMatrix exact original pin). Independent expectation:
+  invalid, XML 1.0 Fifth Edition §4.1 VC: Entity Declared, not syntax acceptance.
+
+Seven dependency-bearing historical originals are explicitly `policy-excluded`:
+`valid-ext-sa-001`, `valid-not-sa-007`, `valid-not-sa-005`,
+`ibm-invalid-P32-ibm32i01.xml`, `ibm-invalid-P32-ibm32i03.xml`,
+`ibm-invalid-P32-ibm32i04.xml`, `ibm-invalid-P49-ibm49i01.xml`.
+They earn neither normative pass nor implementation fail. Their actual original
+inputs are still executed on both transports with no dependency supplied.
+Separate `DenialAgreement` requires both actual public XmlExceptions wrapping
+the production parser's `ExternalResource` rejection, plus transport agreement.
+The reporter inspects the inner exception's nonpublic Code only after matching
+its exact production assembly/type (not the separate experimental parser).
+Missing code is not policy credit; no message matching or expected/ID-based
+policy verdict is used. Denial is not evidence of normative validity/invalidity.
+
+### Exact JSON shape and gate
+
+PascalCase keys are always emitted, including nulls. `s` = string, `b` = boolean,
+`n` = integer, `?` = nullable. Arrays retain execution/authentication order.
+
+```text
+Report {
+  Mode:s = "finite-pinned-production-internal-dtd-validation",
+  Stage:s, Failure:s?, FailureClassification:s?, Scope:s, Runtime:s,
+  EngineIdentity:Identity, Route:s, Policy:Policy, ArchiveSha256:s,
+  Authenticated:b, Limits:Limits, Authentication:Authentication[],
+  Results:Result[], Summary:{Passed:n, Failed:n, Excluded:n, DenialAgreed:n, DenialFailed:n}
+}
+Policy { AllowDtd:b, UseNativeReader:b, ExternalResolution:s,
+  SuppliedDependencies:n, SuppliedResolver:b, OrdinaryTransport:s,
+  CappedTransport:s, MaximumBytesPerRead:n }
+Limits { FileLimit:n, TotalLimit:n, Cases:n, SupportedCases:n, PolicyExcludedCases:n,
+  DependencyLimit:n, DocumentLimit:n, EntityLimit:n, DepthLimit:n, OutputLimit:n,
+  CandidateEntityDepthLimit:n, CandidateContentModelDepthLimit:n, DiagnosticScope:s,
+  ArchiveLimit:n, ArchiveMemberLimit:n, ArchiveExpandedLimit:n }
+Authentication { Case:s, Member:s, Bytes:n, Sha256:s }
+Pin { Path:s, Sha256:s, Length:n }
+Result { Ordinal:n, Cohort:s, Id:s, Expected:s, Rule:s, Input:Pin,
+  Dependencies:Pin[], Classification:s, Status:s, Ordinary:Observation,
+  Capped:Observation, TransportAgreement:b, Qualified:b,
+  ExpectedAgreement:b?, DenialAgreement:b? }
+Observation { Status:s, Validation:Verdict?, Exception:Exception? }
+Verdict { Validity:s, ReachedEndOfFile:b, IsComplete:b, DocumentTypeName:s?,
+  Standalone:b?, Rule:s?, Message:s?, BaseUri:s?, LineNumber:n?, LinePosition:n? }
+Exception { Type:s, Message:s, HResult:n, SourceUri:s?, LineNumber:n?,
+  LinePosition:n?, ParserCode:s?, Raw:s, Inner:Exception? }
+Identity { Engine:s, BuildAssertion:{SourceRevisionId:s, NETCoreSdkVersion:s, Status:s},
+  VerifiedSourceBinaryProvenance:b, Runtime:{Framework:s, Version:s},
+  Tool:Component, Components:Component[], Limitations:s }
+Component { Role:s, Name:s, AssemblyVersion:s, InformationalVersion:s, FileVersion:s,
+  SourceRevisionBuildAssertion:s, Sha256:s?, HashStatus:s }
+```
+
+`EngineIdentity` reuses `MatrixEngineIdentity.Capture("production")`: tool and
+production public-candidate/support assembly identities and bounded on-disk
+hashes, not verified source/binary provenance. `Route` names the precise public
+validator rather than claiming that CreateReader performed validation.
+Archive/member/expanded limits reuse MatrixArchiveVerification. FileLimit is
+4194304, TotalLimit 33554432, DependencyLimit 128, OutputLimit 4194304;
+Cases/SupportedCases/PolicyExcludedCases are 35/28/7. Authentication retains
+all 43 input/dependency observations, without deduplication or reader creation
+between rows. Partial authentication on failure is not full qualification.
+
+Observation Status is `returned` or `threw`. A returned Verdict copies every
+public result property. Exceptions remain separate, preserving actual type,
+message, HResult, location, recursively captured inner exceptions and untruncated
+ToString in Raw; no exception is converted to normative invalidity. Transport
+agreement compares actual Status, every Verdict property, and recursive exception
+fields other than Raw (stack traces are retained but not transport oracles).
+This comparison happens before Expected is consulted.
+
+Supported rows require transport agreement, actual returned EOF and a nonempty
+observed DOCTYPE name. All but exact authenticated E13 require IsComplete=true.
+Valid requires all diagnostic fields null; Invalid requires nonempty actual
+Rule/Message, anonymous BaseUri="", and positive actual line/position. E13
+instead requires actual Invalid, EntityDeclared, IsComplete=false, true EOF,
+nonempty Message and the same actual-location requirements. This explicit
+incomplete evidence is preserved, not upgraded to complete. Incomplete verdicts,
+other incompleteness, throws or parity failures cannot pass. Only after these
+gates does actual Valid/Invalid compare with independent Expected valid/invalid.
+Supported Classification is `supported-internal`, Status `pass`/`fail`,
+ExpectedAgreement is boolean, DenialAgreement null. Excluded Classification and
+Status are `policy-excluded`, Qualified=false, ExpectedAgreement=null and
+DenialAgreement boolean. Excluded denial mismatch remains excluded in inventory
+but fails the separate denial gate and the command.
+
+Stages are archive-authentication, fixture-authentication, validation, complete.
+Authenticated is true only at validation/complete. Failure fields are null on
+success; caught harness/authentication failures retain clipped failure text and
+harness/policy-resource classification, with any completed results preserved.
+Output uses CreateNew, never overwrites, and is bounded before opening output.
+Exit 2: invalid invocation or report serialization/write/publication failure.
+Exit 1: caught authentication/harness failure, incomplete stage/count, any
+supported mismatch/incompleteness/exception, or any denial disagreement.
+Exit 0 requires complete stage, no failure, exactly 35 results, 28 passes,
+7 exclusions and all seven denial agreements. Successful summary is
+Passed=28, Failed=0, Excluded=7, DenialAgreed=7, DenialFailed=0.
+No partial report, exclusion or earlier successful row grants readiness.
+
+Without the new flag, native --validate-dtd, paired-originals, Required and E15
+mode reports and exit rules are unchanged. No original oracle, golden or pin
+migration is authorized. This addition is source-only: no corpus content access,
+tests, build, runtime or network verification. A fresh independent verifier owns
+tests and coordinator-authorized execution; this source is not gate approval.
+
+## P-production-DTD-verifier: independent offline launcher (source only)
+
+`tools/XmlConformance/verify-production-dtd-validation.py` is a separate,
+standard-library-only launcher for a **trusted, previously compiled** producer.
+It does not change the native verifier, native comparison-only opt-in, oracle,
+producer, parser or any historical report. No tests are authored by this slice.
+The following is the deferred invocation contract, **not an executed receipt**:
+
+```text
+python3 -I tools/XmlConformance/verify-production-dtd-validation.py \
+  --host /absolute/dotnet --dll /absolute/XmlConformance.dll \
+  --zip /absolute/shared/original.zip --evidence /absolute/new-evidence \
+  --corpus /absolute/shared/xmlconf
+```
+
+`--host`, `--dll`, `--zip`, `--evidence` are required. `--corpus` is also
+required by this complete gate, for the existing public event-reader route;
+it names the shared read-only extraction, not another extraction or download.
+All operands are absolute. The evidence parent must exist and the evidence
+directory must not exist. Python isolation is mandatory; option abbreviation
+is disabled. No build, restore, network, derived fixture, dependency supply,
+resolver, adversarial control or native validating invocation is performed.
+
+The independent oracle comes from the existing Python `verify-dtd-validation.py`
+original `PINS`, historical ordered expected-error metadata (zero means valid),
+and `NEW_ERRORS`; Required2 expectations/pins come from `rule-index.py`
+`CURATED_PRODUCTIONS`; E13 expectation/hash/member come from `CURATED_NAMED`,
+with its independently documented 252-byte length. Nothing expected is imported
+from producer C# or inferred from a producer verdict. Ordered historical32,
+Required2 valid-then-invalid and E13 yield 35 rows, 28 normative candidates,
+seven exact exclusions and all 43 ordered input/dependency authentications.
+The launcher hashes the bounded archive snapshot before ZIP parsing, verifies
+its exact length/hash and layout, then each selected original/dependency length
+and hash. Dependencies remain authentication inventory only.
+
+The exact producer schema above is checked, including nulls, policy, limits,
+complete stage, authentication inventory and engine-role/provenance limitations.
+JSON duplicate keys and nonfinite numbers reject; booleans cannot replace
+integers. The supplied DLL hash must equal the report's on-disk tool hash;
+this is not clean-source or loaded-image authentication. Ordinary/capped
+Status, every actual verdict field and every recursive exception field except
+Raw are compared independently. Raw is neither discarded from the original
+report nor used as a transport oracle. Supported qualification requires returned
+true EOF and an observed DOCTYPE; ordinary supported verdicts must be complete.
+Actual Valid has null diagnostics; actual Invalid has nonempty Rule/Message,
+anonymous BaseUri and positive integer line/position. The exact authenticated
+E13 alone requires actual Invalid/EntityDeclared, explicitly incomplete evidence,
+true EOF, absent standalone and actual diagnostics. Only then is independent
+valid/invalid expectation agreement scored. Equal throws, errors, Incomplete,
+other incompleteness or exclusions cannot earn normative pass. Separate denial
+requires equal actual XmlExceptions with an inner production ParserFailure and
+ExternalResource code on both transports, never an ID/message-derived denial.
+Producer booleans, statuses and summary counts must match these recomputations.
+
+The launcher issues the production command and two original-only event commands.
+Event commands explicitly use the tracked canonical catalog-path overlay, never
+an input repair. `OVERLAY` below is the fixed sibling
+`tools/XmlConformance/overlays/w3c-20130923-paths.json`, not a caller/report-selected
+path; its raw SHA-256 must be
+`c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f`
+and its correction must match the independent exact expected fields:
+
+```text
+HOST DLL --validate-production-dtd ZIP EVIDENCE/production-validation.json
+HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-ordinary.json --engine production --archive ZIP --overlay OVERLAY --case rmt-e3e-13 --production-event-reader --production-structured-outcomes
+HOST DLL --edition-matrix CORPUS/xmlconf.xml EVIDENCE/e13-capped.json --engine production --archive ZIP --overlay OVERLAY --case rmt-e3e-13 --production-event-reader --production-structured-outcomes --production-short-read
+```
+
+The event reports must be coherent with the same observed engine components,
+original-byte policies, independent manifest/catalog fingerprint, archive and
+fully authenticated selected snapshot, plus exact canonical `AppliedOverlay`
+(correction and ordered nine IDs). Exactly the XML10-ed5 row must retain the actual
+original E13 hash, accepted-to-EOF structured outcome, true EOF/EndOfFile and exactly
+one actual content EntityReference named ent2, no attribute context and positive
+actual coordinates. E13 remains not applicable to every namespace row, including
+NS10-ed3; other XML editions retain applicable, not-executed inventory records.
+Both transports must agree; no fixture ID alone supplies an observed event.
+Other executions or harness errors reject. This event evidence is nonvalidating
+syntax-only, never replacement text or validation credit. The event CLI admits only
+the existing exact canonical misc path correction through bounded, manifest-bound
+`CatalogOverlay`; it still inventories all paths. No shared extraction, XML,
+expected outcomes, metadata fingerprint or applicability is changed. Missing paths
+or other inventory failures still fail this gate.
+
+The retained ordinary report at
+`/var/tmp/stx-p3-final-0edd78b-normative01/production/e13-ordinary.json` has the
+single XML10-ed5 E13 pass/true EOF and NS10-ed3 not-applicable, but lacks the overlay
+and has 108 unrelated path harness errors. Its producer exit is 1 and the retained
+comparison fails `event unexpected execution/error` after ProductionQualified=true.
+These failed artifacts are preserved, not reclassified as successful evidence.
+
+Each command has a 60-second timeout, closed stdin, direct argv (no shell),
+exclusive `.stdout`, `.stderr`, and `.command.json` files retaining exact argv,
+cwd, UTC start/end, exit code (null if not returned), timeout/error and log paths.
+Production JSON is bounded to 4 MiB; each event report to 64 MiB before parsing.
+No evidence output is overwritten. Original reports/logs remain untouched;
+`comparison.json` is new, comparison-only schema 1, with Mode
+`independent-production-dtd-comparison`, Qualified, StartedUtc/EndedUtc, Failure,
+Claim, report SHA-256 receipts and recomputed per-row observations (Raw excluded
+only from comparison), ProductionQualified/ProducerExitCode and the separate
+EventObservation/EventReportSha256 when reached. Failure preserves available
+partial comparison evidence without upgrading it to acceptance.
+
+Launcher exit 0 requires all 28 qualified normative agreements, seven separate
+denials, producer exit 0 and both qualified original event reports with exit 0.
+Producer exit 1 is accepted only as an accurately reported failing comparison,
+never launcher success; other exits, timeout, missing/oversized report or failed
+authentication reject. Launcher failure exits 1 (argparse invocation errors exit 2).
+This source was not run: Python/runtime/tests/build/corpus-content access remain
+deferred to independent source review and coordinator-authorized verification.
+
+## E9 unused ENTITY defaults (source only)
+
+Append `rmt-e2e-9a` (valid) and `rmt-e2e-9b` (invalid) at ordinals 30..31,
+within the unchanged 32-case limit; all other budgets and prior oracles remain unchanged.
+XML 1.0 Fifth Edition §3.3.2 [Attribute Default Value Syntactically Correct](https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid)
+explicitly requires only the syntactic constraints of the type for an unused default.
+`undeclared` is a valid Name even though no such unparsed entity exists; `7` is not
+ a Name. Both originals explicitly supply `foo@bar="declared"`, naming the declared
+unparsed entity. The unused default need not name a declared unparsed entity.
+The dated local REC input is
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`.
+
+| Form / member under `xmlconf/eduni/errata-2e/` | Bytes | SHA-256 |
+|---|---:|---|
+| E9a.xml original / paired original | 193 | `9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3` |
+| E9b.xml original / syntax / paired original | 184 | `ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211` |
+| E9b independently derived validating repair (equals E9a bytes) | 193 | `9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3` |
+
+Qualification checks original identity, form hashes/lengths and no dependencies.
+The only repair is the unique ordinal replacement `ENTITY "7"` →
+`ENTITY "undeclared"`, independently derived from b, not copied from a.
+The existing attribute gate requires exactly one actual root `foo@bar=declared`,
+`IsDefault=false`, on both validating originals and b's validating repair.
+No synthetic attributes or syntax/paired-original attribute requirements are added.
+A requires clean validating EOF; b requires exactly one actual validity error plus
+clean nonvalidating syntax and clean validating repair, or fails. Paired-original
+observations retain original input pins and catalog expectations independently.
+No external requests or Third Form are admitted. Native contradictions remain failures
+with actual diagnostics; they do not change the REC oracle.
+
+Only explicit `verify-dtd-validation.py --native-comparison` additionally admits the
+original E9b row's observed single Error with exact message
+`The default value of 'bar' attribute is invalid according to its datatype.` and
+integer Line=0, Position=0. This is missing-location comparison evidence, **not**
+positive diagnostic-location credit. Raw report text and coordinates are neither
+rewritten nor synthesized; paired validating originals must still exactly equal
+the legacy validating rows. The no-flag verifier and all syntax/repair controls
+retain the existing strict positive-location requirement, as do all other original
+rows. The current retained native `validation.json` under
+`/var/tmp/stx-p3-final-0edd78b-normative01/native/` confirms this exact scalar state;
+the task also identifies the same historical `d877620` dtd32 observation. No parser,
+original XML, expected errors or native-miss allowances change. This source-only
+correction has not been executed; fresh independent review and coordinator-authorized
+gates remain required.
+Inputs came only from the shared pinned archive documented below; no SDK, tests or
+build were run for this source addition.
+
+## Separate Required Attribute local-rule cohort (#4/#148; source only)
+
+`XmlConformance --validate-dtd --probe-required-attribute-rule <pinned-archive> <new-report.json>`
+selects only the following two unchanged originals, positive then negative. This
+secondary option reuses the existing command dispatch without changing the
+historical 32-case `Cases` list, default/paired results, E15 mode or their exits.
+The separate `RequiredAttributeCases` oracle records the local expectation
+independently of catalog TYPE. No repair, mutation, OUTPUT/OUTPUT3 comparison,
+external dependency or general validator is introduced.
+
+Normative rule: XML 1.0 Fifth Edition §3.3.2
+[VC: Required Attribute](https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr):
+an attribute declared #REQUIRED must be specified on every occurrence of its
+element type. Both actual internal subsets declare Java ANY, one/two EMPTY,
+and one.chapter/two.chapter CDATA #REQUIRED. The original v02 instance supplies
+`one chapter="Introduction"` and `two chapter="JavaApplets"`; i01 supplies the
+same one.chapter but contains `<two></two>`. Thus v02 has no local violation;
+i01 has exactly the missing two.chapter observation. This judgment follows
+those declarations and inputs, not a blanket mapping from valid/invalid TYPE.
+
+| ID | Member | Bytes | SHA-256 | Local expectation |
+|---|---|---:|---|---|
+| `ibm-valid-P60-ibm60v02.xml` | `xmlconf/ibm/valid/P60/ibm60v02.xml` | 477 | `c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5` | `no-local-violation` |
+| `ibm-invalid-P60-ibm60i01.xml` | `xmlconf/ibm/invalid/P60/ibm60i01.xml` | 472 | `49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe` | `missing:two.chapter` |
+
+Selection used only the primary checkout's shared read-only
+`corpus/w3c-20130923/original.zip`, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Catalog provenance is `xmlconf/xmlconf.xml` (3,505 bytes,
+`a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52`),
+whose IBM XML 1.0 wrapper uses `xml:base="ibm/"` and the ibm-valid/ibm-invalid
+entities. `xmlconf/ibm/ibm_oasis_valid.xml` (42,070 bytes,
+`821680178f03a3e74ca5488a512c5c758e7a74086637fe85d4b58a9461f5183f`)
+and `xmlconf/ibm/ibm_oasis_invalid.xml` (18,805 bytes,
+`1ea2a220ad9c1ffdb54bdc95d7857c3f0138d46a9cf1615cd91197f8b036399b`)
+give the exact IDs above, TYPE valid/invalid, ENTITIES none, SECTIONS 3.3.2,
+URIs `valid/P60/ibm60v02.xml` / `invalid/P60/ibm60i01.xml` and corresponding
+`out/` OUTPUT members. Those catalogs and OUTPUTs are not reader dependencies.
+Both original byte streams were inspected without extraction or rewriting.
+
+The `finite-pinned-required-attribute-rule` report reuses bounded archive/member
+authentication and exclusive CreateNew output. Both originals authenticate before
+any reader is created. Each row retains original Id, Expected, Rule and Input,
+plus independent LocalRule, NativeValidation and NonvalidatingOriginal evidence.
+LocalRule uses the actual candidate `DtdModel` and published element attributes:
+
+- Every element occurrence is checked against actual matching lexical
+  `Dtd.Attributes` declarations with `DefaultKind.Required`. Attribute presence
+  uses ordinal full `reader.Name`, not LocalName or expanded namespace identity.
+  Prefix aliases are not interchangeable in a DTD; an unprefixed attribute cannot
+  satisfy a prefixed declaration. There is no namespace rewriting.
+- Checks retain element/attribute names, actual element start line/position,
+  presence and actual IsDefault (null when absent), plus the first missing
+  attribute. No value or default is fabricated. Attribute-value navigation also
+  checks unresolved EntityReference evidence before restoring the element cursor.
+- Passing requires exception-free read/capture/disposal, successful EOF and
+  EndOfFile, HasExternalSubset=false, no unresolved content/attribute reference,
+  and the complete finite internal declaration shape. Exactly Java/one/two at
+  depths 0/1/1 and the two actual chapter checks are required. PE references,
+  entity/notation declarations, external-markup origins, missing declarations,
+  mismatched declaration types/defaults or default-supplied required attributes
+  make evidence incomplete, never a local pass. Missing declarations are not
+  reported as missing-attribute violations; only actual #REQUIRED declarations
+  authorize such an observation. Failure cannot be waived by an earlier violation.
+- v02 requires both attributes explicitly present and no violation; i01 requires
+  explicit one.chapter and absent two.chapter, with that actual first violation.
+  Neither decision consults native diagnostics or catalog TYPE. No violation
+  establishes only this finite rule agreement, not general XML validity.
+
+The native validating and nonvalidating readers consume the same unchanged
+originals with empty dependency allowlists. Their full statuses/diagnostics are
+retained; native disagreement does not redefine local expectations. In particular,
+i01 has no derived attribution control, so the existing native Validate routine
+cannot grant it attributed-invalid pass status; that status is not relabeled.
+This Required Attribute mode still requires qualified local agreements for exit zero,
+clean native nonvalidating EOF, native validating EOF with schema-validity
+classification, and zero requests on both native routes, not native validity
+agreement. Syntax, policy/resource, harness or incomplete local evidence fails
+closed. Returns are 0 for the complete two-row gate, 1 for missing/failed evidence,
+and 2 for usage/report-write failure. No candidate resolver is installed.
+
+This is SOURCE authorship only. No tests, build or XML runtime execution were
+performed. Fresh independent exact-candidate review and coordinator-authorized
+compilation/execution remain due. At that gate retain revision, command, exit,
+report digest, both input pins, actual checks/first violation, EOF/read state and
+completeness, native diagnostics/requests, and unchanged historical DTD32 output.
+Verify missing/unsupported evidence fails and report reuse cannot overwrite an
+existing report. No readiness, general validation, certification or backend claim.
+
+## E15 children-model whitespace controls (source only)
+
+Append `rmt-e2e-15e`, `rmt-e2e-15f`, `rmt-e2e-15g`, then
+`rmt-e2e-15h` at ordinals 26..29; preserve all prior 26 oracles.
+The authenticated `xmlconf/eduni/errata-2e/errata2e.xml` catalog gives
+RECOMMENDATION `XML1.0-errata2e`, SECTIONS `E15`, respective URIs
+`E15e.xml` through `E15h.xml`, and TYPE valid, valid, invalid, invalid.
+No OUTPUT or canonical comparison is admitted.
+
+Rule: XML 1.0 Fifth Edition §3.2 children model, [VC: Element Valid](https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid).
+The #elementvalid constraint's children clause permits inter-element S:
+e's literal-space entity and f's entity literal containing a character reference
+produce whitespace replacement text. In contrast, g's direct character reference
+and h's entity replacement text containing a character reference do not match S.
+This distinction was checked against the local REC
+`/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`.
+
+### Finite candidate children-content observation (#4/#148; source only)
+
+`CandidateXmlReader.EnableChildrenContentObservation()` is internal, opt-in,
+XML 1.0 `allowDtd:true` only, and callable only before the first `Read`.
+It changes no constructor, parsing/acceptance decision, native report, original,
+expectation or existing E15 control. The normative source is XML 1.0 Fifth
+Edition **§3 VC: Element Valid**, children clause (`#elementvalid`), with §3.2.1
+children models and production [3] S. The dated local REC above has SHA-256
+`f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec`,
+matching the existing XML10-ed5 registry pin.
+
+For the current lexical parent name in existing `Dtd.Elements` whose
+`ContentKind` is `Children`, `FirstChildrenContentViolation` retains at most
+one record: parent lexical name, parent start location, offending source location
+(including entity identity), and kind. It records only:
+
+- `NonWhitespaceLiteral`: a non-S literal character successfully consumed by
+  the existing character lexer, including in an existing replacement frame.
+- `ReferenceCharacterData`: the existing reference lexer successfully appended
+  characters without pushing a replacement frame. Reference-produced whitespace
+  is included; literal S read from a pushed replacement frame is not. This keeps
+  the documented E15e/f versus E15g/h distinction, without rescanning values.
+- `CData`: a completely consumed CDATA section, even empty or all whitespace.
+
+An unresolved content reference sets the finite
+`ChildrenContentEvidenceIncomplete` flag, irrespective of parent declaration;
+its unknown replacement is neither a synthetic violation nor evidence of
+validity. The flag can coexist with a definitive local violation. No reference
+list, character payload, extra entity access or external access is introduced.
+Opt-out performs no observation allocation, declaration lookup, location capture
+or extra lexer/input operation; only disabled observation guards are added.
+
+The record and incomplete flag are raw observations retained across later
+failure/close, not qualified results. A later consumer must independently require
+successful document EOF before using them as rule evidence; failure, early stop
+or close is not EOF. No record never means valid, even at EOF with the incomplete
+flag clear: child ordering/cardinality, undeclared elements, EMPTY/mixed/ANY,
+other validity constraints and general content-model validation are out of scope.
+Normal events, limits, guard and callback behavior remain unchanged. This is
+source authorship only, not execution, readiness, certification or backend adoption;
+fresh independent review and coordinator-authorized verification remain due.
+No new payloads, attack inputs or vulnerability/exploit work are included.
+
+### Separate finite combined-rule adjudication report (source only)
+
+`XmlConformance --probe-children-content-rule <pinned-archive> <new-report.json>`
+selects exactly E15e/f/g/h, in that order, from the existing oracle and authenticates
+all four unchanged originals before creating any reader. It reuses the bounded
+archive snapshot, archive/member pins and `QualifyChildren`; no case selector,
+new payload, external dependency, extraction or retrieval is added. The existing
+`--validate-dtd` and `--validate-dtd --paired-originals` schemas and exits are unchanged.
+
+The separate `finite-pinned-children-content-rule` report contains original `Id`,
+`Expected` (valid/valid/invalid/invalid), `Rule` and `Input` path/hash/length,
+plus `LocalRule`, `NativeValidation`, `NonvalidatingOriginal` and `Adjudication`.
+Native validation uses the existing original/control path, including the already-defined
+g/h repairs; those controls remain labeled derived, never originals. All native statuses,
+classifications, validity-error counts and diagnostics are retained without relabeling,
+replacing expectations or manufacturing validity errors. Native validity disagreement
+does not decide `LocalRule.RuleAgreement` or fail this mode by itself. No additional
+repairs are introduced; the original 32-case comparison and expected bytes, default
+DTD32 report, paired report, their schemas, expectations and exit rules remain untouched.
+
+`LocalRule` enables the candidate observation before reading. Passing independently
+requires exception-free completion including capture/disposal, a successful read loop
+ending in both EOF and `ReadState.EndOfFile`, one
+actual depth-zero lexical root declared `Children` in the published DTD,
+`HasExternalSubset=false`, no unresolved reference event and no incomplete evidence.
+The report captures the actual first local violation's parent name, parent/source
+locations and kind before disposal, including when a later read fails. E15g/h
+require actual `ReferenceCharacterData` under that root; E15e/f require no local
+violation. Missing evidence or a different observation fails, never a synthetic
+pass. No local observation is **not** general validity, even with successful EOF:
+this does not validate child order/cardinality or other validity constraints.
+
+`LocalRule.Qualified` records the expectation-independent completeness predicate
+above, separately from local status/agreement. `Adjudication` has `Qualified`,
+`Outcome` (`valid`, `invalid` or `unknown`), `NativeOutcome` (the same vocabulary),
+`Basis`, `ExpectedAgreement` and `Detail`. Only after deriving the actual combined
+outcome does `ExpectedAgreement` compare it with the unchanged original expectation.
+Neither Expected, native Status nor local Status supplies the actual outcome.
+
+The narrow combined-rule authority is **only these four authenticated originals**:
+
+- Native observation must reach validating EOF with Stage complete, Classification
+  schema-validity, empty Detail, zero resolver requests, only Error diagnostics and
+  an actual validity-error count equal to the diagnostic count. Zero errors means
+  actual native `valid`; one or more means actual native `invalid`. Warnings,
+  syntax, policy/resource, harness failures or incomplete EOF mean native `unknown`.
+- Independent nonvalidating original syntax must reach clean complete EOF with
+  complete dependencies and no diagnostics, validity errors or resolver requests.
+  Existing derived syntax and validating-repair controls, when present, must retain
+  passing complete EOF and their respective classifications. Failure withholds
+  adjudication, even if a local violation was already observed.
+- Complete qualified local evidence with an actual supported violation under the
+  observed root establishes combined `invalid` independently of a native missed
+  error. Basis is `local-children-content-violation`; raw NativeValidation can still
+  have Status fail against Expected invalid while NativeOutcome is valid.
+- With no local violation, an actual native validity error establishes `invalid`
+  (`native-validity-error`). Only actual successful native validity plus no local
+  violation establishes finite `valid`
+  (`native-validity-success-and-no-local-violation`). Absence of a local violation
+  alone never establishes validity or a general content-model validator.
+- Missing qualified local EOF (including later read/disposal failure), incomplete
+  evidence, unsupported violation evidence or any required infrastructure failure
+  gives Qualified false, Outcome unknown, Basis none and ExpectedAgreement false.
+  NativeOutcome still reports the actual native observation independently. No
+  synthetic native success, validity error or fallback adjudication is supplied.
+
+The gate returns 0 only for four qualified local agreements **and** four qualified
+combined outcomes agreeing with the unchanged expectations; 1 for missing/failed
+required evidence, unknown outcomes, disagreements or authentication failure; and
+2 for usage/report-write failure. Reports use the existing output byte bound and
+exclusive `CreateNew` writer; existing reports are never overwritten. This separate
+mode/schema neither reinterprets paired native results nor claims general validation,
+certification, backend readiness or external resolver authority.
+
+Deferred acceptance evidence: fresh independent exact-diff review, then only at
+the coordinator-authorized gate compile and invoke this mode against the shared
+pinned ZIP with a fresh report path. Retain exact revision, command, exit, report
+hash, all four identities, raw native results and combined adjudications. Check local
+expectations, actual EOF/EndOfFile, Children declaration and completeness fields;
+verify combined valid/valid/invalid/invalid is derived from observations, including
+native-success-plus-local-violation for a missed error. Retain every native contradiction
+as native failure, even if the combined gate succeeds. Verify native infrastructure
+failure and incomplete local EOF yield unknown/failing gate, and no-local-violation
+alone cannot produce valid. Verify old default/paired report schemas, expectations,
+bytes and exits remain unchanged and report reuse rejects without overwriting.
+Source authorship is not runtime acceptance. No tests, build or execution were
+performed for this source-only adjudication change.
+
+All paths below are under `xmlconf/eduni/errata-2e/`; each original and
+nonvalidating original retains its own ID, input metadata and catalog expectation.
+All forms have zero dependencies and require zero resolver requests.
+
+| ID | Path / form | Expectation | Bytes | SHA-256 |
+|---|---|---|---:|---|
+| `rmt-e2e-15e` | `E15e.xml` original / nonvalidating original | valid (syntax clean) | 92 | `05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b` |
+| `rmt-e2e-15f` | `E15f.xml` original / nonvalidating original | valid (syntax clean) | 96 | `2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e` |
+| `rmt-e2e-15g` | `E15g.xml` original / nonvalidating original | invalid (syntax clean) | 70 | `5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc` |
+| `rmt-e2e-15g` | `E15g.xml` derived validating repair | valid | 66 | `83801d4fe936233e72a6ce4c47452dd8fc9b46fea4399bf1e68c754c7530f52b` |
+| `rmt-e2e-15h` | `E15h.xml` original / nonvalidating original | invalid (syntax clean) | 100 | `a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003` |
+| `rmt-e2e-15h` | `E15h.xml` derived validating repair | valid | 96 | `2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e` |
+
+Each form independently qualifies ID, exact original input metadata, active
+hash/length, expectation, single-file scope and empty dependencies before reader
+creation, including paired nonvalidating originals. Derived hashes/lengths also
+check before repair invocation. Original e/f must reach validating EOF with zero
+errors and warnings. Original g/h must reach validating EOF with exactly one Error
+and zero warnings; clean nonvalidating EOF on unchanged originals and clean
+validating EOF on repairs are mandatory. Native false acceptance fails closed:
+no diagnostics or successful results are synthesized.
+
+The unique ordinal edit for g replaces the sole `&#32;` with a literal space.
+For h it replaces the sole `&#38;#32;` with `&#32;` in its entity declaration.
+Every other byte remains unchanged. Although h's derived bytes equal original f,
+the repair is constructed from authenticated h, never substituted from f.
+Existing Controls and paired-original observations are reused; no new output shape,
+Third Form, DefaultAttribute or reported runtime diagnostic is added.
+
+Pins were independently checked against the primary shared ZIP
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`:
+1,574,648 bytes, SHA-256
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+These are source/byte checks only. No SDK, tests, build or subject-reader execution
+was performed; coordinator verification and fresh independent review remain required.
+
+## E2 duplicate enumeration and notation tokens (source only)
+
+Append `rmt-e2e-2a` then `rmt-e2e-2b` at ordinals 24 and 25; preserve
+all prior 24 checks. The authenticated `xmlconf/eduni/errata-2e/errata2e.xml`
+catalog declares TYPE `invalid`, SECTIONS `E2`, RECOMMENDATION
+`XML1.0-errata2e`, and respective URIs `E2a.xml` and `E2b.xml`.
+XML 1.0 Fifth Edition §3.3.1 [VC: No Duplicate Tokens](https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens)
+applies to [59] Enumeration (E2a) and [58] NotationType (E2b).
+
+| Form under `xmlconf/eduni/errata-2e/` | Bytes | SHA-256 |
+|---|---:|---|
+| original `E2a.xml` / syntax | 84 | `8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f` |
+| derived E2a repair | 80 | `8ac1c50298328a403e2c7457fbd18905682fcef7eb9bc657775e74b18c7d27ea` |
+| original `E2b.xml` / syntax | 137 | `91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552` |
+| derived E2b repair | 133 | `d8a0305709aefde0fafad1ebf4c107abf91d0da0f5a9370ae0b310fa0eadcf0f` |
+
+The sole repair replaces the unique `(one|one)` with `(one)` using the existing
+ordinal edit mechanism. All other bytes remain unchanged. Original, nonvalidating
+original and validating repair independently qualify exact input metadata, active
+bytes/hash/length, expected validity, one-file scope and empty dependencies
+before reader creation. Derived pins also check before repair invocation.
+Original validation must reach EOF with exactly one Error and no warnings;
+nonvalidating original and validating repair must reach clean EOF. All runs
+require zero resolver requests. E2b's `SYSTEM "file:///usr/bin/awk"` is an inert
+notation identifier, never permission to access that target. Third Form remains
+excluded and DefaultAttribute omitted. No extra form or generic promotion is added.
+
+Source-only byte checks used the primary shared
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+(1,574,648 bytes, SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
+No SDK, tests, build or subject-reader execution was performed for this addition;
+no native diagnostic text, location or runtime outcome is claimed. Coordinator-owned
+verification and fresh independent review remain required.
+
+## E24 greater-than references (source only)
+
+Append `rmt-e2e-24` at ordinal 23. In the authenticated archive,
+`xmlconf/eduni/errata-2e/errata2e.xml` declares TEST ID `rmt-e2e-24`,
+TYPE `valid`, SECTIONS `E24`, URI `E24.xml`, RECOMMENDATION
+`XML1.0-errata2e`, with neither OUTPUT nor OUTPUT3. The original
+`xmlconf/eduni/errata-2e/E24.xml` is 96 bytes, SHA-256
+`39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174`.
+It declares `foo ANY` and `gt` as `">"`; both `]]&gt;` and `]]&#62;`
+are permitted. No repair, dependency, resolver request or generic promotion
+of valid catalog entries is authorized.
+
+Producer conventions were checked against `ThirdFormWriter.ObserveCore` and
+its declaration call site in `DtdValidationComparison`: ordinary DocumentType
+is ignored; only the three existing notation/entity profiles call
+`ObserveDeclarations`. E24 has no such declarations and emits no DOCTYPE.
+Text escapes `>` as `&gt;`, the XML declaration/comments and outside-root
+whitespace are omitted, and UTF-8 has no BOM or trailing newline. Thus the exact
+expected bytes are `<foo>You can use ]]&gt; or ]]&gt;</foo>` (39 bytes), SHA-256
+`16f7edb164ba2fc480e3fb4874a8facfefe659266865512c767a1eecb7c31c44`.
+The sibling `xmlconf/eduni/errata-2e/out/E24.xml` independently has those exact
+bytes, but is **not catalog OUTPUT3** and is not promoted to one.
+
+The exact model allowlist requires the ID, valid expectation, input path,
+metadata and actual 96-byte hash, one file and no dependencies; only `foo ANY`
+is admitted. Passing requires successful validating EOF, zero errors and
+warnings, no resolver requests, and the actual producer's completed bytes,
+length and SHA-256 matching this oracle. Expected bytes never supply output.
+A failed, unsupported or withheld producer fails the original. Optional paired
+syntax remains an independent read; ordinary report/exit behavior and all prior
+controls remain unchanged. These are source/pin observations, not runtime proof;
+SDK execution, tests and independent review remain coordinator-owned.
+
+## Paired original processing (source only)
+
+`--validate-dtd --paired-originals <pinned-archive> <new-report.json>` keeps each
+validating result and adds `NonvalidatingOriginal`. A fresh `ValidationType.None`
+reader consumes the same authenticated bytes with DTD parsing enabled and its
+own case-local resolver. `Expected` remains the original catalog TYPE, even for
+an invalid document consumed cleanly to EOF. The observation records input
+identity, EOF, diagnostics, classification and the actual dependency requests.
+Paired success requires both the existing validating result and clean syntax EOF
+with no diagnostics and the exact expected dependency sequence for that reader.
+A denied or missing request is not a validity finding. Neither a repair nor a
+Third Form output can stand in for the second read.
+
+Without the flag, the runner omits the paired field. No paired outcomes have
+yet been measured. At the milestone gate compare legacy and paired validating
+rows, including the P49 external-DTD repair, P32 standalone controls and
+external-default cases. Compare each original's resolver log independently.
 
 ## Original archive and catalog provenance
 
@@ -265,7 +953,7 @@ contains a1. XML 1.0 §§3.3/3.3.2/4.1 require the expanded declaration/default.
 Only these exact dependency paths and hashes, in this order, admit the finite
 Third Form models: Mixed for 007, ElementOnly for 005 (EMPTY).
 
-Only these two results add `DefaultAttribute: { Name, Value, IsDefault }`, captured
+These two results add `DefaultAttribute: { Name, Value, IsDefault }`, captured
 by moving the actual validating reader to doc.a1 and restoring its element.
 Passing requires Name a1, Value v1, IsDefault true, correct complete request
 sequence, validating EOF and clean diagnostics. Missing or nondefault observations
@@ -322,8 +1010,28 @@ original DTD once. Missing retrieval, warnings, policy/resource failures and
 fatal/syntax failures cannot establish validity attribution. No diagnostic text
 matching, resolver changes or new I/O are introduced. Both originals and all
 controls remain Third Form excluded; historical OUTPUT is not a dependency or
-canonical comparison oracle. These are source contracts, not observed runtime
-results or backend/certification claims.
+canonical comparison oracle.
+
+The strengthened source contract also requires `DefaultAttribute: {Name,Value,IsDefault}`
+from the actual validating reader for each original and its validating repair:
+
+| Case | Original | Validating repair |
+|---|---|---|
+| i01 | `color`, `yellow`, true | `color`, `yellow`, false |
+| i03 | `class`, `NMTOKEN_with_leading_and_trailing_space`, false | `class`, `NMTOKEN_with_leading_and_trailing_space`, false |
+
+Exactly one target attribute observation at the depth-zero animal element is
+mandatory. Name, Value and IsDefault are captured before restoring the element
+cursor, using the same capture path as 005/007 and P60. Expected values only check
+actual observations; missing attributes never receive fabricated fallback values.
+Attribute evidence is orthogonal to native validity diagnostics: a mismatch fails
+as harness evidence without changing the required diagnostic counts or granting
+validity credit. In paired mode the validating row retains these checks; neither
+its `NonvalidatingOriginal` observation nor the syntax control checks these P32
+fields. Third Form exclusion and all prior gates remain intact.
+
+Earlier diagnostic runs did not record these attribute fields. Their values and
+the corresponding verifier expectations remain to be checked at the milestone gate.
 
 ## Sixteenth original: standalone external element content
 

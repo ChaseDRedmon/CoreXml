@@ -1,6 +1,28 @@
 //! Package mock inputs only: never compiler, PE/PDB or package acceptance evidence.
 use std::{fs, path::Path};
 
+// Exact linked-source and notice closure required by packages.rs; source bytes only.
+pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
+    ("src/System.Text.Xml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/DOTNET-LICENSE.txt")),
+    ("experiments/System.Text.Xml.Reader/CandidateXmlReader.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/CandidateXmlReader.cs")),
+    ("experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs")),
+    ("experiments/System.Text.Xml.Reader/DtdModel.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/DtdModel.cs")),
+    ("experiments/System.Text.Xml.Reader/InternalSubsetReader.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.cs")),
+    ("experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs")),
+    ("experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs")),
+    ("experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs")),
+    ("experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs")),
+    ("experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs")),
+    ("experiments/System.Text.Xml.Reader/ParserContracts.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/ParserContracts.cs")),
+    ("experiments/System.Text.Xml.Reader/ParserInput.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/ParserInput.cs")),
+    ("experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs")),
+    ("experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj", include_bytes!("../../../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj")),
+    ("experiments/System.Text.Xml.Reader/PROVENANCE.md", include_bytes!("../../../../experiments/System.Text.Xml.Reader/PROVENANCE.md")),
+    ("experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt")),
+    ("experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs", include_bytes!("../../../../experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs")),
+    ("experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj", include_bytes!("../../../../experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj")),
+];
+
 pub fn package_inputs(root: &Path, configuration: &str) {
     for (relative, bytes) in [
         ("README.md", b"fixture readme".as_slice()),
@@ -19,7 +41,7 @@ pub fn package_inputs(root: &Path, configuration: &str) {
         ("src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs", include_bytes!("../../../../src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs").as_slice()),
         ("src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj").as_slice()),
         ("src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs").as_slice()),
-    ] {
+    ].into_iter().chain(LINKED_PACKAGE_INPUTS.iter().copied()) {
         let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();

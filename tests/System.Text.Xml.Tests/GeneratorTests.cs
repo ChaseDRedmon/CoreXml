@@ -58,55 +58,100 @@ public sealed class GeneratorTests
     public void Native_contract_name_admission_reports_diagnostics_without_generator_failure(
         string mapping, string escapedName, bool fifthEditionOnly, bool accepted)
     {
-        string argument = "\"" + escapedName + "\"";
-        string model = mapping switch
+        foreach (string mode in new[] { "Default", "Metadata" })
         {
-            "root" => $"[XmlRoot({argument})] public class Model {{ public int Value {{get;set;}} }}",
-            "property" => $"public class Model {{ [XmlElement({argument})] public int Value {{get;set;}} }}",
-            "field" => $"public class Model {{ [XmlElement({argument})] public int Value; }}",
-            "attribute" => $"public class Model {{ [XmlAttribute({argument})] public int Value {{get;set;}} }}",
-            _ => throw new ArgumentOutOfRangeException(nameof(mapping))
-        };
-        var (output, run) = Generate(model);
-        var result = Assert.Single(run.Results);
-        Assert.Null(result.Exception);
-        Assert.DoesNotContain(run.Diagnostics, d => d.Id == "CS8785");
-        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Id == "CS8785");
-        using var pe = new MemoryStream();
-        if (accepted)
-        {
-            Assert.Empty(run.Diagnostics);
-            Assert.NotEmpty(result.GeneratedSources);
-            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-            Assert.True(output.Emit(pe).Success);
-            Assert.NotEqual(0, pe.Length);
-        }
-        else
-        {
-            var diagnostic = Assert.Single(run.Diagnostics);
-            // Invalid names are unsupported models, not invalid context/property aliases.
-            Assert.Equal("STXG002", diagnostic.Id);
-            Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-            Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
-            Assert.Contains(mapping == "root" ? "root" : mapping == "field" ? "field 'Value'" : "property 'Value'", diagnostic.GetMessage());
-            if (fifthEditionOnly)
+            string argument = "\"" + escapedName + "\"";
+            string model = mapping switch
             {
-                Assert.Contains("valid XML 1.0 Fifth Edition NCName", diagnostic.GetMessage());
-                Assert.Contains("native", diagnostic.GetMessage());
+                "root" => $"[XmlRoot({argument})] public class Model {{ public int Value {{get;set;}} }}",
+                "property" => $"public class Model {{ [XmlElement({argument})] public int Value {{get;set;}} }}",
+                "field" => $"public class Model {{ [XmlElement({argument})] public int Value; }}",
+                "attribute" => $"public class Model {{ [XmlAttribute({argument})] public int Value {{get;set;}} }}",
+                _ => throw new ArgumentOutOfRangeException(nameof(mapping))
+            };
+            var (output, run) = Generate(model, contextDeclaration:
+                "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")] public partial class Context : XmlSerializerContext");
+            var result = Assert.Single(run.Results);
+            Assert.Null(result.Exception);
+            Assert.DoesNotContain(run.Diagnostics, d => d.Id == "CS8785");
+            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Id == "CS8785");
+            using var pe = new MemoryStream();
+            // Keep the original theory rows/identities; current Core admits Fifth Edition names.
+            if (accepted || fifthEditionOnly)
+            {
+                Assert.Empty(run.Diagnostics);
+                Assert.NotEmpty(result.GeneratedSources);
+                Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+                Assert.True(output.Emit(pe).Success);
+                Assert.NotEqual(0, pe.Length);
             }
             else
             {
+                var diagnostic = Assert.Single(run.Diagnostics);
+                // Invalid names are unsupported models, not invalid context/property aliases.
+                Assert.Equal("STXG002", diagnostic.Id);
+                Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+                Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+                Assert.Contains(mapping == "root" ? "root" : mapping == "field" ? "field 'Value'" : "property 'Value'", diagnostic.GetMessage());
                 Assert.DoesNotContain("valid XML 1.0 Fifth Edition NCName", diagnostic.GetMessage());
                 if (mapping == "field" && escapedName.Length == 0)
                     Assert.Contains("invalid XmlElement payload", diagnostic.GetMessage());
                 else
                     Assert.Contains("name", diagnostic.GetMessage(), StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("native", diagnostic.GetMessage());
+                Assert.Empty(result.GeneratedSources);
+                Assert.False(output.Emit(pe).Success);
+                Assert.Equal(0, pe.Length);
             }
-            Assert.Empty(result.GeneratedSources);
-            Assert.False(output.Emit(pe).Success);
-            Assert.Equal(0, pe.Length);
         }
+    }
+
+    [Theory]
+    [InlineData("Default")][InlineData("Metadata")]
+    public void Implicit_Fifth_Edition_only_CLR_root_keeps_native_admission(string mode)
+    {
+        var (output, run) = Generate("public sealed class \u037F { public int Value { get; set; } }", registration: "\u037F",
+            contextDeclaration: "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")] public partial class Context : XmlSerializerContext");
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal("STXG002", diagnostic.Id);
+        Assert.Contains("root", diagnostic.GetMessage());
+        Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        using var pe = new MemoryStream();
+        Assert.False(output.Emit(pe).Success); Assert.Equal(0, pe.Length);
+    }
+
+    [Theory]
+    [InlineData("public bool UseNativeReader { get; set; }")]
+    [InlineData("public string UseNativeReader { get; set; }")]
+    [InlineData("public static bool UseNativeReader { get; set; }")]
+    [InlineData("public bool UseNativeReader { get; }")]
+    [InlineData("public bool UseNativeReader { get; init; }")]
+    public void Source_shadow_options_cannot_authorize_Fifth_Edition_names_even_with_capability_spelling(string declaration)
+    {
+        // This is a current-Core binding control, not an older-Core binary compatibility witness.
+        string source = "using System.Text.Xml.Serialization; " +
+            "namespace System.Text.Xml { public class XmlSerializerOptions { " + declaration + " } } " +
+            "[XmlRoot(\"\\u037F\")] public sealed class Model { public int Value { get; set; } } " +
+            "[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
+        var (output, run) = GenerateSources(source);
+        var core = output.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext")!.ContainingAssembly;
+        var genuine = core.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
+        var capability = Assert.Single(genuine.GetMembers("UseNativeReader").OfType<IPropertySymbol>());
+        Assert.Equal(SpecialType.System_Boolean, capability.Type.SpecialType);
+        Assert.False(capability.IsStatic); Assert.NotNull(capability.GetMethod); Assert.NotNull(capability.SetMethod);
+        var shadow = output.Assembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
+        Assert.False(SymbolEqualityComparer.Default.Equals(genuine, shadow));
+        Assert.True(shadow.Locations.Any(l => l.IsInSource));
+        var diagnostic = Assert.Single(run.Diagnostics);
+        Assert.Equal("STXG002", diagnostic.Id); Assert.Contains("root", diagnostic.GetMessage());
+        Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        using var pe = new MemoryStream();
+        var emitted = output.Emit(pe);
+        Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+        Assert.DoesNotContain(emitted.Diagnostics, d => d.Id == "CS8785");
+        Assert.Contains(emitted.Diagnostics, d => d.Id == "CS0534");
     }
 
     [Theory]

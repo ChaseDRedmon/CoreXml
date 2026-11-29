@@ -3,7 +3,11 @@
 
 using System.Xml;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
@@ -21,8 +25,10 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         get
         {
+            CheckCompleteAttributeValue();
             string value = CurrentValue;
             if (_valueOffset == 0) return value;
+            if (_namespaceLookupPending) GuardNavigation();
             value = value[_valueOffset..];
             if (_attributeValueNode is not null) _attributeValueNode = _attributeValueNode with { Value = value };
             else if (_attributeIndex >= 0) _node.Attributes[_attributeIndex] = CurrentAttribute with { Value = value };
@@ -30,6 +36,100 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
             _valueOffset = 0;
             return value;
         }
+    }
+
+    // Incomplete attributes have navigable segments, never a complete flattened value.
+    // This observation refusal is nonterminal: callers can still inspect those segments.
+    internal void CheckCompleteAttributeValue()
+    {
+        if (EventObservation && _attributeIndex >= 0 && _attributeValueNode is null)
+            _ = CompleteAttributeValue(CurrentAttribute);
+    }
+
+    private string CompleteAttributeValue(AttributeNode attribute)
+    {
+        if (EventObservation && attribute.ValueParts is not null)
+            throw new NotSupportedException("An attribute containing unresolved references has no complete value; use ReadAttributeValue.");
+        return attribute.Value;
+    }
+
+    internal void CheckTypedContentConversion()
+    {
+        if (_namespaceLookupPending) GuardNavigation();
+    }
+
+    public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    {
+        CheckTypedContentConversion();
+        if (returnType != typeof(XmlQualifiedName) && returnType != typeof(XmlQualifiedName[]))
+            return base.ReadContentAs(returnType, namespaceResolver);
+
+        return ReadQNameContentAs(returnType, namespaceResolver,
+            contentType => base.ReadContentAs(contentType, namespaceResolver));
+    }
+
+    internal object ReadQNameContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver, Func<Type, object> collectContent)
+    {
+        // Reject resolver reentry before even the guarded wrapper collects content.
+        CheckTypedContentConversion();
+        // The caller supplies inherited node checks/collection, not compound inner navigation.
+        // ReadElementContentAs dispatches here before leaving the element's scope.
+        object content = collectContent(returnType == typeof(XmlQualifiedName) ? typeof(string) : typeof(string[]));
+        try
+        {
+            if (content is string value)
+                return ParseQName(value, namespaceResolver, trim: true);
+
+            // Framework list conversion splits XML S; do not trim individual tokens.
+            var values = (string[])content;
+            var names = new XmlQualifiedName[values.Length];
+            for (int i = 0; i < values.Length; i++)
+                names[i] = ParseQName(values[i], namespaceResolver);
+            return names;
+        }
+        catch (Exception error) when (error is FormatException or InvalidCastException)
+        {
+            throw new XmlException($"Content cannot be converted to the type {returnType}.", error, LineNumber, LinePosition);
+        }
+    }
+
+    private XmlQualifiedName ParseQName(string value, IXmlNamespaceResolver? namespaceResolver, bool trim = false)
+    {
+        ReadOnlySpan<char> name = value.AsSpan();
+        if (trim) name = name.Trim(" \t\r\n");
+        int colon = name.IndexOf(':');
+        ReadOnlySpan<char> prefixSpan = colon < 0 ? ReadOnlySpan<char>.Empty : name[..colon];
+        ReadOnlySpan<char> localSpan = name[(colon + 1)..];
+        // IsNCName also rejects extra colons and malformed surrogate pairs.
+        if (!XmlNameCharacters.IsNCName(localSpan) || (colon >= 0 && !XmlNameCharacters.IsNCName(prefixSpan)))
+            throw new FormatException("The content is not a valid XML qualified name.");
+
+        string prefix = colon < 0 ? string.Empty : prefixSpan.ToString();
+        string? ns;
+        if (namespaceResolver is null || ReferenceEquals(namespaceResolver, this))
+            ns = LookupNamespace(prefix);
+        else
+        {
+            // Fence only caller code, not inherited content collection (which navigates).
+            _namespaceLookupFailure = null;
+            _namespaceLookupPending = true;
+            try
+            {
+                ns = namespaceResolver.LookupNamespace(prefix);
+            }
+            catch (Exception) when (_namespaceLookupFailure is not null)
+            {
+                // Prefer the original navigation failure to a resolver's replacement.
+                throw _namespaceLookupFailure;
+            }
+            finally { _namespaceLookupPending = false; }
+            // A resolver that swallowed the failure cannot publish a successful result.
+            if (_namespaceLookupFailure is { } failure) throw failure;
+        }
+        if (ns is null || (prefix.Length != 0 && ns.Length == 0))
+            throw new InvalidCastException("The QName has no namespace binding in the supplied context.");
+        string localName = colon < 0 && name.Length == value.Length ? value : localSpan.ToString();
+        return new XmlQualifiedName(localName, ns);
     }
 
     public override bool CanReadValueChunk => true;
@@ -42,6 +142,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
         if (ReadState != ReadState.Interactive) return 0;
+        CheckCompleteAttributeValue();
         // ponytail: values are already materialized; incremental token scanning is needed to reduce peak memory.
         string value = CurrentValue;
         int read = Math.Min(count, value.Length - _valueOffset);
@@ -80,7 +181,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         ArgumentNullException.ThrowIfNull(name);
         foreach (var attribute in _node.Attributes)
-            if (attribute.Name == name) return attribute.Value;
+            if (attribute.Name == name) return CompleteAttributeValue(attribute);
         return null;
     }
 
@@ -88,7 +189,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         ArgumentNullException.ThrowIfNull(name);
         foreach (var attribute in _node.Attributes)
-            if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return attribute.Value;
+            if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return CompleteAttributeValue(attribute);
         return null;
     }
 
@@ -96,7 +197,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     {
         ArgumentOutOfRangeException.ThrowIfNegative(i);
         if (i >= _node.Attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
-        return _node.Attributes[i].Value;
+        return CompleteAttributeValue(_node.Attributes[i]);
     }
 
     public override bool MoveToAttribute(string name)

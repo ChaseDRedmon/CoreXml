@@ -17,6 +17,7 @@
     <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/expected.json" LogicalName="WarningConsumers.expected.json" />
     <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/route-policy.json" LogicalName="WarningConsumers.route-policy.json" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.cs" LogicalName="WarningConsumers.XmlSerializer.cs" />
+    <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.Candidate.cs" LogicalName="WarningConsumers.XmlSerializer.Candidate.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncRead.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/BomObservingStream.cs" LogicalName="WarningConsumers.BomObservingStream.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncEnumerable.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncEnumerable.cs" />

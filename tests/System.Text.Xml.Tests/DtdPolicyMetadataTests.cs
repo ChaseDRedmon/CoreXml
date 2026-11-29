@@ -56,12 +56,12 @@ public sealed class DtdPolicyMetadataTests
     }
 
     [Theory]
-    [InlineData("%missing;", nameof(ParserErrorCode.MalformedSubset))]
+    [InlineData("%missing;", nameof(ParserErrorCode.MissingPriorParameterEntityBinding))]
     [InlineData("<!ENTITY % p SYSTEM ''>%p;", nameof(ParserErrorCode.ExternalResource))]
     [InlineData("<!ENTITY % p SYSTEM ''><!ENTITY % p ''>%p;", nameof(ParserErrorCode.ExternalResource))]
     [InlineData("<!ENTITY % p '&#37;p;'>%p;", nameof(ParserErrorCode.RecursiveEntity))]
     [InlineData("<!ENTITY % p '  '>%p;", nameof(ParserErrorCode.EntityLimit))]
-    [InlineData("<!ENTITY % p ''>%p;<!ENTITY e '&u;'><!ENTITY u SYSTEM '' NDATA n>", nameof(ParserErrorCode.MalformedSubset))]
+    [InlineData("<!ENTITY % p ''>%p;<!ENTITY e '&u;'><!ENTITY u SYSTEM '' NDATA n>", nameof(ParserErrorCode.UnparsedEntityInEntityValue))]
     public void Failed_reference_or_publication_never_returns_a_partial_model(string subset, string codeName)
     {
         var code = Enum.Parse<ParserErrorCode>(codeName);
@@ -255,7 +255,7 @@ public sealed class DtdPolicyMetadataTests
             Assert.Equal(replacement.Length == 0 ? ParserErrorCode.MalformedSubset : ParserErrorCode.UnsupportedDtdProfile, error.Code);
             Assert.Equal(replacement.Length != 0, error.UnresolvedReference is null); Assert.Equal(replacement.Length != 0, reader.Dtd is null);
             Assert.Equal(1, error.LineNumber);
-            Assert.Equal(xml.IndexOf(replacement.Length == 0 ? "&missing;" : "<!DOCTYPE", StringComparison.Ordinal) + 1, error.LinePosition);
+            Assert.Equal(xml.IndexOf(replacement.Length == 0 ? "&missing;" : "<!ENTITY % p", StringComparison.Ordinal) + 1, error.LinePosition);
         }
     }
 
@@ -335,7 +335,9 @@ public sealed class DtdPolicyMetadataTests
             Check(Document(subset), reader =>
             {
                 var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
-                Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd); Assert.Equal(declaration.Length + 1, error.LinePosition);
+                Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
+                string binding = subset.StartsWith(empty, StringComparison.Ordinal) ? "<!ENTITY % q" : "<!ENTITY % p";
+                Assert.Equal(Document(subset).IndexOf(binding, StringComparison.Ordinal) + 1, error.LinePosition);
             });
         foreach (var (subset, code) in new[] {
             ("<!ENTITY % p SYSTEM ''><!ENTITY % p ''>%p;", ParserErrorCode.ExternalResource),
@@ -343,12 +345,12 @@ public sealed class DtdPolicyMetadataTests
             ("<!ENTITY % p ''><!ENTITY e '%p;'>%p;", ParserErrorCode.MalformedSubset),
             ("<!ENTITY % p ''><!ELEMENT r (%p;)>%p;", ParserErrorCode.MalformedSubset),
             ("<!ENTITY % p ''><!ATTLIST r a CDATA %p;>%p;", ParserErrorCode.MalformedSubset),
-            ("<!ENTITY % p ''><!ENTITY % p '&u;'><!ENTITY u SYSTEM '' NDATA n>%p;", ParserErrorCode.MalformedSubset),
+            ("<!ENTITY % p ''><!ENTITY % p '&u;'><!ENTITY u SYSTEM '' NDATA n>%p;", ParserErrorCode.UnparsedEntityInEntityValue),
             ("<!ENTITY % p ''><!ENTITY % p '&#0;'>%p;", ParserErrorCode.MalformedSubset) })
             Check(Document(subset), reader =>
             { Assert.Equal(code, Assert.Throws<ParserFailure>(() => Drain(reader)).Code); Assert.Null(reader.Dtd); });
         foreach (var (definition, code) in new[] { ("<!ENTITY e SYSTEM 'urn:never-open'>", ParserErrorCode.ExternalResource),
-            ("<!ENTITY e SYSTEM '' NDATA n>", ParserErrorCode.MalformedSubset), ("<!ENTITY e '&e;'>", ParserErrorCode.RecursiveEntity) })
+            ("<!ENTITY e SYSTEM '' NDATA n>", ParserErrorCode.UnparsedEntityReference), ("<!ENTITY e '&e;'>", ParserErrorCode.RecursiveEntity) })
             Check(Document(empty + definition, "<r>&e;</r>"), reader =>
             { Assert.Equal(code, Assert.Throws<ParserFailure>(() => Drain(reader)).Code); Assert.True(reader.Dtd!.HasParameterEntityReferences); });
         Check(Document("<!ENTITY % p '  '>%p;"), reader =>

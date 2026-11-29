@@ -14,7 +14,7 @@ public sealed class PublicReaderNamespaceTests
     {
         const string xml = "<r xmlns='urn:root' xmlns:p='urn:p' xmlns:q='urn:p'><c xmlns='' xmlns:p='urn:child' p:a='v'>text<e/></c><p:s/></r>";
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        var options = new XmlSerializerOptions();
+        var options = new XmlSerializerOptions { UseNativeReader = true };
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
         using var native = Native(xml);
         Assert.True(options.IsReadOnly); Compare(reader, native);
@@ -45,7 +45,7 @@ public sealed class PublicReaderNamespaceTests
     {
         const string xml = "<r xmlns:p='https://never-request.invalid/' a='value'><p:c/></r>";
         using var text = new RecordingReader(xml, 1); using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-        using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
+        using var reader = bytes ? new XmlSerializerOptions { UseNativeReader = true }.CreateReader(stream) : new XmlSerializerOptions { UseNativeReader = true }.CreateReader(text);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
         var resolver = Resolver(reader);
         int calls = bytes ? stream.Calls : text.Requests.Count;
@@ -72,7 +72,7 @@ public sealed class PublicReaderNamespaceTests
     {
         const string xml = "<!DOCTYPE p:r [<!ENTITY uri 'urn:default'><!ATTLIST p:r xmlns:p NMTOKENS ' &uri; '>]><p:r/>";
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        var options = new XmlSerializerOptions { AllowDtd = true };
+        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
         using var native = Native(xml, true);
         Assert.True(reader.Read()); Assert.True(native.Read()); Compare(reader, native);
@@ -115,7 +115,7 @@ public sealed class PublicReaderNamespaceTests
     {
         const string xml = "<r xmlns:p='urn:root'><c xmlns:p='urn:child'/></r>";
         using var text = new RecordingReader(xml, 1); using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-        var options = new XmlSerializerOptions { MaxDepth = 1 };
+        var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 1 };
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
         reader.Read(); var resolver = Resolver(reader); var root = resolver.GetNamespacesInScope(XmlNamespaceScope.All);
         Assert.Throws<XmlException>(() => reader.Read()); Assert.Equal(ReadState.Error, reader.ReadState);
@@ -136,7 +136,7 @@ public sealed class PublicReaderNamespaceTests
     {
         const string xml = "<r xmlns:p='urn:root'><c xmlns:p='urn:child'></r>";
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
+        using var reader = bytes ? new XmlSerializerOptions { UseNativeReader = true }.CreateReader(stream) : new XmlSerializerOptions { UseNativeReader = true }.CreateReader(text);
         using var native = Native(xml);
         Assert.Throws<XmlException>(() => Drain(reader)); Assert.Throws<XmlException>(() => Drain(native));
         Assert.Equal(ReadState.Error, reader.ReadState); Compare(reader, native);
@@ -150,7 +150,7 @@ public sealed class PublicReaderNamespaceTests
     [InlineData(false, "prefix")] [InlineData(true, "prefix")]
     public void Namespace_support_does_not_bypass_consuming_limits_or_external_denial(bool bytes, string failure)
     {
-        var options = new XmlSerializerOptions { AllowDtd = true };
+        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         string xml;
         switch (failure)
         {
@@ -172,7 +172,7 @@ public sealed class PublicReaderNamespaceTests
     {
         string xml = "<r>" + new string('x', 64) + "</r>";
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 32 };
+        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 32 };
         var error = Assert.Throws<XmlException>(() =>
         {
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
@@ -194,7 +194,7 @@ public sealed class PublicReaderNamespaceTests
     public void Resolver_enum_and_null_reverse_lookup_behavior_is_native(int scope)
     {
         const string xml = "<r xmlns:p='urn:p'/>";
-        using var source = new StringReader(xml); using var reader = new XmlSerializerOptions().CreateReader(source); using var native = Native(xml);
+        using var source = new StringReader(xml); using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(source); using var native = Native(xml);
         reader.Read(); native.Read();
         var actual = Xunit.Record.Exception(() => Resolver(reader).GetNamespacesInScope((XmlNamespaceScope)scope));
         var expected = Xunit.Record.Exception(() => Resolver(native).GetNamespacesInScope((XmlNamespaceScope)scope));

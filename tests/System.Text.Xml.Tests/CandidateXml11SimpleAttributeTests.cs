@@ -334,6 +334,26 @@ public sealed class CandidateXml11SimpleAttributeTests
         }
     }
 
+    [Theory]
+    [InlineData("CDATA")] [InlineData("ID")] [InlineData("IDREF")]
+    [InlineData("IDREFS")] [InlineData("NMTOKEN")] [InlineData("NMTOKENS")]
+    public void Losing_simple_types_parse_without_replacing_first_definition(string type)
+    {
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var reader = Open(Declaration + "<!DOCTYPE r [<!ELEMENT r ANY><!ATTLIST r a CDATA 'kept'><!ATTLIST r a " + type + " #IMPLIED>]><r/>", bytes);
+            Root(reader); Assert.Equal("kept", reader.GetAttribute("a"));
+            Assert.Equal(DtdAttributeType.CData, reader.Dtd!.Attributes[("r", "a")].Type);
+            Drain(reader);
+        }
+    }
+
+    [Theory]
+    [InlineData("ENTITY")] [InlineData("ENTITIES")] [InlineData("NOTATION")]
+    [InlineData("unknown")] [InlineData("(a|b)")]
+    public void Losing_types_do_not_bypass_simple_attribute_profile_exclusions(string type)
+        => RejectedSubset("<!ATTLIST r a CDATA 'kept'><!ATTLIST r a " + type + " #IMPLIED>", ParserErrorCode.UnsupportedDtdProfile);
+
     private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = true) => bytes
         ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: false, xml11: true,
             xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer)

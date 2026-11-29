@@ -99,7 +99,7 @@ public sealed class CanonicalSubsetPiTests
         MethodInfo method = typeof(Catalog).Assembly.GetType("XmlConformance.CandidateCanonicalOutput", true)!
             .GetMethod("Render", BindingFlags.Public | BindingFlags.Static)!;
         return (byte[])method.Invoke(null,
-            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), budget, true, "input.xml"])!;
+            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), budget, true, "input.xml", null])!;
     }
 
     private static JsonElement RunCli(string input, byte[] expected, int exit)

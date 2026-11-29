@@ -42,7 +42,13 @@ public sealed class DtdExternalEntitySecurityTests
         {
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer);
-            Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
+            var code = subset switch
+            {
+                "<!ENTITY e SYSTEM 's' NDATA n:bad>" or "<!ENTITY e SYSTEM 's' NDATA :bad>" => ParserErrorCode.ColonInNDataNotationName,
+                "<!ENTITY e SYSTEM 's#fragment'>" or "<!ENTITY e PUBLIC 'p' 's#fragment'>" or "<!ENTITY e SYSTEM '&#35;'>" => ParserErrorCode.SystemIdentifierFragment,
+                _ => ParserErrorCode.MalformedSubset
+            };
+            Assert.Equal(code, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
             AssertInputTerminal(input, source);
         }
     }
@@ -88,8 +94,12 @@ public sealed class DtdExternalEntitySecurityTests
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer)
                 : new CandidateXmlReader(source, true, bufferSize: buffer);
-            Assert.Equal(unparsed ? ParserErrorCode.MalformedSubset : ParserErrorCode.ExternalResource,
-                Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+            // A raw alias EntityValue is checked before instance use; direct unparsed use is a WFC.
+            var code = unparsed ? (subset.Contains("<!ENTITY alias", StringComparison.Ordinal)
+                    ? ParserErrorCode.UnparsedEntityInEntityValue : ParserErrorCode.UnparsedEntityReference)
+                : body.Contains(" a=", StringComparison.Ordinal) || subset.Contains("<!ATTLIST", StringComparison.Ordinal)
+                    ? ParserErrorCode.ExternalParsedEntityInAttributeValue : ParserErrorCode.ExternalResource;
+            Assert.Equal(code, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             int calls = bytes ? stream.ReadCalls : source.Requests.Count;
             Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(XmlNodeType.None, reader.NodeType);
             Assert.Equal(0, reader.Input.EntityDepth);
@@ -149,7 +159,8 @@ public sealed class DtdExternalEntitySecurityTests
     public void Ignored_duplicates_still_parse_the_entire_external_declaration(string first, string duplicate)
     {
         using var input = new ParserInput(new StringReader(first + duplicate), bufferSize: 1);
-        Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
+        Assert.Equal(duplicate == "<!ENTITY e SYSTEM 's#fragment'>" ? ParserErrorCode.SystemIdentifierFragment : ParserErrorCode.MalformedSubset,
+            Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
     }
 
     [Theory]

@@ -36,6 +36,7 @@ public sealed partial class Utf8XmlReader
                 break;
             case LexicalState.DoctypeBoundary:
                 if (!Space(c)) Fail("Invalid lexical opener.");
+                if (rootSeen) Fail("DOCTYPE is only permitted before the document element.");
                 Unsupported("Unsupported declaration.");
                 break;
             case LexicalState.Target:
@@ -163,16 +164,9 @@ public sealed partial class Utf8XmlReader
                         Fail("Only UTF-8 declarations are supported.");
                 if (!encoding.Equals("UTF-8", StringComparison.OrdinalIgnoreCase))
                     unsupported ??= "Only UTF-8 declarations are supported.";
-                // EncName has already been restricted to ASCII; recognize only canonical names.
-                if (initialUtf8Bom && admittedVersion)
-                    incompatibleEncoding = encoding.Equals("ISO-8859-1", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("US-ASCII", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-16", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-16LE", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-16BE", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-32", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-32LE", StringComparison.OrdinalIgnoreCase) ||
-                        encoding.Equals("UTF-32BE", StringComparison.OrdinalIgnoreCase);
+                // EncName has already been restricted to ASCII; recognize only this finite family.
+                if (HasUtf8Preamble == true && admittedVersion)
+                    incompatibleEncoding = BomObservingStream.ConflictsWithUtf8(encoding);
                 stage = 1;
             }
             else if (body[i] == 's' && stage < 2)
