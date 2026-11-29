@@ -5,6 +5,7 @@ using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using Xunit;
 using Xunit.Abstractions;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace SystemTextXml.Tests;
 
@@ -210,8 +211,8 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             using var input = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 100000 };
-            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input);
+            var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 100000 };
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options);
             bool sawDtd = false, sawRoot = false;
             while (reader.Read())
             {
@@ -235,8 +236,8 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             using var text = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
-            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+            var options = new XmlSerializerOptions { AllowDtd = true };
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options);
             Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
             Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
             Assert.True(reader.Read());
@@ -266,8 +267,8 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             using var text = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
-            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+            var options = new XmlSerializerOptions { AllowDtd = true };
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options);
             Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
             Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
             Assert.True(reader.Read());
@@ -381,8 +382,8 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         AssertNativeSubset(literal, "<!ENTITY bad:name 'unused'>");
         using var text = new StringReader(literal);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
-        using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+        var options = new XmlSerializerOptions { AllowDtd = true };
+        using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options);
         Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
         var failure = Assert.Throws<XmlException>(() =>
         {
@@ -421,10 +422,10 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
         var options = new XmlSerializerOptions
         {
-            UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = documentLimit,
+            AllowDtd = true, MaxCharactersInDocument = documentLimit,
             MaxCharactersFromEntities = 128, MaxDepth = 8
         };
-        using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input))
+        using (var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options))
         {
             var failure = Assert.Throws<XmlException>(() =>
             {
@@ -444,6 +445,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         Assert.InRange(input.Peek(), -1, char.MaxValue);
     }
 
+    // "production" retains the historical native factory's logical identity, not current Core production.
     private static readonly string[] Routes = ["production", "secure", "legacy-normalized", "legacy-raw", "candidate"];
     private sealed record Observation(bool Accepted, int Declarations, Dictionary<string, string> Attributes,
         ParserErrorCode? FailureCode = null, XmlException? XmlFailure = null);
@@ -463,7 +465,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
         var options = new XmlSerializerOptions
         {
-            UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 2048,
+            AllowDtd = true, MaxCharactersInDocument = 2048,
             MaxCharactersFromEntities = 128, MaxDepth = 8
         };
         using XmlReader? nativeReader = route switch
@@ -484,7 +486,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         };
         using CoreXmlReader? ownedReader = route switch
         {
-            "production" => bytes ? options.CreateReader(stream) : options.CreateReader(input),
+            "production" => bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options),
             "candidate" => new CandidateXmlReader(input, allowDtd: true,
                 documentLimit: 2048, entityLimit: 128, elementDepthLimit: 8),
             _ => null
