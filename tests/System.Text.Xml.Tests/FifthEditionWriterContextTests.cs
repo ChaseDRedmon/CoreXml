@@ -21,35 +21,36 @@ public sealed class FifthEditionWriterContextTests
         var sink = new ArrayBufferWriter<byte>();
         using var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true);
         using var native = XmlWriter.Create(new StringBuilder(), Settings());
-        void Step(Action<XmlWriter> action, string lang, XmlSpace space)
+        void Step(Action<XmlWriter> nativeAction, Action<CoreXmlWriter> ownedAction, string lang, XmlSpace space)
         {
-            action(native);
-            action(candidate);
+            nativeAction(native);
+            ownedAction(candidate);
             Assert.Equal(lang, native.XmlLang ?? "");
             Assert.Equal(space, native.XmlSpace);
             Assert.Equal(lang, candidate.XmlLang);
-            Assert.Equal(space, candidate.XmlSpace);
+            Assert.Equal(OwnedSpace(space), candidate.XmlSpace);
         }
-        void End(XmlWriter w) { if (fullEnd) w.WriteFullEndElement(); else w.WriteEndElement(); }
+        void EndNative(XmlWriter w) { if (fullEnd) w.WriteFullEndElement(); else w.WriteEndElement(); }
+        void EndOwned(CoreXmlWriter w) { if (fullEnd) w.WriteFullEndElement(); else w.WriteEndElement(); }
 
-        Step(_ => { }, "", XmlSpace.None);
-        Step(w => w.WriteStartElement("r"), "", XmlSpace.None);
-        Step(w => w.WriteAttributeString("lang", "ignored"), "", XmlSpace.None);
-        Step(w => w.WriteAttributeString("space", "preserve"), "", XmlSpace.None);
-        Step(w => w.WriteAttributeString("xml", "lang", Xml, "en"), "en", XmlSpace.None);
-        Step(w => w.WriteAttributeString("xml", "space", Xml, "preserve"), "en", XmlSpace.Preserve);
-        Step(w => w.WriteStartElement("inherited"), "en", XmlSpace.Preserve);
-        Step(End, "en", XmlSpace.Preserve);
-        Step(w => w.WriteStartElement("override"), "en", XmlSpace.Preserve);
-        Step(w => w.WriteAttributeString("xml", "lang", Xml, "fr"), "fr", XmlSpace.Preserve);
-        Step(w => w.WriteAttributeString("xml", "space", Xml, "default"), "fr", XmlSpace.Default);
-        Step(w => w.WriteStartElement("clear"), "fr", XmlSpace.Default);
-        Step(w => w.WriteAttributeString("xml", "lang", Xml, ""), "", XmlSpace.Default);
-        Step(End, "fr", XmlSpace.Default);
-        Step(End, "en", XmlSpace.Preserve);
-        Step(w => w.WriteStartElement("sibling"), "en", XmlSpace.Preserve);
-        Step(End, "en", XmlSpace.Preserve);
-        Step(End, "", XmlSpace.None);
+        Step(_ => { }, _ => { }, "", XmlSpace.None);
+        Step(w => w.WriteStartElement("r"), w => w.WriteStartElement("r"), "", XmlSpace.None);
+        Step(w => w.WriteAttributeString("lang", "ignored"), w => w.WriteAttributeString("lang", "ignored"), "", XmlSpace.None);
+        Step(w => w.WriteAttributeString("space", "preserve"), w => w.WriteAttributeString("space", "preserve"), "", XmlSpace.None);
+        Step(w => w.WriteAttributeString("xml", "lang", Xml, "en"), w => w.WriteAttributeString("xml", "lang", Xml, "en"), "en", XmlSpace.None);
+        Step(w => w.WriteAttributeString("xml", "space", Xml, "preserve"), w => w.WriteAttributeString("xml", "space", Xml, "preserve"), "en", XmlSpace.Preserve);
+        Step(w => w.WriteStartElement("inherited"), w => w.WriteStartElement("inherited"), "en", XmlSpace.Preserve);
+        Step(EndNative, EndOwned, "en", XmlSpace.Preserve);
+        Step(w => w.WriteStartElement("override"), w => w.WriteStartElement("override"), "en", XmlSpace.Preserve);
+        Step(w => w.WriteAttributeString("xml", "lang", Xml, "fr"), w => w.WriteAttributeString("xml", "lang", Xml, "fr"), "fr", XmlSpace.Preserve);
+        Step(w => w.WriteAttributeString("xml", "space", Xml, "default"), w => w.WriteAttributeString("xml", "space", Xml, "default"), "fr", XmlSpace.Default);
+        Step(w => w.WriteStartElement("clear"), w => w.WriteStartElement("clear"), "fr", XmlSpace.Default);
+        Step(w => w.WriteAttributeString("xml", "lang", Xml, ""), w => w.WriteAttributeString("xml", "lang", Xml, ""), "", XmlSpace.Default);
+        Step(EndNative, EndOwned, "fr", XmlSpace.Default);
+        Step(EndNative, EndOwned, "en", XmlSpace.Preserve);
+        Step(w => w.WriteStartElement("sibling"), w => w.WriteStartElement("sibling"), "en", XmlSpace.Preserve);
+        Step(EndNative, EndOwned, "en", XmlSpace.Preserve);
+        Step(EndNative, EndOwned, "", XmlSpace.None);
     }
 
     [Theory]
@@ -60,32 +61,34 @@ public sealed class FifthEditionWriterContextTests
         var sink = new ArrayBufferWriter<byte>();
         using var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true);
         using var native = XmlWriter.Create(new StringBuilder(), Settings());
-        foreach (XmlWriter w in new XmlWriter[] { native, candidate })
-        {
-            w.WriteStartElement("r");
-            w.WriteAttributeString("xml", "lang", Xml, "en");
-            w.WriteAttributeString("xml", "space", Xml, "default");
-            w.WriteStartElement("c");
-            w.WriteStartAttribute("xml", name, Xml);
-        }
+        native.WriteStartElement("r");
+        native.WriteAttributeString("xml", "lang", Xml, "en");
+        native.WriteAttributeString("xml", "space", Xml, "default");
+        native.WriteStartElement("c");
+        native.WriteStartAttribute("xml", name, Xml);
+        candidate.WriteStartElement("r");
+        candidate.WriteAttributeString("xml", "lang", Xml, "en");
+        candidate.WriteAttributeString("xml", "space", Xml, "default");
+        candidate.WriteStartElement("c");
+        candidate.WriteStartAttribute("xml", name, Xml);
         void EqualContext()
         {
             Assert.Equal(native.XmlLang, candidate.XmlLang);
-            Assert.Equal(native.XmlSpace, candidate.XmlSpace);
+            Assert.Equal(OwnedSpace(native.XmlSpace), candidate.XmlSpace);
         }
         EqualContext();
         native.WriteString(first); candidate.WriteString(first); EqualContext();
         native.WriteString(last); candidate.WriteString(last); EqualContext();
         Assert.Equal("en", candidate.XmlLang);
-        Assert.Equal(XmlSpace.Default, candidate.XmlSpace);
+        Assert.Equal(CoreXmlSpace.Default, candidate.XmlSpace);
         native.WriteEndAttribute(); candidate.WriteEndAttribute(); EqualContext();
         Assert.Equal(name == "lang" ? "fr" : "en", candidate.XmlLang);
-        Assert.Equal(name == "space" ? XmlSpace.Preserve : XmlSpace.Default, candidate.XmlSpace);
+        Assert.Equal(name == "space" ? CoreXmlSpace.Preserve : CoreXmlSpace.Default, candidate.XmlSpace);
         native.WriteEndElement(); candidate.WriteEndElement(); EqualContext();
         native.WriteEndElement(); candidate.WriteEndElement();
         // With no active element, native returns null; the adapter retains its empty-string contract.
         Assert.Null(native.XmlLang); Assert.Equal(string.Empty, candidate.XmlLang);
-        Assert.Equal(XmlSpace.None, candidate.XmlSpace);
+        Assert.Equal(CoreXmlSpace.None, candidate.XmlSpace);
     }
 
     [Theory]
@@ -113,13 +116,13 @@ public sealed class FifthEditionWriterContextTests
         if (nativeError is not null)
         {
             Assert.NotNull(candidateError);
-            Assert.Equal(WriteState.Error, candidate.WriteState);
+            Assert.Equal(CoreXmlWriteState.Error, candidate.WriteState);
             Assert.Empty(sink.WrittenSpan.ToArray());
             Assert.Throws<InvalidOperationException>(() => candidate.Flush());
             return;
         }
         Assert.Null(candidateError);
-        Assert.Equal(native.XmlSpace, candidate.XmlSpace);
+        Assert.Equal(OwnedSpace(native.XmlSpace), candidate.XmlSpace);
         native.WriteFullEndElement(); native.Flush();
         candidate.WriteFullEndElement(); candidate.Flush();
         Assert.Equal(nativeBytes.ToArray(), sink.WrittenSpan.ToArray());
@@ -142,7 +145,7 @@ public sealed class FifthEditionWriterContextTests
         using var nativeBytes = new MemoryStream();
         using (var native = XmlWriter.Create(nativeBytes, Settings())) Write(native);
         var sink = new ArrayBufferWriter<byte>();
-        using (var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true)) Write(candidate);
+        using (var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true)) Write(new CoreXmlFrameworkWriter(candidate));
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(nativeBytes.ToArray(), bytes);
         Assert.Equal("<r xml:lang=\"en\" xml:space=\"preserve\"><c xml:lang=\"\" xml:space=\"default\">first</c><s>second</s></r>", Encoding.UTF8.GetString(bytes));
@@ -163,7 +166,7 @@ public sealed class FifthEditionWriterContextTests
     {
         var sink = new ArrayBufferWriter<byte>();
         using var w = explicitFalse ? new FifthEditionXmlWriter(sink, namespaceAware: false) : new FifthEditionXmlWriter(sink);
-        void Context() { Assert.Equal("", w.XmlLang); Assert.Equal(XmlSpace.None, w.XmlSpace); }
+        void Context() { Assert.Equal("", w.XmlLang); Assert.Equal(CoreXmlSpace.None, w.XmlSpace); }
         Context(); w.WriteStartElement("r");
         w.WriteAttributeString("lang", "en"); w.WriteAttributeString("space", "preserve"); Context();
         w.WriteStartElement("c"); Context(); w.WriteEndElement(); Context();
@@ -198,6 +201,14 @@ public sealed class FifthEditionWriterContextTests
         Assert.Equal("en", reader.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, reader.XmlSpace);
         Assert.False(reader.Read());
     }
+
+    private static CoreXmlSpace OwnedSpace(XmlSpace space) => space switch
+    {
+        XmlSpace.None => CoreXmlSpace.None,
+        XmlSpace.Default => CoreXmlSpace.Default,
+        XmlSpace.Preserve => CoreXmlSpace.Preserve,
+        _ => throw new ArgumentOutOfRangeException(nameof(space))
+    };
 
     private static XmlWriterSettings Settings() => new()
     {
