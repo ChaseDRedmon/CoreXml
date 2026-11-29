@@ -280,22 +280,33 @@ public sealed class ResolverCompositionTests
         foreach (bool modified in new[] { false, true })
         {
             var info = PlainInfo(); var source = XmlTypeInfoResolver.Combine(new Probe(_ => info));
-            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
+            var options = new XmlSerializerOptions { TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
             switch (policy)
             {
                 case "dtd": xml = "<!DOCTYPE composition [<!ENTITY e 'value'>]><composition>&e;</composition>"; message = "DTD"; break;
-                case "depth": options.MaxDepth = 1; xml = "<composition><child/></composition>"; message = "XML depth exceeds the limit of 1"; break;
-                case "document": options.MaxCharactersInDocument = 32; xml = "<composition>" + new string('x', 64) + "</composition>"; message = "MaxCharactersInDocument"; break;
-                case "entity": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE composition [<!ENTITY e '12345'>]><composition>&e;</composition>"; message = "MaxCharactersFromEntities"; break;
+                case "depth": options.MaxDepth = 1; xml = "<composition><child/></composition>"; message = "XML element nesting limit exceeded."; break;
+                case "document": options.MaxCharactersInDocument = 32; xml = "<composition>" + new string('x', 64) + "</composition>"; message = "XML document character limit exceeded."; break;
+                case "entity": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE composition [<!ENTITY e '12345'>]><composition>&e;</composition>"; message = "XML expanded entity character limit exceeded."; break;
                 case "external": options.AllowDtd = true; xml = "<!DOCTYPE composition [<!ENTITY e SYSTEM 'urn:blocked'>]><composition>&e;</composition>"; message = "External XML entities and DTDs are not permitted."; break;
                 default: options.AllowDtd = true; xml = "<!DOCTYPE composition SYSTEM 'urn:blocked'><composition/>"; message = "External XML entities and DTDs are not permitted."; break;
             }
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)); using var text = new StringReader(xml);
-            var error = Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () =>
+            var error = Assert.Throws<XmlProcessingException>(() =>
             {
                 if (bytes) Serializer.Deserialize<CompositionPlain>(stream, options);
                 else { using var reader = options.CreateReader(text); while (reader.Read()) { } }
             });
+            if (policy is "depth" or "document" or "entity")
+            {
+                var cause = Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
+                Assert.Equal(message, cause.RawMessage);
+                Assert.Equal(policy switch
+                {
+                    "depth" => System.Text.Xml.Internal.Reader.ParserErrorCode.ElementNestingLimit,
+                    "document" => System.Text.Xml.Internal.Reader.ParserErrorCode.DocumentLimit,
+                    _ => System.Text.Xml.Internal.Reader.ParserErrorCode.EntityLimit
+                }, cause.Code);
+            }
             Assert.Contains(message, error.Message); Assert.True(options.IsReadOnly);
             if (bytes) Assert.True(stream.CanRead); else Assert.InRange(text.Peek(), -1, char.MaxValue);
         }
