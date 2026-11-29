@@ -17,7 +17,7 @@ public sealed class NormalizedBindingRuleTests
         // A test reader supplies the already-normalized attribute event. This is a
         // wrapper contract check, not a claim about native acceptance of invalid XML.
         using var source = new DeclarationEvents(attribute);
-        using var reader = new DepthLimitedXmlReader(source, 16);
+        using var reader = new FrameworkNativeReaderGuard(source, 16);
         Assert.True(reader.Read());
         Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
         Assert.Contains("Invalid namespace declaration", Assert.Throws<XmlException>(() => reader.Read()).Message);

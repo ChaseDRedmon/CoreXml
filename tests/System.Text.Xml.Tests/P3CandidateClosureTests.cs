@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -21,10 +20,10 @@ public sealed class P3CandidateClosureTests
         {
             using var reader = Open("<r xmlns='urn:default' xmlns:p='urn:p' xmlns:Ϳ='urn:unicode' xmlns:𐀀='urn:supplementary'><v>" + value + "</v><after/></r>", buffer);
             Assert.True(reader.Read()); Assert.True(reader.Read());
-            // Exercise the no-explicit-resolver path despite XmlReader's nonnullable annotation.
-            Assert.Equal(new XmlQualifiedName(local, ns), reader.ReadElementContentAs(typeof(XmlQualifiedName), null!));
+            // Exercise the no-explicit-resolver path despite CoreXmlReader's nonnullable annotation.
+            Assert.Equal(new XmlExpandedName(local, ns), reader.ReadElementContentAs(typeof(XmlExpandedName), null!));
             Assert.Equal("after", reader.LocalName);
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         }
     }
 
@@ -38,11 +37,11 @@ public sealed class P3CandidateClosureTests
         string literal = value.Replace("\t", "&#9;", StringComparison.Ordinal).Replace("\r", "&#13;", StringComparison.Ordinal).Replace("\n", "&#10;", StringComparison.Ordinal);
         using var reader = Open("<r xmlns='urn:default' xmlns:p='urn:p' xmlns:𐀀='urn:supplementary' a='" + literal + "'/>", 1);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
-        var names = Assert.IsType<XmlQualifiedName[]>(reader.ReadContentAs(typeof(XmlQualifiedName[]), null));
+        var names = Assert.IsType<XmlExpandedName[]>(reader.ReadContentAs(typeof(XmlExpandedName[]), null));
         if (value.Contains("p:a", StringComparison.Ordinal))
-            Assert.Equal(new[] { new XmlQualifiedName("a", "urn:p"), new XmlQualifiedName("plain", "urn:default"), new XmlQualifiedName("𐀁", "urn:supplementary") }, names);
+            Assert.Equal(new[] { new XmlExpandedName("a", "urn:p"), new XmlExpandedName("plain", "urn:default"), new XmlExpandedName("𐀁", "urn:supplementary") }, names);
         else Assert.Empty(names);
-        Assert.Equal(XmlNodeType.Attribute, reader.NodeType); Assert.Equal("a", reader.Name);
+        Assert.Equal(CoreXmlNodeType.Attribute, reader.NodeType); Assert.Equal("a", reader.Name);
         Assert.Equal(value, reader.Value);
         Assert.True(reader.MoveToElement()); Assert.False(reader.Read());
     }
@@ -58,9 +57,9 @@ public sealed class P3CandidateClosureTests
         using var reader = Open("<r a='" + value + "'/>", 1);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
         var resolver = new Resolver(_ => "urn:unused");
-        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlQualifiedName), resolver));
+        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName), resolver));
         Assert.IsType<FormatException>(error.InnerException); Assert.Empty(resolver.Calls);
-        Assert.Equal(XmlNodeType.Attribute, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.Attribute, reader.NodeType);
     }
 
     [Theory]
@@ -73,11 +72,11 @@ public sealed class P3CandidateClosureTests
         using var reader = Open("<r a='" + value + "'/>", 1);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
         var resolver = new Resolver(_ => "urn:explicit");
-        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlQualifiedName[]), resolver));
+        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), resolver));
         Assert.IsType<FormatException>(error.InnerException);
         Assert.Equal(new[] { "p" }, resolver.Calls);
-        Assert.Equal(XmlNodeType.Attribute, reader.NodeType); Assert.Equal("a", reader.Name);
-        Assert.Equal(value, reader.Value); Assert.Equal(ReadState.Interactive, reader.ReadState);
+        Assert.Equal(CoreXmlNodeType.Attribute, reader.NodeType); Assert.Equal("a", reader.Name);
+        Assert.Equal(value, reader.Value); Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
     }
 
     [Theory]
@@ -90,19 +89,19 @@ public sealed class P3CandidateClosureTests
         Assert.True(reader.Read()); Assert.True(reader.Read());
         if (invalid)
         {
-            var error = Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(XmlQualifiedName[]), null!));
+            var error = Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(XmlExpandedName[]), null!));
             Assert.IsType<FormatException>(error.InnerException);
-            Assert.Equal(XmlNodeType.EndElement, reader.NodeType); Assert.Equal("v", reader.Name);
+            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("v", reader.Name);
             Assert.Equal("urn:child", reader.LookupNamespace("p"));
-            Assert.Equal(ReadState.Interactive, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
             Assert.True(reader.Read());
         }
         else
         {
-            var names = Assert.IsType<XmlQualifiedName[]>(reader.ReadElementContentAs(typeof(XmlQualifiedName[]), null!));
-            Assert.Equal(new[] { new XmlQualifiedName("first", "urn:child"), new XmlQualifiedName("last", "urn:child") }, names);
+            var names = Assert.IsType<XmlExpandedName[]>(reader.ReadElementContentAs(typeof(XmlExpandedName[]), null!));
+            Assert.Equal(new[] { new XmlExpandedName("first", "urn:child"), new XmlExpandedName("last", "urn:child") }, names);
         }
-        Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("after", reader.Name);
+        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("after", reader.Name);
         Assert.Equal("urn:parent", reader.LookupNamespace("p"));
     }
 
@@ -112,15 +111,15 @@ public sealed class P3CandidateClosureTests
         using var reader = Open("<r xmlns:p='urn:reader' a='p:a plain p:b'/>", 1);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
         var resolver = new Resolver(prefix => prefix == "p" ? "urn:explicit" : "");
-        var names = Assert.IsType<XmlQualifiedName[]>(reader.ReadContentAs(typeof(XmlQualifiedName[]), resolver));
-        Assert.Equal(new[] { new XmlQualifiedName("a", "urn:explicit"), new XmlQualifiedName("plain", ""), new XmlQualifiedName("b", "urn:explicit") }, names);
+        var names = Assert.IsType<XmlExpandedName[]>(reader.ReadContentAs(typeof(XmlExpandedName[]), resolver));
+        Assert.Equal(new[] { new XmlExpandedName("a", "urn:explicit"), new XmlExpandedName("plain", ""), new XmlExpandedName("b", "urn:explicit") }, names);
         Assert.Equal(new[] { "p", "", "p" }, resolver.Calls);
         var missing = new Resolver(_ => null);
-        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlQualifiedName[]), missing));
+        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), missing));
         Assert.IsType<InvalidCastException>(error.InnerException); Assert.Equal(new[] { "p" }, missing.Calls);
         Assert.Equal("p:a plain p:b", reader.Value);
         var late = new Resolver(prefix => prefix == "p" ? "urn:explicit" : null);
-        Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlQualifiedName[]), late));
+        Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), late));
         Assert.Equal(new[] { "p", "" }, late.Calls); // No lookup for the third item.
     }
 
@@ -146,16 +145,16 @@ public sealed class P3CandidateClosureTests
                     case "close": reader.Close(); break;
                     case "attribute": reader.MoveToElement(); break;
                     case "chunk": reader.ReadValueChunk(new char[1], 0, 1); break;
-                    default: reader.ReadContentAs(typeof(XmlQualifiedName), null); break;
+                    default: reader.ReadContentAs(typeof(XmlExpandedName), null); break;
                 }
             }
             catch (ParserFailure error) { observed = error; }
             if (replace) throw new IOException("resolver replacement exception");
             return "urn:ignored";
         });
-        var failure = Assert.Throws<ParserFailure>(() => reader.ReadContentAs(typeof(XmlQualifiedName[]), resolver));
+        var failure = Assert.Throws<ParserFailure>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), resolver));
         Assert.Same(observed, failure); Assert.Equal(ParserErrorCode.ReentrantOperation, failure.Code);
-        Assert.Single(resolver.Calls); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Single(resolver.Calls); Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
     [Theory]
@@ -270,7 +269,7 @@ public sealed class P3CandidateClosureTests
         };
         lexer.ReadModel(); Assert.Equal(new[] { "one", "two" }, calls);
         using var reader = Open("<!DOCTYPE r [" + subset + "]><r/>", 1, true);
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType); Assert.Equal(subset, reader.Value);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.Equal(subset, reader.Value);
     }
 
     [Theory]
@@ -284,11 +283,11 @@ public sealed class P3CandidateClosureTests
         using var reader = Open("<r xml:space='" + parent + "'><c xml:space=' " + child + " '>&#32;\t" + text + "\r\n </c><after/></r>", 1);
         Assert.True(reader.Read()); Assert.True(reader.Read());
         Assert.Equal(" " + child + " ", reader.GetAttribute("xml:space"));
-        Assert.Equal(Enum.Parse<XmlSpace>(child, true), reader.XmlSpace);
-        Assert.True(reader.Read()); Assert.Equal(Enum.Parse<XmlNodeType>(kind), reader.NodeType);
+        Assert.Equal(Enum.Parse<CoreXmlSpace>(child, true), reader.XmlSpace);
+        Assert.True(reader.Read()); Assert.Equal(Enum.Parse<CoreXmlNodeType>(kind), reader.NodeType);
         Assert.Equal(" \t" + text + "\n ", reader.Value);
         Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.Equal("after", reader.Name);
-        Assert.Equal(Enum.Parse<XmlSpace>(parent, true), reader.XmlSpace);
+        Assert.Equal(Enum.Parse<CoreXmlSpace>(parent, true), reader.XmlSpace);
     }
 
     [Theory]
@@ -302,9 +301,9 @@ public sealed class P3CandidateClosureTests
         var error = Assert.Throws<ParserFailure>(() => reader.Read());
         Assert.Equal(ParserErrorCode.InvalidXmlSpace, error.Code);
         Assert.Equal(xml.Length + 1, error.Location.Column); // Current scanner cursor, not an attribute-origin claim.
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
         using var ordinary = Open("<r xml:Space='" + value + "'/>", 1);
-        Assert.True(ordinary.Read()); Assert.Equal(value, ordinary.GetAttribute("xml:Space")); Assert.Equal(XmlSpace.None, ordinary.XmlSpace);
+        Assert.True(ordinary.Read()); Assert.Equal(value, ordinary.GetAttribute("xml:Space")); Assert.Equal(CoreXmlSpace.None, ordinary.XmlSpace);
     }
 
     [Theory]
@@ -321,7 +320,7 @@ public sealed class P3CandidateClosureTests
             using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1) : new CandidateXmlReader(text, bufferSize: 1);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code); Assert.Null(reader.HasExternalSubset); Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
         }
     }
 
@@ -340,10 +339,10 @@ public sealed class P3CandidateClosureTests
         var error = Assert.Throws<ParserFailure>(() => reader.Read());
         Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
         Assert.Equal(complete ? (bool?)true : null, reader.HasExternalSubset);
-        Assert.Null(reader.Dtd); Assert.Equal(XmlNodeType.None, reader.NodeType);
+        Assert.Null(reader.Dtd); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         if (complete)
             Assert.Equal(xml.IndexOf("><r/>", StringComparison.Ordinal) + 1, reader.Input.Location.Column);
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
     [Theory]
@@ -362,7 +361,7 @@ public sealed class P3CandidateClosureTests
             using var reader = Open(xml, 1, true);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(code, error.Code); Assert.Equal(xml.IndexOf(':') + 1, error.Location.Column);
-            Assert.Null(error.UnresolvedReference); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+            Assert.Null(error.UnresolvedReference); Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
         }
         // Colons remain legal in the distinct Nmtoken grammar, even in a losing type.
         using var input = new ParserInput(new StringReader("<!ATTLIST r a CDATA 'first'><!ATTLIST r a (" + name + ") #IMPLIED>"), bufferSize: 1);
@@ -378,16 +377,16 @@ public sealed class P3CandidateClosureTests
         Assert.Equal(ParserErrorCode.MissingPriorParameterEntityBinding, error.Code);
         Assert.Equal(xml.IndexOf(';') + 2, error.Location.Column);
         Assert.Null(error.UnresolvedReference); Assert.Null(reader.UnresolvedReference); Assert.Null(reader.Dtd);
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
     private static CandidateXmlReader Open(string xml, int buffer, bool dtd = false) => new(new StringReader(xml), dtd, bufferSize: buffer);
 
-    private sealed class Resolver(Func<string, string?> lookup) : IXmlNamespaceResolver
+    private sealed class Resolver(Func<string, string?> lookup) : ICoreXmlNamespaceResolver
     {
         internal List<string> Calls { get; } = new();
         public string? LookupNamespace(string prefix) { Calls.Add(prefix); return lookup(prefix); }
-        public IDictionary<string, string> GetNamespacesInScope(XmlNamespaceScope scope) => throw new NotSupportedException();
+        public IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) => throw new NotSupportedException();
         public string? LookupPrefix(string namespaceName) => throw new NotSupportedException();
     }
 }
