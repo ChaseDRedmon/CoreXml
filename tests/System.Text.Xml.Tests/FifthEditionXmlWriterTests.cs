@@ -121,9 +121,9 @@ public sealed class FifthEditionXmlWriterTests
     {
         var sink = new ArrayBufferWriter<byte>();
         using var writer = new FifthEditionXmlWriter(sink);
-        Assert.Equal(WriteState.Start, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Start, writer.WriteState);
         writer.WriteStartElement("r");
-        Assert.Equal(WriteState.Element, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Element, writer.WriteState);
         writer.WriteStartElement("empty"); writer.WriteEndElement();
         writer.WriteStartElement("full"); writer.WriteFullEndElement();
         writer.WriteEndElement(); writer.Flush();
@@ -137,7 +137,7 @@ public sealed class FifthEditionXmlWriterTests
         using var writer = new FifthEditionXmlWriter(sink);
         writer.WriteStartElement("r");
         writer.WriteStartAttribute("a");
-        Assert.Equal(WriteState.Attribute, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Attribute, writer.WriteState);
         writer.WriteString("\r\n"); writer.WriteString("\t<&\"é😀"); writer.WriteEndAttribute();
         writer.WriteString("\r\n\t<&>é😀"); writer.WriteFullEndElement(); writer.Flush();
         Assert.Equal(Encoding.UTF8.GetBytes("<r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;é😀\">&#xD;\n\t&lt;&amp;&gt;é😀</r>"), sink.WrittenSpan.ToArray());
@@ -233,7 +233,7 @@ public sealed class FifthEditionXmlWriterTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         writer.Flush(); Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.False(sink.Disposed);
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("late"));
         sink.GetSpan(1)[0] = (byte)'!'; sink.Advance(1);
@@ -248,12 +248,12 @@ public sealed class FifthEditionXmlWriterTests
         var error = Xunit.Record.Exception(() => operation(writer));
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
             $"Expected a contract rejection, got {error?.GetType().FullName ?? "no exception"}.");
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("after"));
         Assert.Equal(before, sink.WrittenSpan.ToArray());
         writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
     }
 
     private sealed class BorrowedSink : IBufferWriter<byte>, IDisposable

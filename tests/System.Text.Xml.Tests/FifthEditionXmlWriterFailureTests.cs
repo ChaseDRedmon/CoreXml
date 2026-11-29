@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
 using Xunit;
@@ -32,7 +33,7 @@ public sealed class FifthEditionXmlWriterFailureTests
         Assert.Throws<InvalidOperationException>(() => writer.WriteString(new string('x', 3000)));
         Assert.Equal(onAdvance ? 2 : 1, sink.Calls);
         Assert.Equal(onAdvance ? bytes + 1024 : bytes, sink.Buffer.WrittenCount);
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         AssertTerminal(writer, sink);
     }
 
@@ -47,7 +48,7 @@ public sealed class FifthEditionXmlWriterFailureTests
         var primary = new IOException("primary sink failure");
         sink.Callback = advance => { if (advance == onAdvance) throw primary; };
         Assert.Same(primary, Xunit.Record.Exception(() => writer.WriteString("v")));
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         AssertTerminal(writer, sink);
     }
 
@@ -64,7 +65,7 @@ public sealed class FifthEditionXmlWriterFailureTests
         Assert.Contains("undersized", error.Message);
         Assert.Equal(1, sink.Calls);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         AssertTerminal(writer, sink);
     }
 
@@ -75,7 +76,7 @@ public sealed class FifthEditionXmlWriterFailureTests
         var writer = new FifthEditionXmlWriter(sink);
         writer.WriteStartElement("unfinished");
         Assert.Throws<InvalidOperationException>(() => writer.Close());
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         AssertTerminal(writer, sink);
     }
 
@@ -87,7 +88,7 @@ public sealed class FifthEditionXmlWriterFailureTests
         Assert.Throws<InvalidOperationException>(() => writer.Flush());
         writer.Close();
         writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(calls, sink.Calls);
         Assert.Equal(bytes, sink.Buffer.WrittenSpan.ToArray());
     }

@@ -5,7 +5,6 @@ using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
 using Xunit;
-using XmlTools.Shared;
 
 namespace SystemTextXml.Tests;
 
@@ -21,12 +20,12 @@ public sealed class FifthEditionWriterCopyTests
     {
         string source = $"<{p}:root xmlns:{p}=\"urn:p\" xmlns:{a}=\"urn:a\" xmlns:unused=\"urn:unused\" xmlns=\"urn:d\" {a}:id=\"é&amp;&quot;&#xD;&#xA;&#x9;\" plain=\"v\"><child xmlns=\"\" {p}:id=\"1\"><{p}:inner xmlns:{p}=\"urn:inner\" {p}:id=\"2\"/></child><sibling {p}:id=\"3\">text&lt;&amp;</sibling></{p}:root>";
         var sink = new ArrayBufferWriter<byte>();
-        // No DOM reconstruction or manual event replay: framework WriteNode consumes the original XML.
+        // No DOM reconstruction or manual event replay: owned WriteNode consumes the original XML.
         using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1))
-        using (XmlWriter writer = New(sink))
+        using (CoreXmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
-            writer.WriteNode(new CoreXmlFrameworkReader(reader), false);
+            writer.WriteNode(reader, false);
             Assert.True(reader.EOF);
         }
         string output = Encoding.UTF8.GetString(sink.WrittenSpan);
@@ -44,10 +43,10 @@ public sealed class FifthEditionWriterCopyTests
         const string source = "<p:r xmlns:p=\"u\" xmlns:q=\"unused\" p:a=\"&amp;\"><c xmlns=\"d\"><n xmlns=\"\"/></c><p:s/></p:r>";
         var sink = new ArrayBufferWriter<byte>();
         using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1))
-        using (XmlWriter writer = New(sink))
+        using (CoreXmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
-            writer.WriteNode(new CoreXmlFrameworkReader(reader), false);
+            writer.WriteNode(reader, false);
         }
         Assert.Equal(Encoding.UTF8.GetBytes(source), sink.WrittenSpan.ToArray());
         Assert.Equal(Trace(source, true), Trace(Encoding.UTF8.GetString(sink.WrittenSpan), true));
@@ -62,7 +61,7 @@ public sealed class FifthEditionWriterCopyTests
         using var reader = new CandidateXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1);
         Assert.True(reader.ReadToFollowing("item", "urn:p"));
         var sink = new ArrayBufferWriter<byte>();
-        using (var writer = New(sink)) writer.WriteNode(new CoreXmlFrameworkReader(reader), defaults);
+        using (var writer = New(sink)) writer.WriteNode(reader, defaults);
         Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         Assert.Equal("next", reader.LocalName);
         Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.WrittenSpan.ToArray());
@@ -181,14 +180,14 @@ public sealed class FifthEditionWriterCopyTests
         using var rejected = new FifthEditionXmlWriter(sink, namespaceAware: namespaceAware, explicitNamespaceDeclarations: false);
         rejected.WriteStartElement("r");
         Assert.NotNull(Xunit.Record.Exception(() => Declare(rejected, "p", "u")));
-        Assert.Equal(WriteState.Error, rejected.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, rejected.WriteState);
         Assert.Equal(namespaceAware ? Array.Empty<byte>() : "<r"u8.ToArray(), sink.WrittenSpan.ToArray());
     }
 
     private static FifthEditionXmlWriter New(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576) =>
         new(sink, maxAttributes: attributes, maxDocumentBytes: bytes, namespaceAware: true, explicitNamespaceDeclarations: true);
 
-    private static void Declare(XmlWriter w, string prefix, string uri) =>
+    private static void Declare(CoreXmlWriter w, string prefix, string uri) =>
         w.WriteAttributeString(prefix.Length == 0 ? "" : "xmlns", prefix.Length == 0 ? "xmlns" : prefix, Xmlns, uri);
 
     private static void Reject(Action<FifthEditionXmlWriter> action, int attributes = 64, int bytes = 1048576, string prior = "")
@@ -198,11 +197,11 @@ public sealed class FifthEditionWriterCopyTests
         var error = Xunit.Record.Exception(() => { action(w); w.Flush(); });
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
             $"Expected rejection, got {error?.GetType().Name ?? "no exception"}");
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
         Assert.Throws<InvalidOperationException>(() => w.Flush());
         w.Close(); w.Close();
-        Assert.Equal(WriteState.Closed, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, w.WriteState);
         Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
     }
 
