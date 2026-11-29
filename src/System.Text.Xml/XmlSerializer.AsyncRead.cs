@@ -29,6 +29,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
         options = Prepare(options);
+        if (!useCandidate && options.UseNativeReader) options.VerifyNativeReaderEdition();
         var type = ValidateRootType(typeof(T));
         if (!Scalar.IsSupported(type) || options.FindConverter(type) is not null)
             throw new NotSupportedException("Asynchronous reading supports only built-in scalar contracts without custom converters.");
@@ -42,7 +43,6 @@ public static partial class XmlSerializer
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
         bool publicCandidate = !useCandidate && !options.UseNativeReader;
         bool candidateRoute = useCandidate || publicCandidate;
-        if (!candidateRoute) options.VerifyNativeReaderEdition();
         var settings = candidateRoute ? null : options.ReaderSettings();
         if (settings is not null) settings.Async = true;
         using var transport = candidateRoute ? null : new AsyncReadStream(xml, cancellationToken);
