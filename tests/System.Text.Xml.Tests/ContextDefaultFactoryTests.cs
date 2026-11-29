@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Xunit;
@@ -29,7 +30,7 @@ public sealed class ContextDefaultFactoryTests
         var options = context.Options;
         Assert.Equal(1, context.Calls); Assert.Equal(0, context.Queries); Assert.Same(options, context.Options);
         Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
-        Assert.False(options.UseNativeReader); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues); Assert.False(options.AllowDtd);
+        Assert.Equal(Xml10Edition.Fifth, options.XmlEdition); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues); Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth); Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities); Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling); Assert.Empty(options.Converters);
         Assert.NotSame(options, new FactoryContext(() => null).Options);
@@ -39,16 +40,16 @@ public sealed class ContextDefaultFactoryTests
     public void Returned_options_are_adopted_by_identity_with_settings_and_collaborators_then_frozen()
     {
         var converter = new OffsetConverter();
-        var returned = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, UseNativeReader = true, AllowDtd = true, MaxDepth = 5,
+        var returned = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, XmlEdition = Xml10Edition.Fourth, AllowDtd = true, MaxDepth = 5,
             MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         returned.Converters.Add(converter); var context = new FactoryContext(() => returned);
         Assert.False(returned.IsReadOnly); Assert.Null(returned.TypeInfoResolver); Assert.Equal(0, context.Calls);
         Assert.Same(returned, context.Options); Assert.True(returned.IsReadOnly); Assert.Same(context, returned.TypeInfoResolver); Assert.Equal(1, context.Calls);
-        Assert.True(returned.UseNativeReader); Assert.True(returned.WriteIndented); Assert.True(returned.IgnoreNullValues); Assert.True(returned.AllowDtd); Assert.Equal(5, returned.MaxDepth);
+        Assert.Equal(Xml10Edition.Fourth, returned.XmlEdition); Assert.True(returned.WriteIndented); Assert.True(returned.IgnoreNullValues); Assert.True(returned.AllowDtd); Assert.Equal(5, returned.MaxDepth);
         Assert.Equal(4096, returned.MaxCharactersInDocument); Assert.Equal(128, returned.MaxCharactersFromEntities);
         Assert.Equal(XmlUnmappedMemberHandling.Disallow, returned.UnmappedMemberHandling); Assert.Same(converter, Assert.Single(returned.Converters));
         Action[] mutations = [() => returned.WriteIndented = false, () => returned.IgnoreNullValues = false, () => returned.AllowDtd = false,
-            () => returned.UseNativeReader = false, () => returned.MaxDepth = 6, () => returned.MaxCharactersInDocument = 5000, () => returned.MaxCharactersFromEntities = 200,
+            () => returned.XmlEdition = Xml10Edition.Fifth, () => returned.MaxDepth = 6, () => returned.MaxCharactersInDocument = 5000, () => returned.MaxCharactersFromEntities = 200,
             () => returned.UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip, () => returned.TypeInfoResolver = null,
             () => returned.Converters.Add(converter), () => returned.Converters.Insert(0, converter), () => returned.Converters[0] = converter,
             () => returned.Converters.RemoveAt(0), () => returned.Converters.Remove(converter), () => returned.Converters.Clear()];
@@ -164,20 +165,27 @@ public sealed class ContextDefaultFactoryTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Factory_options_preserve_bounded_native_reader_security_and_source_ownership(string policy)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = true }; string xml, message;
+        var options = new XmlSerializerOptions(); string xml, message;
         switch (policy) {
             case "dtd": xml = "<!DOCTYPE r [<!ENTITY x 'value'>]><r>&x;</r>"; message = "DTD"; break;
-            case "depth": options.MaxDepth = 1; xml = "<r><c/></r>"; message = "XML depth exceeds the limit of 1"; break;
-            case "document": options.MaxCharactersInDocument = 32; xml = "<r>" + new string('x', 64) + "</r>"; message = "MaxCharactersInDocument"; break;
-            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE r [<!ENTITY x '12345'>]><r>&x;</r>"; message = "MaxCharactersFromEntities"; break;
+            case "depth": options.MaxDepth = 1; xml = "<r><c/></r>"; message = "XML element nesting limit exceeded."; break;
+            case "document": options.MaxCharactersInDocument = 32; xml = "<r>" + new string('x', 64) + "</r>"; message = "XML document character limit exceeded."; break;
+            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE r [<!ENTITY x '12345'>]><r>&x;</r>"; message = "XML expanded entity character limit exceeded."; break;
             case "external": options.AllowDtd = true; xml = "<!DOCTYPE r [<!ENTITY x SYSTEM 'urn:stx:blocked'>]><r>&x;</r>"; message = "External XML entities and DTDs are not permitted."; break;
             default: options.AllowDtd = true; xml = "<!DOCTYPE r SYSTEM 'urn:stx:blocked'><r/>"; message = "External XML entities and DTDs are not permitted."; break;
         }
         var context = new FactoryContext(() => options);
         foreach (bool bytes in new[] { false, true }) {
             using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            var error = Assert.Throws<System.Xml.XmlException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
-            Assert.Contains(message, error.Message); Assert.True(stream.CanRead); _ = text.Peek();
+            var error = Assert.Throws<XmlProcessingException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
+            Assert.Contains(message, error.Message);
+            ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entities" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(message, failure.RawMessage);
+            }
+            Assert.True(stream.CanRead); _ = text.Peek();
         }
         Assert.Equal(1, context.Calls);
     }
