@@ -557,7 +557,7 @@ public static partial class XmlSerializer
         return info;
     }
 
-    private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options, ref XmlTypeInfo? rootInfo)
+    private static XmlExpandedName RootName(Type type, XmlSerializerOptions options, ref XmlTypeInfo? rootInfo)
     {
         if (rootInfo is not null) return rootInfo.RootName;
         if (Scalar.IsSupported(type) || options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
@@ -566,7 +566,7 @@ public static partial class XmlSerializer
             if (type.IsArray) name = "Array";
             int tick = name.IndexOf('`');
             if (tick >= 0) name = name[..tick];
-            return new XmlQualifiedName(Internal.XmlNameCharacters.EncodeLocalName(name));
+            return new XmlExpandedName(Internal.XmlNameCharacters.EncodeLocalName(name));
         }
         var info = options.GetTypeInfoCore(type);
         // Only wrappers participate here; ordinary metadata keeps its existing validation timing.
