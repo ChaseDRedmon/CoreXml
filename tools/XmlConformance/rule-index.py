@@ -27,6 +27,36 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def processing_exception_type(identity, candidate):
+    """Absent marker retains the historical XML type; present markers are exact."""
+    if 'OwnedExceptionType' not in identity:
+        return 'System.Xml.XmlException'
+    require(identity['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException',
+            'owned exception marker')
+    require(identity['Engine'] == 'production', 'owned exception report engine')
+    roles = ['XmlConformance', 'production-public-candidate-reader',
+             'System.Xml-support-not-production-parser'] if candidate else [
+             'XmlConformance', 'production-secure-wrapper', 'System.Xml-parser']
+    require([c['Role'] for c in [identity['Tool'], *identity['Components']]] == roles,
+            'owned exception report roles')
+    return identity['OwnedExceptionType'] if candidate else 'System.Xml.XmlException'
+
+
+def validate_processing_exception(evidence, xml_exception_type):
+    """Raw byte-route categories only; no translation of native/owned failures."""
+    allowed = ((xml_exception_type, 'System.NotSupportedException')
+               if evidence['Outcome'] == 'policy-excluded' else
+               (xml_exception_type, 'System.FormatException'))
+    require(evidence['ExceptionType'] in allowed, 'candidate exception type/outcome')
+    if evidence['ExceptionType'] == xml_exception_type:
+        require(evidence['LineNumber'] is not None,
+                'candidate XmlException coordinates missing' if xml_exception_type == 'System.Xml.XmlException'
+                else 'candidate XmlProcessingException coordinates missing')
+    else:
+        require(all(evidence[k] is None for k in ('LineNumber', 'LinePosition', 'SourceUri')),
+                'candidate non-XML exception location')
+
+
 def validate_case_status(case, target):
     """Validate observation consistency, not selection or execution authenticity."""
     status, sha = case['Status'], case['InputSha256']
@@ -7218,6 +7248,7 @@ def validate_candidate(matrix):
                            IdentityVerified=False, HistoricalIdentity=None, TransitionLedger=None).items():
         exact(matrix['Baseline'][key], value, 'candidate baseline: ' + key)
     identity = matrix['EngineIdentity']
+    xml_exception_type = processing_exception_type(identity, True)
     require(identity['Engine'] == 'production' and identity['VerifiedSourceBinaryProvenance'] is False and
             identity['BuildAssertion']['Status'] == 'unverified-build-assertion', 'candidate identity assertion')
     require(identity['Runtime']['Framework'] == matrix['Runtime'] and
@@ -7310,10 +7341,7 @@ def validate_candidate(matrix):
                     require(all(evidence[k] is None for k in
                             ('ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri')), 'candidate EOF evidence')
                 else:
-                    require(evidence['ExceptionType'] in (
-                            ('System.Xml.XmlException', 'System.NotSupportedException')
-                            if outcome == 'policy-excluded' else ('System.Xml.XmlException', 'System.FormatException')),
-                            'candidate exception type/outcome')
+                    validate_processing_exception(evidence, xml_exception_type)
                     for key in ('LineNumber', 'LinePosition'):
                         require(evidence[key] is None or (type(evidence[key]) is int and
                                 0 <= evidence[key] <= 2147483647), 'candidate exception coordinate')
@@ -7321,11 +7349,6 @@ def validate_candidate(matrix):
                             'candidate partial coordinates')
                     require(evidence['SourceUri'] is None or (isinstance(evidence['SourceUri'], str) and
                             len(evidence['SourceUri']) <= 65536), 'candidate source URI')
-                    if evidence['ExceptionType'] == 'System.Xml.XmlException':
-                        require(evidence['LineNumber'] is not None, 'candidate XmlException coordinates missing')
-                    else:
-                        require(all(evidence[k] is None for k in ('LineNumber', 'LinePosition', 'SourceUri')),
-                                'candidate non-XML exception location')
                 expected = 'policy-excluded' if outcome == 'policy-excluded' else (
                     'pass' if (outcome == 'accepted-to-eof') == (case['Attributes']['TYPE'] in ('valid', 'invalid'))
                     else 'fail')
@@ -7365,6 +7388,7 @@ def build(matrix, registry, *, archive=None, fixture_outputs=False):
             (candidate or matrix['Baseline']['IdentityVerified'] is True), 'unverified matrix provenance assertions')
     identity = matrix['EngineIdentity']
     require(identity['Engine'] == 'production' and isinstance(identity['Components'], list), 'engine identity shape')
+    processing_exception_type(identity, candidate)
     for component in [identity['Tool'], *identity['Components']]:
         require(re.fullmatch('[0-9a-f]{64}', component['Sha256']) and
                 component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image',

@@ -22,6 +22,11 @@ _original = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_original)
 require = _original.require
 digest = _original.digest
+# Fixed trusted sibling for the current owned/native exception contract only.
+_index_spec = importlib.util.spec_from_file_location(
+    'fourth_exception_contract', Path(__file__).with_name('rule-index.py'))
+_index = importlib.util.module_from_spec(_index_spec)
+_index_spec.loader.exec_module(_index)
 ROWS = [*(f'XML10-ed{i}' for i in range(1, 6)), 'XML11-ed1', 'XML11-ed2',
         'NS10-ed1', 'NS10-ed2', 'NS10-ed3', 'NS11-ed1', 'NS11-ed2']
 TARGETS = {'XML10-ed4': 1604, 'NS10-ed3': 48}
@@ -129,7 +134,7 @@ def bind_input(case, original, names, identities):
             'executed input not bound to original catalog member')
 
 
-def validate_outcome(case):
+def validate_outcome(case, xml_exception_type=None):
     status, evidence = case['Status'], case['ProductionEvaluation']
     attempted = case['InputSha256'] is not None
     execution = ('not-run' if not attempted else
@@ -150,6 +155,8 @@ def validate_outcome(case):
                 'EOF/incomplete exception evidence')
     else:
         require(isinstance(evidence['ExceptionType'], str) and bool(evidence['ExceptionType']), 'exception type')
+        if xml_exception_type is not None:
+            _index.validate_processing_exception(evidence, xml_exception_type)
         for key in ('LineNumber', 'LinePosition'):
             value = evidence[key]
             require(value is None or (type(value) is int and 0 <= value <= 2147483647), 'coordinate')
@@ -200,6 +207,10 @@ def verify_policy(report, capped):
 
 def verify(report, capped, inventory, identities, catalog_members):
     verify_policy(report, capped)
+    identity = report['EngineIdentity']
+    xml_exception_type = _index.processing_exception_type(identity, True)
+    # Unmarked archived reports keep their original schema-only exception checks.
+    current_exceptions = 'OwnedExceptionType' in identity
     exact(report['AppliedOverlay'], OVERLAY, 'canonical overlay exact nine')
     exact(report['HistoricalEditionAdjudication'], dict(CohortSha256=COHORT, Cases=309,
           Rationale=RATIONALE, Scope='Applicability only; no historical execution mode or new passes'),
@@ -263,7 +274,7 @@ def verify(report, capped, inventory, identities, catalog_members):
                 bind_input(case, original, names, identities)
                 required_members.add(input_member(original))
                 unique.add(ordinal)
-            validate_outcome(case)
+            validate_outcome(case, xml_exception_type if current_exceptions else None)
             counts[case['Status']] += 1
             observations.append(case)
         exact(row['Counts'], dict(Counter(c['Status'] for c in row['Results'])), 'row status counts')

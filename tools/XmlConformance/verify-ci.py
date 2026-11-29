@@ -66,6 +66,15 @@ def main():
         (output / (name + '.log')).write_text(result.stdout + result.stderr)
         require(result.returncode in (0, 1), f'{name}: input/process failure {result.returncode}')
         report = json.loads(path.read_text())
+        # This smoke runs the current binary, not an archived unmarked report.
+        identity = report['EngineIdentity']
+        require(identity['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException',
+                'Exact owned exception marker')
+        require(identity['Engine'] == ('production' if execute else 'none-inventory-only'),
+                'Exact smoke engine role')
+        require([c['Role'] for c in [identity['Tool'], *identity['Components']]] ==
+                (['XmlConformance', 'production-secure-wrapper', 'System.Xml-parser'] if execute else
+                 ['XmlConformance']), 'Exact smoke component roles')
         require([r['Profile']['Id'] for r in report['Rows']] == PROFILES, 'Exact profile registry')
         require([r['Profile']['RecommendationUri'] for r in report['Rows']] ==
                 ['https://www.w3.org/TR/' + uri for uri in RECOMMENDATIONS], 'Exact dated recommendations')

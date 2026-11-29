@@ -32,7 +32,7 @@ def exact(actual, expected, label):
     require(index.encode(actual) == index.encode(expected), label)
 
 
-def validate_evaluation(case):
+def validate_evaluation(case, xml_exception_type=None):
     evidence = case['ProductionEvaluation']  # Required even when null; never infer from Reason.
     if case['InputSha256'] is None or case['ExecutionStatus'] == 'indeterminate':
         require(evidence is None, 'unexecuted/indeterminate structured evidence must be null')
@@ -47,6 +47,8 @@ def validate_evaluation(case):
     else:
         require(isinstance(evidence['ExceptionType'], str) and 0 < len(evidence['ExceptionType']) <= 65536,
                 'exception type')
+        if xml_exception_type is not None:
+            index.validate_processing_exception(evidence, xml_exception_type)
         for key in ('LineNumber', 'LinePosition'):
             require(evidence[key] is None or (type(evidence[key]) is int and 0 <= evidence[key] <= 2147483647),
                     'exception coordinate')
@@ -134,6 +136,9 @@ def validate(report, short, structured=False):
     require(type(snapshot['ArchiveMembers']) is int and len(members) <= snapshot['ArchiveMembers'] <= 100000, 'archive inventory count')
     require(type(report['SnapshotBytes']) is int and snapshot['Bytes'] <= report['SnapshotBytes'] <= 67108864, 'snapshot budget')
     identity = report['EngineIdentity']
+    xml_exception_type = index.processing_exception_type(identity, candidate)
+    # Unmarked archived reports retain their previous structured-schema validation.
+    current_exceptions = 'OwnedExceptionType' in identity
     require(identity['Engine'] == 'production' and identity['VerifiedSourceBinaryProvenance'] is False
             and identity['BuildAssertion']['Status'] == 'unverified-build-assertion', 'engine assertion')
     require(identity['Runtime']['Framework'] == report['Runtime'] and all(isinstance(v, str) and v for v in identity['Runtime'].values()), 'runtime')
@@ -183,8 +188,8 @@ def validate(report, short, structured=False):
             require(all(isinstance(case[k], str) and len(case[k]) <= 65536 for k in FIELDS), 'outcome fields')
             require(h is None or (sha(h) and h in hashes), 'input hash')
             index.validate_case_status(case, pid)
-            if structured:
-                validate_evaluation(case)
+            if structured or (current_exceptions and report.get('ProductionStructuredOutcomes') is True):
+                validate_evaluation(case, xml_exception_type if current_exceptions else None)
                 if h is not None:
                     observation = [h, case['Status'], case['Reason'], case['ProductionEvaluation']]
                     if ordinal in cached:
