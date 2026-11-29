@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
@@ -145,12 +146,21 @@ public sealed class UntypedMetadataStringTests
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>", true, 64, 4096, 1024, "")]
     public void Native_reader_policy_rejection_has_valid_relaxed_counterparts_without_external_permission(string xml, bool dtd, int depth, int document, int entities, string message)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
+        var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
         var info = message == "depth" ? new XmlTypeInfo(typeof(Model), "r", () => new Model(), []) : new XmlTypeInfo(typeof(string), "r", null, []);
-        var error = Assert.Throws<XmlException>(() => S.Deserialize(xml, options, info));
+        var error = Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, options, info));
+        // Legacy row labels retain their original binding and relaxed-value selection.
+        ParserErrorCode reason = message switch {
+            "depth" => ParserErrorCode.ElementNestingLimit,
+            "MaxCharactersInDocument" => ParserErrorCode.DocumentLimit,
+            "MaxCharactersFromEntities" => ParserErrorCode.EntityLimit,
+            "DTD" => ParserErrorCode.DtdProhibited,
+            "" => ParserErrorCode.ExternalResource,
+            _ => throw new ArgumentOutOfRangeException(nameof(message))
+        };
+        AssertOwnedFailure(error, reason);
         if (message.Length == 0) return;
-        Assert.Contains(message, error.Message, StringComparison.OrdinalIgnoreCase);
-        object? result = S.Deserialize(xml, new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }, info);
+        object? result = S.Deserialize(xml, new XmlSerializerOptions { AllowDtd = true }, info);
         if (message == "depth") Assert.IsType<Model>(result);
         else Assert.Equal(message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok", result);
     }
@@ -181,6 +191,24 @@ public sealed class UntypedMetadataStringTests
         if (success) Assert.Equal(original, S.Serialize(value, typeof(Model), options));
         else Assert.Same(failure, Assert.Throws<NotSupportedException>(() => S.Serialize(value, typeof(Model), options)));
         Assert.Equal(1, resolver.Calls);
+    }
+
+    // Native exception type/text is retired; these are owned parser reasons.
+    private static void AssertOwnedFailure(XmlProcessingException error, ParserErrorCode code)
+    {
+        var cause = Assert.IsType<ParserFailure>(error.InnerException);
+        Assert.Equal(code, cause.Code);
+        string expected = code switch {
+            ParserErrorCode.DocumentLimit => "XML document character limit exceeded.",
+            ParserErrorCode.EntityLimit => "XML expanded entity character limit exceeded.",
+            ParserErrorCode.ElementNestingLimit => "XML element nesting limit exceeded.",
+            ParserErrorCode.DtdProhibited => "DTD processing is prohibited.",
+            ParserErrorCode.ExternalResource => "External XML entities and DTDs are not permitted.",
+            ParserErrorCode.UnsupportedEncoding => "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.",
+            _ => throw new ArgumentOutOfRangeException(nameof(code))
+        };
+        Assert.Equal(expected, cause.RawMessage);
+        Assert.Equal(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message, error.Message);
     }
 
     private static XmlTypeInfo ModelInfo(string root, string ns = "") => new(typeof(Model), root, () => new Model(), [

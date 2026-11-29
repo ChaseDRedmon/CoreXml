@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Xunit;
@@ -226,9 +227,10 @@ public sealed class TypedMetadataStringTests
     [Fact]
     public void String_reader_security_quotas_and_external_entities_remain_enforced()
     {
-        var deep = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<wire><unknown><x/></unknown></wire>", deep, Info<string>("wire", null)));
-        Assert.Contains("depth", Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wire><unknown><x/></unknown></wire>", deep, Info("wire", () => new Model()))).Message, StringComparison.OrdinalIgnoreCase);
+        var deep = new XmlSerializerOptions { MaxDepth = 2 };
+        // Scalar child-shape rejection precedes traversal to the depth limit.
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<wire><unknown><x/></unknown></wire>", deep, Info<string>("wire", null)));
+        AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<wire><unknown><x/></unknown></wire>", deep, Info("wire", () => new Model()))), ParserErrorCode.ElementNestingLimit);
         var quota = new XmlSerializerOptions { MaxCharactersInDocument = 8 };
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<wire>123456789</wire>", quota, Info<string>("wire", null)));
         var dtd = new XmlSerializerOptions { AllowDtd = true };
@@ -287,6 +289,24 @@ public sealed class TypedMetadataStringTests
             Assert.Equal("data", tree.Element(info.RootName.Name)!.Value); Assert.Null(tree.Element("Value"));
             var result = Serializer.Deserialize(xml, options, info)!; Assert.Equal(info.RootName.Name, result.Origin); Assert.Equal("data", result.Value);
         }
+    }
+
+    // Native exception type/text is retired; these are owned parser reasons.
+    private static void AssertOwnedFailure(XmlProcessingException error, ParserErrorCode code)
+    {
+        var cause = Assert.IsType<ParserFailure>(error.InnerException);
+        Assert.Equal(code, cause.Code);
+        string expected = code switch {
+            ParserErrorCode.DocumentLimit => "XML document character limit exceeded.",
+            ParserErrorCode.EntityLimit => "XML expanded entity character limit exceeded.",
+            ParserErrorCode.ElementNestingLimit => "XML element nesting limit exceeded.",
+            ParserErrorCode.DtdProhibited => "DTD processing is prohibited.",
+            ParserErrorCode.ExternalResource => "External XML entities and DTDs are not permitted.",
+            ParserErrorCode.UnsupportedEncoding => "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.",
+            _ => throw new ArgumentOutOfRangeException(nameof(code))
+        };
+        Assert.Equal(expected, cause.RawMessage);
+        Assert.Equal(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message, error.Message);
     }
 
     private static XmlTypeInfo<T> Info<T>(string root, Func<T>? factory, string ns = "", bool child = false)
