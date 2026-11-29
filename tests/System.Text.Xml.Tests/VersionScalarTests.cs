@@ -166,7 +166,7 @@ public sealed class VersionScalarTests
     private sealed class VersionConverter : XmlConverter<Version>
     {
         internal int Reads, Writes;
-        public override Version Read(XmlReader reader, XmlSerializerOptions options)
+        public override Version Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++;
             Assert.Equal("custom", reader.ReadElementContentAsString());

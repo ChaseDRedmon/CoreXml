@@ -132,7 +132,7 @@ public sealed class Int128ScalarTests
     private sealed class NullableIntegerConverter : XmlConverter<Int128?>
     {
         internal int Reads, Writes;
-        public override Int128? Read(XmlReader reader, XmlSerializerOptions options)
+        public override Int128? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++;
             Assert.Equal("custom", reader.ReadElementContentAsString());

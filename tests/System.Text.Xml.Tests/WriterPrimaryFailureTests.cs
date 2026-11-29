@@ -148,7 +148,7 @@ public sealed class WriterPrimaryFailureTests
     private sealed class Converter(Exception? failure) : XmlConverter<Payload>
     {
         internal int Writes;
-        public override Payload Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override Payload Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, Payload value, XmlSerializerOptions options)
         {
             Writes++; writer.WriteString("value");

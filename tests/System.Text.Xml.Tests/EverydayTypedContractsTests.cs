@@ -228,13 +228,13 @@ public sealed class EverydayTypedContractsTests
     private sealed class Factory(Func<Type, XmlSerializerOptions, XmlConverter?> create) : XmlConverterFactory
     { public override bool CanConvert(Type typeToConvert) => typeToConvert == typeof(int); public override XmlConverter? CreateConverter(Type typeToConvert, XmlSerializerOptions options) => create(typeToConvert, options); }
     private sealed class IntConverter(int value) : XmlConverter<int>
-    { public override int Read(XmlReader reader, XmlSerializerOptions options) { reader.Skip(); return value; } public override void Write(XmlWriter writer, int item, XmlSerializerOptions options) => writer.WriteValue(value); }
+    { public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { reader.Skip(); return value; } public override void Write(XmlWriter writer, int item, XmlSerializerOptions options) => writer.WriteValue(value); }
     private sealed class TextConverter : XmlConverter<string>
-    { public override string Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsString(); public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value); }
+    { public override string Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsString(); public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value); }
     private sealed class ListConverter : XmlConverter<List<int>>
-    { public override List<int> Read(XmlReader reader, XmlSerializerOptions options) { reader.Skip(); return []; } public override void Write(XmlWriter writer, List<int> value, XmlSerializerOptions options) { } }
+    { public override List<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { reader.Skip(); return []; } public override void Write(XmlWriter writer, List<int> value, XmlSerializerOptions options) { } }
     private sealed class DogConverter : XmlConverter<Dog>
-    { public override Dog Read(XmlReader reader, XmlSerializerOptions options) { reader.Skip(); return new(); } public override void Write(XmlWriter writer, Dog value, XmlSerializerOptions options) { } }
+    { public override Dog Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { reader.Skip(); return new(); } public override void Write(XmlWriter writer, Dog value, XmlSerializerOptions options) { } }
 }
 
 public class EverydayPopulateBase

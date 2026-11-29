@@ -606,7 +606,7 @@ public sealed class FormattingOptionsTests
     private sealed class FragmentConverter<T>(int variant, Exception? failure = null, int prefix = 0, List<string>? trace = null) : XmlConverter<T>
     {
         public int Writes; public bool SeenIndented; public XmlWriter? Writer;
-        public override T? Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override T? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, T value, XmlSerializerOptions options)
         {
             Writes++; trace?.Add("converter"); SeenIndented = options.WriteIndented; Writer = writer;
@@ -672,7 +672,7 @@ public sealed class FormattingOptionsTests
     {
         public int Queries, Writes;
         public override Type Type { get { Queries++; trace.Add("type"); return typeof(SafeLayoutPayload); } }
-        internal override object? ReadCore(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         internal override bool IsDefaultValue(object value) => throw new Exception("unexpected equality");
         internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options)
         { Writes++; trace.Add("converter"); Assert.False(writer.Settings!.Indent); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }

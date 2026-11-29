@@ -644,7 +644,7 @@ public sealed class AsyncStreamContractTests
     public sealed class Flat { public int Value { get; set; } }
     private sealed class IntConverter : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
     }
 

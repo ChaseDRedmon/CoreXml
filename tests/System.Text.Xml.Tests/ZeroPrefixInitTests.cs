@@ -273,7 +273,7 @@ public sealed class ZeroPrefixInitTests
     private sealed class PacketConverter : XmlConverter<ZeroInitPacket>
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
-        public override ZeroInitPacket Read(XmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return Value; }
+        public override ZeroInitPacket Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return Value; }
         public override void Write(XmlWriter w, ZeroInitPacket v, XmlSerializerOptions o) => throw new NotSupportedException();
     }
 }

@@ -247,7 +247,7 @@ public sealed class ByteMemoryScalarTests
     private sealed class NullableMemoryConverter<T>(T result, string marker) : XmlConverter<T?> where T : struct
     {
         internal int Reads, Writes;
-        public override T? Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal(marker, reader.ReadElementContentAsString()); return result; }
+        public override T? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal(marker, reader.ReadElementContentAsString()); return result; }
         public override void Write(XmlWriter writer, T? value, XmlSerializerOptions options) { Writes++; writer.WriteString(marker); }
     }
 }

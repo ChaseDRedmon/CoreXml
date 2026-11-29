@@ -199,7 +199,7 @@ public struct LocalConditionOdd : IEquatable<LocalConditionOdd>
 }
 public sealed class LocalConditionOddConverter(int offset) : XmlConverter<LocalConditionOdd>
 {
-    public override LocalConditionOdd Read(XmlReader reader, XmlSerializerOptions options) { LocalConditionOdd v = default; v.N = reader.ReadElementContentAsInt() + offset; return v; }
+    public override LocalConditionOdd Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { LocalConditionOdd v = default; v.N = reader.ReadElementContentAsInt() + offset; return v; }
     public override void Write(XmlWriter writer, LocalConditionOdd value, XmlSerializerOptions options) { LocalConditionEffects.Writes++; writer.WriteString((value.N + offset).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
 [XmlRoot("n")] public class LocalPolicyPacket

@@ -186,7 +186,7 @@ public sealed class HalfScalarTests
     private sealed class NullableHalfConverter : XmlConverter<Half?>
     {
         internal int Reads, Writes;
-        public override Half? Read(XmlReader reader, XmlSerializerOptions options)
+        public override Half? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++;
             Assert.Equal("custom", reader.ReadElementContentAsString());

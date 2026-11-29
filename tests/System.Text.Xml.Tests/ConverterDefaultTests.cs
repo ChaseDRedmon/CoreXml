@@ -169,8 +169,8 @@ public sealed class FConverter<T>(Func<T, int> format, Func<int, T> parse) : Xml
 {
     public string? Label; public Exception? Failure; public int Writes;
     public new bool IsDefaultValue(object value) { FEffects.Collisions++; return true; }
-    public override T Read(XmlReader r, XmlSerializerOptions o) { FEffects.Reads++; return parse(r.ReadElementContentAsInt()); }
+    public override T Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { FEffects.Reads++; return parse(r.ReadElementContentAsInt()); }
     public override void Write(XmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Writes); Interlocked.Increment(ref FEffects.Writes); if (Failure is not null) throw Failure; w.WriteString(Label ?? format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
-public sealed class FNullableConverter : XmlConverter<FTricky?> { public override FTricky? Read(XmlReader r, XmlSerializerOptions o) => new() { N = r.ReadElementContentAsInt() }; public override void Write(XmlWriter w, FTricky? v, XmlSerializerOptions o) => w.WriteString(v!.Value.N.ToString()); }
-public sealed class FObjectConverter : XmlConverter<object> { public override object? Read(XmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, object v, XmlSerializerOptions o) => w.WriteString("object"); }
+public sealed class FNullableConverter : XmlConverter<FTricky?> { public override FTricky? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) => new() { N = r.ReadElementContentAsInt() }; public override void Write(XmlWriter w, FTricky? v, XmlSerializerOptions o) => w.WriteString(v!.Value.N.ToString()); }
+public sealed class FObjectConverter : XmlConverter<object> { public override object? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, object v, XmlSerializerOptions o) => w.WriteString("object"); }
