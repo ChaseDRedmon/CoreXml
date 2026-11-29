@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
+using XmlTools.Shared;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
 namespace SystemTextXml.Tests;
@@ -41,7 +43,7 @@ public sealed class DtdInternalSubsetEntityValueTests
             Drain(reader); Assert.NotNull(reader.Dtd);
             Assert.Equal(history != "none", reader.Dtd.HasParameterEntityReferences);
             Assert.Equal(duplicate ? "kept" : "é😀&missing;", reader.Dtd.Entities[("owner", parameter)].Text);
-            Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false))); Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false))); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             long expanded = history == "comment-after" ? Comment.Length : 0;
             Assert.Equal(expanded, reader.Input.Budget.EntityCharacters);
             Assert.Equal(xml.Length + expanded, reader.Input.Budget.DocumentCharacters);
@@ -186,7 +188,7 @@ public sealed class DtdInternalSubsetEntityValueTests
         {
             using var source = new ChunkStream(bytes, chunk);
             using var reader = new CandidateXmlReader(source, true, bufferSize: chunk);
-            Assert.Equal("&foo;", XDocument.Load(reader).Root!.Value);
+            Assert.Equal("&foo;", XDocument.Load(new CoreXmlFrameworkReader(reader)).Root!.Value);
             Assert.False(source.IsDisposed);
         }
     }
