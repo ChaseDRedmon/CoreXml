@@ -309,8 +309,87 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     // Refuse them before navigation; a subtree wrapper would reintroduce those collectors.
     public override object ReadContentAsObject() { CheckEventValueOperation(); return base.ReadContentAsObject(); }
     public override object ReadElementContentAsObject() { CheckEventValueOperation(); return base.ReadElementContentAsObject(); }
-    public override string ReadContentAsString() { CheckEventValueOperation(); return base.ReadContentAsString(); }
-    public override string ReadElementContentAsString() { CheckEventValueOperation(); return base.ReadElementContentAsString(); }
+    public override string ReadContentAsString()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsString();
+        CheckStringCollectorOperation();
+        if (NodeType is not (XmlNodeType.Attribute or XmlNodeType.Text or XmlNodeType.CDATA or
+            XmlNodeType.EntityReference or XmlNodeType.ProcessingInstruction or XmlNodeType.Comment or
+            XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace or XmlNodeType.EndElement or XmlNodeType.EndEntity))
+            throw StringCollectorNodeError(nameof(ReadContentAsString), elementContent: false);
+
+        if (NodeType == XmlNodeType.Attribute) return Value;
+        string? first = null;
+        StringBuilder? combined = null;
+        while (true)
+        {
+            XmlNodeType kind = NodeType;
+            if (kind is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            {
+                // Value observes only the remainder after a partial value-chunk read.
+                string part = Value;
+                if (first is null) first = part;
+                else (combined ??= new StringBuilder(first)).Append(part);
+            }
+            else if (kind == XmlNodeType.EntityReference && CanResolveEntity)
+                ResolveEntity();
+            else if (kind is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.EndEntity))
+                break;
+
+            // Attribute-value text must stay on its attribute, not advance the document.
+            if (AttributeCount == 0)
+            {
+                if (!Read()) break;
+            }
+            else if (!ReadAttributeValue()) break;
+        }
+        return combined?.ToString() ?? first ?? string.Empty;
+    }
+
+    public override string ReadElementContentAsString()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsString();
+        CheckStringCollectorOperation();
+        if (NodeType != XmlNodeType.Element)
+            throw StringCollectorNodeError(nameof(ReadElementContentAsString), elementContent: true);
+
+        bool empty = IsEmptyElement;
+        Read();
+        if (empty) return string.Empty;
+        if (NodeType == XmlNodeType.EndElement)
+        {
+            Read();
+            return string.Empty;
+        }
+        if (NodeType == XmlNodeType.Element)
+            throw new XmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
+                null, LineNumber, LinePosition, BaseURI);
+
+        string content = ReadContentAsString();
+        if (NodeType != XmlNodeType.EndElement)
+            // The prior finishing diagnostic carries no source location.
+            throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
+        Read();
+        return content;
+    }
+
+    private void CheckStringCollectorOperation()
+    {
+        CheckFactoryOperationPending();
+        // Intentionally prefer the first captured failure to a later wrong-node error,
+        // even when the inherited collector would have rejected the node before reading.
+        ThrowIfFailed();
+        CheckCandidateNavigation();
+    }
+
+    private InvalidOperationException StringCollectorNodeError(string methodName, bool elementContent)
+    {
+        string message = $"The {methodName} method is not supported on node type {NodeType}.";
+        if (!elementContent) message += " If you want to read typed content of an element, use the ReadElementContentAs method.";
+        return new InvalidOperationException(message + FormattableString.Invariant($" Line {LineNumber}, position {LinePosition}."));
+    }
     public override bool ReadContentAsBoolean() { CheckEventValueOperation(); return base.ReadContentAsBoolean(); }
     public override bool ReadElementContentAsBoolean() { CheckEventValueOperation(); return base.ReadElementContentAsBoolean(); }
     public override DateTime ReadContentAsDateTime() { CheckEventValueOperation(); return base.ReadContentAsDateTime(); }
