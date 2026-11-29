@@ -2,6 +2,7 @@ using System.Buffers;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
 using System.Xml.Linq;
@@ -21,8 +22,8 @@ public sealed class FifthEditionLexicalOptInTests
         using (var writer = new FifthEditionXmlWriter(sink, splitCDataSections: true))
         {
             writer.WriteStartElement("r");
-            WriteNode(writer, value, linq);
-            Assert.Equal(WriteState.Content, writer.WriteState);
+            WriteNode(new CoreXmlFrameworkWriter(writer), value, linq);
+            Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
             writer.WriteEndElement();
         }
         byte[] expected = "<r><![CDATA[a]]]]><![CDATA[>b]]]]><![CDATA[>c]]></r>"u8.ToArray();
@@ -44,8 +45,8 @@ public sealed class FifthEditionLexicalOptInTests
             : new FifthEditionXmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.WrittenSpan.ToArray();
-        Assert.Throws<ArgumentException>(() => WriteNode(writer, "a]]>b", linq));
-        Assert.Equal(before, sink.WrittenSpan.ToArray()); Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Throws<ArgumentException>(() => WriteNode(new CoreXmlFrameworkWriter(writer), "a]]>b", linq));
+        Assert.Equal(before, sink.WrittenSpan.ToArray()); Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
     }
 
     [Fact]

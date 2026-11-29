@@ -35,7 +35,7 @@ public sealed class FifthEditionDocumentWriterTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         var serializer = new FrameworkSerializer(typeof(FlatModel));
-        serializer.Serialize(writer, CreateModel(), EmptyNamespaces());
+        serializer.Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces());
         Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
         // The framework serializer closes the root, not the document. End it explicitly.
         writer.WriteEndDocument();
@@ -67,7 +67,7 @@ public sealed class FifthEditionDocumentWriterTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         writer.WriteStartDocument(standalone);
-        new FrameworkSerializer(typeof(FlatModel)).Serialize(writer, CreateModel(), EmptyNamespaces());
+        new FrameworkSerializer(typeof(FlatModel)).Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces());
         writer.WriteEndDocument();
         Assert.Equal(Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"" + literal + "\"?>" + Body),
             sink.Buffer.WrittenSpan.ToArray());
@@ -181,7 +181,7 @@ public sealed class FifthEditionDocumentWriterTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true);
         var error = Assert.Throws<InvalidOperationException>(() =>
-            new FrameworkSerializer(typeof(FlatModel)).Serialize(writer, CreateModel(), EmptyNamespaces()));
+            new FrameworkSerializer(typeof(FlatModel)).Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces()));
         Assert.IsType<NotSupportedException>(error.InnerException);
         AssertFaulted(writer, sink);
     }

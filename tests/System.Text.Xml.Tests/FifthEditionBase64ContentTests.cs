@@ -320,7 +320,7 @@ public sealed class FifthEditionBase64ContentTests
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true,
             scalarRawText: true, explicitNamespaceDeclarations: true, base64Content: true);
         var serializer = new FrameworkSerializer(typeof(BinaryModel));
-        serializer.Serialize(writer, new BinaryModel { Data = bytes }, EmptyNamespaces());
+        serializer.Serialize(new CoreXmlFrameworkWriter(writer), new BinaryModel { Data = bytes }, EmptyNamespaces());
         writer.WriteEndDocument();
         const string declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
         string body = "<binary><data>" + Convert.ToBase64String(bytes) + "</data></binary>";
@@ -343,7 +343,7 @@ public sealed class FifthEditionBase64ContentTests
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true,
             scalarRawText: true, explicitNamespaceDeclarations: true);
         var error = Assert.Throws<InvalidOperationException>(() =>
-            new FrameworkSerializer(typeof(BinaryModel)).Serialize(writer,
+            new FrameworkSerializer(typeof(BinaryModel)).Serialize(new CoreXmlFrameworkWriter(writer),
                 new BinaryModel { Data = Bytes(7) }, EmptyNamespaces()));
         Assert.IsType<NotSupportedException>(error.InnerException);
         Assert.DoesNotContain(Convert.ToBase64String(Bytes(7)), Encoding.UTF8.GetString(sink.Buffer.WrittenSpan));
