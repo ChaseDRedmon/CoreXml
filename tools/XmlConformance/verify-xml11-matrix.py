@@ -207,8 +207,15 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
     identity = report['EngineIdentity']
     equal_fields(identity, Engine='decoded-xml11', VerifiedSourceBinaryProvenance=False)
     equal_fields(identity['BuildAssertion'], Status='unverified-build-assertion')
-    require([c['Role'] for c in identity['Components']] == ['decoded-xml11-experimental',
-            'System.Xml-support-not-production-parser'], 'Wrong engine components')
+    roles = ['decoded-xml11-experimental', 'System.Xml-support-not-production-parser']
+    # Unmarked archived reports retain the exact framework-base component contract.
+    # The owned contract executes inherited processing in a separate Core assembly.
+    if 'ReaderContract' in report['DecodedPolicy']:
+        equal_fields(report['DecodedPolicy'], ReaderContract='System.Text.Xml.CoreXmlReader')
+        roles.insert(1, 'decoded-owned-reader-base')
+    require([c['Role'] for c in identity['Components']] == roles, 'Wrong engine components')
+    if 'ReaderContract' in report['DecodedPolicy']:
+        equal_fields(identity['Components'][1], Name='System.Text.Xml')
     for component in [identity['Tool']] + identity['Components']:
         require(re.fullmatch('[0-9a-f]{64}', component['Sha256'] or '') is not None
                 and component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image', 'Missing component identity')

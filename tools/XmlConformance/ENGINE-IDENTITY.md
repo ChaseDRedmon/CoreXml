@@ -18,9 +18,16 @@ Components follow the actual EditionMatrix branches:
 - production with `--production-native-reader`: System.Text.Xml secure wrapper assembly plus System.Xml parser (retained historical native profile);
 - production with `--production-decoded-text-reader`: System.Text.Xml public decoded candidate reader assembly plus System.Xml support assembly (observation only);
 - experimental: public Utf8XmlReader assembly (not the decoded candidate);
-- decoded: CandidateXmlReader assembly plus System.Xml support assembly (not a
-  claim that the production parser evaluated the document);
+- decoded: CandidateXmlReader assembly, the shipping assembly supplying its owned
+  `CoreXmlReader` base (`decoded-owned-reader-base`), and System.Xml support
+  assembly (not a claim that the production parser evaluated the document);
 - decoded-xml11: the same assemblies, with role `decoded-xml11-experimental`.
+
+Current decoded reports identify the actual base contract in
+`DecodedPolicy.ReaderContract = "System.Text.Xml.CoreXmlReader"`. The XML 1.1
+verifier requires the corresponding three component roles and Core assembly
+identity for marked reports; unmarked archived reports retain the exact previous
+two-component contract. Neither contract establishes source-to-binary provenance.
 
 ## Archive-required XML 1.1 subset
 
@@ -189,8 +196,9 @@ Runtime framework/version are runtime observations, not the build SDK version.
 ## Coordinator gate checks (not executed here)
 
 After authorized compilation, serialize Capture(null), Capture("production"),
-Capture("experimental") and Capture("decoded"); assert zero/two/one/two component
-roles respectively and the false verification flag. Assert an unknown engine
+Capture("experimental") and Capture("decoded"); assert zero/two/one/three component
+roles respectively and the false verification flag. Check the exact marked and
+unmarked decoded component contracts, including rejection of mismatched roles. Assert an unknown engine
 throws. Compare available hashes with independently captured binaries and inspect
 the generated AssemblyInfo for both metadata keys. Exercise missing metadata,
 bundled/no-location, unreadable and oversized-file scenarios before making any

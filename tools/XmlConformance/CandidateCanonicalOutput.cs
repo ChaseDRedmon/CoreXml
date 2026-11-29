@@ -1,5 +1,4 @@
 using System.Text;
-using System.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml;
 using Token = System.Text.Xml.Utf8XmlReader.Token;
@@ -237,7 +236,7 @@ internal static class CandidateCanonicalOutput
         {
             if (reader.UnresolvedReference is { } reference)
                 throw new NotSupportedException($"Unresolved entity '{reference.Name}' in {reference.Context} at {reference.Location}; canonical output requires complete replacement text.");
-            if (reader.NodeType == XmlNodeType.EntityReference)
+            if (reader.NodeType == CoreXmlNodeType.EntityReference)
                 throw new NotSupportedException($"Unresolved entity '{reader.Name}'; canonical output requires complete replacement text.");
         }
         while (reader.Read())
@@ -245,12 +244,12 @@ internal static class CandidateCanonicalOutput
             RequireResolved();
             switch (reader.NodeType)
             {
-                case XmlNodeType.DocumentType:
+                case CoreXmlNodeType.DocumentType:
                     if (reader.Dtd!.HasParameterEntityReferences)
                         throw new NotSupportedException("Parameter entity references may leave declarations/default attributes incomplete; canonical DTD profile unsupported.");
                     emitDtd(reader.Name, reader.Dtd);
                     break;
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     if (!rootSeen)
                     {
                         rootSeen = true;
@@ -275,25 +274,25 @@ internal static class CandidateCanonicalOutput
                     reader.MoveToElement();
                     if (empty) yield return new Token(TokenKind.EndElement, name, "");
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     yield return new Token(TokenKind.EndElement, reader.Name, "");
                     break;
-                case XmlNodeType.Text:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
                     if (reader.Depth > 0) yield return new Token(TokenKind.Text, "", reader.Value);
                     break;
-                case XmlNodeType.ProcessingInstruction:
+                case CoreXmlNodeType.ProcessingInstruction:
                     if (rootSeen)
                         yield return new Token(TokenKind.ProcessingInstruction, reader.Name, reader.Value);
                     else CaptureInstruction(reader.Name, reader.Value);
                     break;
-                case XmlNodeType.XmlDeclaration:
+                case CoreXmlNodeType.XmlDeclaration:
                     if (reader.GetAttribute("version") != "1.0")
                         throw new NotSupportedException("Decoded canonical output requires XML version 1.0.");
                     break;
-                case XmlNodeType.Comment:
+                case CoreXmlNodeType.Comment:
                     break;
                 default:
                     throw new NotSupportedException($"Unsupported decoded canonical node {reader.NodeType}.");

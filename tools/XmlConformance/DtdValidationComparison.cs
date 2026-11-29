@@ -498,8 +498,8 @@ internal static class DtdValidationComparison
                 bool missingDeclaration = false;
                 while (reader.Read())
                 {
-                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
-                    if (reader.NodeType != XmlNodeType.Element) continue;
+                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == CoreXmlNodeType.EntityReference;
+                    if (reader.NodeType != CoreXmlNodeType.Element) continue;
                     if (elements.Count == 3) throw new PolicyError("Finite Required Attribute element limit.");
                     string name = reader.Name;
                     elements.Add(name);
@@ -513,7 +513,7 @@ internal static class DtdValidationComparison
                         // XML DTD names are lexical QNames, NOT namespace URI/local-name pairs.
                         attributes.Add(reader.Name, reader.IsDefault);
                         while (reader.ReadAttributeValue())
-                            unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
+                            unresolved |= reader.UnresolvedReference is not null || reader.NodeType == CoreXmlNodeType.EntityReference;
                     }
                     reader.MoveToElement();
                     if (reader.Dtd is not { } dtd) continue;
@@ -530,7 +530,7 @@ internal static class DtdValidationComparison
                         if (present && isDefault) missingDeclaration = true;
                     }
                 }
-                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                eof = reader.EOF && reader.ReadState == CoreXmlReadState.EndOfFile;
                 declarationsComplete = CompleteRequiredAttributeModel(reader.Dtd);
                 incomplete = missingDeclaration || !declarationsComplete
                     || !elements.SequenceEqual(new[] { "Java", "one", "two" }, StringComparer.Ordinal)
@@ -615,8 +615,8 @@ internal static class DtdValidationComparison
                 stage = "read-to-eof";
                 while (reader.Read())
                 {
-                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
-                    if (reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
+                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == CoreXmlNodeType.EntityReference;
+                    if (reader.NodeType == CoreXmlNodeType.Element && reader.Depth == 0)
                     {
                         roots++;
                         rootName = reader.Name;
@@ -628,7 +628,7 @@ internal static class DtdValidationComparison
                     }
                 }
                 // Capture successful completion before disposal; Error/Closed returning false is not EOF.
-                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                eof = reader.EOF && reader.ReadState == CoreXmlReadState.EndOfFile;
                 stage = "complete";
             }
             finally

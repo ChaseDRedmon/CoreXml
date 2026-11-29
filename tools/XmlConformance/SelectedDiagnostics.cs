@@ -268,7 +268,7 @@ internal static class SelectedDiagnostics
                 MaxCharactersInDocument = 16 * 1024 * 1024,
                 MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
             while (reader.Read())
-                if (reader.NodeType == XmlNodeType.EntityReference)
+                if (reader.NodeType == CoreXmlNodeType.EntityReference)
                     return new(engine, "policy-excluded", "unresolved-entity-policy", null, null, null);
             return new(engine, "accepted-to-eof", null, null, null, null);
         }
@@ -358,14 +358,14 @@ internal static class SelectedDiagnostics
             Encoding encoding = wide ? new UnicodeEncoding(true, false, true) : new UTF8Encoding(false, true);
             int skip = wide ? 2 : 3;
             using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
-            using XmlReader reader = experimental
+            using CoreXmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
                 : new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
             while (reader.Read())
             {
-                if (reader.NodeType == XmlNodeType.XmlDeclaration) declaration = reader.GetAttribute("encoding");
-                if (reader.NodeType == XmlNodeType.Element && reader.Depth == 0) root = reader.Name;
+                if (reader.NodeType == CoreXmlNodeType.XmlDeclaration) declaration = reader.GetAttribute("encoding");
+                if (reader.NodeType == CoreXmlNodeType.Element && reader.Depth == 0) root = reader.Name;
             }
             eof = reader.EOF;
             return new(engine, declaration, root, eof,
@@ -387,13 +387,13 @@ internal static class SelectedDiagnostics
         PublishedElements? published = oracle.Id == "rmt-ns10-012" ? new(0, null, null, null) : null;
         try
         {
-            using XmlReader reader = experimental
+            using CoreXmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
                 : new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
             while (reader.Read())
             {
-                if (published is not null && reader.NodeType == XmlNodeType.Element)
+                if (published is not null && reader.NodeType == CoreXmlNodeType.Element)
                 {
                     published = published with { Count = published.Count + 1, LastName = reader.Name };
                     if (published.Count == 1 && reader.Depth == 0)
@@ -401,7 +401,7 @@ internal static class SelectedDiagnostics
                             RootNamespaceB = reader.GetAttribute("xmlns:b") };
                 }
                 // Candidate unresolved references are observations, never successful EOF acceptance.
-                if (reader.NodeType == XmlNodeType.EntityReference)
+                if (reader.NodeType == CoreXmlNodeType.EntityReference)
                     return new(engine, "unadjudicated-unresolved-reference", null, null, null, null, null, null, null, null, null, published);
             }
             return new(engine, "accepted", null, null, null, null, null, null, null, null, null, published);
