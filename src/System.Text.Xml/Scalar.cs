@@ -39,11 +39,11 @@ internal static class Scalar
         if (type.IsEnum) return Enum.Format(type, value, "G");
         string result = value switch
         {
-            string v => v, char v => v.ToString(), bool v => XmlConvert.ToString(v),
-            byte v => XmlConvert.ToString(v), sbyte v => XmlConvert.ToString(v),
-            short v => XmlConvert.ToString(v), ushort v => XmlConvert.ToString(v),
-            int v => XmlConvert.ToString(v), uint v => XmlConvert.ToString(v),
-            long v => XmlConvert.ToString(v), ulong v => XmlConvert.ToString(v),
+            string v => v, char v => v.ToString(), bool v => v ? "true" : "false",
+            byte v => v.ToString(CultureInfo.InvariantCulture), sbyte v => v.ToString(CultureInfo.InvariantCulture),
+            short v => v.ToString(CultureInfo.InvariantCulture), ushort v => v.ToString(CultureInfo.InvariantCulture),
+            int v => v.ToString(CultureInfo.InvariantCulture), uint v => v.ToString(CultureInfo.InvariantCulture),
+            long v => v.ToString(CultureInfo.InvariantCulture), ulong v => v.ToString(CultureInfo.InvariantCulture),
             Int128 v => v.ToString(CultureInfo.InvariantCulture), UInt128 v => v.ToString(CultureInfo.InvariantCulture),
             float v => XmlConvert.ToString(v), double v => XmlConvert.ToString(v), decimal v => XmlConvert.ToString(v),
             Half v => XmlConvert.ToString((float)v),
