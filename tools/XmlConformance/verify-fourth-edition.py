@@ -170,6 +170,7 @@ def validate_outcome(case, xml_exception_type=None):
 
 
 def verify_policy(report, capped):
+    current = _index.routing.matrix(report, 'owned')
     require(report['Mode'] == 'edition-matrix' and report['Engine'] == 'production', 'report mode')
     require(report['ProductionFourthEdition'] is True and report['ProductionStructuredOutcomes'] is True,
             'explicit Fourth structured mode required')
@@ -187,7 +188,7 @@ def verify_policy(report, capped):
           EntityCharacterLimit=1024**2, EntityDepthLimit=64, ContentModelDepthLimit=64,
           CompleteProfile=False), 'processing axes')
     exact(report['ProductionPolicy'], dict(Reader='XmlSerializerOptions.CreateReader(Stream)',
-          UseNativeReader=False, AllowDtd=True,
+          **_index.routing.policy(current), AllowDtd=True,
           Parser='Core candidate behind public production facade; not System.Xml byte parser',
           Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
           ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
@@ -208,7 +209,8 @@ def verify_policy(report, capped):
 def verify(report, capped, inventory, identities, catalog_members):
     verify_policy(report, capped)
     identity = report['EngineIdentity']
-    xml_exception_type = _index.processing_exception_type(identity, True)
+    current = _index.routing.matrix(report, 'owned')
+    xml_exception_type = _index.processing_exception_type(identity, True, current)
     # Unmarked archived reports keep their original schema-only exception checks.
     current_exceptions = 'OwnedExceptionType' in identity
     exact(report['AppliedOverlay'], OVERLAY, 'canonical overlay exact nine')
@@ -326,6 +328,8 @@ def main():
         second, second_counts = verify(capped, True, inventory, identities, catalog_members)
         differences = compare(first, second)
         differences += ordinary['EngineIdentity'] != capped['EngineIdentity']
+        for key in ('RoutingContract', 'EngineLabelSemantics'):
+            differences += ordinary.get(key) != capped.get(key)
         differences += ordinary['Provenance']['SelectedSnapshot'] != capped['Provenance']['SelectedSnapshot']
         mismatches = sum(c['Status'] == 'fail' for c in first + second)
         failures = sum(c['Status'] == 'harness-error' for c in first + second)

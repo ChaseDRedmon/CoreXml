@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 """Offline bounded CI smoke; reuse the existing Release solution build."""
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
 import sys
+
+# Fixed trusted sibling, never selected by report metadata.
+_spec = importlib.util.spec_from_file_location(
+    'ci_reader_routing', Path(__file__).with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(routing)
 
 # Independently computed from retained historical raw/overlay reports, not CI output.
 HISTORICAL_METADATA_SHA256 = '378392b2f3210b545c266c0f45321b945713aaaa721fd8d4f94573b805979da8'
@@ -67,14 +74,8 @@ def main():
         require(result.returncode in (0, 1), f'{name}: input/process failure {result.returncode}')
         report = json.loads(path.read_text())
         # This smoke runs the current binary, not an archived unmarked report.
-        identity = report['EngineIdentity']
-        require(identity['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException',
-                'Exact owned exception marker')
-        require(identity['Engine'] == ('production' if execute else 'none-inventory-only'),
-                'Exact smoke engine role')
-        require([c['Role'] for c in [identity['Tool'], *identity['Components']]] ==
-                (['XmlConformance', 'production-secure-wrapper', 'System.Xml-parser'] if execute else
-                 ['XmlConformance']), 'Exact smoke component roles')
+        require(routing.matrix(report, 'historical' if execute else 'inventory'),
+                'Current smoke requires marked routing metadata')
         require([r['Profile']['Id'] for r in report['Rows']] == PROFILES, 'Exact profile registry')
         require([r['Profile']['RecommendationUri'] for r in report['Rows']] ==
                 ['https://www.w3.org/TR/' + uri for uri in RECOMMENDATIONS], 'Exact dated recommendations')

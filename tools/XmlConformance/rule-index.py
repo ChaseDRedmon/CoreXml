@@ -11,6 +11,12 @@ import re
 import stat
 import zipfile
 
+# Fixed trusted sibling; report metadata never selects executable code.
+_routing_spec = importlib.util.spec_from_file_location(
+    'rule_reader_routing', Path(__file__).with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
+
 LIMIT = 128 * 1024 * 1024
 OUTPUT_LIMIT = 32 * 1024 * 1024
 FINGERPRINT = '453325fe5af7eb5bc53498a75b1c7d77655cf22bccfd2455196f73ecbd7fdf77'
@@ -27,8 +33,11 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def processing_exception_type(identity, candidate):
-    """Absent marker retains the historical XML type; present markers are exact."""
+def processing_exception_type(identity, candidate, current=False):
+    """Keep the legacy direct API; marked callers validate the actual route."""
+    if current:
+        routing.identity(identity, 'owned' if candidate else 'historical')
+        return identity['OwnedExceptionType'] if candidate else 'System.Xml.XmlException'
     if 'OwnedExceptionType' not in identity:
         return 'System.Xml.XmlException'
     require(identity['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException',
@@ -7218,13 +7227,14 @@ def validate_candidate(matrix):
     def exact(actual, expected, label):
         require(encode(actual) == encode(expected), label)
 
+    current = routing.matrix(matrix, 'owned')
     require(matrix['Mode'] == 'edition-matrix' and matrix['Engine'] == 'production' and
             matrix['Transport'] == 'Public candidate original-byte Stream; strict UTF8/UTF16',
             'unsupported candidate engine/transport')
     require('ProductionDecodedPolicy' not in matrix and matrix['ProductionStructuredOutcomes'] is True,
             'candidate requires byte transport and opted-in structured outcomes')
     exact(matrix['ProductionPolicy'], dict(
-        Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False, AllowDtd=True,
+        Reader='XmlSerializerOptions.CreateReader(Stream)', **routing.policy(current), AllowDtd=True,
         Parser='Core candidate behind public production facade; not System.Xml byte parser',
         Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
         ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
@@ -7248,7 +7258,7 @@ def validate_candidate(matrix):
                            IdentityVerified=False, HistoricalIdentity=None, TransitionLedger=None).items():
         exact(matrix['Baseline'][key], value, 'candidate baseline: ' + key)
     identity = matrix['EngineIdentity']
-    xml_exception_type = processing_exception_type(identity, True)
+    xml_exception_type = processing_exception_type(identity, True, current)
     require(identity['Engine'] == 'production' and identity['VerifiedSourceBinaryProvenance'] is False and
             identity['BuildAssertion']['Status'] == 'unverified-build-assertion', 'candidate identity assertion')
     require(identity['Runtime']['Framework'] == matrix['Runtime'] and
@@ -7366,6 +7376,7 @@ def validate_candidate(matrix):
 
 def build(matrix, registry, *, archive=None, fixture_outputs=False):
     candidate = 'ProductionPolicy' in matrix
+    current = routing.matrix(matrix, 'owned' if candidate else 'historical')
     binding = None
     if candidate:
         require(archive is not None, 'candidate index requires a real pinned archive')
@@ -7388,7 +7399,7 @@ def build(matrix, registry, *, archive=None, fixture_outputs=False):
             (candidate or matrix['Baseline']['IdentityVerified'] is True), 'unverified matrix provenance assertions')
     identity = matrix['EngineIdentity']
     require(identity['Engine'] == 'production' and isinstance(identity['Components'], list), 'engine identity shape')
-    processing_exception_type(identity, candidate)
+    processing_exception_type(identity, candidate, current)
     for component in [identity['Tool'], *identity['Components']]:
         require(re.fullmatch('[0-9a-f]{64}', component['Sha256']) and
                 component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image',
@@ -7464,6 +7475,8 @@ def build(matrix, registry, *, archive=None, fixture_outputs=False):
             'Production citations do not establish WFC/VC/NSC evidence. Provenance flags are input assertions, '
             'not independent source/binary authentication. Shared execution is not independent rule testing.',
             'EngineIdentity': identity, 'ProcessingAxes': axes, 'Profiles': output,
+            **({'RoutingContract': matrix['RoutingContract'],
+                'EngineLabelSemantics': matrix['EngineLabelSemantics']} if current else {}),
             **({'ProductionPolicy': matrix['ProductionPolicy'],
                 'ProductionStructuredOutcomes': matrix['ProductionStructuredOutcomes'],
                 'Baseline': matrix['Baseline'], 'ArchiveBinding': binding} if candidate else {})}
