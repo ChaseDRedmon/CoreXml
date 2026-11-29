@@ -54,7 +54,7 @@ foreach (var test in cases)
         bool accepted = true;
         string message = "";
         try { using var reader = options.CreateReader(input); while (reader.Read()) { } }
-        catch (XmlException e)
+        catch (Exception e) when (e is XmlException or XmlProcessingException)
         {
             accepted = false;
             message = e.Message;
@@ -102,15 +102,29 @@ namespace XmlConformance
 
     public static class Selection
     {
-        public static string? PolicyReason(XmlException error)
+        internal static (int? Line, int? Position, string? SourceUri) XmlLocation(Exception? error) => error switch
         {
+            XmlProcessingException owned => (owned.LineNumber, owned.LinePosition, owned.SourceUri),
+            XmlException native => (native.LineNumber, native.LinePosition, native.SourceUri),
+            _ => (null, null, null)
+        };
+
+        internal static bool MatchesXmlDiagnostic(Exception error, string raw) => error switch
+        {
+            XmlProcessingException owned => string.Equals(owned.Message, raw, StringComparison.Ordinal) ||
+                string.Equals(owned.Message, new XmlProcessingException(raw, null, owned.LineNumber, owned.LinePosition).Message, StringComparison.Ordinal),
+            XmlException native => string.Equals(native.Message, raw, StringComparison.Ordinal) ||
+                string.Equals(native.Message, new XmlException(raw, null, native.LineNumber, native.LinePosition).Message, StringComparison.Ordinal),
+            _ => false
+        };
+
+        public static string? PolicyReason(Exception error)
+        {
+            if (error is not (XmlException or XmlProcessingException)) return null;
             string message = error.Message;
-            // The public candidate facade normalizes Core's private ParserFailure to XmlException.
-            // Match only known raw diagnostics (or their standard XmlException location rendering),
-            // without referencing the inaccessible Core type or parsing/inventing coordinates.
-            bool KnownDiagnostic(string raw) => string.Equals(message, raw, StringComparison.Ordinal)
-                || string.Equals(message, new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
-                    StringComparison.Ordinal);
+            // Match known owned and native diagnostics using their actual location rendering,
+            // without parsing/inventing coordinates or classifying arbitrary user exceptions.
+            bool KnownDiagnostic(string raw) => MatchesXmlDiagnostic(error, raw);
             if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
             if (KnownDiagnostic("Unexpanded XML entity references cannot be consumed as complete values."))
                 return "unresolved-entity-policy";
@@ -138,7 +152,10 @@ namespace XmlConformance
                 || KnownDiagnostic("XML entity invocation identifier limit exceeded.")
                 || KnownDiagnostic("XML content-model nesting limit exceeded.")
                 || KnownDiagnostic("XML line/column counter exceeds the supported range.")) return "resource-limit-policy";
+            if (KnownDiagnostic("External XML entities and DTDs are not permitted.")) return "external-resource-policy";
+            if (KnownDiagnostic("XML namespace comparison resource limit exceeded.")) return "resource-limit-policy";
             // Preserve existing native-reader policy matching, including localized quota diagnostics.
+            if (error is not XmlException) return null;
             if (message.Contains("External XML entities and DTDs are not permitted.", StringComparison.Ordinal)) return "external-resource-policy";
             // System.Xml quota errors name their setting even in localized messages.
             if (message.Contains("MaxCharactersInDocument", StringComparison.Ordinal)

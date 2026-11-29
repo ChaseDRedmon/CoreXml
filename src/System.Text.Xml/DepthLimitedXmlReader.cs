@@ -271,7 +271,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     private ExceptionDispatchInfo CaptureFailure(Exception error) => ExceptionDispatchInfo.Capture(
         _normalizeParserFailures && error is Internal.Reader.ParserFailure failure
-            ? new XmlException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
+            ? new XmlProcessingException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
             : error);
 
     private void CheckCandidateNavigation()
@@ -287,6 +287,12 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             throw;
         }
     }
+
+    // Native/injected framework readers retain their compatibility error contract
+    // until that route is removed. Owned candidate guards use the owned exception.
+    private Exception GuardError(string message, int lineNumber = 0, int linePosition = 0) =>
+        _factoryCandidateReader ? new XmlProcessingException(message, null, lineNumber, linePosition)
+            : new XmlException(message, null, lineNumber, linePosition);
 
     private bool EventObservation => _factoryCandidateReader && ((Internal.Reader.CandidateXmlReader)inner).EventObservation;
 
@@ -414,10 +420,10 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             if (inner.NodeType == XmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
-                    throw new XmlException($"XML depth exceeds the limit of {maxDepth}.");
+                    throw GuardError($"XML depth exceeds the limit of {maxDepth}.");
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
                 if (inner.Prefix == "xmlns")
-                    throw new XmlException("Element names must not have the reserved 'xmlns' prefix.", null, LineNumber, LinePosition);
+                    throw GuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
                 // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
                 if (!EventObservation && inner.MoveToFirstAttribute())
                 {
@@ -531,7 +537,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             // Candidate PI targets are NCNames. Select before writer effects; never
             // retry a native write that may already have emitted part of a PI.
             try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); legacyName = true; }
-            catch (XmlException) { legacyName = false; }
+            catch (XmlProcessingException) { legacyName = false; }
             if (legacyName)
             {
                 base.WriteProcessingInstruction(name, text);
@@ -672,7 +678,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
     private void RejectEntityReference()
     {
         if (!EventObservation && inner.NodeType == XmlNodeType.EntityReference)
-            throw new XmlException("Unexpanded XML entity references cannot be consumed as complete values.", null, LineNumber, LinePosition);
+            throw GuardError("Unexpanded XML entity references cannot be consumed as complete values.", LineNumber, LinePosition);
     }
 
     private XmlReader NodeCursor

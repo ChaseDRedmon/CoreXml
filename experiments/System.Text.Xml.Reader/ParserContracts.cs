@@ -1,8 +1,6 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-using System.Xml;
-
 #if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
 #else
@@ -54,9 +52,9 @@ internal readonly record struct AttributeValuePart(string Value, UnresolvedEntit
 internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
     UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null,
     EntityBoundaryFailureReason? entityBoundaryReason = null)
-    : XmlException(message, inner, location.Line, location.Column)
+    : XmlProcessingException(message, inner, location.Line, location.Column)
 {
-    // XmlException.Message already includes location; facades must not format it twice.
+    // Message already includes location; facades must not format it twice.
     internal string RawMessage { get; } = message;
     internal ParserErrorCode Code { get; } = code;
     internal SourceLocation Location { get; } = location;

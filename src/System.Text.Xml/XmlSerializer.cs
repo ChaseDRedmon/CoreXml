@@ -674,7 +674,7 @@ public static partial class XmlSerializer
     private static void VerifyNativeName(string name)
     {
         try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); }
-        catch (XmlException error)
+        catch (XmlProcessingException error)
         {
             throw new NotSupportedException("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error);
         }
@@ -703,7 +703,7 @@ public static partial class XmlSerializer
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
-        if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
+        if (depth >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
         VerifySelectedEditionName(name, options);
         if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name);
         if (layoutBefore) WriteLayout(writer, depth, options);
@@ -726,7 +726,7 @@ public static partial class XmlSerializer
         else
         {
             bool cycle = !active.Add(value);
-            if (cycle && !options.IgnoreReferenceCycles) throw new XmlException("A reference cycle was detected.");
+            if (cycle && !options.IgnoreReferenceCycles) throw new XmlProcessingException("A reference cycle was detected.");
             try
             {
                 var shape = options.GetCollection(type);
@@ -750,14 +750,14 @@ public static partial class XmlSerializer
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
                         void WriteEntry(DictionaryEntry item)
                         {
-                            if (depth + 1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+                            if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
                             string? key = null;
                             if (keyPolicy is not null)
                             {
                                 key = (string)item.Key;
                                 ArgumentNullException.ThrowIfNull(key);
                                 key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-                                if (!keys!.Add(key)) throw new XmlException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                                if (!keys!.Add(key)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
                             }
                             if (layoutContent) WriteLayout(writer, depth + 1, options);
                             writer.WriteStartElement("Entry", "");
@@ -793,7 +793,7 @@ public static partial class XmlSerializer
                         if (!ShouldWriteMember(p, value, member, options)) continue;
                         if (member is null)
                         {
-                            if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
+                            if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
                             continue;
                         }
                         writer.WriteAttributeString(p.Name, p.NamespaceUri,
@@ -810,11 +810,11 @@ public static partial class XmlSerializer
                             {
                                 string text = Scalar.FormatDeclared(member, p.PropertyType);
                                 if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
-                                    throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                    throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 writer.WriteString(text);
                             }
                             else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
-                                throw new XmlException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                                throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
                         }
                         else
                         {
@@ -855,7 +855,7 @@ public static partial class XmlSerializer
     private static string? GetLayout(XmlSpace xmlSpace, int depth, XmlSerializerOptions options)
     {
         if (xmlSpace == XmlSpace.Preserve) return null;
-        if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+        if ((uint)depth >= (uint)options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
         if (depth == 0 || options.IndentSize == 0) return options.NewLine;
         // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.
         // Only internally constructed XML S is raw; Entitize must not escape the layout's CRLF.
@@ -899,7 +899,7 @@ public static partial class XmlSerializer
     {
         if (property.ShouldSerialize?.Invoke(target, member) == false)
         {
-            if (property.IsRequired) throw new XmlException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
+            if (property.IsRequired) throw new XmlProcessingException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
             return false;
         }
         var condition = property.IgnoreCondition ?? options.DefaultIgnoreCondition;
@@ -914,7 +914,7 @@ public static partial class XmlSerializer
         }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
             (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && (property.IgnoreCondition is not null || !options.IgnoreNullValues)))
-            throw new XmlException($"Member '{property.Name}' does not allow a null getter result.");
+            throw new XmlProcessingException($"Member '{property.Name}' does not allow a null getter result.");
         return true;
     }
 
@@ -1248,9 +1248,9 @@ public static partial class XmlSerializer
             throw Error(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
     }
 
-    private static XmlException Error(XmlReader reader, string message)
+    private static XmlProcessingException Error(XmlReader reader, string message)
     {
         var info = reader as IXmlLineInfo;
-        return new XmlException(message, null, info?.LineNumber ?? 0, info?.LinePosition ?? 0);
+        return new XmlProcessingException(message, null, info?.LineNumber ?? 0, info?.LinePosition ?? 0);
     }
 }

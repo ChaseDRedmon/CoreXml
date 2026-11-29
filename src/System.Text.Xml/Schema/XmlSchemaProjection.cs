@@ -130,7 +130,7 @@ public static class XmlSchemaProjection
     {
         if (name.Length is 0 or > 256) throw Unsupported();
         try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); }
-        catch (XmlException) { throw Unsupported(); }
+        catch (XmlProcessingException) { throw Unsupported(); }
         // XSD 1.0 names use the XML 1.0 fourth-edition name repertoire. Reject surrogate
         // pairs rather than export names that the XML writer accepts but XSD cannot declare.
         if (name.Any(char.IsSurrogate)) throw Unsupported();

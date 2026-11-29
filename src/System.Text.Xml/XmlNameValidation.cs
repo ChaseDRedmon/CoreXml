@@ -1,12 +1,11 @@
 using System.Globalization;
-using System.Xml;
 
 namespace System.Text.Xml.Internal;
 
 internal static class XmlNameValidation
 {
     // Legacy framework NCName admission is the Fourth Edition repertoire. Keep the
-    // current exception contract until the public XML exception migration.
+    // current lexical diagnostic and location contract.
     internal static void VerifyFourthEditionNCName(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -28,7 +27,7 @@ internal static class XmlNameValidation
             string message = i == 0
                 ? $"Name cannot begin with the '{display}' character, hexadecimal value {hex}."
                 : $"The '{display}' character, hexadecimal value {hex}, cannot be included in a name.";
-            throw new XmlException(message, null, 0, i + 1);
+            throw new XmlProcessingException(message, null, 0, i + 1);
         }
     }
 }

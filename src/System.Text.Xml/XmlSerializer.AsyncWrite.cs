@@ -145,7 +145,7 @@ public static partial class XmlSerializer
                 VerifyNativeMemberNames(info);
                 writer = XmlWriter.Create(output, settings);
             }
-            if (0 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+            if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
             await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (value is null)
@@ -165,7 +165,7 @@ public static partial class XmlSerializer
                     if (!write) continue;
                     if (member is null)
                     {
-                        if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
+                        if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
                         continue;
                     }
                     await AttributeAsync(null, p.Name, p.NamespaceUri,
@@ -188,16 +188,16 @@ public static partial class XmlSerializer
                         {
                             string text = Scalar.FormatDeclared(member, p.PropertyType);
                             if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
-                                throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                             await TextAsync(text).ConfigureAwait(false);
                             token.ThrowIfCancellationRequested();
                         }
                         else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
-                            throw new XmlException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                            throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
                         continue;
                     }
                     if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                    if (1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+                    if (1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
                     if (layout) await LayoutAsync(1).ConfigureAwait(false);
                     await StartElementAsync(p.Name, p.NamespaceUri).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
