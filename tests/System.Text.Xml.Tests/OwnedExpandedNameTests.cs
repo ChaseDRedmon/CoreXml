@@ -97,8 +97,8 @@ public sealed class OwnedExpandedNameTests
         Assert.Equal("http://www.w3.org/2000/xmlns/", unvalidated.Namespace);
         Assert.Throws<ArgumentNullException>(() => Info(null!));
         Assert.Throws<ArgumentException>(() => Info(""));
-        Assert.Throws<System.Xml.XmlException>(() => Info("bad:name"));
-        Assert.Throws<System.Xml.XmlException>(() => Info("1name"));
+        Assert.Throws<XmlProcessingException>(() => Info("bad:name"));
+        Assert.Throws<XmlProcessingException>(() => Info("1name"));
         Assert.Throws<ArgumentNullException>(() => Info("message", null!));
         Assert.Equal("namespaceUri", Assert.Throws<ArgumentException>(() => Info("message", unvalidated.Namespace)).ParamName);
         var admitted = Info("\u037Fname", "urn:wire");
@@ -160,7 +160,7 @@ public sealed class OwnedExpandedNameTests
         Assert.True(input.CanRead);
         Assert.True(options.IsReadOnly);
         using var wrongNamespace = new MemoryStream(Encoding.UTF8.GetBytes("<List xmlns='urn:wire'><Item>7</Item></List>"));
-        await Assert.ThrowsAsync<System.Xml.XmlException>(async () =>
+        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
         {
             await foreach (var _ in S.DeserializeAsyncEnumerable<int>(wrongNamespace, options)) { }
         });

@@ -92,7 +92,7 @@ public sealed class WideBomDeclarationTests
                     Assert.True(native.EOF);
                 }
                 using var input = new Fragmented(bytes, fragment, route >= 2);
-                XmlException error;
+                Exception error;
                 if (route == 0)
                 {
                     using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(input);
@@ -101,8 +101,10 @@ public sealed class WideBomDeclarationTests
                     Assert.False(reader.Read());
                     Assert.Equal(ReadState.Error, reader.ReadState);
                 }
-                else
+                else if (route == 1)
                     error = await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
+                else
+                    error = await Assert.ThrowsAsync<XmlProcessingException>(async () => { await Read(route, input); });
                 Assert.Contains(bom ? "byte order mark" : "signature", error.Message,
                     StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain(bom ? "signature" : "byte order mark", error.Message,

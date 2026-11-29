@@ -192,7 +192,7 @@ public sealed class IndependentEditionWriterTests
             }
             if (edition == Xml10Edition.Fourth)
             {
-                await Assert.ThrowsAsync<XmlException>(Write);
+                await Assert.ThrowsAsync<XmlProcessingException>(Write);
                 Assert.Equal((0, 0, 0), (value.Getters, value.Before, value.After));
                 // Synchronous owned writers may close a root already started before member admission.
             }
@@ -219,10 +219,10 @@ public sealed class IndependentEditionWriterTests
         {
             var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
             using var output = new ObservedStream();
-            if (route == 0) Assert.Throws<XmlException>(() => S.Serialize(value, options, info));
-            else if (route == 1) Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(value, options, info));
-            else if (route == 2) Assert.Throws<XmlException>(() => S.Serialize(output, value, options, info));
-            else await Assert.ThrowsAsync<XmlException>(() => S.SerializeAsync(output, value, options, info));
+            if (route == 0) Assert.Throws<XmlProcessingException>(() => S.Serialize(value, options, info));
+            else if (route == 1) Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, options, info));
+            else if (route == 2) Assert.Throws<XmlProcessingException>(() => S.Serialize(output, value, options, info));
+            else await Assert.ThrowsAsync<XmlProcessingException>(() => S.SerializeAsync(output, value, options, info));
             Assert.Equal((0, 0, 0), (getters, before, after));
             // Contract refusal promises no model effects, not rollback of an already started root.
             Assert.True(output.CanWrite);
@@ -250,7 +250,7 @@ public sealed class IndependentEditionWriterTests
         var options = new XmlSerializerOptions { XmlEdition = edition };
         if (edition == Xml10Edition.Fourth)
         {
-            Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(model, options, info));
+            Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(model, options, info));
             Assert.Equal(0, handlers);
         }
         else

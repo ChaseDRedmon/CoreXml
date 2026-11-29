@@ -57,9 +57,9 @@ public class ConverterTerminalFailureTests
         }
 
         var underread = new XmlSerializerOptions { UseNativeReader = true }; underread.Converters.Add(new ReadConverter(_ => { }));
-        Assert.Contains("consume exactly one", Assert.Throws<XmlException>(() => Read("<Int32><child/></Int32>", underread, "string")).Message);
+        Assert.Contains("consume exactly one", Assert.Throws<XmlProcessingException>(() => Read("<Int32><child/></Int32>", underread, "string")).Message);
         var malformedUnderread = new XmlSerializerOptions { UseNativeReader = true }; malformedUnderread.Converters.Add(new ReadConverter(_ => { }));
-        Assert.Contains("consume exactly one", Assert.Throws<XmlException>(() => Read("<Int32>", malformedUnderread, "string")).Message);
+        Assert.Contains("consume exactly one", Assert.Throws<XmlProcessingException>(() => Read("<Int32>", malformedUnderread, "string")).Message);
 
         XmlException? first = null;
         var swallowed = new XmlSerializerOptions { UseNativeReader = true }; swallowed.Converters.Add(new ReadConverter(reader =>

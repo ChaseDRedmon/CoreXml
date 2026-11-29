@@ -63,10 +63,10 @@ public sealed class Utf8TokenRoutingBoundaryTests
     {
         byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>café</String>");
         using var sync = new MemoryStream(bytes, writable: false);
-        Assert.Throws<XmlException>(() => S.Deserialize<string>(sync));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(sync));
         Assert.True(sync.CanRead);
         using var asyncInput = new MemoryStream(bytes, writable: false);
-        await Assert.ThrowsAsync<XmlException>(() => S.DeserializeAsync<string>(asyncInput).AsTask());
+        await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync<string>(asyncInput).AsTask());
         Assert.True(asyncInput.CanRead);
     }
 
@@ -76,10 +76,10 @@ public sealed class Utf8TokenRoutingBoundaryTests
         byte[] bytes = "<String>"u8.ToArray().Concat(new byte[] { 0xC0 })
             .Concat("</String>"u8.ToArray()).ToArray();
         using var sync = new MemoryStream(bytes, writable: false);
-        Assert.Throws<XmlException>(() => S.Deserialize<string>(sync));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(sync));
         Assert.True(sync.CanRead);
         using var asyncInput = new MemoryStream(bytes, writable: false);
-        await Assert.ThrowsAsync<XmlException>(() => S.DeserializeAsync<string>(asyncInput).AsTask());
+        await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync<string>(asyncInput).AsTask());
         Assert.True(asyncInput.CanRead);
         RejectTokens(bytes);
     }

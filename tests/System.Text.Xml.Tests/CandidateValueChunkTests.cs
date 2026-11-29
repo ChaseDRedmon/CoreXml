@@ -115,7 +115,7 @@ public sealed class CandidateValueChunkTests
     public void Split_surrogate_pair_is_terminal_candidate_error()
     {
         using var c = Candidate("<r>😀</r>"); c.Read(); c.Read();
-        Assert.ThrowsAny<XmlException>(() => c.ReadValueChunk(new char[1], 0, 1));
+        Assert.ThrowsAny<System.Text.Xml.XmlProcessingException>(() => c.ReadValueChunk(new char[1], 0, 1));
         Assert.Equal(ReadState.Error, c.ReadState);
         Assert.Equal(XmlNodeType.None, c.NodeType);
     }

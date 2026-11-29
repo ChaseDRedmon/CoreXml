@@ -152,8 +152,8 @@ public sealed class P3InternalDtdValidationTests
     {
         foreach (bool bytes in new[] { false, true })
         {
-            var error = Assert.Throws<XmlException>(() => Validate(xml, bytes));
-            Assert.IsType<XmlException>(error);
+            var error = Assert.Throws<XmlProcessingException>(() => Validate(xml, bytes));
+            Assert.IsType<XmlProcessingException>(error);
             Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
         }
     }

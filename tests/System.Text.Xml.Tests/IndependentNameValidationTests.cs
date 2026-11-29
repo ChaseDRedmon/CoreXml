@@ -132,7 +132,7 @@ public sealed class IndependentNameValidationTests
         {
             var error = Assert.Throws<NotSupportedException>(action);
             Assert.Equal("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error.Message);
-            throw Assert.IsType<XmlException>(error.InnerException);
+            throw Assert.IsType<XmlProcessingException>(error.InnerException);
         }, 1, message);
 
     private static void AssertXmlError(Action action, int position, string message)
@@ -141,7 +141,7 @@ public sealed class IndependentNameValidationTests
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
-            var error = Assert.Throws<XmlException>(action);
+            var error = Assert.Throws<XmlProcessingException>(action);
             Assert.Equal(0, error.LineNumber);
             Assert.Equal(position, error.LinePosition);
             Assert.Equal(message, error.Message);

@@ -111,8 +111,8 @@ public sealed class P3PublicEventReaderTests
         using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
         var options = new XmlSerializerOptions();
         using var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text);
-        var error = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
-        Assert.IsType<XmlException>(error);
+        var error = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
+        Assert.IsType<XmlProcessingException>(error);
         Assert.Equal(2, error.LineNumber); Assert.Equal(8, error.LinePosition);
         Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.EOF);
         int reads = bytes ? stream.Reads : text.Reads;
@@ -173,7 +173,7 @@ public sealed class P3PublicEventReaderTests
             using var completeText = new BorrowedText(decoded, chunk);
             var completeOptions = new XmlSerializerOptions { AllowDtd = true };
             using var complete = bytes ? completeOptions.CreateReader(completeStream) : completeOptions.CreateReader(completeText);
-            var error = Assert.Throws<XmlException>(() => { while (complete.Read()) { } });
+            var error = Assert.Throws<XmlProcessingException>(() => { while (complete.Read()) { } });
             Assert.Contains("Unexpanded XML entity references cannot be consumed as complete values.", error.Message);
             Assert.Equal(7, error.LineNumber); Assert.Equal(6, error.LinePosition);
             Assert.Equal(ReadState.Error, complete.ReadState); Assert.False(complete.EOF);
