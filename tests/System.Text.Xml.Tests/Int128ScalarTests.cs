@@ -66,7 +66,7 @@ public sealed class Int128ScalarTests
         Assert.Equal(values, Serializer.Deserialize<List<UInt128?>>(Serializer.Serialize(values)));
         const string nil = " xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'";
         Assert.Null(Serializer.Deserialize<Int128?>("<Int128" + nil + "/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Int128>("<Int128" + nil + "/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Int128>("<Int128" + nil + "/>"));
     }
 
     [Theory]

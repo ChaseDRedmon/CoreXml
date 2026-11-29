@@ -44,7 +44,7 @@ public sealed class ConcurrentQueueCollectionTests
         Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToArray());
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<ConcurrentQueue<int?>>($"<ConcurrentQueue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></ConcurrentQueue>")!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>($"<ConcurrentQueue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></ConcurrentQueue>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>($"<ConcurrentQueue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></ConcurrentQueue>"));
         var existing = new GetterOnly();
         var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
@@ -61,7 +61,7 @@ public sealed class ConcurrentQueueCollectionTests
         Assert.Equal(new[] { 1, 1, 2 }, value.ToArray()); Assert.Equal(3, converter.Reads);
         Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>bad</Item></ConcurrentQueue>", options));
         Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>3</Item></ConcurrentQueue><extra/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>3</Item></ConcurrentQueue><extra/>", options));
         Assert.Equal(6, converter.Reads);
     }
 
@@ -119,10 +119,10 @@ public sealed class ConcurrentQueueCollectionTests
     {
         const string xml = "<ConcurrentQueue><Item>1</Item><Item>1</Item></ConcurrentQueue>";
         Assert.Equal(2, Serializer.Deserialize<ConcurrentQueue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<List<int>>>("<ConcurrentQueue><Item><Item>1</Item></Item></ConcurrentQueue>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><x:Item xmlns:x='urn:x'>1</x:Item></ConcurrentQueue>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<!DOCTYPE ConcurrentQueue [<!ENTITY x '1'>]><ConcurrentQueue><Item>&x;</Item></ConcurrentQueue>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<List<int>>>("<ConcurrentQueue><Item><Item>1</Item></Item></ConcurrentQueue>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><x:Item xmlns:x='urn:x'>1</x:Item></ConcurrentQueue>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<!DOCTYPE ConcurrentQueue [<!ENTITY x '1'>]><ConcurrentQueue><Item>&x;</Item></ConcurrentQueue>"));
     }
 
     [Theory]

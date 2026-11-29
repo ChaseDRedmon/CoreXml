@@ -42,7 +42,7 @@ public sealed class ImmutableQueueInterfaceTests
         Values(S.Deserialize(xml, noDiscovery, rootInfo)!);
         Assert.Null(S.Deserialize<IImmutableQueue<int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>", noDiscovery));
         foreach (string empty in new[] { $"<{Root}/>", $"<{Root}></{Root}>" }) Assert.Same(ImmutableQueue<int>.Empty, S.Deserialize<IImmutableQueue<int>>(empty, noDiscovery));
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<int>>($"<{Root} xmlns:i='{Xsi}'><Item i:nil='true'/></{Root}>", noDiscovery));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<int>>($"<{Root} xmlns:i='{Xsi}'><Item i:nil='true'/></{Root}>", noDiscovery));
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(ImmutableQueueInterfaceEnvelope))!;
         var manual = new XmlTypeInfo<ImmutableQueueInterfaceEnvelope>("Envelope", static () => new(), reflection.Properties);
         string wrapper = "<Envelope><Values>" + items + "</Values></Envelope>";
@@ -124,8 +124,8 @@ public sealed class ImmutableQueueInterfaceTests
         S.Deserialize(prefix + "</Values></Envelope>", optionsRead, info); Values(Assert.Single(assigned)); Assert.Equal(3, child.Reads);
         assigned.Clear(); child.Reads = 0; child.FailAt = 2;
         Assert.Same(child.Failure, Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + "</Values></Envelope>", optionsRead, info))); Assert.Empty(assigned);
-        child.FailAt = 0; child.Reads = 0; Assert.Throws<XmlException>(() => S.Deserialize(prefix, optionsRead, info)); Assert.Empty(assigned);
-        child.Reads = 0; Assert.Throws<XmlException>(() => S.Deserialize(prefix + "</Values></Envelope><extra/>", optionsRead, info)); Values(Assert.Single(assigned));
+        child.FailAt = 0; child.Reads = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix, optionsRead, info)); Assert.Empty(assigned);
+        child.Reads = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + "</Values></Envelope><extra/>", optionsRead, info)); Values(Assert.Single(assigned));
         var getter = new ImmutableQueueInterfaceEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableQueueInterfaceEnvelope>("Envelope", () => getter, [new XmlPropertyInfo("Values", typeof(IImmutableQueue<int>), o => getter.Values, null)]);
         Assert.Throws<NotSupportedException>(() => S.Deserialize(prefix + "</Values></Envelope>", new XmlSerializerOptions(), getterInfo)); Assert.Equal(42, Assert.Single(getter.Values!));
@@ -133,17 +133,17 @@ public sealed class ImmutableQueueInterfaceTests
         Assert.Equal(new[] { 3, 1, 3 }, XElement.Parse(S.Serialize<IImmutableQueue<int>>(source, changingOptions)).Elements("Item").Select(e => (int)e)); Values(original); Assert.Equal(99, Assert.Single(source));
         string wire = $"<{Root}><Item>3</Item><Item>1</Item><Item>3</Item></{Root}>";
         Values(S.Deserialize<IImmutableQueue<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!);
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<IImmutableQueue<int>>>($"<{Root}><Item><Item>1</Item></Item></{Root}>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<IImmutableQueue<int>>>($"<{Root}><Item><Item>1</Item></Item></{Root}>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { $"<{Root} xmlns='urn:wrong'/>", $"<{Root} bad='1'/>", $"<{Root}><x:Item xmlns:x='urn:wrong'>1</x:Item></{Root}>", $"<{Root}><Item>&#0;</Item></{Root}>", wire + "<extra/>", $"<{Root}><Item>3</Item>", $"<{Root} xmlns:i='{Xsi}' i:nil='true'>bad</{Root}>" })
         {
-            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         string dtd = $"<!DOCTYPE {Root} [<!ENTITY e '3'>]><{Root}><Item>&e;</Item></{Root}>";
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<int>>(dtd)); Assert.Equal(3, Assert.Single(S.Deserialize<IImmutableQueue<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<int>>(dtd)); Assert.Equal(3, Assert.Single(S.Deserialize<IImmutableQueue<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!));
         foreach (string external in new[] { $"<!DOCTYPE {Root} SYSTEM 'urn:blocked'><{Root}/>", $"<!DOCTYPE {Root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{Root}><Item>&e;</Item></{Root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableQueue<string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableQueue<string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private sealed class ProbeQueue : IImmutableQueue<int>

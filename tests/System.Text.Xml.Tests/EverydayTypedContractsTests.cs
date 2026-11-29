@@ -91,7 +91,7 @@ public sealed class EverydayTypedContractsTests
         var value = new Population();
         var error = Xunit.Record.Exception(() => S.Deserialize(xml, new XmlSerializerOptions(), PopulationInfo(value)));
         if (xml.Contains("bad", StringComparison.Ordinal)) Assert.IsType<FormatException>(error);
-        else Assert.IsType<XmlException>(error);
+        else Assert.IsType<XmlProcessingException>(error);
         Assert.Equal(count, value.Items!.Count); Assert.Equal(new[] { "before" }, value.Trace);
     }
 
@@ -128,7 +128,7 @@ public sealed class EverydayTypedContractsTests
     public void Cycles_throw_by_default_or_write_nil_but_shared_DAG_is_not_a_cycle()
     {
         var value = new Node(); value.Left = value;
-        Assert.Throws<XmlException>(() => S.Serialize(value, GraphOptions(false), NodeInfo()));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(value, GraphOptions(false), NodeInfo()));
         var tree = XElement.Parse(S.Serialize(value, GraphOptions(true), NodeInfo()));
         Assert.Equal("true", tree.Element("left")!.Attribute(XName.Get("nil", Xsi))!.Value);
         Assert.Null(S.Deserialize("<node><left xmlns:i='" + Xsi + "' i:nil='true'/></node>", GraphOptions(true), NodeInfo())!.Left);
@@ -151,9 +151,9 @@ public sealed class EverydayTypedContractsTests
         var strict = new XmlTypeInfo<Node>("node", () => new Node(), [new XmlPropertyInfo("left", typeof(Node), o => ((Node)o).Left,
             (o,v) => ((Node)o).Left = (Node?)v, XmlMemberKind.Element, "", false, 0, null, false, false)]);
         var read = GraphOptions(true); read.RespectNullableAnnotations = true;
-        Assert.Throws<XmlException>(() => S.Deserialize("<node><left xmlns:i='" + Xsi + "' i:nil='true'/></node>", read, strict));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<node><left xmlns:i='" + Xsi + "' i:nil='true'/></node>", read, strict));
         var shallow = GraphOptions(true); shallow.MaxDepth = 1;
-        Assert.Throws<XmlException>(() => S.Serialize(value, shallow, NodeInfo()));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(value, shallow, NodeInfo()));
     }
 
     private static XmlTypeInfo<Animal> AnimalInfo(Func<object>? create = null) => new("animal", create is null ? () => new Animal() : () => (Animal)create(), []);
@@ -174,7 +174,7 @@ public sealed class EverydayTypedContractsTests
     [Theory]
     [InlineData("<animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='cat'/>")]
     [InlineData("<animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='dog' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>")]
-    public void Invalid_discriminators_reject(string xml) => Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions(), Polymorphic()));
+    public void Invalid_discriminators_reject(string xml) => Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), Polymorphic()));
 
     [Fact]
     public void Derived_registration_and_selected_converter_reject_without_fallback()

@@ -75,12 +75,12 @@ public sealed class GenericDictionaryWritingTests
             var failed = new GenericWriteMap<int>([new("A", 1), new("a", 2)]); var failure = new ApplicationException("policy"); var writes = new IntWriter([]); var o = new XmlSerializerOptions { DictionaryKeyPolicy = new Policy(s => s == "a" ? mode == "throw" ? throw failure : mode == "null" ? null! : "same" : "same") }; o.Converters.Add(writes);
             if (mode == "throw") Assert.Same(failure, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o)));
             else if (mode == "null") Assert.Throws<InvalidOperationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
-            else Assert.Throws<XmlException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
+            else Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
             Assert.Equal(1, writes.Writes); Assert.Equal((1, 2, 2, 1), failed.Counts);
         }
         var duplicates = new GenericWriteMap<int>([new("a", 1), new("a", 2)]); string duplicateWire = S.Serialize<IReadOnlyDictionary<string, int>>(duplicates);
         Assert.Equal(new[] { 1, 2 }, XElement.Parse(duplicateWire).Elements().Select(e => (int)e.Element("Value")!));
-        Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(duplicateWire)).Message);
+        Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(duplicateWire)).Message);
     }
 
     [Fact]
@@ -95,8 +95,8 @@ public sealed class GenericDictionaryWritingTests
             else Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize(sink, source, type, options)));
             Assert.Equal(1, source.Acquires); Assert.Equal(mode == "acquire" ? 0 : 1, source.Disposes); Assert.True(sink.CanWrite); Assert.True(options.IsReadOnly);
         }
-        var depth = new GenericWriteMap<int>([new("a", 1)]); Assert.Throws<XmlException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(depth, new XmlSerializerOptions { MaxDepth = 1 })); Assert.Equal((1, 1, 1, 1), depth.Counts);
-        var cycle = new GenericWriteMap<object>([]); cycle.Pairs = [new("self", cycle)]; Assert.Contains("cycle", Assert.Throws<XmlException>(() => S.Serialize<IReadOnlyDictionary<string, object>>(cycle)).Message); Assert.Equal(1, cycle.Disposes);
+        var depth = new GenericWriteMap<int>([new("a", 1)]); Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(depth, new XmlSerializerOptions { MaxDepth = 1 })); Assert.Equal((1, 1, 1, 1), depth.Counts);
+        var cycle = new GenericWriteMap<object>([]); cycle.Pairs = [new("self", cycle)]; Assert.Contains("cycle", Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, object>>(cycle)).Message); Assert.Equal(1, cycle.Disposes);
         var sourceFault = new ApplicationException("child"); var cleanup = new IOException("sink flush"); using var destination = new FlushFailureStream(cleanup);
         var input = new GenericWriteMap<int>([new("a", 1)]); var opts = new XmlSerializerOptions(); opts.Converters.Add(new IntWriter([]) { Failure = sourceFault });
         Assert.Same(sourceFault, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(destination, input, opts)));

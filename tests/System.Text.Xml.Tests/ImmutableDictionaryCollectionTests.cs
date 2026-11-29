@@ -93,7 +93,7 @@ public sealed class ImmutableDictionaryCollectionTests
             Assert.Empty(Assert.IsType<ImmutableDictionary<string, int>>(Serializer.Deserialize<ImmutableDictionary<string, int>>(empty)));
         Assert.Null(Serializer.Deserialize<ImmutableDictionaryRoot>($"<Root><Values xmlns:i='{Xsi}' i:nil='true'/></Root>")!.Values);
         Assert.Null(Serializer.Deserialize<ImmutableDictionary<string, int>>($"<ImmutableDictionary xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>($"<ImmutableDictionary xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></ImmutableDictionary>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>($"<ImmutableDictionary xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></ImmutableDictionary>"));
         var getter = new GetterOnly();
         var getterInfo = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => getter, new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!.Properties);
         Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Entry key='a'><Value>1</Value></Entry></Values></GetterOnly>", frozen, getterInfo));
@@ -133,7 +133,7 @@ public sealed class ImmutableDictionaryCollectionTests
         foreach (string duplicate in new[] { "1", "2", "bad", "<broken/>" })
         {
             converter.Reads = 0; assigned.Clear();
-            var error = Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "<Entry key='a'><Value>" + duplicate + "</Value></Entry></Values></Root>", options, info));
+            var error = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "<Entry key='a'><Value>" + duplicate + "</Value></Entry></Values></Root>", options, info));
             Assert.Contains("Duplicate dictionary key", error.Message); Assert.Equal(1, converter.Reads); Assert.Empty(assigned);
         }
         converter.Reads = 0;
@@ -145,16 +145,21 @@ public sealed class ImmutableDictionaryCollectionTests
         foreach (string suffix in new[] { "<Entry key='b'><Value>bad</Value></Entry></Values></Root>", "<Entry key='b'><Value>2", "<Entry key='b'><Value>2</Value><Value>3</Value></Entry></Values></Root>", "<Entry key='b'><Value>2</Value></Wrong></Values></Root>", "<Entry key='b'><Value>2</Value></Entry>", "</Wrong></Root>" })
         {
             converter.Reads = 0; assigned.Clear();
-            Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + suffix, options, info)); Assert.Empty(assigned);
+            // The inherited typed collector owns ordinary integer conversion failures.
+            if (suffix.Contains("bad", StringComparison.Ordinal))
+                Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + suffix, options, info));
+            else
+                Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + suffix, options, info));
+            Assert.Empty(assigned);
             Assert.Equal(suffix.StartsWith("<Entry", StringComparison.Ordinal) ? 2 : 1, converter.Reads);
         }
         var partial = new PartialIntConverter(); var partialOptions = new XmlSerializerOptions(); partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info)); Assert.Equal(1, partial.Reads); Assert.Empty(assigned);
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info)); Assert.Equal(1, partial.Reads); Assert.Empty(assigned);
         // Collection-local staging is not document rollback: completed child assignment can survive later faults.
         foreach (string suffix in new[] { "<Later>", "</Root><extra/>", "</Root><" })
         {
             assigned.Clear(); converter.Reads = 0;
-            Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
             Assert.Equal(1, Assert.Single(assigned)["a"]); Assert.Equal(1, converter.Reads);
         }
         var setterFailure = new InvalidOperationException("setter fault"); var setterValues = new List<ImmutableDictionary<string, int>>();
@@ -169,7 +174,7 @@ public sealed class ImmutableDictionaryCollectionTests
         Assert.Equal(1, opaque.Reads); Assert.Equal(1, opaque.Writes);
         var policyConverter = new IntConverter(); var policyOptions = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase }; policyOptions.Converters.Add(policyConverter);
         var collision = ImmutableDictionary<string, int>.Empty.Add("A", 1).Add("a", 2);
-        Assert.Throws<XmlException>(() => Serializer.Serialize(collision, policyOptions)); Assert.Equal(1, policyConverter.Writes); // no first-key/order promise
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(collision, policyOptions)); Assert.Equal(1, policyConverter.Writes); // no first-key/order promise
         var literal = Serializer.Deserialize<ImmutableDictionary<string, int>>("<ImmutableDictionary><Entry key='A'><Value>1</Value></Entry><Entry key='a'><Value>2</Value></Entry></ImmutableDictionary>", policyOptions)!;
         Assert.Equal(1, literal["A"]); Assert.Equal(2, literal["a"]);
 
@@ -183,19 +188,19 @@ public sealed class ImmutableDictionaryCollectionTests
 
         const string wire = "<ImmutableDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>2</Value></Entry></ImmutableDictionary>";
         Numbers(Serializer.Deserialize<ImmutableDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, ImmutableDictionary<string, int>>>("<ImmutableDictionary><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></ImmutableDictionary>", new XmlSerializerOptions { MaxDepth = 3 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, ImmutableDictionary<string, int>>>("<ImmutableDictionary><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></ImmutableDictionary>", new XmlSerializerOptions { MaxDepth = 3 }));
         foreach (string bad in new[] { "<ImmutableDictionary xmlns='urn:wrong'/>", "<ImmutableDictionary><x:Entry xmlns:x='urn:wrong' key='a'><Value>1</Value></x:Entry></ImmutableDictionary>", "<ImmutableDictionary><Entry key='a'><x:Value xmlns:x='urn:wrong'>1</x:Value></Entry></ImmutableDictionary>", "<ImmutableDictionary><Entry xmlns:x='urn:wrong' x:key='a'><Value>1</Value></Entry></ImmutableDictionary>", "<ImmutableDictionary bad='1'/>", "<ImmutableDictionary><Entry key='a'><Value>&#0;</Value></Entry></ImmutableDictionary>", "<ImmutableDictionary><Entry key='a'><Value>1</Value></Entry>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         const string dtd = "<!DOCTYPE ImmutableDictionary [<!ENTITY e '1'>]><ImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></ImmutableDictionary>";
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(dtd));
         Assert.Equal(1, Serializer.Deserialize<ImmutableDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
         foreach (string external in new[] { "<!DOCTYPE ImmutableDictionary SYSTEM 'urn:blocked'><ImmutableDictionary/>", "<!DOCTYPE ImmutableDictionary [<!ENTITY e SYSTEM 'urn:blocked'>]><ImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></ImmutableDictionary>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableDictionary<string, string>>("<!DOCTYPE ImmutableDictionary [<!ENTITY e 'abc'>]><ImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></ImmutableDictionary>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableDictionary<string, string>>("<!DOCTYPE ImmutableDictionary [<!ENTITY e 'abc'>]><ImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></ImmutableDictionary>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private static void Numbers(ImmutableDictionary<string, int> value)

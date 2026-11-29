@@ -88,7 +88,7 @@ public sealed class LifecycleTests
         var info = new XmlTypeInfo<Model>("m", () => new Model(), [member], "", _ => before++, _ => after++, o => { before++; ((Model)o).V = 900; }, _ => after++);
         if (kind == "getter") Assert.Same(failure, Assert.Throws<IOException>(() => S.Serialize(new Model(), new XmlSerializerOptions(), info)));
         else if (kind == "setter") Assert.Same(failure, Assert.Throws<IOException>(() => S.Deserialize("<m><v>9</v></m>", new XmlSerializerOptions(), info)));
-        else Assert.Throws<XmlException>(() => S.Deserialize("<m/>", new XmlSerializerOptions(), info));
+        else Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m/>", new XmlSerializerOptions(), info));
         Assert.Equal(1, before); Assert.Equal(0, after);
     }
 
@@ -157,8 +157,8 @@ public sealed class LifecycleTests
     public void After_read_is_object_local_not_document_completion_and_prefetch_can_fail_first()
     {
         int before = 0, after = 0; var info = new XmlTypeInfo<Model>("m", () => new Model(), [], "", null, null, _ => before++, _ => after++);
-        Assert.Throws<XmlException>(() => S.Deserialize("<m><!--", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(0, after);
-        before = after = 0; Assert.Throws<XmlException>(() => S.Deserialize("<m/><!--ok--><m/>", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(1, after);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m><!--", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(0, after);
+        before = after = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m/><!--ok--><m/>", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(1, after);
     }
 
     [Fact]

@@ -49,8 +49,8 @@ public sealed class IgnoreRequiredTests
         string xml = Serializer.Serialize(value, type, options);
         Assert.Contains("nil=\"true\"", xml);
         Assert.NotNull(Serializer.Deserialize(xml, type, options));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize("<wire xmlns='urn:root'/>", type, options));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>a</required><required xmlns='urn:member'>b</required></wire>", type, options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'/>", type, options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>a</required><required xmlns='urn:member'>b</required></wire>", type, options));
         var populated = Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>ok</required></wire>", type, options)!;
         Assert.Equal("ok", type.GetProperty("Value")!.GetValue(populated));
         Assert.Equal(0, Gets); Assert.Equal(0, Sets); // only ignored/nonadmitted throwing accessors use these counters.

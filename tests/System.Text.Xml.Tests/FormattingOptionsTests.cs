@@ -167,7 +167,7 @@ public sealed class FormattingOptionsTests
             var text = new StringBuilder();
             using var writer = XmlWriter.Create(text, new XmlWriterSettings { ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true });
             var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => helper.Invoke(null, [writer, invalid, new XmlSerializerOptions { MaxDepth = 1024, IndentSize = 127, NewLine = "\r\n" }]));
-            Assert.IsType<XmlException>(error.InnerException); writer.Flush(); Assert.Equal("", text.ToString());
+            Assert.IsType<XmlProcessingException>(error.InnerException); writer.Flush(); Assert.Equal("", text.ToString());
         }
     }
 
@@ -328,7 +328,7 @@ public sealed class FormattingOptionsTests
         }
         Assert.Throws<NotSupportedException>(() => S.Serialize(new RuntimeTests.MixedContent(), new XmlSerializerOptions { WriteIndented = true, IndentCharacter = character, IndentSize = size, NewLine = N }));
         Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("t", typeof(string), _ => "", null, XmlMemberKind.Text), new XmlPropertyInfo("e", typeof(int), _ => 1, null)]));
-        Assert.Throws<XmlException>(() => new XmlTypeInfo<SafeLayoutEmpty>("bad name", null, []));
+        Assert.Throws<XmlProcessingException>(() => new XmlTypeInfo<SafeLayoutEmpty>("bad name", null, []));
         Assert.Throws<ArgumentException>(() => new XmlPropertyInfo("xmlns", typeof(string), _ => "x", null, XmlMemberKind.Attribute));
     }
 
@@ -403,7 +403,7 @@ public sealed class FormattingOptionsTests
                 var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [property], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
                 using var sink = new ObservedStream();
                 var failure = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, RespectNullableAnnotations = scenario != "depth", MaxDepth = scenario == "depth" ? 1 : 64 }, info));
-                if (scenario is "getter" or "predicate") Assert.Same(primary, failure); else Assert.IsType<XmlException>(failure);
+                if (scenario is "getter" or "predicate") Assert.Same(primary, failure); else Assert.IsType<XmlProcessingException>(failure);
                 Assert.Equal(scenario == "getter" ? new[] { "before", "get" } : new[] { "before", "get", "predicate" }, trace);
                 Assert.DoesNotContain(N + Pad(1), Encoding.UTF8.GetString(sink.ToArray())); Assert.Equal(0, sink.Closes);
             }
@@ -411,21 +411,21 @@ public sealed class FormattingOptionsTests
             Assert.Equal("<r />", S.Serialize(new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, IgnoreNullValues = true }, nullInfo));
             Assert.Equal(indented ? "<r>" + N + Pad(1) + "<n " + Nil + " />" + N + "</r>" : "<r><n " + Nil + " /></r>", S.Serialize(new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }, nullInfo));
             var link = new SafeLayoutLink(); link.Next = link;
-            Assert.Throws<XmlException>(() => S.Serialize(link, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(link, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }));
             foreach (int depth in new[] { 1, 2 })
             {
                 using var sink = new ObservedStream();
-                Assert.Throws<XmlException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+                Assert.Throws<XmlProcessingException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
                 string prefix = Encoding.UTF8.GetString(sink.ToArray());
                 Assert.Equal(depth == 1 ? "<r />" : "<r>" + (indented ? N + Pad(1) : "") + "<Entry key=\"k\" /></r>", prefix);
             }
-            Assert.Throws<XmlException>(() => S.Serialize(new List<int> { 1 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = 1 }));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new List<int> { 1 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = 1 }));
             var policy = new TracePolicy();
-            Assert.Throws<XmlException>(() => S.Serialize(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, DictionaryKeyPolicy = policy }));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, DictionaryKeyPolicy = policy }));
             Assert.Equal(new[] { "a", "b" }, policy.Keys);
             using var collisionSink = new ObservedStream();
             var collisionPolicy = new TracePolicy();
-            Assert.Throws<XmlException>(() => S.Serialize(collisionSink, new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 },
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(collisionSink, new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 },
                 new XmlSerializerOptions { WriteIndented = indented, IndentCharacter = character, IndentSize = size, NewLine = N, DictionaryKeyPolicy = collisionPolicy },
                 new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
             Assert.Equal(new[] { "a", "b" }, collisionPolicy.Keys);
