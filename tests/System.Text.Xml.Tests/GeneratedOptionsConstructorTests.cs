@@ -268,7 +268,7 @@ public sealed class GeneratedOptionsConstructorTests
     private sealed class OffsetIntConverter : XmlConverter<int>
     {
         public override int Read(CoreXmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-100;
-        public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+100);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+100);
     }
 }
 

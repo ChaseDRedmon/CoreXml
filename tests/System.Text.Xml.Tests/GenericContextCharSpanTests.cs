@@ -162,6 +162,6 @@ public sealed class GenericContextCharSpanTests
     {
         internal int Reads; internal bool Consume = true; internal XmlSerializerOptions? Seen;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("no writes");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("no writes");
     }
 }

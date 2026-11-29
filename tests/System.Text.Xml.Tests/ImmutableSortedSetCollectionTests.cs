@@ -151,7 +151,7 @@ public sealed class ImmutableSortedSetCollectionTests
             if (parts.Length != 2 || parts[1] == "bad") throw BadPayload;
             return new Ranked { Rank = rank, Label = parts[1], OnCompare = () => { OnCompare?.Invoke(); if (ThrowComparison) throw ComparisonFailure; } };
         }
-        public override void Write(XmlWriter writer, Ranked value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Ranked value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
     public sealed class Ranked : IComparable<Ranked>
     {
@@ -165,17 +165,17 @@ public sealed class ImmutableSortedSetCollectionTests
     {
         internal int Reads;
         public override ImmutableSortedSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedSet.Create(99); }
-        public override void Write(XmlWriter writer, ImmutableSortedSet<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableSortedSet<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class WriteIntConverter(Action mutate) : XmlConverter<int>
     {
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { writer.WriteValue(value); mutate(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { writer.WriteValue(value); mutate(); }
     }
     private sealed class WriteRankedConverter(Action mutate) : XmlConverter<Ranked>
     {
         public override Ranked Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, Ranked value, XmlSerializerOptions options) { writer.WriteString(value.Label); mutate(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Ranked value, XmlSerializerOptions options) { writer.WriteString(value.Label); mutate(); }
     }
 }
 

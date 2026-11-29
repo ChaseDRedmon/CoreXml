@@ -95,7 +95,7 @@ public sealed class GeneratedMetadataPropertyTests
     private sealed class OffsetIntConverter : XmlConverter<int>
     {
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(global::System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 
     [Fact]

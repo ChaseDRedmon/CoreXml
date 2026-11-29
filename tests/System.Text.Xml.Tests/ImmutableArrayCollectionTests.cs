@@ -152,18 +152,18 @@ public sealed class ImmutableArrayCollectionTests
     {
         internal int Reads, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class WholeConverter<T>(T result) : XmlConverter<T>
     {
         internal int Reads;
         public override T Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return result; }
-        public override void Write(XmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableArrayLeaf>
     {
         public override ImmutableArrayLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, ImmutableArrayLeaf value, XmlSerializerOptions options) { writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); mutate(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableArrayLeaf value, XmlSerializerOptions options) { writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); mutate(); }
     }
 }
 

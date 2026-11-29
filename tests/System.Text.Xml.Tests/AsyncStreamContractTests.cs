@@ -645,7 +645,7 @@ public sealed class AsyncStreamContractTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
     }
 
     // The gates deliberately ignore cancellation: completion must await transport settlement.

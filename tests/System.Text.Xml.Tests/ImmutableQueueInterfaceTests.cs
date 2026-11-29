@@ -172,19 +172,19 @@ public sealed class ImmutableQueueInterfaceTests
     {
         internal int Reads;
         public override IImmutableQueue<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableQueue.Create(99); }
-        public override void Write(XmlWriter writer, IImmutableQueue<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, IImmutableQueue<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class ConcreteConverter : XmlConverter<ImmutableQueue<int>>
     {
         internal int Reads;
         public override ImmutableQueue<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
-        public override void Write(XmlWriter writer, ImmutableQueue<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableQueue<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
     }
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, FailAt; internal bool FailWrite; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (FailWrite) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (FailWrite) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
     }
 }
 

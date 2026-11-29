@@ -135,6 +135,6 @@ public sealed class CoreXmlReaderAbiTests
         }
 
         // The write ABI is deliberately still native; this is reader-only acceptance.
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }

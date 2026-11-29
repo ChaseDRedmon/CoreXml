@@ -364,7 +364,7 @@ public sealed class DirectionalIgnoreTests
     private sealed class FragmentConverter(Action wrote) : XmlConverter<DirectionalChild>
     {
         public override DirectionalChild Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, DirectionalChild value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, DirectionalChild value, XmlSerializerOptions options)
         { wrote(); Assert.False(writer.Settings!.Indent); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }
     }
     private sealed class ObservedConverter(Type type) : XmlConverter
@@ -373,7 +373,7 @@ public sealed class DirectionalIgnoreTests
         public override Type Type { get { TypeProbes++; return type; } }
         internal override bool IsDefaultValue(object value) { Comparisons++; throw new Exception("ignored equality"); }
         internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new Exception("ignored converter read"); }
-        internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options) { Writes++; throw new Exception("ignored converter write"); }
+        internal override void WriteCore(global::System.Text.Xml.CoreXmlWriter writer, object value, XmlSerializerOptions options) { Writes++; throw new Exception("ignored converter write"); }
     }
 }
 

@@ -175,25 +175,25 @@ public sealed class LinkedListCollectionTests
     {
         internal int Reads, Writes;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
     }
     private sealed class FaultingIntConverter : XmlConverter<int>
     {
         internal int Reads; internal readonly Exception Failure = new InvalidOperationException("item fault");
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class ExistingNodeConverter(LinkedListNode<string> node) : XmlConverter<LinkedListNode<string>>
     {
         internal int Reads;
         public override LinkedListNode<string> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); Reads++; return node; }
-        public override void Write(XmlWriter writer, LinkedListNode<string> value, XmlSerializerOptions options) => writer.WriteString(value.Value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, LinkedListNode<string> value, XmlSerializerOptions options) => writer.WriteString(value.Value);
     }
     private sealed class MutatingIntConverter(LinkedList<int> target) : XmlConverter<int>
     {
         internal int Writes;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             writer.WriteValue(value);
             if (++Writes == 1) target.AddLast(99);
@@ -203,7 +203,7 @@ public sealed class LinkedListCollectionTests
     {
         internal int Reads, Writes;
         public override LinkedList<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new LinkedList<int>([99]); }
-        public override void Write(XmlWriter writer, LinkedList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, LinkedList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

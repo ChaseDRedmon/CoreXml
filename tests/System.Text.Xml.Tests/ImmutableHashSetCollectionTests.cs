@@ -158,13 +158,13 @@ public sealed class ImmutableHashSetCollectionTests
             Reads++; var parts = reader.ReadElementContentAsString().Split(':');
             var token = new Token(int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1]) { Hash = Hash, Equal = Equal }; Tokens.Add(token); return token;
         }
-        public override void Write(XmlWriter writer, Token value, XmlSerializerOptions options) => writer.WriteString(value.Text);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Token value, XmlSerializerOptions options) => writer.WriteString(value.Text);
     }
     private sealed class WholeConverter : XmlConverter<ImmutableHashSet<int>>
     {
         internal int Reads, Writes;
         public override ImmutableHashSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
-        public override void Write(XmlWriter writer, ImmutableHashSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableHashSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

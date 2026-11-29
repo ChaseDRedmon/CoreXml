@@ -178,7 +178,7 @@ public sealed class IndependentNameGrammarTests
             Assert.Equal("value", reader.ReadElementContentAsString());
             return new();
         }
-        public override void Write(XmlWriter writer, ĲIndependentValue value, XmlSerializerOptions options) => writer.WriteString("value");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ĲIndependentValue value, XmlSerializerOptions options) => writer.WriteString("value");
     }
 }
 

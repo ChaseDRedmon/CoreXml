@@ -207,25 +207,25 @@ public sealed class ImmutableListCollectionTests
     {
         internal int Reads, Writes, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("item fault");
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; int value = reader.ReadElementContentAsInt(); if (Reads == FailAt) throw Failure; return value; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Writes++ == 0) OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (Writes++ == 0) OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class PartialIntConverter : XmlConverter<int>
     {
         internal int Reads;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadStartElement(); return 3; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
     private sealed class WholeConverter : XmlConverter<ImmutableList<int>>
     {
         internal int Reads, Writes;
         public override ImmutableList<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableList.Create(99); }
-        public override void Write(XmlWriter writer, ImmutableList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableListLeaf>
     {
         private int calls;
         public override ImmutableListLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, ImmutableListLeaf value, XmlSerializerOptions options) { if (calls++ == 0) mutate(); writer.WriteElementString("N", XmlConvert.ToString(value.N)); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableListLeaf value, XmlSerializerOptions options) { if (calls++ == 0) mutate(); writer.WriteElementString("N", XmlConvert.ToString(value.N)); }
     }
 }
 

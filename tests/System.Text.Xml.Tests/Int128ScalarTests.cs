@@ -138,7 +138,7 @@ public sealed class Int128ScalarTests
             Assert.Equal("custom", reader.ReadElementContentAsString());
             return 42;
         }
-        public override void Write(XmlWriter writer, Int128? value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Int128? value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteString("custom");

@@ -24,7 +24,7 @@ public sealed class MetadataQueryTests
     private sealed class Converter : XmlConverter<Model>
     {
         public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); return new(); }
-        public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class MetadataQueryTests
     private sealed class EffectConverter(Action call) : XmlConverter<Model>
     {
         public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { call(); return new Model(); }
-        public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) { call(); writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { call(); writer.WriteString("opaque"); }
     }
 
     [Fact]
