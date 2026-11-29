@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
@@ -46,7 +47,7 @@ public sealed class FifthEditionXmlWriterTests
         Assert.Equal("second", reader.GetAttribute(element));
         Assert.False(reader.IsEmptyElement);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.Equal(attribute, reader.Name);
         Assert.True(reader.Read());
         Assert.Equal(element, reader.Name);
