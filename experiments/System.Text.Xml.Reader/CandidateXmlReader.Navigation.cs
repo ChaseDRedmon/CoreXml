@@ -89,7 +89,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         }
         catch (Exception error) when (error is FormatException or InvalidCastException)
         {
-            throw new XmlException($"Content cannot be converted to the type {returnType}.", error, LineNumber, LinePosition);
+            throw new XmlProcessingException($"Content cannot be converted to the type {returnType}.", error, LineNumber, LinePosition);
         }
     }
 
