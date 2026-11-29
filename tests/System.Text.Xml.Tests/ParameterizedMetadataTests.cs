@@ -68,7 +68,7 @@ public sealed class ParameterizedMetadataTests
         Row(S.Deserialize<ConstructorRow>("<row><alias xmlns='urn:n'/></row>", new(), info)!, 9, "");
         Assert.Null(S.Deserialize<ConstructorRow>("<row xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", new(), info)); Assert.Equal(3, calls);
         var required = Info(_ => throw new Exception("must not create"), required: true);
-        Assert.Throws<XmlException>(() => S.Deserialize<ConstructorRow>("<row/>", new(), required));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConstructorRow>("<row/>", new(), required));
         var text = new XmlPropertyInfo("", typeof(string), o => ((ConstructorText)o).Value, null, XmlMemberKind.Text, "", true);
         var textInfo = new XmlTypeInfo<ConstructorText>("text", null, [text], "", null, null, null, null, null, a => new((string)a[0]!), [text], ["missing"]);
         Assert.Equal("", S.Deserialize<ConstructorText>("<text/>", new(), textInfo)!.Value);
@@ -82,10 +82,10 @@ public sealed class ParameterizedMetadataTests
         foreach (string xml in new[] { "<row id='bad'/>", "<row><alias xmlns='urn:n'>a</alias><alias xmlns='urn:n'>b</alias></row>", "<row><unknown/></row>", "<row><alias xmlns='urn:n'>unfinished", "<!DOCTYPE row [<!ENTITY x 'a'>]><row/>" })
         {
             if (xml.Contains("id='bad'", StringComparison.Ordinal)) Assert.Throws<FormatException>(() => S.Deserialize<ConstructorRow>(xml, strict, info));
-            else Assert.Throws<XmlException>(() => S.Deserialize<ConstructorRow>(xml, strict, info));
+            else Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConstructorRow>(xml, strict, info));
         }
         Assert.Equal(0, calls); Assert.Empty(trace);
-        Assert.Throws<XmlException>(() => S.Deserialize<ConstructorRow>("<row/><!--ok--><row/>", strict, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConstructorRow>("<row/><!--ok--><row/>", strict, info));
         Assert.Equal(1, calls); Assert.Equal(new[] { "before", "after" }, trace); // Object completion is not document completion.
     }
 

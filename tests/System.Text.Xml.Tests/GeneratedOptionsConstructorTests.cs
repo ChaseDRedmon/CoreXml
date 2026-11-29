@@ -171,7 +171,7 @@ public sealed class GeneratedOptionsConstructorTests
         Assert.Throws<InvalidOperationException>(() => options.Converters.Clear());
         string xml = Serializer.Serialize(new ConstructorModel { Value = 7 }, context);
         Assert.Contains("107", xml); Assert.DoesNotContain("nil=", xml); Assert.Equal(7, Serializer.Deserialize<ConstructorModel>(xml, context)!.Value);
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ConstructorModel>("<wire><unknown/></wire>", context));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ConstructorModel>("<wire><unknown/></wire>", context));
         var plain = new ConstructorContext(null); Assert.NotSame(options, plain.Options); Assert.Same(plain, plain.Options.TypeInfoResolver);
         Assert.Same(context.Entry, plain.Entry); Assert.Same(context.Entry, ConstructorContext.Default.Entry);
         Assert.Contains("<Value>7</Value>", Serializer.Serialize(new ConstructorModel { Value = 7 }, plain));
@@ -239,7 +239,7 @@ public sealed class GeneratedOptionsConstructorTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            var error = Assert.Throws<System.Xml.XmlException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while(reader.Read()){} });
+            var error = Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while(reader.Read()){} });
             Assert.Contains(message, error.Message); Assert.Same(options, context.Options); Assert.True(options.IsReadOnly);
         }
     }

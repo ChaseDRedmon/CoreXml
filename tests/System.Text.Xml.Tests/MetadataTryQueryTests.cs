@@ -273,7 +273,7 @@ public sealed class MetadataTryQueryTests
             {
                 string reason = policy switch { "depth" => "XML depth exceeds the limit of 1", "document" => "MaxCharactersInDocument", "entity" => "MaxCharactersFromEntities",
                     "external" => "External XML entities and DTDs are not permitted.", _ => "DTD" };
-                Assert.Contains(reason, Assert.Throws<System.Xml.XmlException>(() => Read(options, xml, stream)).ToString());
+                Assert.Contains(reason, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Read(options, xml, stream)).ToString());
                 var relaxed = new XmlSerializerOptions(options) { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 };
                 Assert.Equal("ok", Read(relaxed, "<!DOCTYPE r [<!ENTITY x 'ok'>]><r>&x;</r>", stream));
             }

@@ -48,7 +48,7 @@ public sealed class RemainingConstructorTests
         var absent = S.Deserialize<RemainingRoot>("<remaining/>")!; Assert.Equal(7, absent.Id); Assert.Equal(99, absent.Amount); Assert.True(absent.Flag); Assert.Equal("before", absent.Name); Assert.Equal(new[] { "ctor", "before", "after" }, absent.Trace);
         var present = S.Deserialize<RemainingRoot>("<remaining a='0'><label xmlns='urn:v'/><enabled>false</enabled></remaining>")!; Assert.Equal(0, present.Amount); Assert.Equal("", present.Name); Assert.False(present.Flag);
         Assert.Null(S.Deserialize<RemainingRoot>("<remaining><label xmlns='urn:v' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></remaining>")!.Name);
-        Assert.Throws<XmlException>(() => S.Deserialize<RemainingRoot>("<remaining><enabled xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></remaining>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>("<remaining><enabled xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></remaining>"));
         var text = S.Deserialize<RemainingText>("<RemainingText/>")!; Assert.Equal(7, text.Id); Assert.Equal("", text.Text); Assert.Equal(new[] { "ctor", "before", "text", "after" }, text.Trace);
     }
     [Fact]
@@ -68,12 +68,12 @@ public sealed class RemainingConstructorTests
     {
         int creates = 0; var info = Info(a => { creates++; return new((int)a[0]!); }, required: true); var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         foreach (string xml in new[] { "<remaining/>", "<remaining><label xmlns='urn:v'>unfinished", "<remaining><unknown/></remaining>", "<!DOCTYPE remaining><remaining/>", "<remaining><label xmlns='urn:v'>a</label><label xmlns='urn:v'>b</label></remaining>" })
-            Assert.Throws<XmlException>(() => S.Deserialize<RemainingRoot>(xml, options, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>(xml, options, info));
         Assert.Throws<FormatException>(() => S.Deserialize<RemainingRoot>("<remaining a='bad'/>", new(), info)); Assert.Equal(0, creates);
         var converter = new TextConverter(); var custom = new XmlSerializerOptions(); custom.Converters.Add(converter);
-        Assert.Throws<XmlException>(() => S.Deserialize<RemainingRoot>("<remaining><label xmlns='urn:v'>a</label><label xmlns='urn:v'>b</label></remaining>", custom, info)); Assert.Equal(1, converter.Reads); Assert.Equal(0, creates);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>("<remaining><label xmlns='urn:v'>a</label><label xmlns='urn:v'>b</label></remaining>", custom, info)); Assert.Equal(1, converter.Reads); Assert.Equal(0, creates);
         converter.Failure = new ApplicationException("converter"); Assert.Same(converter.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>("<remaining><label xmlns='urn:v'>a</label></remaining>", custom, info))); Assert.Equal(0, creates);
-        Assert.Throws<XmlException>(() => S.Deserialize<RemainingRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }, info)); Assert.Equal(0, creates);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }, info)); Assert.Equal(0, creates);
     }
     [Fact]
     public void Setter_and_callback_faults_are_terminal_without_rollback_disposal_or_exception_policy_retargeting()
@@ -83,7 +83,7 @@ public sealed class RemainingConstructorTests
         var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<RemainingRoot>(bad)); Assert.Same(RemainingRoot.Failure, wrapped.InnerException);
         var owned = new ApplicationException("before"); info = Info(a => created = new((int)a[0]!), before: _ => throw owned);
         Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>(Wire, new(), info))); Assert.Equal(99, created!.Amount); Assert.Equal(new[] { "ctor" }, created.Trace); Assert.False(created.Disposed);
-        info = Info(a => created = new((int)a[0]!)); Assert.Throws<XmlException>(() => S.Deserialize<RemainingRoot>(Wire + "<!--tail--><remaining/>", new(), info)); Value(created); Assert.False(created!.Disposed);
+        info = Info(a => created = new((int)a[0]!)); Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>(Wire + "<!--tail--><remaining/>", new(), info)); Value(created); Assert.False(created!.Disposed);
     }
     [Fact]
     public void Shared_subset_definitions_keep_fresh_retained_argument_vectors_and_operation_local_replay_state()

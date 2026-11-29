@@ -208,8 +208,8 @@ public sealed class DirectionalIgnoreGenerationTests
                 var read = S.Deserialize("<r><Drop>9</Drop><Skip><unmapped/></Skip><Keep>11</Keep></r>", model, context)!;
                 Assert.Equal(9, model.GetProperty("Drop")!.GetValue(read)); Assert.Equal("seed", model.GetProperty("Skip")!.GetValue(read)); Assert.Equal(11, model.GetProperty("Keep")!.GetValue(read));
                 Assert.Equal(1, model.GetProperty("Before")!.GetValue(read)); Assert.Equal(1, model.GetProperty("After")!.GetValue(read));
-                Assert.Throws<System.Xml.XmlException>(() => S.Deserialize("<r><Skip/><Skip/></r>", model, context));
-                Assert.Throws<System.Xml.XmlException>(() => S.Deserialize("<r><Skip/><unknown/></r>", model, context));
+                Assert.Throws<System.Text.Xml.XmlProcessingException>(() => S.Deserialize("<r><Skip/><Skip/></r>", model, context));
+                Assert.Throws<System.Text.Xml.XmlProcessingException>(() => S.Deserialize("<r><Skip/><unknown/></r>", model, context));
                 Type plan = modelAssembly.GetType("WritePlan", true)!; var planInfo = context.GetTypeInfo(plan)!;
                 Assert.Equal(imported ? new[] { "Id", "Init" } : new[] { "Id", "Init", "Value" }, planInfo.ConstructorParameters.Select(p => p.Name));
                 Assert.Equal("Id", Assert.Single(planInfo.RequiredConstructorParameters).Name);
