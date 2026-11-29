@@ -120,11 +120,14 @@ public sealed class WarningConsumerBindingTests
         foreach (var (index, before, after) in new[] {
             (0, "Prepare(options)", "Prepare(null)"),
             (0, "useCandidate: false", "useCandidate: true"),
-            (0, "!useCandidate && !options.UseNativeReader", "!useCandidate && options.UseNativeReader"),
-            (1, "else if (!options.UseNativeReader)", "else if (options.UseNativeReader)"),
+            (0, "useCandidate ? options.CreateCandidateReader(xml) : options.CreatePublicByteReader(xml)",
+                "useCandidate ? options.CreatePublicByteReader(xml) : options.CreateCandidateReader(xml)"),
+            (1, "useCandidate ? options.CreateCandidateReader(input) : options.CreatePublicByteReader(input)",
+                "useCandidate ? options.CreatePublicByteReader(input) : options.CreateCandidateReader(input)"),
             (2, "CanWriteFlatCandidate(info, options, out int maxAttributes)",
                 "CanWriteFlatCandidate(info, DefaultOptions, out int maxAttributes)"),
-            (0, "settings.Async = true", "settings.Async = false"),
+            (0, "((DepthLimitedXmlReader)reader).ReadAsync(cancellationToken)",
+                "((DepthLimitedXmlReader)reader).ReadAsync(CancellationToken.None)"),
             (1, "return MoveCore();", "return default;"),
             (1, "ReadAsyncScalar(reader, type, options, token)", "ReadAsyncScalar(reader, typeof(string), options, token)"),
             (2, "PrepareAsyncWrite(typeof(T), options, typeInfo)", "PrepareAsyncWrite(typeof(T), options, null)") })
@@ -138,6 +141,34 @@ public sealed class WarningConsumerBindingTests
                 serializer, reflection, new RouteSource(compilation, new[] { sourceTree }.Concat(mutated).ToArray()), resolverRoot));
             Assert.StartsWith("chain:", error.Message);
         }
+        // Bind a harmless source-only same-name method, then require semantic rejection before token comparison.
+        var readTree = partialTrees[0];
+        var readRoot = readTree.GetRoot();
+        var readClass = readRoot.DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .Single(c => c.Identifier.ValueText == "XmlSerializer");
+        var readNode = readClass.Members.OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "ReadAsyncNode").ExpressionBody!.Expression;
+        var fakeClass = SyntaxFactory.ParseMemberDeclaration(
+            "private sealed class FakeAsyncReader { public ValueTask<bool> ReadAsync(CancellationToken token) => default; }")!;
+        var fakeRoot = readRoot.ReplaceNode(readClass, readClass.ReplaceNode(readNode,
+            SyntaxFactory.ParseExpression("((FakeAsyncReader)(object)reader).ReadAsync(cancellationToken)"))
+            .AddMembers(fakeClass));
+        var fakeTree = readTree.WithRootAndOptions(fakeRoot, readTree.Options);
+        var fakeSource = new RouteSource(compilation, new[] { sourceTree }
+            .Concat(partialTrees.Select((t, i) => i == 0 ? fakeTree : t)).ToArray());
+        var fakeCall = fakeTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "ReadAsyncNode")
+            .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var fakeSymbol = Assert.IsAssignableFrom<IMethodSymbol>(fakeSource.GetModel(fakeCall).GetSymbolInfo(fakeCall).Symbol);
+        Assert.Equal("System.Text.Xml.XmlSerializer.FakeAsyncReader", fakeSymbol.ContainingType.ToDisplayString());
+        Assert.Equal("ReadAsync", fakeSymbol.Name);
+        Assert.Equal("System.Threading.CancellationToken", Assert.Single(fakeSymbol.Parameters).Type.ToDisplayString());
+        Assert.Equal("System.Threading.Tasks.ValueTask<bool>", fakeSymbol.ReturnType.ToDisplayString());
+        Assert.Contains(fakeSymbol.DeclaringSyntaxReferences, r => r.SyntaxTree == fakeTree);
+        var fakeError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            serializer, reflection, fakeSource, resolverRoot));
+        Assert.StartsWith("chain: unbound or lookalike call:", fakeError.Message);
+
         foreach (var (before, after) in new[] {
             ("options.Converters.Count == 0", "options.Converters.Count != 0"),
             ("CreateCandidateWriter(output)", "CreateCandidateWriter(Stream.Null)"),
@@ -330,11 +361,9 @@ public sealed class WarningConsumerBindingTests
                 "global using System; global using System.IO; global using System.Linq; " +
                 "global using System.Collections.Generic; global using System.Threading; global using System.Threading.Tasks;",
                 (CSharpParseOptions)trees[0].Options);
-            // Shared by every normal/mutated overlay; dependency methods are not serializer declarations.
-            var transport = ParseResource("WarningConsumers.BomObservingStream.cs");
             Compilation = consumerCompilation.WithOptions(consumerCompilation.Options
                 .WithMetadataImportOptions(MetadataImportOptions.All))
-                .AddSyntaxTrees(trees.Append(transport).Append(globals));
+                .AddSyntaxTrees(trees.Append(globals));
             AllMethods = trees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Where(c => c.Identifier.ValueText == "XmlSerializer" && c.Parent is BaseNamespaceDeclarationSyntax)
                 .SelectMany(c => c.Members.OfType<MethodDeclarationSyntax>())).ToArray();
@@ -358,17 +387,16 @@ public sealed class WarningConsumerBindingTests
                     _ => ""
                 };
                 var owner = name switch {
-                    "Prepare" or "ValidateRootType" or "RootName" or "ReadAsyncNode" or "ReadAsyncScalar" or
+                    "Prepare" or "ValidateRootType" or "RootName" or "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or
                     "DeserializeAsyncCore" or "DeserializeAsyncEnumerableCore" or "PrepareAsyncWrite" or
                     "WriteFlatRootAsync" or "CanWriteFlatCandidate" or "CreateOwnedWriter" or "WriteRoot" or
                     "ValidateRootContract" or "WriteElement" or "VerifyNativeName" or "VerifyNativeMemberNames" or
                     "ValidatePolymorphicConverter" => "System.Text.Xml.XmlSerializer",
-                    "ReaderSettings" or "WriterSettings" or "CreateCandidateReader" or "CreatePublicByteReader" or
+                    "WriterSettings" or "CreateCandidateReader" or "CreatePublicByteReader" or
                     "CreateCandidateWriter" or "FindConverter" or "GetTypeInfoCore" or "GetCollection" =>
                         "System.Text.Xml.XmlSerializerOptions",
-                    "Content" or "MoveCore" => "System.Text.Xml.XmlSerializer.ScalarAsyncEnumerator<T>",
-                    "Create" when call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax n } &&
-                        n.Identifier.ValueText == "XmlReader" => "System.Xml.XmlReader",
+                    "Content" or "MoveCore" or "Cleanup" => "System.Text.Xml.XmlSerializer.ScalarAsyncEnumerator<T>",
+                    "ReadAsync" when method.Identifier.ValueText == "ReadAsyncNode" => "System.Text.Xml.DepthLimitedXmlReader",
                     "Create" when call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax n } &&
                         n.Identifier.ValueText == "XmlWriter" => "System.Xml.XmlWriter",
                     _ => null
@@ -376,14 +404,32 @@ public sealed class WarningConsumerBindingTests
                 if (owner is null) continue;
                 Require(model.GetSymbolInfo(call).Symbol is IMethodSymbol symbol &&
                     symbol.ContainingType.ToDisplayString() == owner, "chain", "unbound or lookalike call: " + call);
+                var target = (IMethodSymbol)model.GetSymbolInfo(call).Symbol!;
+                if (name is "CreateCandidateReader" or "CreatePublicByteReader")
+                    Require(!target.IsStatic && target.Arity == 0 &&
+                        target.Parameters.All(p => p.RefKind == RefKind.None) &&
+                        (name != "CreatePublicByteReader" || target.Parameters is [_, { IsOptional: true,
+                            ExplicitDefaultValue: false }]) &&
+                        target.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(
+                            name == "CreatePublicByteReader" ? new[] { "System.IO.Stream", "bool" } : new[] { "System.IO.Stream" }) &&
+                        target.ReturnType.ToDisplayString() == (name == "CreatePublicByteReader"
+                            ? "System.Text.Xml.DepthLimitedXmlReader" : "System.Text.Xml.CoreXmlReader"),
+                        "chain", "wrong owned reader factory signature: " + call);
+                if (name == "ReadAsync" && method.Identifier.ValueText == "ReadAsyncNode")
+                    Require(!target.IsStatic && target.Arity == 0 && target.Parameters.Length == 1 &&
+                        target.Parameters[0].RefKind == RefKind.None &&
+                        target.Parameters[0].Type.ToDisplayString() == "System.Threading.CancellationToken" &&
+                        target.ReturnType.ToDisplayString() == "System.Threading.Tasks.ValueTask<bool>",
+                        "chain", "wrong owned async read signature: " + call);
+                if (name is "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or "Cleanup")
+                    Require(target.DeclaringSyntaxReferences.Any(r => Compilation.SyntaxTrees.Contains(r.SyntaxTree)),
+                        "chain", "helper is not local source: " + call);
             }
             foreach (var property in body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
             {
                 var owner = property.Name.Identifier.ValueText switch {
-                    "UseNativeReader" or "Converters" => "System.Text.Xml.XmlSerializerOptions",
-                    "Async" when property.Expression.ToString() == "settings" =>
-                        method.Identifier.ValueText == "WriteFlatRootAsync"
-                            ? "System.Xml.XmlWriterSettings" : "System.Xml.XmlReaderSettings",
+                    "Converters" => "System.Text.Xml.XmlSerializerOptions",
+                    "Async" when property.Expression.ToString() == "settings" => "System.Xml.XmlWriterSettings",
                     _ => null
                 };
                 if (owner is not null)
@@ -392,7 +438,7 @@ public sealed class WarningConsumerBindingTests
             }
             foreach (var creation in body.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>()
                 .Where(c => c.Type.ToString().StartsWith("ScalarAsync", StringComparison.Ordinal) ||
-                    c.Type.ToString() is "AsyncReadStream" or "AsyncWriteStream" or "Utf8XmlStreamWriter" or "FrameworkNativeWriterAdapter"))
+                    c.Type.ToString() is "AsyncWriteStream" or "Utf8XmlStreamWriter" or "FrameworkNativeWriterAdapter"))
             {
                 var owner = creation.Type.ToString() switch {
                     "Utf8XmlStreamWriter" => "System.Text.Xml.Utf8XmlStreamWriter",
@@ -447,7 +493,8 @@ public sealed class WarningConsumerBindingTests
                 Add(Local("DeserializeCandidateAsyncEnumerable"), MethodKey(Local("DeserializeCandidateAsyncEnumerable")));
                 foreach (var (owner, name) in new[] {
                     ("ScalarAsyncEnumerable", "GetAsyncEnumerator"), ("ScalarAsyncEnumerator", "MoveNextAsync"),
-                    ("ScalarAsyncEnumerator", "MoveCore"), ("ScalarAsyncEnumerator", "Content") })
+                    ("ScalarAsyncEnumerator", "MoveCore"), ("ScalarAsyncEnumerator", "Content"),
+                    ("ScalarAsyncEnumerator", "Cleanup") })
                 {
                     var method = entry.SyntaxTree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
                         .Single(c => c.Identifier.ValueText == owner).Members.OfType<MethodDeclarationSyntax>()
@@ -461,7 +508,10 @@ public sealed class WarningConsumerBindingTests
                     Add(Local(name), MethodKey(Local(name)));
             }
             if (entry.Identifier.ValueText is "DeserializeAsync" or "DeserializeAsyncEnumerable")
+            {
                 Add(Local("ReadAsyncNode"), MethodKey(Local("ReadAsyncNode")));
+                Add(Local("ReadAsyncScalar"), MethodKey(Local("ReadAsyncScalar")));
+            }
             Add(Local("Prepare"), MethodKey(Local("Prepare")));
             return result;
 

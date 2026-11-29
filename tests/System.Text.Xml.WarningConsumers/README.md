@@ -9,6 +9,32 @@ NegativeConsumer lines 1–58, all 48 old expected records, all 42 old route cha
 The migration is source-only pending fresh independent review and coordinator-authorized combined V1/W1 regression and separate build. No new compiler, trim or AOT execution result is claimed. Older phase notes below describe their original 42/48 inputs, not the current recipe.
 
 
+## Reader-retirement source migration (NR-W1-fixture-source, #7)
+
+Source HEAD: `2add10052469c623ea3d3bc71c602a89a39644d5`. Historical `sourcePins` and the earlier migration fields are unchanged; `migration.readerRetirement` appends this source-only contract. Actual source Git blobs:
+
+| Source | Git blob |
+| --- | --- |
+| `XmlSerializer.AsyncRead.cs` | `12ee3bb31e02ce67020d20c05c63ccd31266e9e5` |
+| `XmlSerializer.AsyncEnumerable.cs` | `43b1abcef56188b8daca7bdb11719cd0d78967a5` |
+| `XmlSerializerOptions.cs` | `12552eac88bb21bd7212fc1acb3ab666171433ca` |
+| `DepthLimitedXmlReader.cs` | `fd67bb8cdf19264e8c81d7bb8a75588d98f52008` |
+
+Exact anchor ledger (each named hop has one whole-body token anchor):
+
+| Route | Existing anchors migrated | Added anchors | Before → after |
+| --- | --- | --- | --- |
+| 42 | `DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)`; `ReadAsyncNode` | `ReadAsyncScalar(CoreXmlReader,Type,XmlSerializerOptions,CancellationToken)` | 5 → 6 |
+| 43 | `DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)`; `ScalarAsyncEnumerator.MoveCore`; `ScalarAsyncEnumerator.Content`; `ReadAsyncNode` | `ScalarAsyncEnumerator.Cleanup`; `ReadAsyncScalar(CoreXmlReader,Type,XmlSerializerOptions,CancellationToken)` | 9 → 11 |
+
+Both `ReadAsyncNode` keys migrate from `(CoreXmlReader,XmlSerializerOptions,CancellationToken,BomObservingStream?)` to `(CoreXmlReader,CancellationToken)`, with exact expression-body anchor `=>((DepthLimitedXmlReader)reader).ReadAsync(cancellationToken)`. Total serializer anchors: **262 → 265** (six existing anchor leaves replaced, three added; two existing entry-key leaves changed). Public/private qualification forwarders, `Prepare`, enumeration acquisition/movement anchors and all other **44 complete route chains**, including actual writer paths, remain exact. Token derivation discards only trivia and preserves literal text; independent comparisons against 18 unchanged whole-body anchors across routes 42–45 confirmed the old syntax convention. The full token strings are in `route-policy.json`, not abbreviated matchers.
+
+Semantic checks retain Core metadata import `All` and `ignoreAccessibility`. They bind the actual options owner and exact `CreatePublicByteReader(Stream,bool) -> DepthLimitedXmlReader` versus `CreateCandidateReader(Stream) -> CoreXmlReader` overloads, and actual `DepthLimitedXmlReader.ReadAsync(CancellationToken) -> ValueTask<bool>`. Scalar/node/nil helper calls must bind local serializer declarations; `Cleanup` must bind the local `ScalarAsyncEnumerator<T>`. Deleted `BomObservingStream` embedding/overlay and obsolete reader settings/native-selector/XmlReader/AsyncReadStream owner branches are removed. Actual writer `settings.Async`, `XmlWriter.Create`, writer constructions and other writer checks remain.
+
+Mutation ledger: the nine partial-source controls remain nine. Replace the scalar native-selector predicate with the real scalar factory-arm swap, the enumeration native-selector branch with the real enumeration factory-arm swap, and reader `settings.Async` with `ReadAsync(cancellationToken)` → `ReadAsync(CancellationToken.None)`. Retain preparation, public/private qualification, writer admission/options, deferred movement, scalar type and explicit write-metadata controls, plus all existing JSON, consumer identity, synchronous source and writer controls. Add one actual wrong-owner control: a source-only `FakeAsyncReader.ReadAsync(CancellationToken)` returns `default`; the changed cast/receiver must first bind that fake source symbol (name, owner, parameter and return type asserted), then fail with `chain: unbound or lookalike call:` before JSON/token equality. It is not a synthetic native selector or an executed reader.
+
+All **46 serializer + 6 reflection** identities, DocIDs, signatures, consumer bytes/line inventory, expected warning records and warning-free controls are unchanged. Diagnostic contract remains exactly **52 IL2026 + 52 IL3050 errors (104 total)**; positive and analysis-disabled controls require zero diagnostics. Static JSON/source comparisons are not Roslyn execution, compilation, runtime acceptance or readiness approval. No .NET/tests/build/runtime/network gate was run for this migration; fresh independent source review and coordinator-authorized verification remain required.
+
 ## Route-policy inventory (issue #92)
 
 [`route-policy.json`](route-policy.json) records the 42 existing annotated serializer signatures and six reflection-acquisition patterns separately. Each row names its consumer case, source entry, actual forwarding/preparation/engine chain, and existing RUC/RDC policy. Context, explicit metadata, stream, and span routes are not assumed to share one forwarding chain. The policy rationale is conservative: nested contracts and collection construction can reflect or require runtime code generation. This is an inventory of existing warnings, not 48 newly delivered behaviors.
