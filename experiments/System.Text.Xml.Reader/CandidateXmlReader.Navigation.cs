@@ -171,7 +171,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     public override bool IsEmptyElement => NodeType == XmlNodeType.Element && _node.Empty;
     public override bool EOF => _state == ReadState.EndOfFile;
     public override ReadState ReadState => _input.State == ParserInputState.Error && _state != ReadState.Closed ? ReadState.Error : _state;
-    public override XmlNameTable NameTable => _nameTable;
+    public override XmlNameTable NameTable => _nameTable.Abi;
     public override bool CanResolveEntity => false;
     public override string XmlLang => _elements.Count == 0 ? string.Empty : _elements.Peek().Lang;
     public override XmlSpace XmlSpace => _elements.Count == 0 ? XmlSpace.None : _elements.Peek().Space;
@@ -302,7 +302,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
 
     string? IXmlNamespaceResolver.LookupPrefix(string namespaceName)
     {
-        // Empty named manager entries mask inherited bindings but do not bind a prefix.
+        // Empty named context entries mask inherited bindings but do not bind a prefix.
         if (_input.Xml11 && namespaceName == "")
             return _namespaces.LookupNamespace("") == "" ? "" : null;
         return _namespaces.LookupPrefix(namespaceName);
