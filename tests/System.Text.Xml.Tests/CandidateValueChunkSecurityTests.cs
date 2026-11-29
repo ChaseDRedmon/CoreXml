@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -21,7 +21,7 @@ public sealed class CandidateValueChunkSecurityTests
                 : new CandidateXmlReader(text, true, bufferSize: buffer);
             Assert.True(reader.CanReadValueChunk);
             Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Text, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
             Assert.Equal(1, reader.Input.EntityDepth);
             var location = reader.Input.Location;
             long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
@@ -58,15 +58,15 @@ public sealed class CandidateValueChunkSecurityTests
             var error = Assert.Throws<ParserFailure>(() => reader.ReadValueChunk(new char[1], 0, 1));
             Assert.Equal(ParserErrorCode.ValueChunkCapacity, error.Code);
             Assert.Equal("source []", error.Location.BaseUri);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(ParserInputState.Error, reader.Input.State);
-            Assert.Equal(XmlNodeType.None, reader.NodeType); Assert.Equal("", reader.Value);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(ParserInputState.Error, reader.Input.State);
+            Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Equal("", reader.Value);
             Assert.Equal(0, reader.Input.EntityDepth); Assert.Equal(0, reader.Input.BufferedCharacters);
             Assert.False(reader.Read()); Assert.False(reader.Read());
             Assert.Throws<InvalidOperationException>(() => reader.ReadValueChunk(Array.Empty<char>(), 0, 0));
             Assert.Equal(document, reader.Input.Budget.DocumentCharacters); Assert.Equal(entity, reader.Input.Budget.EntityCharacters);
             Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
             reader.Close(); reader.Close();
-            Assert.Equal(ReadState.Closed, reader.ReadState); Assert.True(reader.CanReadValueChunk);
+            Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.True(reader.CanReadValueChunk);
             Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
         }
     }
@@ -86,7 +86,7 @@ public sealed class CandidateValueChunkSecurityTests
         {
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.ReentrantOperation, error.Code);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(XmlNodeType.None, reader.NodeType);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
             int calls = bytes ? stream.Calls : text.Requests.Count;
             Assert.Equal(1, calls); Assert.False(reader.Read());
             reader.Close(); reader.Close();

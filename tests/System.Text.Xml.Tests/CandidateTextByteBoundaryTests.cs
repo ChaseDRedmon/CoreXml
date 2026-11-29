@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -24,28 +24,28 @@ public sealed class CandidateTextByteBoundaryTests
             using var reader = new CandidateXmlReader(source, bufferSize: characterBuffer,
                 documentLimit: Document.Length);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("r", reader.Name);
             Assert.Equal(0, reader.Depth);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Text, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
             Assert.Equal(LogicalText, reader.Value);
             Assert.Equal(1, reader.Depth);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("e", reader.Name);
             Assert.True(reader.IsEmptyElement);
             Assert.Equal(1, reader.Depth);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Text, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
             Assert.Equal("tail", reader.Value);
             Assert.Equal(1, reader.Depth);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal("r", reader.Name);
             Assert.Equal(0, reader.Depth);
             Assert.False(reader.Read());
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             Assert.Equal(Document.Length, reader.Input.Budget.DocumentCharacters);
             Assert.Equal(0, reader.Input.Budget.EntityCharacters);
             int calls = source.ReadCalls;
@@ -104,8 +104,8 @@ public sealed class CandidateTextByteBoundaryTests
 
     private static void AssertTerminal(CandidateXmlReader reader, BoundaryStream source)
     {
-        Assert.Equal(ReadState.Error, reader.ReadState);
-        Assert.Equal(XmlNodeType.None, reader.NodeType);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         Assert.Equal(0, reader.Input.EntityDepth);
         int calls = source.ReadCalls;
         Assert.False(reader.Read());

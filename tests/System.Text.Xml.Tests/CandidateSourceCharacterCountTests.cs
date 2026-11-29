@@ -1,5 +1,5 @@
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -18,17 +18,17 @@ public sealed class CandidateSourceCharacterCountTests
             Assert.Equal(0, source.ReadCalls);
             if (afterRoot)
             {
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
                 Assert.Equal(3, source.Supplied); Assert.Equal(3, reader.Input.Budget.DocumentCharacters);
             }
             Assert.Throws<IOException>(() => reader.Read()); Assert.Equal(1, source.BadReads);
             Assert.Equal(afterRoot ? 3 : 0, reader.Input.Budget.DocumentCharacters);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.EOF);
-            Assert.Equal(XmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
+            Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
             Assert.Equal(0, reader.Input.EntityDepth);
             int calls = source.ReadCalls;
             Assert.False(reader.Read()); Assert.False(reader.Read()); reader.Close(); reader.Close();
-            Assert.Equal(ReadState.Closed, reader.ReadState); Assert.False(reader.Read());
+            Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.False(reader.Read());
             Assert.Equal(calls, source.ReadCalls); Assert.False(source.IsDisposed);
         }
     }
