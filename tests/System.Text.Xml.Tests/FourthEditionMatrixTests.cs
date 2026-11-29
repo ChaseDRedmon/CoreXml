@@ -233,8 +233,12 @@ public sealed class FourthEditionMatrixTests
                     Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(input))).ToLowerInvariant(),
                         observed.GetProperty("InputSha256").GetString());
                     bool e13 = id == "rmt-e3e-13";
-                    Assert.Equal(e13 ? "policy-excluded" : "pass", observed.GetProperty("Status").GetString());
-                    Assert.Equal(e13 ? "policy-excluded" : "pass", observed.GetProperty("ExecutionStatus").GetString());
+                    // This Fourth-applicable original requires an unsupported encoding. Its
+                    // policy refusal is an attempted observation, not a syntax rejection/pass.
+                    bool encodingExcluded = id == "rmt-014";
+                    bool excluded = e13 || encodingExcluded;
+                    Assert.Equal(excluded ? "policy-excluded" : "pass", observed.GetProperty("Status").GetString());
+                    Assert.Equal(excluded ? "policy-excluded" : "pass", observed.GetProperty("ExecutionStatus").GetString());
                     var outcome = observed.GetProperty("ProductionEvaluation");
                     if (id == "valid-sa-001")
                     {
@@ -246,11 +250,12 @@ public sealed class FourthEditionMatrixTests
                     }
                     else
                     {
-                        Assert.Equal(e13 ? "policy-excluded" : "rejected", outcome.GetProperty("Outcome").GetString());
+                        Assert.Equal(excluded ? "policy-excluded" : "rejected", outcome.GetProperty("Outcome").GetString());
                         Assert.Equal("System.Xml.XmlException", outcome.GetProperty("ExceptionType").GetString());
                         Assert.True(outcome.GetProperty("LineNumber").GetInt32() > 0);
                         Assert.True(outcome.GetProperty("LinePosition").GetInt32() > 0);
                         if (e13) Assert.StartsWith("unresolved-entity-policy:", observed.GetProperty("Reason").GetString());
+                        if (encodingExcluded) Assert.StartsWith("encoding-profile-policy:", observed.GetProperty("Reason").GetString());
                         Assert.Equal(e13 ? "invalid" : "not-wf", attributes.GetProperty("TYPE").GetString());
                     }
                 }
