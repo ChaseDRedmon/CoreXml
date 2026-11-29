@@ -35,7 +35,7 @@ public sealed class OwnedAsyncContentReaderTests
             EqualValue(" \té& text\n ", await Read(native, method, typeof(string)));
             EqualValue(" \té& text\n ", await Read(actual, method, typeof(string)));
             EqualCursor(xml, native, actual);
-            Assert.Equal(IsElement(method) ? XmlNodeType.Element : XmlNodeType.EndElement, actual.NodeType);
+            Assert.Equal(IsElement(method) ? CoreXmlNodeType.Element : CoreXmlNodeType.EndElement, actual.NodeType);
             Assert.Equal(IsElement(method) ? "after" : "value", actual.LocalName);
             if (!IsElement(method))
             {
@@ -74,7 +74,7 @@ public sealed class OwnedAsyncContentReaderTests
                 EqualValue(expected, await Read(actual, method, type));
                 EqualCursor(xml, native, actual);
                 Assert.Equal(IsElement(method) ? "after" : "value", actual.LocalName);
-                Assert.Equal(IsElement(method) ? XmlNodeType.Element : XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(IsElement(method) ? CoreXmlNodeType.Element : CoreXmlNodeType.EndElement, actual.NodeType);
             });
     }
 
@@ -107,8 +107,8 @@ public sealed class OwnedAsyncContentReaderTests
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
                 Assert.Null(error.SourceUri);
                 EqualCursor(xml, native, actual);
-                Assert.Equal(XmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
-                Assert.Equal(ReadState.Interactive, actual.ReadState);
+                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
+                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
                 Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync());
                 EqualCursor(xml, native, actual); Assert.Equal("after", actual.LocalName);
             });
@@ -130,7 +130,7 @@ public sealed class OwnedAsyncContentReaderTests
                 var error = await Assert.ThrowsAsync<OverflowException>(() => Read(actual, method, type));
                 Assert.Equal(expected.Message, error.Message); Assert.Null(error.InnerException);
                 EqualCursor(xml, native, actual);
-                Assert.Equal(XmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
+                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
             });
     }
 
@@ -145,7 +145,7 @@ public sealed class OwnedAsyncContentReaderTests
                 var expected = await Assert.ThrowsAsync<ArgumentNullException>(() => Read(native, method, null!));
                 var error = await Assert.ThrowsAsync<ArgumentNullException>(() => Read(actual, method, null!));
                 Assert.Equal("destinationType", error.ParamName); Assert.Equal(expected.Message, error.Message);
-                EqualCursor(xml, native, actual); Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+                EqualCursor(xml, native, actual); Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
                 Assert.Equal("value", actual.LocalName);
             });
     }
@@ -182,7 +182,7 @@ public sealed class OwnedAsyncContentReaderTests
                     EqualValue(literal, nativeValue!); EqualValue(literal, actualValue!);
                 }
                 EqualCursor(xml, native, actual);
-                Assert.Equal(XmlNodeType.Element, actual.NodeType); Assert.Equal("after", actual.LocalName);
+                Assert.Equal(CoreXmlNodeType.Element, actual.NodeType); Assert.Equal("after", actual.LocalName);
             });
     }
 
@@ -210,7 +210,7 @@ public sealed class OwnedAsyncContentReaderTests
                 EqualValue(attribute ? "345" : "890", await Read(native, method, typeof(string)));
                 EqualValue(attribute ? "345" : "890", await Read(actual, method, typeof(string)));
                 EqualCursorFields(native, actual);
-                Assert.Equal(attribute ? (attributeValue ? XmlNodeType.Text : XmlNodeType.Attribute) : XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(attribute ? (attributeValue ? CoreXmlNodeType.Text : CoreXmlNodeType.Attribute) : CoreXmlNodeType.EndElement, actual.NodeType);
                 // Attribute-value text has a chunk-relative value, not a unique full lexical
                 // anchor. Restore the owning element before the independent coordinate check.
                 if (attribute) { Assert.True(actual.MoveToElement()); Assert.True(native.MoveToElement()); }
@@ -258,7 +258,7 @@ public sealed class OwnedAsyncContentReaderTests
             Assert.Equal(prefix + FormattableString.Invariant($" Line {ni.LineNumber}, position {ni.LinePosition}."), expected.Message);
             Assert.Equal(prefix + FormattableString.Invariant($" Line {line}, position {position}."), error.Message);
             Assert.DoesNotContain("Async", error.Message);
-            EqualCursor(xml, native, actual); Assert.Equal(ReadState.Interactive, actual.ReadState);
+            EqualCursor(xml, native, actual); Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
         });
     }
 
@@ -282,8 +282,9 @@ public sealed class OwnedAsyncContentReaderTests
                     Assert.Equal(0, error.LineNumber); Assert.Equal(0, error.LinePosition);
                 }
                 else Diagnostic(xml, native, expected, error, "ReadElementContentAs() methods cannot be called on an element that has child elements.");
+                Assert.Equal(later ? null : string.Empty, error.SourceUri);
                 EqualCursor(xml, native, actual); Assert.Equal("child", actual.LocalName);
-                Assert.Equal(XmlNodeType.Element, actual.NodeType); Assert.Equal(ReadState.Interactive, actual.ReadState);
+                Assert.Equal(CoreXmlNodeType.Element, actual.NodeType); Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
             });
     }
 
@@ -300,7 +301,7 @@ public sealed class OwnedAsyncContentReaderTests
                 object literal = leading == " \n" ? " \n42" : "42";
                 EqualValue(literal, await Read(native, method, typeof(string)));
                 EqualValue(literal, await Read(actual, method, typeof(string)));
-                EqualCursor(xml, native, actual); Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+                EqualCursor(xml, native, actual); Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
             });
         }
     }
@@ -330,7 +331,7 @@ public sealed class OwnedAsyncContentReaderTests
                     EqualValue(string.Empty, await Read(actual, method, typeof(string)));
                 }
                 EqualCursor(xml, native, actual);
-                Assert.Equal(attribute ? XmlNodeType.Attribute : XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(attribute ? CoreXmlNodeType.Attribute : CoreXmlNodeType.EndElement, actual.NodeType);
             });
         }
     }
@@ -342,30 +343,30 @@ public sealed class OwnedAsyncContentReaderTests
         await ForReaders(xml, async (actual, native) =>
         {
             Assert.Equal(XmlNodeType.Element, await native.MoveToContentAsync());
-            Assert.Equal(XmlNodeType.Element, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.Element, await actual.MoveToContentAsync());
             EqualCursor(xml, native, actual); Assert.Equal("r", actual.LocalName);
             Assert.True(actual.MoveToAttribute("a")); Assert.True(native.MoveToAttribute("a"));
-            Assert.Equal(XmlNodeType.Element, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.Element, await actual.MoveToContentAsync());
             Assert.Equal(XmlNodeType.Element, await native.MoveToContentAsync());
             EqualCursor(xml, native, actual); Assert.Equal("r", actual.LocalName);
-            Assert.Equal(XmlNodeType.Element, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.Element, await actual.MoveToContentAsync());
             Assert.Equal(XmlNodeType.Element, await native.MoveToContentAsync());
             EqualCursor(xml, native, actual);
             Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync());
-            Assert.Equal(XmlNodeType.CDATA, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.CDATA, await actual.MoveToContentAsync());
             Assert.Equal(XmlNodeType.CDATA, await native.MoveToContentAsync());
             EqualCursorFields(native, actual); Assert.Equal("value", actual.Value);
-            Assert.Equal(XmlNodeType.CDATA, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.CDATA, await actual.MoveToContentAsync());
             Assert.Equal(XmlNodeType.CDATA, await native.MoveToContentAsync());
             Assert.Equal("value", actual.Value); EqualCursorFields(native, actual);
             Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync());
             EqualCursor(xml, native, actual); Assert.Equal("after", actual.LocalName);
             await actual.SkipAsync(); await native.SkipAsync();
-            Assert.Equal(XmlNodeType.EndElement, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.EndElement, await actual.MoveToContentAsync());
             Assert.Equal(XmlNodeType.EndElement, await native.MoveToContentAsync());
             EqualCursor(xml, native, actual); Assert.Equal("r", actual.LocalName);
             Assert.False(await actual.ReadAsync()); Assert.False(await native.ReadAsync());
-            Assert.Equal(XmlNodeType.None, await actual.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.None, await actual.MoveToContentAsync());
             Assert.Equal(XmlNodeType.None, await native.MoveToContentAsync());
             EqualCursorFields(native, actual); Assert.True(actual.EOF);
         });
@@ -382,20 +383,26 @@ public sealed class OwnedAsyncContentReaderTests
         const string xml = "<r>\n<branch a='x'><leaf/>tail</branch><empty/><after/></r>";
         await ForReaders(xml, async (actual, native) =>
         {
-            foreach (var reader in new[] { actual, native })
+            await Seek(actual, start == "empty" ? "empty" : "branch");
+            if (start == "attribute") Assert.True(actual.MoveToAttribute("a"));
+            if (start is "text" or "end")
             {
-                await Seek(reader, start == "empty" ? "empty" : "branch");
-                if (start == "attribute") Assert.True(reader.MoveToAttribute("a"));
-                if (start is "text" or "end")
-                {
-                    Assert.True(await reader.ReadAsync()); Assert.Equal("leaf", reader.LocalName);
-                    Assert.True(await reader.ReadAsync()); Assert.Equal("tail", reader.Value);
-                    if (start == "end") Assert.True(await reader.ReadAsync());
-                }
-                await reader.SkipAsync();
+                Assert.True(await actual.ReadAsync()); Assert.Equal("leaf", actual.LocalName);
+                Assert.True(await actual.ReadAsync()); Assert.Equal("tail", actual.Value);
+                if (start == "end") Assert.True(await actual.ReadAsync());
             }
+            await actual.SkipAsync();
+            await Seek(native, start == "empty" ? "empty" : "branch");
+            if (start == "attribute") Assert.True(native.MoveToAttribute("a"));
+            if (start is "text" or "end")
+            {
+                Assert.True(await native.ReadAsync()); Assert.Equal("leaf", native.LocalName);
+                Assert.True(await native.ReadAsync()); Assert.Equal("tail", native.Value);
+                if (start == "end") Assert.True(await native.ReadAsync());
+            }
+            await native.SkipAsync();
             EqualCursor(xml, native, actual);
-            Assert.Equal(endKind, actual.NodeType); Assert.Equal(endName, actual.LocalName);
+            Assert.Equal((CoreXmlNodeType)endKind, actual.NodeType); Assert.Equal(endName, actual.LocalName);
         });
     }
 
@@ -406,16 +413,16 @@ public sealed class OwnedAsyncContentReaderTests
         await ForReaders(xml, async (actual, native) =>
         {
             await actual.SkipAsync(); await native.SkipAsync();
-            EqualCursorFields(native, actual); Assert.Equal(ReadState.Initial, actual.ReadState);
+            EqualCursorFields(native, actual); Assert.Equal(CoreXmlReadState.Initial, actual.ReadState);
             Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync());
             EqualCursor(xml, native, actual);
             await actual.SkipAsync(); await native.SkipAsync();
             EqualCursorFields(native, actual); Assert.True(actual.EOF);
             await actual.SkipAsync(); await native.SkipAsync();
-            EqualCursorFields(native, actual); Assert.Equal(ReadState.EndOfFile, actual.ReadState);
+            EqualCursorFields(native, actual); Assert.Equal(CoreXmlReadState.EndOfFile, actual.ReadState);
             actual.Close(); native.Close();
             await actual.SkipAsync(); await native.SkipAsync();
-            EqualCursorFields(native, actual); Assert.Equal(ReadState.Closed, actual.ReadState);
+            EqualCursorFields(native, actual); Assert.Equal(CoreXmlReadState.Closed, actual.ReadState);
         });
     }
 
@@ -431,7 +438,10 @@ public sealed class OwnedAsyncContentReaderTests
             await ForReaders(xml, async (actual, native) =>
             {
                 await Position(actual, method); await Position(native, method);
-                object expected = await Read(native, method, type), value = await Read(actual, method, type);
+                // Original framework targets remain native positives, not owned conversions.
+                using var nativeControl = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { Async = true, CloseInput = true });
+                await Position(nativeControl, method);
+                object expected = await Read(native, method, type), value = await Read(nativeControl, method, type);
                 Assert.Equal(expected.GetType(), value.GetType());
                 var literals = type.IsArray ? new[] { "one", "two" } : new[] { "one two" };
                 var expectedItems = expected is Array na ? na.Cast<XPathItem>().ToArray() : new[] { Assert.IsAssignableFrom<XPathItem>(expected) };
@@ -441,8 +451,23 @@ public sealed class OwnedAsyncContentReaderTests
                 {
                     Assert.IsType<XmlAtomicValue>(item); Assert.Equal(typeof(string), item.ValueType); Assert.False(item.IsNode);
                 }
-                EqualCursor(xml, native, actual);
-                Assert.Equal(IsElement(method) ? "after" : "value", actual.LocalName);
+                EqualNativeCursor(native, nativeControl);
+                Assert.Equal(IsElement(method) ? "after" : "value", nativeControl.LocalName);
+                Assert.Equal(IsElement(method) ? XmlNodeType.Element : XmlNodeType.EndElement, nativeControl.NodeType);
+                Assert.Equal(ReadState.Interactive, nativeControl.ReadState);
+
+                var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(actual, method, type));
+                AssertUnsupported(type, actual, error);
+                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
+                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+                if (!IsElement(method)) EqualCursor(xml, native, actual);
+                else
+                {
+                    int index = xml.IndexOf("</value>", StringComparison.Ordinal);
+                    Assert.Equal(1 + xml[..index].Count(c => c == '\n'), actual.LineNumber);
+                    Assert.Equal(index - xml.LastIndexOf('\n', index), actual.LinePosition);
+                    Assert.True(await actual.ReadAsync()); EqualCursor(xml, native, actual);
+                }
             });
     }
 
@@ -457,13 +482,24 @@ public sealed class OwnedAsyncContentReaderTests
             {
                 await Position(actual, method); await Position(native, method);
                 var expected = await Assert.ThrowsAsync<XmlException>(() => Read(native, method, type));
-                var error = await Assert.ThrowsAsync<XmlException>(() => Read(actual, method, type));
-                Assert.IsType<InvalidCastException>(error.InnerException);
-                Assert.Equal(expected.InnerException!.Message, error.InnerException!.Message);
+                using var nativeControl = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { Async = true, CloseInput = true });
+                await Position(nativeControl, method);
+                var nativeError = await Assert.ThrowsAsync<XmlException>(() => Read(nativeControl, method, type));
+                Assert.IsType<InvalidCastException>(expected.InnerException);
+                Assert.IsType<InvalidCastException>(nativeError.InnerException);
+                Assert.Equal(expected.InnerException!.Message, nativeError.InnerException!.Message);
+                Assert.Equal(expected.Message, nativeError.Message);
+                Assert.Equal((expected.LineNumber, expected.LinePosition), (nativeError.LineNumber, nativeError.LinePosition));
+                EqualNativeCursor(native, nativeControl);
+                var nativeLocation = (IXmlLineInfo)native;
+                Assert.Equal($"Content cannot be converted to the type {type}." + FormattableString.Invariant($" Line {nativeLocation.LineNumber}, position {nativeLocation.LinePosition}."), expected.Message);
+
+                var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(actual, method, type));
+                AssertUnsupported(type, actual, error);
                 var (line, position) = OwnedLocation(xml, native);
                 Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition);
                 Assert.Equal($"Content cannot be converted to the type {type}." + FormattableString.Invariant($" Line {line}, position {position}."), error.Message);
-                EqualCursor(xml, native, actual); Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+                EqualCursor(xml, native, actual); Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
             });
     }
 
@@ -475,9 +511,11 @@ public sealed class OwnedAsyncContentReaderTests
         {
             string xml = Document(child ? "<child/>" : "ordinary");
             using var input = new StringReader(xml);
-            using var control = privateCandidate
+            // Private candidate collectors are owned. Injected compatibility still
+            // delegates to the actual framework guard, including its async refusal.
+            using CoreXmlReader control = privateCandidate
                 ? new XmlSerializerOptions().CreateCandidateReader(input)
-                : new DepthLimitedXmlReader(XmlReader.Create(input, new XmlReaderSettings { Async = true }), 64);
+                : new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(XmlReader.Create(input, new XmlReaderSettings { Async = true }), 64));
             using var native = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { Async = true, CloseInput = true });
             await Position(native, "element-generic");
             var expected = await Assert.ThrowsAsync<XmlException>(() => native.ReadElementContentAsAsync(typeof(int), null!));
@@ -489,39 +527,73 @@ public sealed class OwnedAsyncContentReaderTests
                 // The existing injected facade has no awaited Read implementation, even
                 // when the underlying native reader supports async. Do not promote it.
                 await Assert.ThrowsAsync<NotImplementedException>(() => Position(control, "element-generic"));
-                Assert.Equal(ReadState.Initial, control.ReadState);
+                Assert.Equal(CoreXmlReadState.Initial, control.ReadState);
                 Assert.True(control.ReadToFollowing("value"));
                 await Assert.ThrowsAsync<NotImplementedException>(() => control.ReadElementContentAsAsync(typeof(int), null!));
-                Assert.Equal(ReadState.Interactive, control.ReadState);
-                Assert.Equal(XmlNodeType.Element, control.NodeType);
+                Assert.Equal(CoreXmlReadState.Interactive, control.ReadState);
+                Assert.Equal(CoreXmlNodeType.Element, control.NodeType);
                 Assert.Equal("value", control.LocalName);
                 continue;
             }
 
             await Position(control, "element-generic");
-            var error = await Assert.ThrowsAsync<XmlException>(() => control.ReadElementContentAsAsync(typeof(int), null!));
+            var error = await Assert.ThrowsAsync<XmlProcessingException>(() => control.ReadElementContentAsAsync(typeof(int), null!));
             if (child) Assert.Null(error.InnerException);
             else Assert.IsType<FormatException>(error.InnerException);
             EqualCursorFields(native, control);
-            Assert.Equal(child ? XmlNodeType.Element : XmlNodeType.EndElement, control.NodeType);
+            Assert.Equal(child ? CoreXmlNodeType.Element : CoreXmlNodeType.EndElement, control.NodeType);
             Assert.Equal(child ? "child" : "value", control.LocalName);
             var (line, position) = OwnedLocation(xml, native);
             string prefix = child ? "ReadElementContentAs() methods cannot be called on an element that has child elements."
                 : "Content cannot be converted to the type System.Int32.";
             Assert.Equal(prefix + FormattableString.Invariant($" Line {line}, position {position}."), error.Message);
             Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition);
+            Assert.Equal(child ? string.Empty : null, error.SourceUri);
             EqualCursor(xml, native, control);
-            Assert.Equal(ReadState.Interactive, control.ReadState);
+            Assert.Equal(CoreXmlReadState.Interactive, control.ReadState);
         }
+    }
+
+    private static void AssertUnsupported(Type type, CoreXmlReader reader, XmlProcessingException error)
+    {
+        var cause = Assert.IsType<InvalidCastException>(error.InnerException);
+        Assert.Equal($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{type.Name}'.", cause.Message);
+        Assert.Null(cause.InnerException);
+        Assert.Equal($"Content cannot be converted to the type {type}." + FormattableString.Invariant($" Line {reader.LineNumber}, position {reader.LinePosition}."), error.Message);
+        Assert.Equal(reader.LineNumber, error.LineNumber); Assert.Equal(reader.LinePosition, error.LinePosition);
+        Assert.Null(error.SourceUri);
+    }
+
+    private static void EqualNativeCursor(XmlReader expected, XmlReader actual)
+    {
+        Assert.Equal((expected.NodeType, expected.Name, expected.NamespaceURI, expected.Depth, expected.Value, expected.ReadState, expected.EOF, expected.IsEmptyElement),
+            (actual.NodeType, actual.Name, actual.NamespaceURI, actual.Depth, actual.Value, actual.ReadState, actual.EOF, actual.IsEmptyElement));
+        var expectedLocation = Assert.IsAssignableFrom<IXmlLineInfo>(expected);
+        var actualLocation = Assert.IsAssignableFrom<IXmlLineInfo>(actual);
+        Assert.True(expectedLocation.HasLineInfo()); Assert.True(actualLocation.HasLineInfo());
+        Assert.Equal((expectedLocation.LineNumber, expectedLocation.LinePosition), (actualLocation.LineNumber, actualLocation.LinePosition));
     }
 
     private static string Document(string lexical) => $"<r>\n<value>{lexical}</value><after/></r>";
     private static bool IsElement(string method) => method.StartsWith("element-", StringComparison.Ordinal);
 
+    private static async Task Position(CoreXmlReader reader, string method)
+    {
+        await Seek(reader, "value");
+        if (!IsElement(method)) Assert.True(await reader.ReadAsync());
+    }
+
     private static async Task Position(XmlReader reader, string method)
     {
         await Seek(reader, "value");
         if (!IsElement(method)) Assert.True(await reader.ReadAsync());
+    }
+
+    private static async Task Seek(CoreXmlReader reader, string name)
+    {
+        while (await reader.ReadAsync())
+            if (reader.NodeType == CoreXmlNodeType.Element && reader.LocalName == name) return;
+        Assert.Fail("Missing ordinary fixture element " + name);
     }
 
     private static async Task Seek(XmlReader reader, string name)
@@ -532,6 +604,17 @@ public sealed class OwnedAsyncContentReaderTests
     }
 
     // Do not insert an async wrapper here: wrong-node tests observe call-vs-task timing.
+    private static Task Invoke(CoreXmlReader reader, string method) => method switch
+    {
+        "content-string" => reader.ReadContentAsStringAsync(),
+        "content-object" => reader.ReadContentAsObjectAsync(),
+        "content-generic" => reader.ReadContentAsAsync(typeof(string), null),
+        "element-string" => reader.ReadElementContentAsStringAsync(),
+        "element-object" => reader.ReadElementContentAsObjectAsync(),
+        "element-generic" => reader.ReadElementContentAsAsync(typeof(string), null!),
+        _ => throw new ArgumentOutOfRangeException(nameof(method))
+    };
+
     private static Task Invoke(XmlReader reader, string method) => method switch
     {
         "content-string" => reader.ReadContentAsStringAsync(),
@@ -540,6 +623,17 @@ public sealed class OwnedAsyncContentReaderTests
         "element-string" => reader.ReadElementContentAsStringAsync(),
         "element-object" => reader.ReadElementContentAsObjectAsync(),
         "element-generic" => reader.ReadElementContentAsAsync(typeof(string), null!),
+        _ => throw new ArgumentOutOfRangeException(nameof(method))
+    };
+
+    private static async Task<object> Read(CoreXmlReader reader, string method, Type type) => method switch
+    {
+        "content-string" => await reader.ReadContentAsStringAsync(),
+        "content-object" => await reader.ReadContentAsObjectAsync(),
+        "content-generic" => await reader.ReadContentAsAsync(type, null),
+        "element-string" => await reader.ReadElementContentAsStringAsync(),
+        "element-object" => await reader.ReadElementContentAsObjectAsync(),
+        "element-generic" => await reader.ReadElementContentAsAsync(type, null!),
         _ => throw new ArgumentOutOfRangeException(nameof(method))
     };
 
@@ -554,7 +648,7 @@ public sealed class OwnedAsyncContentReaderTests
         _ => throw new ArgumentOutOfRangeException(nameof(method))
     };
 
-    private static async Task ForReaders(string xml, Func<XmlReader, XmlReader, Task> check)
+    private static async Task ForReaders(string xml, Func<CoreXmlReader, XmlReader, Task> check)
     {
         var culture = CultureInfo.CurrentCulture; var uiCulture = CultureInfo.CurrentUICulture;
         try
@@ -597,11 +691,11 @@ public sealed class OwnedAsyncContentReaderTests
         }
     }
 
-    private static void EqualCursorFields(XmlReader native, XmlReader actual)
+    private static void EqualCursorFields(XmlReader native, CoreXmlReader actual)
     {
-        Assert.Equal(native.NodeType, actual.NodeType); Assert.Equal(native.Name, actual.Name);
+        Assert.Equal((CoreXmlNodeType)native.NodeType, actual.NodeType); Assert.Equal(native.Name, actual.Name);
         Assert.Equal(native.NamespaceURI, actual.NamespaceURI); Assert.Equal(native.Depth, actual.Depth);
-        Assert.Equal(native.Value, actual.Value); Assert.Equal(native.ReadState, actual.ReadState);
+        Assert.Equal(native.Value, actual.Value); Assert.Equal((CoreXmlReadState)native.ReadState, actual.ReadState);
         Assert.Equal(native.EOF, actual.EOF); Assert.Equal(native.IsEmptyElement, actual.IsEmptyElement);
     }
 
@@ -627,13 +721,11 @@ public sealed class OwnedAsyncContentReaderTests
         return (line, position);
     }
 
-    private static void EqualCursor(string xml, XmlReader native, XmlReader actual)
+    private static void EqualCursor(string xml, XmlReader native, CoreXmlReader actual)
     {
         EqualCursorFields(native, actual);
         var (line, position) = OwnedLocation(xml, native);
-        var location = Assert.IsAssignableFrom<IXmlLineInfo>(actual);
-        Assert.True(location.HasLineInfo());
-        Assert.Equal(line, location.LineNumber); Assert.Equal(position, location.LinePosition);
+        Assert.Equal(line, actual.LineNumber); Assert.Equal(position, actual.LinePosition);
     }
 
     private static void Diagnostic(string xml, XmlReader native, XmlException expected, XmlProcessingException actual, string prefix)
