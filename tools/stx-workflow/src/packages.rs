@@ -1188,7 +1188,7 @@ fn command_with_evidence(
         require(project.file_name().is_some_and(|n| n == "Consumer.csproj"), "Wrong negative project")?;
         let dir = project.parent().ok_or("Missing negative directory")?;
         let (fixture, expected_hash) = if name == "missing-analyzer-build" {
-            (CONSUMER, "6433e739eaa575989306737ed35db54126cdf45b812e796c683fa53f1187a631")
+            (CONSUMER, "248e1e0a0538d18cefd1efc2a322a473798b592a2a1417a71c20f61ec965f854")
         } else {
             (INVALID, "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8")
         };

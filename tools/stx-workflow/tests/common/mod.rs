@@ -6,6 +6,7 @@ pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
     ("src/System.Text.Xml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/DOTNET-LICENSE.txt")),
     ("experiments/System.Text.Xml.Reader/CandidateXmlReader.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/CandidateXmlReader.cs")),
     ("experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs")),
+    ("experiments/System.Text.Xml.Reader/ReaderNamespaceContext.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/ReaderNamespaceContext.cs")),
     ("experiments/System.Text.Xml.Reader/DtdModel.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/DtdModel.cs")),
     ("experiments/System.Text.Xml.Reader/InternalSubsetReader.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.cs")),
     ("experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs")),
