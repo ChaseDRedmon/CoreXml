@@ -157,9 +157,9 @@ public sealed class IndependentPrimitiveParsingTests
         int? expected = isNil ? null : 42;
         if (isNil)
         {
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<int>(xml));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<int>(xml));
             using var nonNullable = Input(xml);
-            await Assert.ThrowsAsync<XmlException>(() => Serializer.DeserializeAsync<int>(nonNullable).AsTask());
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<int>(nonNullable).AsTask());
         }
         Assert.Equal(expected, Serializer.Deserialize<int?>(xml));
         using var scalar = Input(xml);
@@ -178,7 +178,7 @@ public sealed class IndependentPrimitiveParsingTests
         using var container = Input("<List" + attribute + "><Item>42</Item></List>");
         await using var containerItems = Serializer.DeserializeAsyncEnumerable<int>(container).GetAsyncEnumerator();
         if (isNil)
-            await Assert.ThrowsAsync<XmlException>(() => containerItems.MoveNextAsync().AsTask());
+            await Assert.ThrowsAsync<XmlProcessingException>(() => containerItems.MoveNextAsync().AsTask());
         else
         {
             Assert.True(await containerItems.MoveNextAsync());

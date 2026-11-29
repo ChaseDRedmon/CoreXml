@@ -58,7 +58,7 @@ public sealed class ImmutableHashSetCollectionTests
         Assert.Null(S.Deserialize<ImmutableHashSetEnvelope>($"<Envelope><Values xmlns:i='{Xsi}' i:nil='true'/></Envelope>")!.Values);
         foreach (string empty in new[] { "<ImmutableHashSet/>", "<ImmutableHashSet></ImmutableHashSet>" }) Assert.Empty(S.Deserialize<ImmutableHashSet<int>>(empty)!);
         Assert.Null(S.Deserialize<ImmutableHashSet<int>>($"<ImmutableHashSet xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<int>>($"<ImmutableHashSet xmlns:i='{Xsi}'><Item i:nil='true'/></ImmutableHashSet>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<int>>($"<ImmutableHashSet xmlns:i='{Xsi}'><Item i:nil='true'/></ImmutableHashSet>"));
         var source = ImmutableHashSet.Create(1, 3); var changed = source.Add(9); Members(source, 1, 3); Members(changed, 1, 3, 9);
         Assert.True(((ICollection<int>)source).IsReadOnly); Assert.Throws<NotSupportedException>(() => ((ICollection<int>)source).Add(9));
         var insensitive = ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "A");
@@ -98,7 +98,7 @@ public sealed class ImmutableHashSetCollectionTests
                 Assert.True(value.Values.TryGetValue(new Token(1, "probe"), out var retained)); Assert.Same(converter.Tokens[0], retained);
                 retained!.Text = "mutated"; Assert.Contains("mutated", S.Serialize(value.Values, options));
                 converter.Reads = 0; assignments = 0;
-                Assert.Throws<XmlException>(() => S.Deserialize(xml + "<extra/>", options, info));
+                Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml + "<extra/>", options, info));
                 Assert.Equal(3, converter.Reads); Assert.Equal(1, assignments); // Completed child is not rolled back.
             }
             else
@@ -110,7 +110,7 @@ public sealed class ImmutableHashSetCollectionTests
         var partial = new TokenConverter(); int hashesBefore = 0;
         partial.Hash = () => hashesBefore++;
         var partialOptions = new XmlSerializerOptions(); partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<Token>>("<ImmutableHashSet><Item>1:a</Item><Item>2:b</Item>", partialOptions));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<Token>>("<ImmutableHashSet><Item>1:a</Item><Item>2:b</Item>", partialOptions));
         Assert.Equal(2, partial.Reads); Assert.Equal(0, hashesBefore);
         var opaque = new WholeConverter(); var opaqueOptions = new XmlSerializerOptions(); opaqueOptions.Converters.Add(opaque);
         Members(S.Deserialize<ImmutableHashSet<int>>("<ImmutableHashSet>opaque</ImmutableHashSet>", opaqueOptions)!, 99);
@@ -122,20 +122,20 @@ public sealed class ImmutableHashSetCollectionTests
         Assert.Throws<NotSupportedException>(() => S.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
         Members(getter.Values, 42);
         Members(S.Deserialize<ImmutableHashSet<int>>(RootWire, new XmlSerializerOptions { MaxCharactersInDocument = RootWire.Length })!, 1, 3);
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<int>>(RootWire, new XmlSerializerOptions { MaxCharactersInDocument = RootWire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<ImmutableHashSet<int>>>("<ImmutableHashSet><Item><Item>1</Item></Item></ImmutableHashSet>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<int>>(RootWire, new XmlSerializerOptions { MaxCharactersInDocument = RootWire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<ImmutableHashSet<int>>>("<ImmutableHashSet><Item><Item>1</Item></Item></ImmutableHashSet>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { "<ImmutableHashSet xmlns='urn:wrong'/>", "<ImmutableHashSet bad='1'/>", "<ImmutableHashSet><x:Item xmlns:x='urn:wrong'>1</x:Item></ImmutableHashSet>", "<ImmutableHashSet><Item>&#0;</Item></ImmutableHashSet>", RootWire + "<extra/>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         Assert.Throws<FormatException>(() => S.Deserialize<ImmutableHashSet<int>>("<ImmutableHashSet><Item>bad</Item></ImmutableHashSet>"));
         const string dtd = "<!DOCTYPE ImmutableHashSet [<!ENTITY e '3'>]><ImmutableHashSet><Item>&e;</Item></ImmutableHashSet>";
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<int>>(dtd));
         Members(S.Deserialize<ImmutableHashSet<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!, 3);
         foreach (string external in new[] { "<!DOCTYPE ImmutableHashSet SYSTEM 'urn:blocked'><ImmutableHashSet/>", "<!DOCTYPE ImmutableHashSet [<!ENTITY e SYSTEM 'urn:blocked'>]><ImmutableHashSet><Item>&e;</Item></ImmutableHashSet>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableHashSet<string>>("<!DOCTYPE ImmutableHashSet [<!ENTITY e 'abc'>]><ImmutableHashSet><Item>&e;</Item></ImmutableHashSet>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableHashSet<string>>("<!DOCTYPE ImmutableHashSet [<!ENTITY e 'abc'>]><ImmutableHashSet><Item>&e;</Item></ImmutableHashSet>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private static void Members<T>(ImmutableHashSet<T> set, params T[] expected) { Assert.IsType<ImmutableHashSet<T>>(set); Assert.Equal(expected.Length, set.Count); Assert.True(set.SetEquals(expected)); }

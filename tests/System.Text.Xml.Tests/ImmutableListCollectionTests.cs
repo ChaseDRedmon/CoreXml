@@ -82,7 +82,7 @@ public sealed class ImmutableListCollectionTests
             Assert.Empty(Assert.IsType<ImmutableList<int>>(Serializer.Deserialize<ImmutableList<int>>(empty)));
         Assert.Null(Serializer.Deserialize<ImmutableListRoot>($"<Root><Values xmlns:i='{Xsi}' i:nil='true'/></Root>")!.Values);
         Assert.Null(Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}'><Item i:nil='true'/></ImmutableList>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}'><Item i:nil='true'/></ImmutableList>"));
         var getter = new GetterOnly();
         var getterInfo = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => getter, new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!.Properties);
         Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>3</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
@@ -122,19 +122,24 @@ public sealed class ImmutableListCollectionTests
         foreach (string bad in new[] { "<Root><Values><Item>3</Item><Item>bad</Item></Values></Root>", "<Root><Values><Item>3</Item><Item>4", "<Root><Values><Item>3</Item></Wrong></Root>" })
         {
             converter.Reads = 0; assigned.Clear();
-            Assert.Throws<XmlException>(() => Serializer.Deserialize(bad, options, info)); Assert.Empty(assigned);
+            // The inherited typed collector owns ordinary integer conversion failures.
+            if (bad.Contains("bad", StringComparison.Ordinal))
+                Assert.Throws<XmlException>(() => Serializer.Deserialize(bad, options, info));
+            else
+                Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info));
+            Assert.Empty(assigned);
             Assert.Equal(bad.Contains("bad", StringComparison.Ordinal) || bad.EndsWith("4", StringComparison.Ordinal) ? 2 : 1, converter.Reads);
         }
         // A completed child can be assigned before a later parent/document failure. No rollback promise.
         foreach (string suffix in new[] { "<Later>", "</Root><extra/>", "</Root><" })
         {
             assigned.Clear(); converter.Reads = 0;
-            Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
             Native(Assert.Single(assigned)!, 3, 4, 3); Assert.Equal(3, converter.Reads);
         }
         assigned.Clear();
         var partial = new PartialIntConverter(); var partialOptions = new XmlSerializerOptions(); partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info));
         Assert.Equal(1, partial.Reads); Assert.Empty(assigned);
         assigned.Clear(); converter.Reads = 0;
         foreach (string empty in new[] { "<Values/>", "<Values></Values>" })
@@ -159,19 +164,19 @@ public sealed class ImmutableListCollectionTests
 
         const string wire = "<ImmutableList><Item>3</Item><Item>4</Item><Item>3</Item></ImmutableList>";
         Native(Serializer.Deserialize<ImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!, 3, 4, 3);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<ImmutableList<int>>>("<ImmutableList><Item><Item>1</Item></Item></ImmutableList>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<ImmutableList<int>>>("<ImmutableList><Item><Item>1</Item></Item></ImmutableList>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { "<ImmutableList xmlns='urn:wrong'/>", "<ImmutableList><x:Item xmlns:x='urn:wrong'>3</x:Item></ImmutableList>", "<ImmutableList bad='1'/>", "<ImmutableList><Item>&#0;</Item></ImmutableList>", "<ImmutableList><Item>3</Item>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         const string dtd = "<!DOCTYPE ImmutableList [<!ENTITY e '3'>]><ImmutableList><Item>&e;</Item></ImmutableList>";
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(dtd));
         Native(Serializer.Deserialize<ImmutableList<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!, 3);
         foreach (string external in new[] { "<!DOCTYPE ImmutableList SYSTEM 'urn:blocked'><ImmutableList/>", "<!DOCTYPE ImmutableList [<!ENTITY e SYSTEM 'urn:blocked'>]><ImmutableList><Item>&e;</Item></ImmutableList>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ImmutableList<string>>("<!DOCTYPE ImmutableList [<!ENTITY e 'abc'>]><ImmutableList><Item>&e;</Item></ImmutableList>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<string>>("<!DOCTYPE ImmutableList [<!ENTITY e 'abc'>]><ImmutableList><Item>&e;</Item></ImmutableList>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private static void Native<T>(ImmutableList<T> value, params T[] expected) { Assert.IsType<ImmutableList<T>>(value); Assert.Equal(expected, value.ToArray()); }

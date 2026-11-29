@@ -69,7 +69,7 @@ public sealed class CaseInsensitiveMemberTests
     {
         var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = enabled,
             UnmappedMemberHandling = disallow ? XmlUnmappedMemberHandling.Disallow : XmlUnmappedMemberHandling.Skip };
-        if (!enabled && disallow) Assert.Contains("Unmapped XML member", Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Pair>(Alias, options)).Message);
+        if (!enabled && disallow) Assert.Contains("Unmapped XML member", Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<Pair>(Alias, options)).Message);
         else
         {
             var value = Serializer.Deserialize<Pair>(Alias, options)!; Assert.Equal(enabled ? (11, 17) : (0, 0), (value.A, value.B));
@@ -145,7 +145,7 @@ public sealed class CaseInsensitiveMemberTests
         var info = new XmlTypeInfo(typeof(Pair), "wire", () => receiver, [Member("Value", (o, v) => { sets++; ((Pair)o).B = (int)v!; }, kind)],
             "", null, null, null, _ => after++);
         string xml = attribute ? "<wire Value='11' vALUE='17'/>" : "<wire><Value>11</Value><vALUE>17</vALUE></wire>";
-        Assert.Contains("Duplicate member", Assert.Throws<System.Xml.XmlException>(() => Read(xml, Options(info), info)).Message);
+        Assert.Contains("Duplicate member", Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read(xml, Options(info), info)).Message);
         Assert.Equal(1, sets); Assert.Equal(11, receiver.B); Assert.Equal(0, after);
     }
 
@@ -158,7 +158,7 @@ public sealed class CaseInsensitiveMemberTests
         var info = new XmlTypeInfo(typeof(Pair), "wire", () => parent,
             [new("Child", typeof(Child), o => ((Pair)o).Child, (o, v) => { sets++; ((Pair)o).Child = (Child?)v; })]);
         var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = new Probe(t => t == typeof(Child) ? child : null) };
-        Assert.Contains("Duplicate member", Assert.Throws<System.Xml.XmlException>(() => Read("<wire><Child><Value>11</Value></Child><cHILD><Value>17</Value></cHILD></wire>", options, info)).Message);
+        Assert.Contains("Duplicate member", Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read("<wire><Child><Value>11</Value></Child><cHILD><Value>17</Value></cHILD></wire>", options, info)).Message);
         Assert.Equal(1, children); Assert.Equal(1, sets); Assert.Equal(11, parent.Child!.Value);
     }
 
@@ -173,9 +173,9 @@ public sealed class CaseInsensitiveMemberTests
             "entry" => "<wire><entry key='x'><Value>17</Value></entry></wire>", "value" => "<wire><Entry key='x'><value>17</value></Entry></wire>",
             "key" => "<wire><Entry Key='x'><Value>17</Value></Entry></wire>", "nil-alias" => "<wire xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:NIL='true'/>",
             _ => "<wire xmlns='urn:wrong'/>" };
-        if (kind == "item") Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<List<int>>("wire", () => [], [])));
-        else if (kind is "entry" or "value" or "key") Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<Dictionary<string, int>>("wire", () => [], [])));
-        else Assert.Throws<System.Xml.XmlException>(() => Read(xml, options, info));
+        if (kind == "item") Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<List<int>>("wire", () => [], [])));
+        else if (kind is "entry" or "value" or "key") Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<Dictionary<string, int>>("wire", () => [], [])));
+        else Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read(xml, options, info));
     }
 
     [Theory]
@@ -186,9 +186,9 @@ public sealed class CaseInsensitiveMemberTests
             disallow ? XmlUnmappedMemberHandling.Disallow : XmlUnmappedMemberHandling.Skip);
         var options = Options(info, unmapped: disallow ? XmlUnmappedMemberHandling.Skip : XmlUnmappedMemberHandling.Disallow);
         Assert.Equal(17, Read("<wire><vALUE>17</vALUE></wire>", options, info).B);
-        Assert.Contains("Required member", Assert.Throws<System.Xml.XmlException>(() => Read("<wire/>", options, info)).Message);
+        Assert.Contains("Required member", Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read("<wire/>", options, info)).Message);
         const string unknown = "<wire><Value>17</Value><Mystery>11</Mystery></wire>";
-        if (disallow) Assert.Contains("Unmapped XML member", Assert.Throws<System.Xml.XmlException>(() => Read(unknown, options, info)).Message);
+        if (disallow) Assert.Contains("Unmapped XML member", Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read(unknown, options, info)).Message);
         else Assert.Equal(17, Read(unknown, options, info).B);
     }
 
@@ -242,7 +242,7 @@ public sealed class CaseInsensitiveMemberTests
         var a = Options(first); var b = Options(second);
         Assert.Equal(11, Serializer.Deserialize<Pair>("<wire><FIRST>11</FIRST></wire>", a)!.B);
         Assert.Equal(17, Serializer.Deserialize<Pair>("<wire><rEPLACEMENT>17</rEPLACEMENT></wire>", b)!.B);
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Pair>("<wire><FIRST>11</FIRST></wire>", b));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<Pair>("<wire><FIRST>11</FIRST></wire>", b));
         var original = new XmlTypeInfo(typeof(Pair), "wire", () => new Pair(), [Member("Name"), Member("name")]);
         var resolver = new Probe(_ => original).WithAddedModifier(_ => second);
         var modified = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = resolver };
@@ -262,7 +262,10 @@ public sealed class CaseInsensitiveMemberTests
                 _ => "<!DOCTYPE r [<!ENTITY x 'long'>]><r>&x;</r>" };
             string reason = policy switch { "dtd" => "DTD", "external" => "External XML entities and DTDs are not permitted.", "depth" => "XML depth exceeds the limit of 1",
                 "document" => "MaxCharactersInDocument", _ => "MaxCharactersFromEntities" };
-            Assert.Contains(reason, Assert.Throws<System.Xml.XmlException>(() => Drain(options, xml, stream)).ToString());
+            if (options.UseNativeReader)
+                Assert.Contains(reason, Assert.Throws<System.Xml.XmlException>(() => Drain(options, xml, stream)).ToString());
+            else
+                Assert.Contains(reason, Assert.Throws<XmlProcessingException>(() => Drain(options, xml, stream)).ToString());
             var relaxed = new XmlSerializerOptions(options) { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 };
             Assert.Equal("ok", Drain(relaxed, "<!DOCTYPE r [<!ENTITY x 'ok'>]><r>&x;</r>", stream));
         }

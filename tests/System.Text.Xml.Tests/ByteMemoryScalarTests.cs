@@ -99,13 +99,13 @@ public sealed class ByteMemoryScalarTests
         NullableByteMemoryText Read(string xml) => (route == 2 ? Serializer.Deserialize<NullableByteMemoryText>(xml, options, info) : Serializer.Deserialize<NullableByteMemoryText>(xml, options))!;
         Assert.Null(Read("<maybe/>").Value);
         Assert.Null(Read(Write(new NullableByteMemoryText())).Value);
-        Assert.Throws<XmlException>(() => Write(new NullableByteMemoryText { Value = default(ReadOnlyBytes) }));
+        Assert.Throws<XmlProcessingException>(() => Write(new NullableByteMemoryText { Value = default(ReadOnlyBytes) }));
         Assert.Equal("<maybe>Zm9v</maybe>", Write(new NullableByteMemoryText { Value = Encoding.ASCII.GetBytes("foo") }));
         Assert.Equal(Encoding.ASCII.GetBytes("foo"), Read("<maybe>Zm9v</maybe>").Value!.Value.ToArray());
         // Whitespace-only Base64 may decode empty, but it must not silently write back as null.
         var whitespace = Read("<maybe> </maybe>");
         Assert.True(whitespace.Value.HasValue && whitespace.Value.Value.IsEmpty);
-        Assert.Throws<XmlException>(() => Write(whitespace));
+        Assert.Throws<XmlProcessingException>(() => Write(whitespace));
     }
 
     [Theory]
@@ -197,14 +197,14 @@ public sealed class ByteMemoryScalarTests
     public void Nil_and_reader_security_do_not_become_JSON_null_to_default_or_raw_XML()
     {
         const string nil = " xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'";
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Bytes>("<Memory" + nil + "/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory" + nil + "/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Bytes>("<Memory" + nil + "/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory" + nil + "/>"));
         Assert.Null(Serializer.Deserialize<Bytes?>("<Memory" + nil + "/>"));
         Assert.Null(Serializer.Deserialize<ReadOnlyBytes?>("<ReadOnlyMemory" + nil + "/>"));
         Assert.True(Serializer.Deserialize<Bytes>("<Memory/>").IsEmpty);
         Assert.Throws<XmlException>(() => Serializer.Deserialize<Bytes>("<Memory><Item>102</Item></Memory>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Bytes>("<!DOCTYPE Memory [<!ENTITY b 'Zm9v'>]><Memory>&b;</Memory>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Bytes>("<Memory>!!!!</Memory>", new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Bytes>("<!DOCTYPE Memory [<!ENTITY b 'Zm9v'>]><Memory>&b;</Memory>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Bytes>("<Memory>!!!!</Memory>", new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new Memory<int>(new[] { 1 })));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new ReadOnlyMemory<char>(new[] { 'x' })));
     }

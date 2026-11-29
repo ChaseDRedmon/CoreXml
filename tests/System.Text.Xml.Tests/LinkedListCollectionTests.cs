@@ -49,7 +49,7 @@ public sealed class LinkedListCollectionTests
         Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToList());
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<LinkedList<int?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></LinkedList>")!.ToList());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
         var existing = new GetterOnly();
         var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
@@ -68,7 +68,7 @@ public sealed class LinkedListCollectionTests
         Assert.Equal(3, converter.Writes);
         Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options));
         Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
         Assert.Equal(6, converter.Reads);
     }
 
@@ -126,10 +126,10 @@ public sealed class LinkedListCollectionTests
     {
         const string xml = "<LinkedList><Item>1</Item><Item>1</Item></LinkedList>";
         Assert.Equal(2, Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<List<int>>>("<LinkedList><Item><Item>1</Item></Item></LinkedList>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><x:Item xmlns:x='urn:x'>1</x:Item></LinkedList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<!DOCTYPE LinkedList [<!ENTITY x '1'>]><LinkedList><Item>&x;</Item></LinkedList>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<List<int>>>("<LinkedList><Item><Item>1</Item></Item></LinkedList>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><x:Item xmlns:x='urn:x'>1</x:Item></LinkedList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<!DOCTYPE LinkedList [<!ENTITY x '1'>]><LinkedList><Item>&x;</Item></LinkedList>"));
     }
 
     [Fact]

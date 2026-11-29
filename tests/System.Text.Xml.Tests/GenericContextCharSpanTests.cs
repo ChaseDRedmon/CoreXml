@@ -44,8 +44,8 @@ public sealed class GenericContextCharSpanTests
         Assert.Equal(new[] { 11, 17 }, S.Deserialize<int[]>("<Array><Item>11</Item><Item>17</Item></Array>".AsSpan(), context));
         char[] selected = "noise<Int32>17</Int32>tail".ToCharArray(), before = (char[])selected.Clone();
         Assert.Equal(17, S.Deserialize<int>(selected.AsSpan(5, 17), context)); Assert.Equal(before, selected);
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty, context));
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty, context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>), context));
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class GenericContextCharSpanTests
         Assert.Equal(17, S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), context));
         Assert.Same(options, converter.Seen); Assert.Equal(1, converter.Reads); Assert.Equal(0, context.Queries);
         var partial = new XmlSerializerOptions(); partial.Converters.Add(new IntConverter { Consume = false });
-        Assert.Throws<XmlException>(() => S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), new Context(_ => null, options: partial)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), new Context(_ => null, options: partial)));
     }
 
     [Fact]
@@ -105,11 +105,11 @@ public sealed class GenericContextCharSpanTests
     {
         var context = new Context(_ => null);
         foreach (string xml in new[] { "<String>", "<String/>tail", "<String/>" + new string(' ', 200_000) + "<" })
-            Assert.Throws<XmlException>(() => S.Deserialize<string>(xml.AsSpan(), context));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(xml.AsSpan(), context));
         const string dtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>";
-        Assert.Throws<XmlException>(() => S.Deserialize<string>(dtd.AsSpan(), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(dtd.AsSpan(), context));
         Assert.Equal("ok", S.Deserialize<string>(dtd.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true })));
-        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<string>("<!DOCTYPE String SYSTEM 'urn:no'><String/>".AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true }))).ToString());
+        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>("<!DOCTYPE String SYSTEM 'urn:no'><String/>".AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true }))).ToString());
         const string unicode = "<String>😀é</String>";
         Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = unicode.Length - 1 }))).Message);
         Assert.Equal("😀é", S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = unicode.Length })));

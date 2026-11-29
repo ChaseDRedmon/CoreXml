@@ -104,7 +104,7 @@ public sealed class InterfaceCallbackTests
     public void Callback_initializers_do_not_satisfy_required_presence(bool generated)
     {
         var (_, source) = Owner(generated); var value = new InterfaceLifecycleModel(); value.Trace.Clear(); var info = new XmlTypeInfo(source.Type, "m", () => value, source.Properties, "", source.OnSerializing, source.OnSerialized, source.OnDeserializing, source.OnDeserialized);
-        Assert.Throws<XmlException>(() => S.Deserialize("<m a='12'/>", new XmlSerializerOptions(), info)); Assert.Equal(100, value.RawV); Assert.Contains("before-read", value.Trace); Assert.DoesNotContain("after-read", value.Trace);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m a='12'/>", new XmlSerializerOptions(), info)); Assert.Equal(100, value.RawV); Assert.Contains("before-read", value.Trace); Assert.DoesNotContain("after-read", value.Trace);
     }
 
     [Theory]
