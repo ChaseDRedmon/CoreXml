@@ -5,6 +5,7 @@ using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -29,7 +30,8 @@ public sealed class DefaultOptionsTests
         Assert.True(options.IsReadOnly);
         Assert.False(options.WriteIndented);
         Assert.False(options.IgnoreNullValues);
-        Assert.False(options.UseNativeReader); Assert.False(options.IgnoreReferenceCycles);
+        Assert.Null(typeof(XmlSerializerOptions).GetProperty("UseNativeReader"));
+        Assert.False(options.IgnoreReferenceCycles);
         Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
@@ -47,7 +49,7 @@ public sealed class DefaultOptionsTests
         var options = XmlSerializerOptions.Default;
         Action[] mutations = [
             () => options.WriteIndented = true, () => options.IgnoreNullValues = true,
-            () => options.UseNativeReader = true, () => options.AllowDtd = true, () => options.PropertyNameCaseInsensitive = true, () => options.MaxDepth = 1,
+            () => options.AllowDtd = true, () => options.PropertyNameCaseInsensitive = true, () => options.MaxDepth = 1,
             () => options.XmlEdition = Xml10Edition.Fourth,
             () => options.MaxCharactersInDocument = 1, () => options.MaxCharactersFromEntities = 1,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
@@ -213,13 +215,17 @@ public sealed class DefaultOptionsTests
         if (stream)
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            try { using var reader = (native ? new XmlSerializerOptions(XmlSerializerOptions.Default) { UseNativeReader = true } : XmlSerializerOptions.Default).CreateReader(input); while (reader.Read()) { } }
+            try { using var reader = native
+                ? HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions(XmlSerializerOptions.Default))
+                : XmlSerializerOptions.Default.CreateReader(input); while (reader.Read()) { } }
             finally { Assert.True(input.CanRead); }
         }
         else
         {
             using var input = new StringReader(xml);
-            try { using var reader = (native ? new XmlSerializerOptions(XmlSerializerOptions.Default) { UseNativeReader = true } : XmlSerializerOptions.Default).CreateReader(input); while (reader.Read()) { } }
+            try { using var reader = native
+                ? HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions(XmlSerializerOptions.Default))
+                : XmlSerializerOptions.Default.CreateReader(input); while (reader.Read()) { } }
             finally { _ = input.Peek(); }
         }
     }
