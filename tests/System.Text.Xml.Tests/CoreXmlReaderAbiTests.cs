@@ -134,7 +134,7 @@ public sealed class CoreXmlReaderAbiTests
             return value;
         }
 
-        // The write ABI is deliberately still native; this is reader-only acceptance.
+        // Writer ABI and dispatch acceptance are covered separately in CoreXmlWriterAbiTests.
         public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }
