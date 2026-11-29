@@ -151,7 +151,7 @@ sealed class ProbeConverter(string mode) : XmlConverter<int>
         Returns++;
         return 42;
     }
-    public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
+    public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
 }
 
 sealed class ObservedStream(string xml) : MemoryStream(Encoding.UTF8.GetBytes(xml), writable: false)

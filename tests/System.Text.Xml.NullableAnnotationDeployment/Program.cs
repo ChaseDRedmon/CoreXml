@@ -51,7 +51,7 @@ public sealed class FlowPacket
     private string? allow,accessor,both;[AllowNull]public string Allow{get=>allow!;set=>allow=value;}public string Accessor{[return:MaybeNull]get=>accessor!;[param:AllowNull]set=>accessor=value;}[AllowNull,DisallowNull,MaybeNull,NotNull]public string? Both{get=>both!;set=>both=value;}
 }
 public sealed class Opaque{public string Name{get;set;}=null!;}
-public sealed class RootConverter:XmlConverter<Opaque>{public int Reads;public override Opaque? Read(global::System.Text.Xml.CoreXmlReader r,XmlSerializerOptions o){Reads++;r.Skip();return null;}public override void Write(XmlWriter w,Opaque v,XmlSerializerOptions o){}}
+public sealed class RootConverter:XmlConverter<Opaque>{public int Reads;public override Opaque? Read(global::System.Text.Xml.CoreXmlReader r,XmlSerializerOptions o){Reads++;r.Skip();return null;}public override void Write(global::System.Text.Xml.CoreXmlWriter w,Opaque v,XmlSerializerOptions o){}}
 public sealed class Legacy{public int Value{get;set;}}
 public sealed class Unregistered{public int Value{get;set;}}
 [XmlSourceGenerationOptions(RespectNullableAnnotations=true)][XmlSerializable(typeof(Packet)),XmlSerializable(typeof(AttributePacket)),XmlSerializable(typeof(NullablePacket)),XmlSerializable(typeof(TextPacket)),XmlSerializable(typeof(FlowPacket)),XmlSerializable(typeof(Opaque)),XmlSerializable(typeof(Legacy))]public partial class DefaultContext:XmlSerializerContext;

@@ -22,5 +22,5 @@ public sealed class ValueConverter(string? label=null):XmlConverter<Value>
 {
  public int Writes;public Exception? Failure;public bool RecordTrace;
  public override Value Read(global::System.Text.Xml.CoreXmlReader r,XmlSerializerOptions o){Effects.Reads++;if(RecordTrace)Effects.Trace.Add("read");return Value.Make(r.ReadElementContentAsInt());}
- public override void Write(XmlWriter w,Value v,XmlSerializerOptions o){Interlocked.Increment(ref Writes);Interlocked.Increment(ref Effects.Writes);if(Failure is not null)throw Failure;if(RecordTrace)Effects.Trace.Add("write");w.WriteString(label??v.N.ToString(System.Globalization.CultureInfo.InvariantCulture));}
+ public override void Write(global::System.Text.Xml.CoreXmlWriter w,Value v,XmlSerializerOptions o){Interlocked.Increment(ref Writes);Interlocked.Increment(ref Effects.Writes);if(Failure is not null)throw Failure;if(RecordTrace)Effects.Trace.Add("write");w.WriteString(label??v.N.ToString(System.Globalization.CultureInfo.InvariantCulture));}
 }

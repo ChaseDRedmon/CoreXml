@@ -135,7 +135,7 @@ internal static class Program
     {
         internal int Writes;
         public override IReadOnlyDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(System.Xml.XmlWriter writer, IReadOnlyDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, IReadOnlyDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 
