@@ -1,8 +1,9 @@
 using System.Xml;
+using System.Text.Xml;
 
-namespace System.Text.Xml;
+namespace XmlTools.Shared.HistoricalNativeReader;
 
-/// <summary>Explicit transitional native lane, removed when framework reader compatibility is retired.</summary>
+/// <summary>Nonshipping historical native control, relocated from Core without changing its forwarding behavior.</summary>
 // All native helpers run on reader itself: a selected guard must never be bypassed.
 internal sealed class FrameworkNativeReaderAdapter(XmlReader reader) : CoreXmlReader, IXmlNamespaceResolver
 {
