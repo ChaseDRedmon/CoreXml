@@ -466,8 +466,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name surrogate pair.");
                 scalar = char.ConvertToUtf32((char)high, (char)low);
             }
-            bool allowed = nmtoken ? XmlNameCharacters.IsCharacter(scalar)
-                : scalar != ':' && (name.Length == 0 ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar));
+            bool allowed = nmtoken ? XmlNameCharacters.IsCharacter(scalar, _input.FourthEdition)
+                : scalar != ':' && (name.Length == 0 ? XmlNameCharacters.IsStart(scalar, _input.FourthEdition)
+                    : XmlNameCharacters.IsCharacter(scalar, _input.FourthEdition));
             if (!allowed)
             {
                 if (name.Length == 0 || scalar >= 0x80)

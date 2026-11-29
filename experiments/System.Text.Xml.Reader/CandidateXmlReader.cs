@@ -92,18 +92,20 @@ internal sealed partial class CandidateXmlReader
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
-        bool strictUtf8Utf16 = false, bool eventObservation = false)
+        bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false)
         : this(new XmlStreamTextReader(source, strictUtf8Utf16), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
-            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation) { }
+            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition) { }
 
     internal CandidateXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
-        bool eventObservation = false)
+        bool eventObservation = false, bool fourthEdition = false)
     {
+        if (xml11 && fourthEdition)
+            throw new ArgumentException("XML 1.1 cannot select XML 1.0 Fourth Edition.", nameof(fourthEdition));
         if (xml11TextEntities && (!xml11 || !xml11ElementDeclarations || allowDtd))
             throw new ArgumentException("XML 1.1 text entities require xml11:true, xml11ElementDeclarations:true and allowDtd:false.", nameof(xml11TextEntities));
         if (xml11ContentModels && (!xml11 || !xml11ElementDeclarations || allowDtd))
@@ -114,7 +116,7 @@ internal sealed partial class CandidateXmlReader
             throw new ArgumentException("XML 1.1 element declarations require xml11:true and allowDtd:false.", nameof(xml11ElementDeclarations));
         if (allowDtd && xml11) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
         if (elementDepthLimit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(elementDepthLimit));
-        _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11);
+        _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11, fourthEdition);
         _streamInput = source as XmlStreamTextReader;
         _streamInput?.Attach(_input);
         _namespaces = new XmlNamespaceManager(_nameTable);
@@ -636,6 +638,7 @@ internal sealed partial class CandidateXmlReader
         }
         if (index < attributes.Count && attributes[index].Value is not ("yes" or "no"))
             Error("Invalid XML standalone value.");
+        if (_input.FourthEdition && version != "1.0") Error("XML 1.0 Fourth Edition requires version=1.0.");
         if (_input.Xml11 && version != "1.1")
             _input.Throw(ParserErrorCode.UnsupportedXml11Profile, "The selected XML 1.1 profile requires version=1.1.");
         _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);

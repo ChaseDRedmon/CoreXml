@@ -17,6 +17,7 @@ internal sealed class DtdAttributeValidator
     private const int ValueLimit = 4096;
     private readonly DtdModel _model;
     private readonly bool _standalone;
+    private readonly bool _fourthEdition;
     private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SourceLocation> _references = new(StringComparer.Ordinal);
@@ -27,11 +28,12 @@ internal sealed class DtdAttributeValidator
     internal (string Rule, string Message, SourceLocation Location)? FirstDiagnostic { get; private set; }
     internal bool IsComplete { get; private set; } = true;
 
-    internal DtdAttributeValidator(DtdModel model, bool standalone)
+    internal DtdAttributeValidator(DtdModel model, bool standalone, bool fourthEdition = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         _model = model;
         _standalone = standalone;
+        _fourthEdition = fourthEdition;
         if (model.ValidationEvidence is not { IsComplete: true } evidence)
         {
             IsComplete = false;
@@ -323,7 +325,7 @@ internal sealed class DtdAttributeValidator
             Report("Attribute Value Type", "The declared attribute type requires a nonempty token value.", location);
     }
 
-    private static bool Name(ReadOnlySpan<char> token, bool nmtoken)
+    private bool Name(ReadOnlySpan<char> token, bool nmtoken)
     {
         if (token.IsEmpty) return false;
         for (int i = 0; i < token.Length; i++)
@@ -336,7 +338,8 @@ internal sealed class DtdAttributeValidator
                 scalar = char.ConvertToUtf32(token[i], token[++i]);
             }
             else if (char.IsLowSurrogate(token[i])) return false;
-            if (!(first && !nmtoken ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar))) return false;
+            if (!(first && !nmtoken ? XmlNameCharacters.IsStart(scalar, _fourthEdition)
+                : XmlNameCharacters.IsCharacter(scalar, _fourthEdition))) return false;
         }
         return true;
     }
