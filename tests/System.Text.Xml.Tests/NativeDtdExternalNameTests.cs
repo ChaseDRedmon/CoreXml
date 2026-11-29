@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Xml;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -89,6 +90,7 @@ public sealed class NativeDtdExternalNameTests
     [InlineData("<!ENTITY good 'literal' NDATA missing:name>")]
     public void Malformed_external_entity_syntax_is_rejected_by_native_grammar_not_the_name_guard(string subset)
     {
+        // Historical "production" denotes the nonshipping guarded native reader.
         foreach (int route in new[] { 0, 1, 2 })
         foreach (bool production in new[] { false, true })
         {
@@ -207,8 +209,8 @@ public sealed class NativeDtdExternalNameTests
         internal bool Disposed => text.Disposed || stream.Disposed;
         internal CoreXmlReader Create()
         {
-            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 8 };
-            return route == 0 ? options.CreateReader(text) : options.CreateReader(stream);
+            var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 8 };
+            return route == 0 ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(stream, options);
         }
         internal XmlReader CreateNative()
         {
