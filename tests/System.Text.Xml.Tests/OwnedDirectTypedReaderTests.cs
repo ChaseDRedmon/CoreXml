@@ -64,11 +64,11 @@ public sealed class OwnedDirectTypedReaderTests
                 object nativeValue = Read(native, type, route);
                 object actualValue = Read(actual, type, route);
                 EqualValue(expected, nativeValue); EqualValue(expected, actualValue);
-                EqualCursor(native, actual);
+                EqualCursor(xml, native, actual);
                 Assert.Equal(route == "content" ? XmlNodeType.EndElement : XmlNodeType.Element, actual.NodeType);
                 Assert.Equal(route == "content" ? "value" : "after", actual.LocalName);
                 if (route == "content") { actual.ReadEndElement(); native.ReadEndElement(); }
-                EqualCursor(native, actual);
+                EqualCursor(xml, native, actual);
                 Assert.True(stream.CanRead);
             }
         }
@@ -100,19 +100,15 @@ public sealed class OwnedDirectTypedReaderTests
             var error = Assert.Throws<XmlProcessingException>(() => Read(actual, type, route));
             Assert.IsType<FormatException>(error.InnerException);
             Assert.IsType<FormatException>(expected.InnerException);
-            Assert.Equal(expected.Message, error.Message);
-            Assert.Equal(expected.LineNumber, error.LineNumber);
-            Assert.Equal(expected.LinePosition, error.LinePosition);
-            Assert.Equal(((IXmlLineInfo)actual).LineNumber, error.LineNumber);
-            Assert.Equal(((IXmlLineInfo)actual).LinePosition, error.LinePosition);
+            EqualDiagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
             Assert.Equal(actual.BaseURI, error.SourceUri);
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
             Assert.Equal("value", actual.LocalName);
             Assert.Equal(ReadState.Interactive, actual.ReadState);
             // Conversion is nonterminal, not a captured reader failure.
             actual.ReadEndElement(); native.ReadEndElement();
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal("after", actual.LocalName);
         }
     }
@@ -135,7 +131,7 @@ public sealed class OwnedDirectTypedReaderTests
             Position(actual, route); Position(native, route);
             Assert.Throws<OverflowException>(() => Read(native, type, route));
             Assert.Throws<OverflowException>(() => Read(actual, type, route));
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
             Assert.Equal("value", actual.LocalName);
             Assert.Equal(ReadState.Interactive, actual.ReadState);
@@ -160,7 +156,7 @@ public sealed class OwnedDirectTypedReaderTests
             Position(actual, route); Position(native, route);
             Assert.Throws<FormatException>(() => Read(native, type, route));
             Assert.Throws<FormatException>(() => Read(actual, type, route));
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal(XmlNodeType.Element, actual.NodeType);
             Assert.Equal("after", actual.LocalName);
             Assert.Equal(ReadState.Interactive, actual.ReadState);
@@ -185,7 +181,7 @@ public sealed class OwnedDirectTypedReaderTests
             Position(actual, route); Position(native, route);
             EqualValue(string.Empty, Read(native, type, route));
             EqualValue(string.Empty, Read(actual, type, route));
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal("after", actual.LocalName);
         }
     }
@@ -210,8 +206,8 @@ public sealed class OwnedDirectTypedReaderTests
             var error = Assert.Throws<XmlProcessingException>(() => Read(actual, type, "content"));
             Assert.IsType<FormatException>(error.InnerException);
             Assert.IsType<FormatException>(expected.InnerException);
-            Assert.Equal(expected.Message, error.Message);
-            EqualCursor(native, actual);
+            EqualDiagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
+            EqualCursor(xml, native, actual);
             Assert.Equal(attribute ? XmlNodeType.Attribute : XmlNodeType.EndElement, actual.NodeType);
             Assert.Equal(ReadState.Interactive, actual.ReadState);
         }
@@ -234,7 +230,7 @@ public sealed class OwnedDirectTypedReaderTests
             Assert.True(actual.MoveToAttribute("value")); Assert.True(native.MoveToAttribute("value"));
             EqualValue(row[2], Read(actual, (string)row[0], "content"));
             EqualValue(row[2], Read(native, (string)row[0], "content"));
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal(XmlNodeType.Attribute, actual.NodeType);
         }
     }
@@ -262,8 +258,12 @@ public sealed class OwnedDirectTypedReaderTests
                 Assert.IsType<XmlProcessingException>(error);
             }
             else { Assert.IsType<InvalidOperationException>(expected); Assert.IsType<InvalidOperationException>(error); }
-            Assert.Equal(expected!.Message, error!.Message);
-            EqualCursor(native, actual);
+            string method = route == "content" ? $"ReadContentAs{type}" : $"ReadElementContentAs{type}";
+            string prefix = route == "named" ? "'Text' is an invalid XmlNodeType."
+                : $"The {method} method is not supported on node type {(route == "content" ? "Element" : "Text")}."
+                    + (route == "content" ? " If you want to read typed content of an element, use the ReadElementContentAs method." : "");
+            EqualDiagnostic(xml, native, expected!, error!, prefix);
+            EqualCursor(xml, native, actual);
         }
     }
 
@@ -291,9 +291,14 @@ public sealed class OwnedDirectTypedReaderTests
             var expected = Xunit.Record.Exception(() => Read(native, type, "named", name!, ns!));
             var error = Assert.Throws(expectedType, () => Read(actual, type, "named", name!, ns!));
             Assert.Equal(expectedType == typeof(XmlProcessingException) ? typeof(XmlException) : expectedType, expected!.GetType());
-            Assert.Equal(expected.Message, error.Message);
-            if (error is ArgumentException argument) Assert.Equal(((ArgumentException)expected).ParamName, argument.ParamName);
-            EqualCursor(native, actual);
+            if (error is ArgumentException argument)
+            {
+                Assert.Equal(expected.Message, error.Message);
+                Assert.Equal(((ArgumentException)expected).ParamName, argument.ParamName);
+            }
+            else
+                EqualDiagnostic(xml, native, expected, error, $"Element '{name}' with namespace name '{ns}' was not found.");
+            EqualCursor(xml, native, actual);
             Assert.Equal("value", actual.LocalName);
         }
     }
@@ -316,12 +321,11 @@ public sealed class OwnedDirectTypedReaderTests
             Position(actual, route); Position(native, route);
             var expected = Assert.Throws<XmlException>(() => Read(native, type, route));
             var error = Assert.Throws<XmlProcessingException>(() => Read(actual, type, route));
-            Assert.Equal(expected.Message, error.Message);
+            EqualDiagnostic(xml, native, expected, error, immediate
+                ? "ReadElementContentAs() methods cannot be called on an element that has child elements."
+                : "'Element' is an invalid XmlNodeType.", hasLocation: immediate);
             Assert.Null(error.InnerException);
-            Assert.Equal(expected.LineNumber, error.LineNumber);
-            Assert.Equal(expected.LinePosition, error.LinePosition);
-            Assert.Equal(immediate ? ((IXmlLineInfo)actual).LineNumber : 0, error.LineNumber);
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
             Assert.Equal("child", actual.LocalName);
             Assert.Equal(ReadState.Interactive, actual.ReadState);
         }
@@ -332,11 +336,13 @@ public sealed class OwnedDirectTypedReaderTests
     {
         foreach (var edition in Editions)
         foreach (bool bytes in new[] { false, true })
-        foreach (Action<XmlReader> operation in new Action<XmlReader>[]
+        foreach (var (operation, prefix) in new (Action<XmlReader>, string)[]
         {
-            r => r.ReadStartElement("other"), r => r.ReadStartElement("value", "urn:other"),
-            r => r.ReadEndElement(), r => r.ReadElementString("other"),
-            r => r.ReadElementString("value", "urn:other")
+            (r => r.ReadStartElement("other"), "Element 'other' was not found."),
+            (r => r.ReadStartElement("value", "urn:other"), "Element 'value' with namespace name 'urn:other' was not found."),
+            (r => r.ReadEndElement(), "'Element' is an invalid XmlNodeType."),
+            (r => r.ReadElementString("other"), "Element 'other' was not found."),
+            (r => r.ReadElementString("value", "urn:other"), "Element 'value' with namespace name 'urn:other' was not found.")
         })
         {
             const string xml = "<r><value xmlns='urn:values'>ordinary</value><after/></r>";
@@ -347,13 +353,11 @@ public sealed class OwnedDirectTypedReaderTests
             Position(actual, "element"); Position(native, "element");
             var expected = Assert.Throws<XmlException>(() => operation(native));
             var error = Assert.Throws<XmlProcessingException>(() => operation(actual));
-            Assert.Equal(expected.Message, error.Message);
-            Assert.Equal(expected.LineNumber, error.LineNumber);
-            Assert.Equal(expected.LinePosition, error.LinePosition);
-            EqualCursor(native, actual);
+            EqualDiagnostic(xml, native, expected, error, prefix);
+            EqualCursor(xml, native, actual);
             Assert.Equal("ordinary", actual.ReadElementContentAsString());
             Assert.Equal("ordinary", native.ReadElementContentAsString());
-            EqualCursor(native, actual);
+            EqualCursor(xml, native, actual);
         }
     }
 
@@ -414,7 +418,57 @@ public sealed class OwnedDirectTypedReaderTests
         if (expected is DateTimeOffset offset) Assert.Equal(offset.Offset, ((DateTimeOffset)actual).Offset);
     }
 
-    private static void EqualCursor(XmlReader expected, XmlReader actual)
+    private static (int Line, int Position) OwnedLocation(string xml, XmlReader native)
+    {
+        // These ordinary fixtures have unique lexical anchors. Assert the independent native
+        // name-start coordinate before deriving the owned start-of-markup coordinate:
+        // Element points at '<' (native minus 1), EndElement at '</' (minus 2).
+        // Attribute name-start and Text start are identical on both readers.
+        var (token, offset) = native.NodeType switch
+        {
+            XmlNodeType.Element => ("<" + native.Name, 1),
+            XmlNodeType.EndElement => ("</" + native.Name, 2),
+            XmlNodeType.Attribute => (native.Name + "=", 0),
+            XmlNodeType.Text => (native.Value, 0),
+            _ => throw new InvalidOperationException("No lexical location oracle for " + native.NodeType)
+        };
+        int index = xml.IndexOf(token, StringComparison.Ordinal);
+        Assert.True(index >= 0);
+        Assert.Equal(index, xml.LastIndexOf(token, StringComparison.Ordinal));
+        int line = 1 + xml[..index].Count(c => c == '\n');
+        int position = index - xml.LastIndexOf('\n', index);
+        var location = Assert.IsAssignableFrom<IXmlLineInfo>(native);
+        Assert.True(location.HasLineInfo());
+        Assert.Equal(line, location.LineNumber);
+        Assert.Equal(position + offset, location.LinePosition);
+        return (location.LineNumber, location.LinePosition - offset);
+    }
+
+    private static void EqualDiagnostic(string xml, XmlReader native, Exception expected, Exception actual,
+        string prefix, bool hasLocation = true)
+    {
+        var (line, position) = OwnedLocation(xml, native);
+        var nativeLocation = (IXmlLineInfo)native;
+        string nativeSuffix = hasLocation
+            ? FormattableString.Invariant($" Line {nativeLocation.LineNumber}, position {nativeLocation.LinePosition}.") : "";
+        string ownedSuffix = hasLocation
+            ? FormattableString.Invariant($" Line {line}, position {position}.") : "";
+        Assert.Equal(prefix + nativeSuffix, expected.Message);
+        Assert.Equal(prefix + ownedSuffix, actual.Message);
+        Assert.Equal(expected.InnerException?.GetType(), actual.InnerException?.GetType());
+        if (expected is XmlException nativeError)
+        {
+            Assert.Equal(hasLocation ? nativeLocation.LineNumber : 0, nativeError.LineNumber);
+            Assert.Equal(hasLocation ? nativeLocation.LinePosition : 0, nativeError.LinePosition);
+        }
+        if (actual is XmlProcessingException ownedError)
+        {
+            Assert.Equal(hasLocation ? line : 0, ownedError.LineNumber);
+            Assert.Equal(hasLocation ? position : 0, ownedError.LinePosition);
+        }
+    }
+
+    private static void EqualCursor(string xml, XmlReader expected, XmlReader actual)
     {
         Assert.Equal(expected.NodeType, actual.NodeType);
         Assert.Equal(expected.LocalName, actual.LocalName);
@@ -423,7 +477,8 @@ public sealed class OwnedDirectTypedReaderTests
         Assert.Equal(expected.Value, actual.Value);
         Assert.Equal(expected.ReadState, actual.ReadState);
         Assert.Equal(expected.EOF, actual.EOF);
-        Assert.Equal(((IXmlLineInfo)expected).LineNumber, ((IXmlLineInfo)actual).LineNumber);
-        Assert.Equal(((IXmlLineInfo)expected).LinePosition, ((IXmlLineInfo)actual).LinePosition);
+        var (line, position) = OwnedLocation(xml, expected);
+        Assert.Equal(line, ((IXmlLineInfo)actual).LineNumber);
+        Assert.Equal(position, ((IXmlLineInfo)actual).LinePosition);
     }
 }
