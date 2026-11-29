@@ -1074,6 +1074,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax syntax &&
             syntax.ArgumentList?.Arguments.Any(argument => argument.NameEquals?.Name.Identifier.ValueText == "XmlEdition") == true))
             return true;
+        return CanBindEditionContract(coreAssembly, binding);
+    }
+
+    private static bool CanBindEditionContract(IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding)
+    {
         var edition = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Xml10Edition");
         if (edition is not { TypeKind: TypeKind.Enum, DeclaredAccessibility: Accessibility.Public,
                 EnumUnderlyingType.SpecialType: SpecialType.System_Int32 } ||
@@ -1156,8 +1162,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return SymbolEqualityComparer.Default.Equals(actual, property);
     }
 
-    // UseNativeReader and public Fifth Edition metadata admission ship together. Older Core keeps native admission.
-    private static bool SupportsFifthEditionNames(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding)
+    // The genuine owned edition contract proves current Fifth Edition metadata admission.
+    // Intermediate Core assemblies predate XmlEdition and retain the earlier capability marker.
+    private static bool SupportsFifthEditionNames(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding) =>
+        CanBindEditionContract(coreAssembly, binding) || SupportsLegacyFifthEditionNames(coreAssembly, binding);
+
+    private static bool SupportsLegacyFifthEditionNames(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding)
     {
         const string name = "System.Text.Xml.XmlSerializerOptions";
         var owner = coreAssembly.GetTypeByMetadataName(name);
