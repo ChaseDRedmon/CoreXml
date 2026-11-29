@@ -579,7 +579,7 @@ public static class Program
     private sealed class LayoutPayloadConverter(XmlSerializerOptions expectedOptions) : XmlConverter<PackageLayoutPayload>
     {
         public override PackageLayoutPayload? Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, PackageLayoutPayload value, XmlSerializerOptions options)
+        public override void Write(CoreXmlWriter writer, PackageLayoutPayload value, XmlSerializerOptions options)
         {
             Check(writer.Settings is { Indent: false } && ReferenceEquals(options, expectedOptions), "actual native writer/settings/options");
             if (value.Space is not null) writer.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", value.Space);
