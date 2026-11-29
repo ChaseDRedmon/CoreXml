@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
 
@@ -29,10 +29,10 @@ public sealed class CandidateXml11ProfileTests
             foreach (string reference in new[] { $"&#{scalar};", $"&#x{scalar:X};" })
             {
                 using var reader = Open(Declaration + $"<r a='{reference}'>{reference}</r>", bytes, buffer);
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
                 Assert.True(reader.Read()); Assert.Equal(value, reader.GetAttribute("a"));
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal(value, reader.Value);
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal(value, reader.Value);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
                 Assert.False(reader.Read());
             }
         }
@@ -51,14 +51,14 @@ public sealed class CandidateXml11ProfileTests
         {
             using var reader = Open(Declaration + $"<r{lineEnd}a='x{lineEnd}y'>x{lineEnd}y" +
                 $"<![CDATA[x{lineEnd}y]]><?p x{lineEnd}y?></r>", bytes, buffer);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("x y", reader.GetAttribute("a"));
-            foreach (var type in new[] { XmlNodeType.Text, XmlNodeType.CDATA, XmlNodeType.ProcessingInstruction })
+            foreach (var type in new[] { CoreXmlNodeType.Text, CoreXmlNodeType.CDATA, CoreXmlNodeType.ProcessingInstruction })
             {
                 Assert.True(reader.Read()); Assert.Equal(type, reader.NodeType); Assert.Equal("x\ny", reader.Value);
             }
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.False(reader.Read());
         }
         using (var crLs = Open(Declaration + "<r>x\r\u2028y</r>", bytes, buffer))
@@ -95,7 +95,7 @@ public sealed class CandidateXml11ProfileTests
             Assert.Equal(ParserErrorCode.UnsupportedXml11Profile,
                 Assert.Throws<ParserFailure>(() => Drain(excluded)).Code);
             Assert.False(excluded.Xml11VersionEstablished);
-            Assert.Equal(ReadState.Error, excluded.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, excluded.ReadState);
         }
         // Malformed version/declaration grammar is not a profile selection exclusion.
         foreach (string xml in new[] { "<?xml version='2.0'?><r/>", "<?xml version='1.x'?><r/>",
@@ -112,11 +112,11 @@ public sealed class CandidateXml11ProfileTests
         {
             string declaration = $"<?xml version='{version}'?>";
             using var reader = Open(declaration + "<r a='\u0085\u2028'>\u0085\u2028</r>", bytes, buffer, xml11: false);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.False(reader.Xml11VersionEstablished);
             Assert.True(reader.Read()); Assert.Equal("\u0085\u2028", reader.GetAttribute("a"));
             Assert.True(reader.Read()); Assert.Equal("\u0085\u2028", reader.Value);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.False(reader.Read());
             Reject(declaration + "<r>&#x1;</r>", bytes, buffer, xml11: false);
             Reject(declaration + "<r xmlns:p='urn:p'><c xmlns:p=''/></r>", bytes, buffer, xml11: false);
@@ -134,7 +134,7 @@ public sealed class CandidateXml11ProfileTests
         {
             Assert.False(reader.Xml11VersionEstablished);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.True(reader.Xml11VersionEstablished);
             Assert.Equal(ParserErrorCode.MalformedDocument,
                 Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
@@ -160,19 +160,19 @@ public sealed class CandidateXml11ProfileTests
     public void Prefix_undeclaration_masks_mapping_then_restores_parent_scope(bool bytes, int buffer)
     {
         using var reader = Open(Declaration + "<r xmlns:p='urn:p'><c xmlns:p=''><e/></c><p:s/></r>", bytes, buffer);
-        var resolver = (IXmlNamespaceResolver)reader;
+        var resolver = (ICoreXmlNamespaceResolver)reader;
         Assert.True(reader.Read()); Assert.True(reader.Read());
         Assert.Equal("urn:p", reader.LookupNamespace("p"));
         Assert.True(reader.Read()); Assert.Equal("c", reader.Name);
         // An undeclared named prefix is absent, not bound to the empty URI.
         Assert.Null(reader.LookupNamespace("p"));
-        foreach (var scope in new[] { XmlNamespaceScope.Local, XmlNamespaceScope.All, XmlNamespaceScope.ExcludeXml })
+        foreach (var scope in new[] { CoreXmlNamespaceScope.Local, CoreXmlNamespaceScope.All, CoreXmlNamespaceScope.ExcludeXml })
             Assert.False(resolver.GetNamespacesInScope(scope).ContainsKey("p"));
         Assert.Null(resolver.LookupPrefix("urn:p")); Assert.Null(reader.LookupNamespace("unknown"));
         Assert.True(reader.Read()); Assert.Equal("e", reader.Name); Assert.Null(reader.LookupNamespace("p"));
         Assert.Null(resolver.LookupPrefix("urn:p"));
-        Assert.False(resolver.GetNamespacesInScope(XmlNamespaceScope.All).ContainsKey("p"));
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.False(resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All).ContainsKey("p"));
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.Null(reader.LookupNamespace("p"));
         Assert.True(reader.Read()); Assert.Equal("p:s", reader.Name); Assert.Equal("urn:p", reader.NamespaceURI);
         Assert.Equal("urn:p", reader.LookupNamespace("p"));
@@ -270,26 +270,26 @@ public sealed class CandidateXml11ProfileTests
                     // rmt-021: lexical Name failure; NS1.1: resolved/reserved bindings.
                     // Implementation classes, not catalog diagnostic precision.
                     Assert.Equal(ns11 ? ParserErrorCode.MalformedDocument : ParserErrorCode.MalformedSubset, error.Code);
-                    Assert.Equal(ReadState.Error, reader.ReadState);
+                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                     continue;
                 }
                 var elements = new List<string>();
-                var kinds = new List<XmlNodeType>();
+                var kinds = new List<CoreXmlNodeType>();
                 while (reader.Read())
                 {
-                    if (reader.NodeType != XmlNodeType.Whitespace) kinds.Add(reader.NodeType);
+                    if (reader.NodeType != CoreXmlNodeType.Whitespace) kinds.Add(reader.NodeType);
                     switch (reader.NodeType)
                     {
-                        case XmlNodeType.XmlDeclaration: break;
-                        case XmlNodeType.Comment: break;
-                        case XmlNodeType.Whitespace: Assert.Equal("\n", reader.Value); break;
-                        case XmlNodeType.Element:
+                        case CoreXmlNodeType.XmlDeclaration: break;
+                        case CoreXmlNodeType.Comment: break;
+                        case CoreXmlNodeType.Whitespace: Assert.Equal("\n", reader.Value); break;
+                        case CoreXmlNodeType.Element:
                             Assert.True(reader.IsEmptyElement); Assert.Equal(0, reader.AttributeCount);
                             Assert.Equal("", reader.NamespaceURI); elements.Add(reader.Name); break;
                         default: Assert.Fail($"Unexpected original node {reader.NodeType}"); break;
                     }
                 }
-                Assert.Equal(new[] { XmlNodeType.XmlDeclaration, XmlNodeType.Comment, XmlNodeType.Element }, kinds);
+                Assert.Equal(new[] { CoreXmlNodeType.XmlDeclaration, CoreXmlNodeType.Comment, CoreXmlNodeType.Element }, kinds);
                 Assert.Equal(new[] { pin.Name }, elements);
             }
         }
@@ -302,7 +302,7 @@ public sealed class CandidateXml11ProfileTests
         : new CandidateXmlReader(new StringReader(xml), allowDtd: false,
             documentLimit: documentLimit, elementDepthLimit: depth, bufferSize: buffer, xml11: xml11);
 
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
 
     private static void Reject(string xml, bool bytes, int buffer, bool xml11 = true)
     {
@@ -310,6 +310,6 @@ public sealed class CandidateXml11ProfileTests
         var error = Assert.Throws<ParserFailure>(() => Drain(reader));
         Assert.Contains(error.Code, new[] { ParserErrorCode.MalformedDocument, ParserErrorCode.MalformedSubset,
             ParserErrorCode.TruncatedToken });
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
     }
 }

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
 
@@ -55,7 +55,7 @@ public sealed class CandidateXml11SimpleAttributeTests
                 Assert.False(reader.IsDefault);
                 Assert.True(reader.MoveToElement());
                 Drain(reader);
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
         }
     }
@@ -119,7 +119,7 @@ public sealed class CandidateXml11SimpleAttributeTests
         }
         reader.MoveToElement();
         Drain(reader); // EMPTY, #FIXED and duplicate declarations are not validated either.
-        Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
     }
 
     [Theory]
@@ -135,7 +135,7 @@ public sealed class CandidateXml11SimpleAttributeTests
                 "xml:lang CDATA 'fr' xml:space CDATA 'default'>]>" +
                 "<r><c><p:leaf plain='value'/></c><p:after plain='value'/></r>", bytes, buffer);
             Root(reader);
-            Context("urn:root", "urn:p", "en", XmlSpace.Preserve);
+            Context("urn:root", "urn:p", "en", CoreXmlSpace.Preserve);
             foreach (string name in new[] { "xmlns", "xmlns:p", "p:a", "xml:lang", "xml:space" })
             {
                 Assert.True(reader.MoveToAttribute(name));
@@ -144,26 +144,26 @@ public sealed class CandidateXml11SimpleAttributeTests
             }
             Assert.Equal("root", reader.GetAttribute("a", "urn:p"));
             Assert.True(reader.Read()); Assert.Equal("c", reader.Name);
-            Context("urn:child", "urn:child-p", "fr", XmlSpace.Default);
+            Context("urn:child", "urn:child-p", "fr", CoreXmlSpace.Default);
             Assert.Equal("child", reader.GetAttribute("a", "urn:child-p"));
             Assert.True(reader.Read()); Assert.Equal("p:leaf", reader.Name);
             Assert.Equal("urn:child-p", reader.NamespaceURI);
             Assert.Equal("value", reader.GetAttribute("plain", ""));
-            Context("urn:child", "urn:child-p", "fr", XmlSpace.Default);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Context("urn:child", "urn:child-p", "fr", CoreXmlSpace.Default);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal("c", reader.Name);
-            Context("urn:child", "urn:child-p", "fr", XmlSpace.Default);
+            Context("urn:child", "urn:child-p", "fr", CoreXmlSpace.Default);
             Assert.True(reader.Read()); Assert.Equal("p:after", reader.Name);
             Assert.Equal("urn:p", reader.NamespaceURI);
             Assert.Equal("value", reader.GetAttribute("plain", ""));
-            Context("urn:root", "urn:p", "en", XmlSpace.Preserve);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Context("urn:root", "urn:p", "en", CoreXmlSpace.Preserve);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal("r", reader.Name);
-            Context("urn:root", "urn:p", "en", XmlSpace.Preserve);
+            Context("urn:root", "urn:p", "en", CoreXmlSpace.Preserve);
             Drain(reader);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
 
-            void Context(string defaultUri, string prefixUri, string lang, XmlSpace space)
+            void Context(string defaultUri, string prefixUri, string lang, CoreXmlSpace space)
             {
                 Assert.Equal(defaultUri, reader.LookupNamespace(""));
                 Assert.Equal(prefixUri, reader.LookupNamespace("p"));
@@ -188,14 +188,14 @@ public sealed class CandidateXml11SimpleAttributeTests
             {
                 while (reader.Read())
                 {
-                    published |= reader.NodeType == XmlNodeType.DocumentType;
-                    Assert.NotEqual(XmlNodeType.Element, reader.NodeType);
+                    published |= reader.NodeType == CoreXmlNodeType.DocumentType;
+                    Assert.NotEqual(CoreXmlNodeType.Element, reader.NodeType);
                 }
             });
             Assert.True(published);
             Assert.NotNull(reader.Dtd);
             Assert.Equal(ParserErrorCode.MalformedDocument, error.Code);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -240,12 +240,12 @@ public sealed class CandidateXml11SimpleAttributeTests
         bool published = false;
         var error = Assert.Throws<ParserFailure>(() =>
         {
-            while (reader.Read()) published |= reader.NodeType == XmlNodeType.DocumentType;
+            while (reader.Read()) published |= reader.NodeType == CoreXmlNodeType.DocumentType;
         });
         Assert.True(published);
         Assert.NotNull(reader.Dtd);
         Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
     }
 
     [Theory]
@@ -298,12 +298,12 @@ public sealed class CandidateXml11SimpleAttributeTests
             bool published = false;
             var error = Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) published |= reader.NodeType == XmlNodeType.DocumentType;
+                while (reader.Read()) published |= reader.NodeType == CoreXmlNodeType.DocumentType;
             });
             Assert.Equal(code, error.Code);
             Assert.False(published);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -330,7 +330,7 @@ public sealed class CandidateXml11SimpleAttributeTests
             reader.MoveToElement();
             Assert.Equal("dangling !", reader.GetAttribute("b"));
             Drain(reader); // Lexical validity, duplicate IDs, dangling references and #FIXED are not validated.
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -365,8 +365,8 @@ public sealed class CandidateXml11SimpleAttributeTests
         bool doctype = false;
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.DocumentType) { doctype = true; Assert.NotNull(reader.Dtd); }
-            if (reader.NodeType != XmlNodeType.Element) continue;
+            if (reader.NodeType == CoreXmlNodeType.DocumentType) { doctype = true; Assert.NotNull(reader.Dtd); }
+            if (reader.NodeType != CoreXmlNodeType.Element) continue;
             Assert.True(doctype);
             Assert.Equal(name, reader.Name);
             return;
@@ -381,7 +381,7 @@ public sealed class CandidateXml11SimpleAttributeTests
         Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());
         return data;
     }
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
     private sealed class UnreadText : StringReader
     {
         internal int Reads;
