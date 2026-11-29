@@ -68,10 +68,11 @@ def validate(report, short, structured=False):
         require(report['ProductionStructuredOutcomes'] is True, 'both reports must opt in to structured outcomes')
     require(report['Mode'] == 'edition-matrix' and report['Engine'] == 'production', 'mode/engine')
     candidate = 'ProductionPolicy' in report
+    current = index.routing.matrix(report, 'owned' if candidate else 'historical')
     require('ProductionDecodedPolicy' not in report, 'decoded observer is not a byte transport profile')
     if candidate:
         exact(report['ProductionPolicy'], dict(
-            Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False, AllowDtd=True,
+            Reader='XmlSerializerOptions.CreateReader(Stream)', **index.routing.policy(current), AllowDtd=True,
             Parser='Core candidate behind public production facade; not System.Xml byte parser',
             Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
             ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
@@ -136,7 +137,7 @@ def validate(report, short, structured=False):
     require(type(snapshot['ArchiveMembers']) is int and len(members) <= snapshot['ArchiveMembers'] <= 100000, 'archive inventory count')
     require(type(report['SnapshotBytes']) is int and snapshot['Bytes'] <= report['SnapshotBytes'] <= 67108864, 'snapshot budget')
     identity = report['EngineIdentity']
-    xml_exception_type = index.processing_exception_type(identity, candidate)
+    xml_exception_type = index.processing_exception_type(identity, candidate, current)
     # Unmarked archived reports retain their previous structured-schema validation.
     current_exceptions = 'OwnedExceptionType' in identity
     require(identity['Engine'] == 'production' and identity['VerifiedSourceBinaryProvenance'] is False
@@ -145,7 +146,8 @@ def validate(report, short, structured=False):
     components = [identity['Tool'], *identity['Components']]
     roles = ['XmlConformance', 'production-public-candidate-reader', 'System.Xml-support-not-production-parser'] if candidate else [
              'XmlConformance', 'production-secure-wrapper', 'System.Xml-parser']
-    exact([c['Role'] for c in components], roles, 'component roles')
+    if not current:
+        exact([c['Role'] for c in components], roles, 'component roles')
     for c in components:
         require(sha(c['Sha256']) and c['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image', 'component hash')
         require(all(isinstance(c[k], str) and c[k] for k in ('Name', 'AssemblyVersion', 'InformationalVersion', 'FileVersion', 'SourceRevisionBuildAssertion')), 'component shape')
@@ -233,6 +235,8 @@ def compare(left, right, equivalence='strict', archive=None):
     structured = equivalence == 'status-location'
     require(not structured or archive is not None, 'status-location requires --archive authentication')
     counts = [validate(left, False, structured), validate(right, True, structured)]
+    for key in ('RoutingContract', 'EngineLabelSemantics'):
+        exact(left.get(key), right.get(key), 'incompatible routing ' + key)
     exact('ProductionPolicy' in left, 'ProductionPolicy' in right, 'cross production profile')
     exact(left.get('ProductionPolicy'), right.get('ProductionPolicy'), 'incompatible production policy')
     # Everything except the explicit transport and original outcomes must agree.
