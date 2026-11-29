@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Xml;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace SystemTextXml.Tests;
 
@@ -122,7 +123,7 @@ public sealed class OwnedStringCollectorTests
             Assert.Equal("", reader.ReadElementContentAsString());
             reader.ReadEndElement(); Assert.True(reader.EOF);
 
-            using var native = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(new StringReader(xml));
+            using var native = HistoricalNativeReaderFactory.CreateReader(new StringReader(xml), new XmlSerializerOptions());
             Assert.True(native.Read());
             Assert.Throws<XmlException>(() => native.ReadElementContentAsString());
             Assert.Equal(CoreXmlReadState.Interactive, native.ReadState); Assert.Equal("child", native.Name);

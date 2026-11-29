@@ -4,6 +4,7 @@ using System.Xml;
 using System.Xml.Schema;
 using System.Xml.XPath;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 using RawReader = System.Text.Xml.Experimental.Reader.CandidateXmlReader;
 
 namespace SystemTextXml.Tests;
@@ -300,7 +301,7 @@ public sealed class OwnedGenericQNameReaderTests
         const string xml = "<r><value xmlns='urn:values' a='plain'>ordinary</value><after/></r>";
         using CoreXmlReader reader = route switch
         {
-            "native" => new XmlSerializerOptions { UseNativeReader = true }.CreateReader(new StringReader(xml)),
+            "native" => HistoricalNativeReaderFactory.CreateReader(new StringReader(xml), new XmlSerializerOptions()),
             "private" => new XmlSerializerOptions().CreateCandidateReader(new StringReader(xml)),
             "raw" => new RawReader(new StringReader(xml), bufferSize: 1),
             _ => new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(XmlReader.Create(new StringReader(xml)), 64))
@@ -348,7 +349,10 @@ public sealed class OwnedGenericQNameReaderTests
     public void Framework_subtree_generic_content_dispatches_to_actual_underlying_reader(bool nativeRoute)
     {
         const string xml = "<r><value xmlns='urn:values'>ordinary</value><after/></r>";
-        using var parent = new XmlSerializerOptions { UseNativeReader = nativeRoute }.CreateReader(new StringReader(xml));
+        var options = new XmlSerializerOptions();
+        using var parent = nativeRoute
+            ? HistoricalNativeReaderFactory.CreateReader(new StringReader(xml), options)
+            : options.CreateReader(new StringReader(xml));
         Position(parent, "element");
         using var subtree = parent.ReadSubtree();
         Assert.True(subtree.Read());

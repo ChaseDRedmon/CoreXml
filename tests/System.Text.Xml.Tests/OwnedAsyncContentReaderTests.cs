@@ -5,6 +5,7 @@ using System.Xml;
 using System.Xml.Schema;
 using System.Xml.XPath;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace SystemTextXml.Tests;
 

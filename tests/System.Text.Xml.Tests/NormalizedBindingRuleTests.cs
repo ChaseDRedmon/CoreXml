@@ -1,6 +1,7 @@
 using System.Text.Xml;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace SystemTextXml.Tests;
 
