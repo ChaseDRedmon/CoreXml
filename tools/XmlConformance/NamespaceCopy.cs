@@ -250,7 +250,7 @@ internal static class NamespaceCopy
             observations, reader.BytesProcessed, reader.CompletedReadBytes, reader.HasUtf8Preamble);
     }
 
-    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)
+    private static void Capture(CoreXmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)
     {
         bool sawDocumentType = false;
         bool sawRoot = false;
@@ -260,14 +260,14 @@ internal static class NamespaceCopy
         {
             switch (r.NodeType)
             {
-                case XmlNodeType.DocumentType:
+                case CoreXmlNodeType.DocumentType:
                     Require(documentType is not null && !sawDocumentType && !sawRoot && r.Depth == 0
                         && r.Name == documentType, "Unexpected DocumentType.");
                     Require(r.GetAttribute("PUBLIC") is null && r.GetAttribute("SYSTEM") is null,
                         "External DocumentType identifiers are prohibited.");
                     sawDocumentType = true;
                     break; // The authenticated internal subset is not part of the root projection.
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     if (r.Depth == 0)
                     {
                         Require(!sawRoot && (documentType is null || sawDocumentType), "Missing or misplaced DocumentType/root.");
@@ -283,11 +283,11 @@ internal static class NamespaceCopy
                     }
                     if (empty) { Add("end"); writer?.EndElement(); }
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     Add("end"); writer?.EndElement(); break;
-                case XmlNodeType.Text:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
                     if (r.Depth > 0)
                     {
                         events.Add(new("text", "", "", "", "", r.Value, r.Depth,
@@ -295,8 +295,8 @@ internal static class NamespaceCopy
                         writer?.Text(r.Value);
                     }
                     break;
-                case XmlNodeType.XmlDeclaration:
-                case XmlNodeType.Comment:
+                case CoreXmlNodeType.XmlDeclaration:
+                case CoreXmlNodeType.Comment:
                     Require(r.Depth == 0, "Unexpected in-root lexical node."); break;
                 default: throw new InvalidDataException("Unexpected node: " + r.NodeType);
             }

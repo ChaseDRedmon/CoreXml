@@ -8,6 +8,7 @@ using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Xml;
 using System.Xml.Linq;
+using XmlTools.Shared;
 using Serializer = System.Text.Xml.XmlSerializer;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 
@@ -72,7 +73,7 @@ Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
         })
     }),
     Trials = trials,
-    Limits = "Local warm string API probe; library writes use the public candidate writer (empty converters). Library reads and BCL deserialization use the bounded public candidate reader, including wrapper costs; BCL writes use native XmlWriter. These are not matched native backends. BCL writes use comparison-only empty-tag normalization in owned XML trees; raw outputs are untouched, not byte-identical. Post-run hashes are endpoint observations. Thread allocations only. No CPU isolation, cold-start, stack/allocation profile, regression threshold or superiority claim."
+    Limits = "Local warm string API probe; library writes use the public candidate writer (empty converters). Library reads and BCL deserialization use the bounded public candidate reader, including wrapper costs. BCL deserialization additionally includes the nonshipping synchronous Core-to-framework reader bridge and atom-table view allocation/dispatch costs; validation-only XDocument loads use the same bridge outside timed operations. BCL writes use native XmlWriter. These are not matched native backends. BCL writes use comparison-only empty-tag normalization in framework XML trees; raw outputs are untouched, not byte-identical. Post-run hashes are endpoint observations. Thread allocations only. No CPU isolation, cold-start, stack/allocation profile, regression threshold or superiority claim."
 }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
 static (int Iterations, bool VerifyOnly) Parse(string[] args)
@@ -109,8 +110,8 @@ static Scenario Create(string name, Sample value, int divisor)
         new("BCL read", false, () => {
             using var text = new StringReader(wire);
             using var reader = readerOptions.CreateReader(text);
-            var result = bcl.Deserialize(reader);
-            if (reader.MoveToContent() != XmlNodeType.None) throw new XmlException("Content after the root element.");
+            var result = bcl.Deserialize(new CoreXmlFrameworkReader(reader));
+            if (reader.MoveToContent() != CoreXmlNodeType.None) throw new XmlException("Content after the root element.");
             return result;
         })
     ]);
@@ -160,7 +161,7 @@ static XDocument Tree(string xml)
 {
     using var text = new StringReader(xml);
     using var reader = new XmlSerializerOptions().CreateReader(text);
-    var tree = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+    var tree = XDocument.Load(new CoreXmlFrameworkReader(reader), LoadOptions.PreserveWhitespace);
     if (tree.Declaration is not null) throw new InvalidOperationException("Benchmark validation: unexpected declaration.");
     // DeepEquals distinguishes null content from empty-string content: normalize only that spelling flag.
     foreach (var element in tree.Descendants()) if (element.IsEmpty) element.Value = "";

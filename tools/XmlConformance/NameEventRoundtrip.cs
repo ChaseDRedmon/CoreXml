@@ -7,6 +7,7 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
+using XmlTools.Shared;
 
 namespace XmlConformance;
 
@@ -83,7 +84,7 @@ internal static class NameEventRoundtrip
             {
                 Schema = publicEvidence ? "name-event-roundtrip-public-v1" : streamWriter ? "name-event-roundtrip-utf8-writer-v2" : memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 OwnedExceptionType = typeof(XmlProcessingException).FullName,
-                Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
+                Projection = "Actual Core reader root copied through a nonshipping synchronous framework-reader bridge with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting. Framework tree loaders also use this explicit bridge over Core root subtrees; it adds no parser, fallback, schema metadata or async support, and the existing Core using scopes own disposal.",
                 StatusSemantics = publicEvidence
                     ? "Current public evidence requires the unchanged experimental baseline plus actual public default Stream/TextReader literal admission and output projection through EOF, accepted root/member metadata and matched typed scalar/member roundtrips. NativeControls, NativeOutputReread and NativeNameControls are independently executed residual controls, never public pass credit. Framework tree routes are pipeline observations; rejection is not parser-only attribution. Missing evidence, harness errors or any current public rejection force exit 1. No execution provenance or backend readiness is implied."
                     : "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
@@ -349,7 +350,7 @@ internal static class NameEventRoundtrip
             if (retainWire) InspectScalarWire(reader, root);
             else
             {
-                Require(reader.MoveToContent() == XmlNodeType.Element && reader.Depth == 0
+                Require(reader.MoveToContent() == CoreXmlNodeType.Element && reader.Depth == 0
                     && reader.LocalName == root.LocalName && reader.NamespaceURI == root.Namespace,
                     "Scalar wire root expanded identity mismatch.");
                 scalarText = reader.ReadElementContentAsString();
@@ -386,7 +387,7 @@ internal static class NameEventRoundtrip
     }
 
 
-    private static void InspectScalarWire(XmlReader reader, Event root)
+    private static void InspectScalarWire(CoreXmlReader reader, Event root)
     {
         int roots = 0;
         var text = new System.Text.StringBuilder();
@@ -394,7 +395,7 @@ internal static class NameEventRoundtrip
         {
             switch (reader.NodeType)
             {
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     Require(++roots == 1 && reader.Depth == 0 && reader.LocalName == root.LocalName
                         && reader.NamespaceURI == root.Namespace && !reader.IsEmptyElement,
                         "Scalar wire root expanded identity mismatch.");
@@ -405,14 +406,14 @@ internal static class NameEventRoundtrip
                         reader.MoveToElement();
                     }
                     break;
-                case XmlNodeType.Text:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
                     Require(reader.Depth == 1 && roots == 1, "Unexpected scalar text placement.");
                     text.Append(reader.Value);
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     Require(reader.Depth == 0, "Unexpected scalar end element.");
                     break;
                 default: throw new InvalidDataException("Unexpected scalar wire node.");
@@ -504,7 +505,7 @@ internal static class NameEventRoundtrip
         return Result(failure is null ? "matched" : "harness-error", failure);
     }
 
-    private static void InspectMemberWire(XmlReader reader, Event item)
+    private static void InspectMemberWire(CoreXmlReader reader, Event item)
     {
         int roots = 0, members = 0;
         bool inMember = false;
@@ -513,7 +514,7 @@ internal static class NameEventRoundtrip
         {
             switch (reader.NodeType)
             {
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     if (reader.Depth == 0)
                     {
                         Require(++roots == 1 && reader.LocalName == "probe" && reader.NamespaceURI == "", "Nonneutral root.");
@@ -537,20 +538,20 @@ internal static class NameEventRoundtrip
                         reader.MoveToElement();
                     }
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     if (reader.Depth == 1) inMember = false;
                     break;
-                case XmlNodeType.Text:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
-                    if (reader.Depth == 0 && reader.NodeType == XmlNodeType.Whitespace) break;
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    if (reader.Depth == 0 && reader.NodeType == CoreXmlNodeType.Whitespace) break;
                     Require(item.Kind == "element" && inMember && reader.Depth == 2, "Unexpected wire text.");
                     text.Append(reader.Value);
                     break;
-                case XmlNodeType.XmlDeclaration:
-                case XmlNodeType.Comment:
-                case XmlNodeType.ProcessingInstruction:
+                case CoreXmlNodeType.XmlDeclaration:
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
                     break; // Grammar-extraneous nodes carry no scalar member value.
                 default: throw new InvalidDataException("Unexpected wire node.");
             }
@@ -791,17 +792,18 @@ internal static class NameEventRoundtrip
             using (var reader = Reader(input, allowDtd: true))
             {
                 reader.InternalSubsetProcessingInstruction = writer.WriteProcessingInstruction;
+                var frameworkReader = new CoreXmlFrameworkReader(reader);
                 bool current = reader.Read();
                 while (current)
                 {
-                    if (reader.NodeType == XmlNodeType.Element)
+                    if (reader.NodeType == CoreXmlNodeType.Element)
                     {
-                        writer.WriteNode(reader, true);
+                        writer.WriteNode(frameworkReader, true);
                         current = !reader.EOF;
                     }
                     else
                     {
-                        if (reader.NodeType == XmlNodeType.ProcessingInstruction)
+                        if (reader.NodeType == CoreXmlNodeType.ProcessingInstruction)
                             writer.WriteProcessingInstruction(reader.Name, reader.Value);
                         current = reader.Read();
                     }
@@ -839,7 +841,7 @@ internal static class NameEventRoundtrip
     private static CandidateXmlReader Reader(Stream stream, bool allowDtd) => new(stream, allowDtd: allowDtd,
         documentLimit: FileLimit, entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32);
 
-    private static void Capture(XmlReader reader, List<Event> events, List<Witness>? witnesses)
+    private static void Capture(CoreXmlReader reader, List<Event> events, List<Witness>? witnesses)
     {
         void Add(string kind)
         {
@@ -850,8 +852,8 @@ internal static class NameEventRoundtrip
         }
         switch (reader.NodeType)
         {
-            case XmlNodeType.ProcessingInstruction: Add("PI"); break;
-            case XmlNodeType.Element:
+            case CoreXmlNodeType.ProcessingInstruction: Add("PI"); break;
+            case CoreXmlNodeType.Element:
                 Add("element");
                 bool empty = reader.IsEmptyElement;
                 if (reader.MoveToFirstAttribute())
@@ -861,15 +863,15 @@ internal static class NameEventRoundtrip
                 }
                 if (empty) events.Add(new("end", reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, "", reader.Depth));
                 break;
-            case XmlNodeType.EndElement: Add("end"); break;
-            case XmlNodeType.Text:
-            case XmlNodeType.CDATA:
-            case XmlNodeType.SignificantWhitespace:
-            case XmlNodeType.Whitespace:
+            case CoreXmlNodeType.EndElement: Add("end"); break;
+            case CoreXmlNodeType.Text:
+            case CoreXmlNodeType.CDATA:
+            case CoreXmlNodeType.SignificantWhitespace:
+            case CoreXmlNodeType.Whitespace:
                 // Outside-root whitespace is intentionally not in this projection.
                 if (reader.Depth > 0) events.Add(new("text", "", "", "", "", reader.Value, reader.Depth));
                 break;
-            case XmlNodeType.EntityReference:
+            case CoreXmlNodeType.EntityReference:
                 reader.ResolveEntity();
                 break;
         }
