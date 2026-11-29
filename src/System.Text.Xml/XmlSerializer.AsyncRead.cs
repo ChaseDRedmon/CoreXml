@@ -42,6 +42,7 @@ public static partial class XmlSerializer
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
         bool publicCandidate = !useCandidate && !options.UseNativeReader;
         bool candidateRoute = useCandidate || publicCandidate;
+        if (!candidateRoute) options.VerifyNativeReaderEdition();
         var settings = candidateRoute ? null : options.ReaderSettings();
         if (settings is not null) settings.Async = true;
         using var transport = candidateRoute ? null : new AsyncReadStream(xml, cancellationToken);
