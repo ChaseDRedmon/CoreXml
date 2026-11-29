@@ -3,6 +3,7 @@ using System.Text.Xml;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
 using XmlTools.Shared;
 
@@ -61,14 +62,14 @@ public sealed class ConformanceTests
     {
         var inputs = new (string Xml, XmlSerializerOptions Options)[]
         {
-            ("<r><a><b/></a></r><", new() { UseNativeReader = true, MaxDepth = 2 }),
-            ("<r>abcdefghij</r><", new() { UseNativeReader = true, MaxCharactersInDocument = 5 }),
-            ("<!DOCTYPE r [<!ENTITY e 'abcdefgh'>]><r>&e;</r><", new() { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 })
+            ("<r><a><b/></a></r><", new() { MaxDepth = 2 }),
+            ("<r>abcdefghij</r><", new() { MaxCharactersInDocument = 5 }),
+            ("<!DOCTYPE r [<!ENTITY e 'abcdefgh'>]><r>&e;</r><", new() { AllowDtd = true, MaxCharactersFromEntities = 2 })
         };
         foreach (var (xml, options) in inputs)
         {
             using var text = new StringReader(xml);
-            var error = Assert.Throws<XmlException>(() => { using var reader = options.CreateReader(text); while (reader.Read()) { } });
+            var error = Assert.Throws<XmlException>(() => { using var reader = HistoricalNativeReaderFactory.CreateReader(text, options); while (reader.Read()) { } });
             Assert.Equal("resource-limit-policy", Selection.PolicyReason(error));
         }
         using var malformed = new StringReader("<r></x>");
@@ -118,13 +119,13 @@ public sealed class ConformanceTests
     {
         const string xml = "<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ATTLIST r a NMTOKENS '  foo   bar  '><!ENTITY e 'content'>]><r>&e;</r>";
         using var first = new StringReader(xml);
-        using var linqReader = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }.CreateReader(first);
+        using var linqReader = HistoricalNativeReaderFactory.CreateReader(first, new XmlSerializerOptions { AllowDtd = true });
         var linq = XDocument.Load(new CoreXmlFrameworkReader(linqReader));
         Assert.Equal("foo bar", linq.Root!.Attribute("a")!.Value);
         Assert.Equal("content", linq.Root.Value);
 
         using var second = new StringReader(xml);
-        using var domReader = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }.CreateReader(second);
+        using var domReader = HistoricalNativeReaderFactory.CreateReader(second, new XmlSerializerOptions { AllowDtd = true });
         var dom = new XmlDocument();
         dom.Load(new CoreXmlFrameworkReader(domReader));
         Assert.Equal("foo bar", dom.DocumentElement!.GetAttribute("a"));
@@ -135,7 +136,7 @@ public sealed class ConformanceTests
     public void Explicit_native_reader_interoperates_with_native_dom_without_reimplementing_xml_nodes()
     {
         using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");
-        using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(text);
+        using var reader = HistoricalNativeReaderFactory.CreateReader(text, new XmlSerializerOptions());
         var doc = XDocument.Load(new CoreXmlFrameworkReader(reader), LoadOptions.PreserveWhitespace);
         Assert.Equal("beforeafter", doc.Root!.Value);
         Assert.Equal("v", doc.Root.Element(XName.Get("x", "u"))!.Attribute("a")!.Value);

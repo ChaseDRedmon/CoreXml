@@ -2,6 +2,7 @@ using System.Text.Xml;
 using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Schema;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -333,7 +334,8 @@ public sealed class OwnedAsyncReaderOwnershipTests
             var input = resources.Own(new StringReader(xml));
             var reader = resources.Own(raw
                 ? new XmlSerializerOptions().CreateCandidateReader(input)
-                : new XmlSerializerOptions { UseNativeReader = native }.CreateReader(input));
+                : native ? HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions())
+                : new XmlSerializerOptions().CreateReader(input));
             Assert.True(reader.Read());
             Assert.True(reader.MoveToAttribute("a"));
             if (native)

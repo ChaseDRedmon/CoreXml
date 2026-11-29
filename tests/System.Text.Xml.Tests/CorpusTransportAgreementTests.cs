@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -11,6 +12,7 @@ namespace SystemTextXml.Tests;
 /// <summary>Five original witnesses, not corpus conformance or general transport parity.</summary>
 public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
 {
+    // Historical "production" labels below denote the nonshipping guarded native reader.
     // Frozen from original.zip (W3C 2013-09-23), bytes and catalog, before parser evaluation.
     // Catalog: sun/sun-not-wf.xml [42]/[81], eduni/misc/ht-bh.xml section 4.3.3.
     // All are TYPE=not-wf, DTD-free and physically UTF8. No canonical OUTPUT substitutes.
@@ -47,7 +49,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             output.WriteLine($"{pin.Id}: normative=reject; {pin.Rule}; bytes={pin.Length}; sha256={pin.Sha256}");
 
             using var productionStream = new MemoryStream(bytes, writable: false);
-            string production = Observe(() => SecureOptions().CreateReader(productionStream));
+            string production = Observe(() => HistoricalNativeReaderFactory.CreateReader(productionStream, SecureOptions()));
             Report(pin, "production encoding-aware Stream", production);
             Assert.Equal("reject", production);
             if (encodingSensitive)
@@ -61,14 +63,13 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                 using var nativeInput = new MemoryStream(bytes, writable: false);
                 Assert.Throws<XmlException>(() =>
                 {
-                    using var reader = SecureOptions().CreateReader(nativeInput);
+                    using var reader = HistoricalNativeReaderFactory.CreateReader(nativeInput, SecureOptions());
                     while (reader.Read()) { }
                 });
                 Assert.True(nativeInput.CanRead);
                 foreach (var options in new[] { XmlSerializerOptions.Default, new XmlSerializerOptions
                     { MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16 } })
                 {
-                    Assert.False(options.UseNativeReader);
                     using var ordinaryInput = new MemoryStream(bytes, writable: false);
                     var error = Assert.Throws<XmlProcessingException>(() =>
                     {
@@ -113,7 +114,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                 continue;
             }
             using var productionText = new StringReader(text);
-            string decodedProduction = Observe(() => SecureOptions().CreateReader(productionText));
+            string decodedProduction = Observe(() => HistoricalNativeReaderFactory.CreateReader(productionText, SecureOptions()));
             Report(pin, "production decoded TextReader", decodedProduction);
             Assert.Equal("reject", decodedProduction);
             using var candidateText = new StringReader(text);
@@ -175,8 +176,8 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         using var nativeText = new StringReader(text);
         using var candidateStream = new MemoryStream(bytes, writable: false);
         using var candidateText = new StringReader(text);
-        using var ns = SecureOptions().CreateReader(nativeStream);
-        using var nt = SecureOptions().CreateReader(nativeText);
+        using var ns = HistoricalNativeReaderFactory.CreateReader(nativeStream, SecureOptions());
+        using var nt = HistoricalNativeReaderFactory.CreateReader(nativeText, SecureOptions());
         using var cs = new CandidateXmlReader(candidateStream, allowDtd: false,
             documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1);
         using var ct = new CandidateXmlReader(candidateText, allowDtd: false,
@@ -226,7 +227,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
 
     private static XmlSerializerOptions SecureOptions() => new()
     {
-        UseNativeReader = true, AllowDtd = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16
+        AllowDtd = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16
     };
 
     private static string Observe(Func<CoreXmlReader> create)
