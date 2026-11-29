@@ -221,7 +221,7 @@ public sealed class ProtocolAttributeTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Calls;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Calls++; return reader.ReadElementContentAsInt(); }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Calls++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }

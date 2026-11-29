@@ -197,7 +197,7 @@ public sealed class Utf8TokenInteropTests
     private sealed class OffsetConverter : XmlConverter<int>
     {
         public int Reads, Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options)
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; return reader.ReadElementContentAsInt() - 100; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
         { Writes++; writer.WriteValue(value + 100); }
