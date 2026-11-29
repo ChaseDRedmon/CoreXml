@@ -145,9 +145,9 @@ public sealed class ImmutableDictionaryCollectionTests
         foreach (string suffix in new[] { "<Entry key='b'><Value>bad</Value></Entry></Values></Root>", "<Entry key='b'><Value>2", "<Entry key='b'><Value>2</Value><Value>3</Value></Entry></Values></Root>", "<Entry key='b'><Value>2</Value></Wrong></Values></Root>", "<Entry key='b'><Value>2</Value></Entry>", "</Wrong></Root>" })
         {
             converter.Reads = 0; assigned.Clear();
-            // The inherited typed collector owns ordinary integer conversion failures.
+            // Subtree typed reads delegate integer conversion to the owned candidate reader.
             if (suffix.Contains("bad", StringComparison.Ordinal))
-                Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + suffix, options, info));
+                Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + suffix, options, info)).InnerException);
             else
                 Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + suffix, options, info));
             Assert.Empty(assigned);

@@ -174,8 +174,8 @@ public sealed class SortedListCollectionTests
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
         var bad = new CountingIntConverter(); var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(bad);
-        Assert.IsType<XmlException>(Xunit.Record.Exception(() => S.Deserialize<SortedList<string, int>>(
-            "<SortedList><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedList>", badOptions)));
+        Assert.IsType<FormatException>(Assert.IsType<XmlProcessingException>(Xunit.Record.Exception(() => S.Deserialize<SortedList<string, int>>(
+            "<SortedList><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedList>", badOptions))).InnerException);
         Assert.Equal(2, bad.Reads);
         const string root = "<SortedList>" + Entries + "</SortedList>";
         const string dtd = "<!DOCTYPE SortedList [<!ENTITY n '2'>]><SortedList><Entry key='a'><Value>&n;</Value></Entry></SortedList>";

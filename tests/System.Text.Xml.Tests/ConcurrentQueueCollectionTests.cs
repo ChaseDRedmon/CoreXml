@@ -59,7 +59,7 @@ public sealed class ConcurrentQueueCollectionTests
         var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var value = Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>01</Item><Item>2</Item></ConcurrentQueue>", options)!;
         Assert.Equal(new[] { 1, 1, 2 }, value.ToArray()); Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>bad</Item></ConcurrentQueue>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>bad</Item></ConcurrentQueue>", options)).InnerException);
         Assert.Equal(5, converter.Reads);
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>3</Item></ConcurrentQueue><extra/>", options));
         Assert.Equal(6, converter.Reads);

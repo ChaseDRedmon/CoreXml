@@ -56,7 +56,7 @@ public sealed class QueueCollectionTests
         var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var value = Serializer.Deserialize<Queue<int>>("<Queue><Item>1</Item><Item>01</Item><Item>2</Item></Queue>", options)!;
         Assert.Equal(new[] { 1, 1, 2 }, value.ToArray()); Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>("<Queue><Item>1</Item><Item>bad</Item></Queue>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>("<Queue><Item>1</Item><Item>bad</Item></Queue>", options)).InnerException);
         Assert.Equal(5, converter.Reads);
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>("<Queue><Item>3</Item></Queue><extra/>", options));
         Assert.Equal(6, converter.Reads);

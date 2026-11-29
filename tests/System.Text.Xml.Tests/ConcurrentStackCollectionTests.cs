@@ -57,7 +57,7 @@ public sealed class ConcurrentStackCollectionTests
         var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         Assert.Equal(new[] { 2, 1, 1 }, Serializer.Deserialize<ConcurrentStack<int>>("<ConcurrentStack><Item>1</Item><Item>01</Item><Item>2</Item></ConcurrentStack>", options)!.ToArray());
         Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentStack<int>>("<ConcurrentStack><Item>1</Item><Item>bad</Item></ConcurrentStack>", options)); Assert.Equal(5, converter.Reads);
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentStack<int>>("<ConcurrentStack><Item>1</Item><Item>bad</Item></ConcurrentStack>", options)).InnerException); Assert.Equal(5, converter.Reads);
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentStack<int>>("<ConcurrentStack><Item>3</Item></ConcurrentStack><extra/>", options)); Assert.Equal(6, converter.Reads);
     }
 

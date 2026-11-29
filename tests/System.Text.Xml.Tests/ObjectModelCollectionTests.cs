@@ -95,7 +95,7 @@ public sealed class ObjectModelCollectionTests
             var copy = Serializer.Deserialize<CollectionEnvelope>(Literal, context)!;
             Assert.Equal(new[] { 1, 2, 1 }, copy.Values!); Assert.Equal(3, ints.Reads);
             Serializer.Serialize(copy, context); Assert.Equal(3, ints.Writes);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>("<CollectionEnvelope><Values><Item>1</Item><Item>bad</Item></Values></CollectionEnvelope>", context));
+            Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>("<CollectionEnvelope><Values><Item>1</Item><Item>bad</Item></Values></CollectionEnvelope>", context)).InnerException);
             Assert.Equal(5, ints.Reads);
             Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal + "<extra/>", context));
             Assert.Equal(8, ints.Reads);

@@ -66,7 +66,7 @@ public sealed class LinkedListCollectionTests
         Assert.Equal(new[] { 1, 1, 2 }, value.ToList()); Assert.Equal(3, converter.Reads);
         Assert.Equal("<LinkedList><Item>1</Item><Item>1</Item><Item>2</Item></LinkedList>", Serializer.Serialize(value, options));
         Assert.Equal(3, converter.Writes);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options)).InnerException);
         Assert.Equal(5, converter.Reads);
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
         Assert.Equal(6, converter.Reads);
