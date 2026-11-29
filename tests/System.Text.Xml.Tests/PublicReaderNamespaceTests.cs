@@ -20,7 +20,7 @@ public sealed class PublicReaderNamespaceTests
         Assert.True(options.IsReadOnly); Compare(reader, native);
         while (reader.Read())
         {
-            Assert.True(native.Read()); Assert.Equal(native.NodeType, reader.NodeType); Assert.Equal(native.Name, reader.Name);
+            Assert.True(native.Read()); Assert.Equal((CoreXmlNodeType)(int)native.NodeType, reader.NodeType); Assert.Equal(native.Name, reader.Name);
             Compare(reader, native);
             if (reader.MoveToFirstAttribute())
             {
@@ -51,7 +51,7 @@ public sealed class PublicReaderNamespaceTests
         int calls = bytes ? stream.Calls : text.Requests.Count;
         Assert.True(calls > 0); // Establish that the native synchronous read path is instrumented.
         var position = (reader.NodeType, reader.Name, reader.Value, reader.Depth, reader.ReadState);
-        foreach (var scope in Enum.GetValues<XmlNamespaceScope>())
+        foreach (var scope in Enum.GetValues<CoreXmlNamespaceScope>())
         {
             var first = resolver.GetNamespacesInScope(scope); var saved = resolver.GetNamespacesInScope(scope);
             Assert.NotSame(first, saved); Assert.False(first.IsReadOnly);
@@ -95,7 +95,7 @@ public sealed class PublicReaderNamespaceTests
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
         reader.Read(); reader.Read();
-        Assert.Equal(new XmlQualifiedName(local, uri), Assert.IsType<XmlQualifiedName>(reader.ReadElementContentAs(typeof(XmlQualifiedName), Resolver(reader))));
+        Assert.Equal(new XmlExpandedName(local, uri), Assert.IsType<XmlExpandedName>(reader.ReadElementContentAs(typeof(XmlExpandedName), Resolver(reader))));
         Assert.Equal("e", reader.Name); Assert.Equal("urn:outer", Resolver(reader).LookupNamespace("p"));
     }
 
@@ -106,7 +106,7 @@ public sealed class PublicReaderNamespaceTests
         const string xml = "<r>missing:name</r>";
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
-        reader.Read(); Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(XmlQualifiedName), Resolver(reader)));
+        reader.Read(); Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(XmlExpandedName), Resolver(reader)));
     }
 
     [Theory]
@@ -117,16 +117,16 @@ public sealed class PublicReaderNamespaceTests
         using var text = new RecordingReader(xml, 1); using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
         var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 1 };
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-        reader.Read(); var resolver = Resolver(reader); var root = resolver.GetNamespacesInScope(XmlNamespaceScope.All);
-        Assert.Throws<XmlException>(() => reader.Read()); Assert.Equal(ReadState.Error, reader.ReadState);
+        reader.Read(); var resolver = Resolver(reader); var root = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All);
+        Assert.Throws<XmlException>(() => reader.Read()); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         int calls = bytes ? stream.Calls : text.Requests.Count;
         Assert.True(calls > 0);
         Assert.Equal("urn:child", resolver.LookupNamespace("p")); Assert.Equal("p", resolver.LookupPrefix("urn:child"));
-        Assert.Equal("urn:child", resolver.GetNamespacesInScope(XmlNamespaceScope.Local)["p"]);
+        Assert.Equal("urn:child", resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local)["p"]);
         Assert.Equal("urn:root", root["p"]);
         Assert.False(reader.Read()); Assert.False(reader.Read());
         Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
-        reader.Close(); reader.Close(); Assert.Equal(ReadState.Closed, reader.ReadState);
+        reader.Close(); reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
         Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
     }
 
@@ -139,7 +139,7 @@ public sealed class PublicReaderNamespaceTests
         using var reader = bytes ? new XmlSerializerOptions { UseNativeReader = true }.CreateReader(stream) : new XmlSerializerOptions { UseNativeReader = true }.CreateReader(text);
         using var native = Native(xml);
         Assert.Throws<XmlException>(() => Drain(reader)); Assert.Throws<XmlException>(() => Drain(native));
-        Assert.Equal(ReadState.Error, reader.ReadState); Compare(reader, native);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Compare(reader, native);
         Assert.False(reader.Read()); reader.Close(); native.Close(); Compare(reader, native);
     }
 
@@ -162,8 +162,8 @@ public sealed class PublicReaderNamespaceTests
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
         var resolver = Resolver(reader);
-        Assert.Throws<XmlException>(() => { while (reader.Read()) { resolver.GetNamespacesInScope(XmlNamespaceScope.All).Clear(); } });
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read()); Assert.False(reader.Read());
+        Assert.Throws<XmlException>(() => { while (reader.Read()) { resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All).Clear(); } });
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read()); Assert.False(reader.Read());
     }
 
     [Theory]
@@ -196,24 +196,26 @@ public sealed class PublicReaderNamespaceTests
         const string xml = "<r xmlns:p='urn:p'/>";
         using var source = new StringReader(xml); using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(source); using var native = Native(xml);
         reader.Read(); native.Read();
-        var actual = Xunit.Record.Exception(() => Resolver(reader).GetNamespacesInScope((XmlNamespaceScope)scope));
+        var actual = Xunit.Record.Exception(() => Resolver(reader).GetNamespacesInScope((CoreXmlNamespaceScope)scope));
         var expected = Xunit.Record.Exception(() => Resolver(native).GetNamespacesInScope((XmlNamespaceScope)scope));
         Assert.Equal(expected?.GetType(), actual?.GetType());
         Assert.Equal(Resolver(native).LookupPrefix(null!), Resolver(reader).LookupPrefix(null!));
-        Assert.Equal(ReadState.Interactive, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
     }
 
-    private static void Compare(XmlReader actual, XmlReader expected)
+    private static void Compare(CoreXmlReader actual, XmlReader expected)
     {
         var a = Resolver(actual); var e = Resolver(expected);
-        foreach (var scope in Enum.GetValues<XmlNamespaceScope>()) Assert.Equal(Sorted(e.GetNamespacesInScope(scope)), Sorted(a.GetNamespacesInScope(scope)));
+        foreach (var scope in Enum.GetValues<CoreXmlNamespaceScope>()) Assert.Equal(Sorted(e.GetNamespacesInScope((XmlNamespaceScope)(int)scope)), Sorted(a.GetNamespacesInScope(scope)));
         foreach (string prefix in new[] { "", "xml", "xmlns", "p", "q", "missing" }) Assert.Equal(e.LookupNamespace(prefix), a.LookupNamespace(prefix));
         foreach (string uri in new[] { "", "urn:root", "urn:p", "urn:child", "urn:default", "urn:missing", "http://www.w3.org/XML/1998/namespace", "http://www.w3.org/2000/xmlns/" })
             Assert.Equal(e.LookupPrefix(uri), a.LookupPrefix(uri));
     }
+    private static ICoreXmlNamespaceResolver Resolver(CoreXmlReader reader) => Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
     private static IXmlNamespaceResolver Resolver(XmlReader reader) => Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
     private static string[] Sorted(IDictionary<string, string> values) => values.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value).ToArray();
     private static XmlReader Native(string xml, bool dtd = false) => XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = dtd ? DtdProcessing.Parse : DtdProcessing.Prohibit, XmlResolver = null });
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
     private static void Drain(XmlReader reader) { while (reader.Read()) { } }
     private sealed class TrackingStream(byte[] bytes) : MemoryStream(bytes)
     {

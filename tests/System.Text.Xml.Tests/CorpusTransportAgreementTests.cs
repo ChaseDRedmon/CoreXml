@@ -181,7 +181,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1);
         using var ct = new CandidateXmlReader(candidateText, allowDtd: false,
             documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1);
-        foreach (var reader in new XmlReader[] { ns, nt, cs, ct })
+        foreach (var reader in new CoreXmlReader[] { ns, nt, cs, ct })
             Assert.Equal(expected, StructuralEvents(reader));
         for (int split = 0; split <= bytes.Length; split++)
         {
@@ -195,25 +195,25 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         output.WriteLine("o-p01pass1: TYPE=invalid; expected=accept (nonvalidating); four reader routes and all 34 token splits; ordered structural events and CRLF normalization");
     }
 
-    private static Utf8XmlReader.Token[] StructuralEvents(XmlReader reader)
+    private static Utf8XmlReader.Token[] StructuralEvents(CoreXmlReader reader)
     {
         var events = new List<Utf8XmlReader.Token>();
         while (reader.Read())
         {
             switch (reader.NodeType)
             {
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     Assert.Equal(0, reader.AttributeCount);
                     events.Add(new(Utf8XmlReader.TokenKind.StartElement, reader.Name, ""));
                     if (reader.IsEmptyElement)
                         events.Add(new(Utf8XmlReader.TokenKind.EndElement, reader.Name, ""));
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     events.Add(new(Utf8XmlReader.TokenKind.EndElement, reader.Name, ""));
                     break;
-                case XmlNodeType.Text:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
                     events.Add(new(Utf8XmlReader.TokenKind.Text, "", reader.Value));
                     break;
                 default:
@@ -229,7 +229,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         UseNativeReader = true, AllowDtd = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16
     };
 
-    private static string Observe(Func<XmlReader> create)
+    private static string Observe(Func<CoreXmlReader> create)
     {
         try
         {

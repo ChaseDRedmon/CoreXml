@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using Xunit;
@@ -122,13 +123,13 @@ public sealed class CandidateStreamEncodingTests
                 var error = Assert.Throws<ParserFailure>(() => Trace(reader));
                 Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
                 Assert.IsType<DecoderFallbackException>(error.InnerException);
-                Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
             }
             else
             {
                 Assert.Equal("\u0080", ReadText(reader));
                 while (reader.Read()) { }
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
         }
     }
@@ -143,7 +144,7 @@ public sealed class CandidateStreamEncodingTests
         Assert.Equal(ParserErrorCode.UnsupportedEncoding, error.Code);
         Assert.Contains(new string('x', 64) + "...", error.Message);
         Assert.DoesNotContain(name, error.Message);
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
     private static byte[] Encode(string name, string value, bool preamble)
@@ -165,10 +166,17 @@ public sealed class CandidateStreamEncodingTests
         return mark.Concat(body).ToArray();
     }
 
-    private static string ReadText(XmlReader reader)
+    private static string ReadText(CoreXmlReader reader)
     {
-        while (reader.Read()) if (reader.NodeType == XmlNodeType.Text) return reader.Value;
+        while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) return reader.Value;
         throw new Xunit.Sdk.XunitException("Expected text node.");
+    }
+
+    private static string Trace(CoreXmlReader reader)
+    {
+        var nodes = new List<string>();
+        while (reader.Read()) nodes.Add($"{reader.NodeType}|{reader.Name}|{reader.Value}");
+        return string.Join("\n", nodes);
     }
 
     private static string Trace(XmlReader reader)

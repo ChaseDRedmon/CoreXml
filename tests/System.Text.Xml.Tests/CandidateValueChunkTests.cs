@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using Xunit;
@@ -19,8 +20,8 @@ public sealed class CandidateValueChunkTests
         while (candidate.Read())
         {
             Assert.True(native.Read());
-            Assert.Equal(native.NodeType, candidate.NodeType);
-            if (!HasValue(candidate.NodeType)) continue;
+            Assert.Equal((CoreXmlNodeType)(int)native.NodeType, candidate.NodeType);
+            if (!HasValue((XmlNodeType)(int)candidate.NodeType)) continue;
             AssertChunks(candidate, native);
         }
         Assert.False(native.Read());
@@ -88,7 +89,7 @@ public sealed class CandidateValueChunkTests
             _ => "<r>text<![CDATA[cd]]>  <!--comment--><?pi data?></r>"
         };
         using var c = Candidate(xml); using var n = Native(xml);
-        AssertNode(c, type == XmlNodeType.Attribute ? XmlNodeType.Element : type);
+        AssertNode(c, (CoreXmlNodeType)(int)(type == XmlNodeType.Attribute ? XmlNodeType.Element : type));
         AssertNode(n, type == XmlNodeType.Attribute ? XmlNodeType.Element : type);
         if (type == XmlNodeType.Attribute) { Assert.True(c.MoveToAttribute("a")); Assert.True(n.MoveToAttribute("a")); }
         var cb = new[] { '#', '#', '#' }; var nb = new[] { '#', '#', '#' };
@@ -107,7 +108,7 @@ public sealed class CandidateValueChunkTests
         Assert.Throws<ArgumentOutOfRangeException>(() => c.ReadValueChunk(b, 0, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => c.ReadValueChunk(b, -1, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => c.ReadValueChunk(b, 3, 2));
-        Assert.Equal(ReadState.Interactive, c.ReadState);
+        Assert.Equal(CoreXmlReadState.Interactive, c.ReadState);
         Assert.Equal(4, c.ReadValueChunk(b, 0, 4)); Assert.Equal("abcd", new string(b));
     }
 
@@ -116,8 +117,8 @@ public sealed class CandidateValueChunkTests
     {
         using var c = Candidate("<r>😀</r>"); c.Read(); c.Read();
         Assert.ThrowsAny<System.Text.Xml.XmlProcessingException>(() => c.ReadValueChunk(new char[1], 0, 1));
-        Assert.Equal(ReadState.Error, c.ReadState);
-        Assert.Equal(XmlNodeType.None, c.NodeType);
+        Assert.Equal(CoreXmlReadState.Error, c.ReadState);
+        Assert.Equal(CoreXmlNodeType.None, c.NodeType);
     }
 
     [Fact]
@@ -127,7 +128,7 @@ public sealed class CandidateValueChunkTests
         c.Read(); c.Read(); var b = new char[2]; Assert.Equal(2, c.ReadValueChunk(b, 0, 2));
         Assert.True(c.Read()); Assert.Equal("e", c.Name);
         c.Skip(); Assert.Equal("x", c.Name); Assert.Equal("last", c.ReadElementContentAsString());
-        Assert.Equal(XmlNodeType.EndElement, c.NodeType);
+        Assert.Equal(CoreXmlNodeType.EndElement, c.NodeType);
     }
 
     [Fact]
@@ -137,9 +138,9 @@ public sealed class CandidateValueChunkTests
         Assert.True(c.Read()); Assert.True(c.MoveToAttribute("a"));
         Assert.Equal(0, c.ReadValueChunk(new char[1], 0, 1));
         Assert.True(c.MoveToElement()); Assert.True(c.Read());
-        Assert.Equal(XmlNodeType.Comment, c.NodeType); // the nonempty whitespace comment
+        Assert.Equal(CoreXmlNodeType.Comment, c.NodeType); // the nonempty whitespace comment
         Assert.Equal(1, c.ReadValueChunk(new char[1], 0, 1));
-        Assert.True(c.Read()); Assert.Equal(XmlNodeType.Comment, c.NodeType);
+        Assert.True(c.Read()); Assert.Equal(CoreXmlNodeType.Comment, c.NodeType);
         Assert.Equal(0, c.ReadValueChunk(new char[1], 0, 1));
     }
 
@@ -173,7 +174,7 @@ public sealed class CandidateValueChunkTests
         Assert.NotNull(actual); Assert.NotNull(expected);
         Assert.Equal(expected.GetType(), actual.GetType());
         Assert.Equal(((ArgumentException)expected).ParamName, ((ArgumentException)actual).ParamName);
-        Assert.Equal(ReadState.Interactive, c.ReadState);
+        Assert.Equal(CoreXmlReadState.Interactive, c.ReadState);
         Assert.Equal("cd", Chunk(c, 2)); Assert.Equal("cd", Chunk(n, 2));
     }
 
@@ -183,7 +184,9 @@ public sealed class CandidateValueChunkTests
     public void Non_value_state_precedes_bad_buffer_arguments(string state)
     {
         using var c = Candidate("<r></r>"); using var n = Native("<r></r>");
-        foreach (XmlReader reader in new XmlReader[] { c, n })
+        CheckActual(c); CheckNative(n);
+
+        void CheckActual(CoreXmlReader reader)
         {
             if (state is "element" or "end" or "eof") Assert.True(reader.Read());
             if (state is "end" or "eof") Assert.True(reader.Read());
@@ -192,7 +195,16 @@ public sealed class CandidateValueChunkTests
             Assert.True(reader.CanReadValueChunk);
             Assert.Throws<InvalidOperationException>(() => reader.ReadValueChunk(null!, -1, -1));
         }
-        Assert.Equal(n.ReadState, c.ReadState);
+        void CheckNative(XmlReader reader)
+        {
+            if (state is "element" or "end" or "eof") Assert.True(reader.Read());
+            if (state is "end" or "eof") Assert.True(reader.Read());
+            if (state == "eof") Assert.False(reader.Read());
+            if (state == "closed") reader.Close();
+            Assert.True(reader.CanReadValueChunk);
+            Assert.Throws<InvalidOperationException>(() => reader.ReadValueChunk(null!, -1, -1));
+        }
+        Assert.Equal((CoreXmlReadState)(int)n.ReadState, c.ReadState);
     }
 
     [Theory]
@@ -220,7 +232,33 @@ public sealed class CandidateValueChunkTests
     {
         const string xml = "<r a='abcdef'/>";
         using var c = Candidate(xml); using var n = Native(xml);
-        foreach (XmlReader reader in new XmlReader[] { c, n })
+        CheckActual(c); CheckNative(n);
+
+        void CheckActual(CoreXmlReader reader)
+        {
+            Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
+            Assert.Equal("ab", Chunk(reader, 2));
+            Assert.Equal("abcdef", reader.GetAttribute("a"));
+            Assert.Equal("abcdef", reader.GetAttribute("a", ""));
+            Assert.Equal("abcdef", reader.GetAttribute(0));
+            Assert.False(reader.MoveToAttribute("missing"));
+            Assert.False(reader.MoveToAttribute("a", "urn:missing"));
+            Assert.False(reader.MoveToNextAttribute());
+            Assert.Throws<ArgumentOutOfRangeException>(() => reader.MoveToAttribute(1));
+            Assert.Equal("cd", Chunk(reader, 2));
+            Assert.Equal("ef", reader.Value); // Observing Value commits the trimmed cached attribute.
+            Assert.Equal("ef", reader.GetAttribute("a"));
+            reader.MoveToAttribute(0); Assert.Equal("e", Chunk(reader, 1));
+            Assert.True(reader.MoveToAttribute("a", "")); Assert.Equal("e", Chunk(reader, 1));
+            Assert.True(reader.MoveToElement()); Assert.True(reader.MoveToFirstAttribute());
+            Assert.Equal("e", Chunk(reader, 1));
+            Assert.True(reader.ReadAttributeValue()); Assert.Equal("e", Chunk(reader, 1));
+            Assert.False(reader.ReadAttributeValue()); Assert.Equal("f", Chunk(reader, 1));
+            Assert.Equal("ef", reader.GetAttribute("a"));
+            Assert.Equal("", reader.Value); // Trimming value Text does not trim its parent attribute.
+            Assert.True(reader.MoveToAttribute("a")); Assert.Equal("e", Chunk(reader, 1));
+        }
+        void CheckNative(XmlReader reader)
         {
             Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
             Assert.Equal("ab", Chunk(reader, 2));
@@ -265,7 +303,15 @@ public sealed class CandidateValueChunkTests
     {
         const string xml = "<r>abcdef<e/></r>";
         using var c = Candidate(xml); using var n = Native(xml);
-        foreach (XmlReader reader in new XmlReader[] { c, n })
+        CheckActual(c); CheckNative(n);
+
+        void CheckActual(CoreXmlReader reader)
+        {
+            reader.Read(); reader.Read(); Assert.Equal("ab", Chunk(reader, 2));
+            Assert.Equal("cdef", readString ? reader.ReadString() : reader.ReadContentAsString());
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("e", reader.Name);
+        }
+        void CheckNative(XmlReader reader)
         {
             reader.Read(); reader.Read(); Assert.Equal("ab", Chunk(reader, 2));
             Assert.Equal("cdef", readString ? reader.ReadString() : reader.ReadContentAsString());
@@ -278,7 +324,20 @@ public sealed class CandidateValueChunkTests
     {
         const string xml = "<r><sub>abcdef</sub><e/></r>";
         using var c = Candidate(xml); using var n = Native(xml);
-        foreach (XmlReader reader in new XmlReader[] { c, n })
+        CheckActual(c); CheckNative(n);
+
+        void CheckActual(CoreXmlReader reader)
+        {
+            reader.Read(); reader.Read();
+            using (var subtree = reader.ReadSubtree())
+            {
+                Assert.True(subtree.CanReadValueChunk); subtree.Read(); subtree.Read();
+                Assert.Equal("ab", Chunk(subtree, 2)); Assert.Equal("cdef", subtree.Value);
+            }
+            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal("e", reader.Name);
+        }
+        void CheckNative(XmlReader reader)
         {
             reader.Read(); reader.Read();
             using (var subtree = reader.ReadSubtree())
@@ -289,6 +348,13 @@ public sealed class CandidateValueChunkTests
             Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal("e", reader.Name);
         }
+    }
+
+    private static string Chunk(CoreXmlReader reader, int count)
+    {
+        var buffer = new char[count];
+        int read = reader.ReadValueChunk(buffer, 0, count);
+        return new string(buffer, 0, read);
     }
 
     private static string Chunk(XmlReader reader, int count)
@@ -302,7 +368,7 @@ public sealed class CandidateValueChunkTests
         or XmlNodeType.SignificantWhitespace or XmlNodeType.Comment or XmlNodeType.ProcessingInstruction
         or XmlNodeType.XmlDeclaration or XmlNodeType.DocumentType;
 
-    private static void AssertChunks(XmlReader candidate, XmlReader native)
+    private static void AssertChunks(CoreXmlReader candidate, XmlReader native)
     {
         string value = native.Value; // Materialize before chunking; native partial-input behavior is runtime-dependent.
         var actual = new StringBuilder(); var expected = new StringBuilder();
@@ -315,6 +381,12 @@ public sealed class CandidateValueChunkTests
             actual.Append(cb, 0, c); expected.Append(nb, 0, n);
         } while (c != 0);
         Assert.Equal(value, expected.ToString()); Assert.Equal(expected.ToString(), actual.ToString());
+    }
+
+    private static void AssertNode(CoreXmlReader reader, CoreXmlNodeType type)
+    {
+        while (reader.Read()) if (reader.NodeType == type) return;
+        throw new Xunit.Sdk.XunitException($"Did not encounter {type}.");
     }
 
     private static void AssertNode(XmlReader reader, XmlNodeType type)
