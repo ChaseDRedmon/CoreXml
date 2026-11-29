@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
@@ -190,11 +191,11 @@ public sealed class FifthEditionWriterContextTests
         using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1);
         Assert.True(reader.Read());
         Assert.True(reader.Read()); Assert.True(reader.IsEmptyElement);
-        Assert.Equal("", reader.XmlLang); Assert.Equal(XmlSpace.Default, reader.XmlSpace);
+        Assert.Equal("", reader.XmlLang); Assert.Equal(CoreXmlSpace.Default, reader.XmlSpace);
         Assert.True(reader.Read()); Assert.Equal("sibling", reader.Name); Assert.True(reader.IsEmptyElement);
-        Assert.Equal("en", reader.XmlLang); Assert.Equal(XmlSpace.Preserve, reader.XmlSpace);
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
-        Assert.Equal("en", reader.XmlLang); Assert.Equal(XmlSpace.Preserve, reader.XmlSpace);
+        Assert.Equal("en", reader.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, reader.XmlSpace);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
+        Assert.Equal("en", reader.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, reader.XmlSpace);
         Assert.False(reader.Read());
     }
 

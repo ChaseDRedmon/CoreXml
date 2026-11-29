@@ -162,9 +162,9 @@ public sealed class Utf8TokenVersionNumberTests
         using var candidate = new CandidateXmlReader(text, allowDtd: true);
         var elements = new List<string>();
         while (candidate.Read())
-            if (candidate.NodeType == XmlNodeType.Element) elements.Add(candidate.Name);
+            if (candidate.NodeType == CoreXmlNodeType.Element) elements.Add(candidate.Name);
         Assert.Equal(new[] { "foo" }, elements);
-        Assert.Equal(ReadState.EndOfFile, candidate.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
     }
 
     private static async Task Check(byte[] bytes, R.Token[]? expected = null, Type? error = null, bool allow = true, string? message = null)

@@ -58,7 +58,7 @@ public sealed class Utf8BomDeclarationTests
         using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(stream);
         var error = Assert.Throws<XmlException>(() => reader.Read());
         Assert.Contains("UTF-8 byte order mark", error.Message, StringComparison.Ordinal);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.False(stream.Closed);
     }
 

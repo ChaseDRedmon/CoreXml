@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
@@ -247,8 +248,8 @@ public sealed class FifthEditionNamespaceWriterTests
         var trace = new List<string>();
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Text) trace.Add("T|||" + reader.Value);
-            if (reader.NodeType != XmlNodeType.Element) continue;
+            if (reader.NodeType == CoreXmlNodeType.Text) trace.Add("T|||" + reader.Value);
+            if (reader.NodeType != CoreXmlNodeType.Element) continue;
             trace.Add($"E|{reader.LocalName}|{reader.NamespaceURI}|");
             while (reader.MoveToNextAttribute())
                 if (reader.NamespaceURI != Xmlns) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");

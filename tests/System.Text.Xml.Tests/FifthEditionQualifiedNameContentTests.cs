@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
@@ -68,10 +69,10 @@ public sealed class FifthEditionQualifiedNameContentTests
         using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1);
         Assert.True(reader.Read());
         Assert.Equal("urn:n", reader.LookupNamespace("\u037F"));
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
         Assert.Equal("\u037F:\U00010000", reader.Value);
         Assert.Equal("urn:n", reader.LookupNamespace("\u037F"));
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.False(reader.Read());
     }
 
