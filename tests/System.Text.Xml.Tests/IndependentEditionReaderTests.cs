@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
-using System.Xml;
 using Xunit;
 using static SystemTextXml.Tests.P3InternalDtdValidationTests;
 using Serializer = System.Text.Xml.XmlSerializer;
@@ -42,11 +41,11 @@ public sealed class IndependentEditionReaderTests
             if (edition == Xml10Edition.Fourth && !fourthLegal)
             {
                 Assert.Throws<XmlProcessingException>(() => Drain(reader));
-                Assert.Equal(ReadState.Error, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                 continue;
             }
             Assert.True(reader.Read());
-            Assert.Equal((XmlNodeType.Element, prefix + ":" + local, local, prefix, "urn:orders", ""),
+            Assert.Equal((CoreXmlNodeType.Element, prefix + ":" + local, local, prefix, "urn:orders", ""),
                 (reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value));
             Assert.Equal(2, reader.AttributeCount);
             Assert.Equal("urn:orders", reader.LookupNamespace(prefix));
@@ -55,8 +54,8 @@ public sealed class IndependentEditionReaderTests
             Assert.Equal((attribute, prefix, "urn:orders", "open"),
                 (reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value));
             Assert.True(reader.MoveToElement());
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("ready", reader.Value);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("ready", reader.Value);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal((local, prefix, "urn:orders"), (reader.LocalName, reader.Prefix, reader.NamespaceURI));
             Assert.False(reader.Read()); Assert.True(reader.EOF);
             reader.Close(); Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
@@ -83,12 +82,12 @@ public sealed class IndependentEditionReaderTests
                 Assert.Throws<XmlProcessingException>(() => Drain(reader));
             else
             {
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType); Assert.Equal(name, reader.Name);
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal(name, reader.Name);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.Equal(name, reader.Name);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal(name, reader.Name);
                 Assert.Equal("open", reader.GetAttribute("mode"));
                 Assert.True(reader.MoveToAttribute("mode")); Assert.True(reader.IsDefault); Assert.True(reader.MoveToElement());
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("ready", reader.Value);
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType); Assert.Equal(name, reader.Name);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("ready", reader.Value);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal(name, reader.Name);
                 Assert.False(reader.Read()); Assert.True(reader.EOF);
             }
         }
@@ -111,7 +110,7 @@ public sealed class IndependentEditionReaderTests
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(new XmlSerializerOptions { XmlEdition = edition }, text, stream, bytes, events);
             Assert.Throws<XmlProcessingException>(() => Drain(reader));
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.EOF);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
         }
     }
 
@@ -137,8 +136,8 @@ public sealed class IndependentEditionReaderTests
             else
             {
                 Assert.True(reader.Read());
-                Assert.Equal((XmlNodeType.ProcessingInstruction, target, "ready"), (reader.NodeType, reader.Name, reader.Value));
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
+                Assert.Equal((CoreXmlNodeType.ProcessingInstruction, target, "ready"), (reader.NodeType, reader.Name, reader.Value));
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
                 Assert.True(reader.IsEmptyElement); Assert.False(reader.Read()); Assert.True(reader.EOF);
             }
         }
@@ -245,10 +244,10 @@ public sealed class IndependentEditionReaderTests
                 else
                 {
                     Assert.True(reader.Read());
-                    Assert.Equal((XmlNodeType.XmlDeclaration, "xml", "version='" + version + "'"),
+                    Assert.Equal((CoreXmlNodeType.XmlDeclaration, "xml", "version='" + version + "'"),
                         (reader.NodeType, reader.Name, reader.Value));
                     Assert.Equal(version, reader.GetAttribute("version"));
-                    Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
+                    Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
                     Assert.False(reader.Read()); Assert.True(reader.EOF);
                 }
             }
@@ -456,14 +455,14 @@ public sealed class IndependentEditionReaderTests
         Assert.Equal(0, factory.CanConvertCalls); Assert.Equal(0, factory.CreateCalls);
     }
 
-    private static XmlReader Open(XmlSerializerOptions options, TextReader text, Stream stream, bool bytes, bool events) =>
+    private static CoreXmlReader Open(XmlSerializerOptions options, TextReader text, Stream stream, bool bytes, bool events) =>
         events ? (bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text))
             : (bytes ? options.CreateReader(stream) : options.CreateReader(text));
 
     private static XmlDtdValidationResult Validate(XmlSerializerOptions options, TextReader text, Stream stream, bool bytes) =>
         bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
 
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
 
     private static List<R.Token> TokensSync(Utf8XmlStreamReader reader)
     {

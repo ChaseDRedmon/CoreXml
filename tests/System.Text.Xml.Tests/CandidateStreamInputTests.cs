@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml;
 using System.Xml;
 using Xunit;
 
@@ -36,7 +37,7 @@ public sealed class CandidateStreamInputTests
             using var reader = new CandidateXmlReader(source, bufferSize: buffer);
             Assert.Empty(source.Requests);
             Assert.Null(reader.EncodingName);
-            if (label is not null) { Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType); }
+            if (label is not null) { Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType); }
             Assert.True(reader.Read());
             Assert.Equal(name, reader.LocalName);
             Assert.True(reader.Read());
@@ -161,7 +162,7 @@ public sealed class CandidateStreamInputTests
             using var source = new RecordingStream(bytes, chunk);
             using var reader = new CandidateXmlReader(source, bufferSize: buffer);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.Equal(declaration.Length, source.Supplied);
             Assert.Equal(declaration.Length, reader.Input.Budget.DocumentCharacters);
             Assert.Equal("iso-8859-1", reader.EncodingName);
@@ -266,7 +267,7 @@ public sealed class CandidateStreamInputTests
         };
         using var source = new RecordingStream(Encode("utf-8", prolog + "<r/>", true), 4096);
         using var reader = new CandidateXmlReader(source, true, bufferSize: 64);
-        Assert.True(reader.Read()); Assert.Equal(expected, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(expected, (XmlNodeType)(int)reader.NodeType);
         Assert.Contains(source.Requests, x => x > 4);
         Drain(reader);
         Assert.Equal(prolog.Length + 4, reader.Input.Budget.DocumentCharacters);
@@ -343,12 +344,12 @@ public sealed class CandidateStreamInputTests
         };
         return encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
     }
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
     private static void AssertTerminal(CandidateXmlReader reader, RecordingStream source)
     {
         int calls = source.Requests.Count;
-        Assert.Equal(ReadState.Error, reader.ReadState);
-        Assert.Equal(XmlNodeType.None, reader.NodeType);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         Assert.Equal(0, reader.Input.EntityDepth);
         Assert.False(reader.Read()); Assert.False(reader.Read());
         reader.Close(); reader.Close();

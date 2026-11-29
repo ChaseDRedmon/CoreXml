@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -43,7 +43,7 @@ public sealed class CandidateSubsetGrammarTests
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
                 using var reader = new CandidateXmlReader(stream, true, bufferSize: buffer);
                 Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
-                Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(XmlNodeType.None, reader.NodeType);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
                 Assert.Equal(0, reader.Input.EntityDepth); Assert.False(reader.Read());
                 reader.Close(); reader.Close(); Assert.True(stream.CanRead);
             }
@@ -79,5 +79,5 @@ public sealed class CandidateSubsetGrammarTests
         Assert.Equal(ParserInputState.EndOfInput, input.State);
     }
 
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
 }
