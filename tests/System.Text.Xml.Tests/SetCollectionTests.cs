@@ -61,7 +61,7 @@ public sealed class SetCollectionTests
         var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var set = Serializer.Deserialize<ISet<int>>("<ISet><Item>1</Item><Item>01</Item><Item>2</Item></ISet>", options)!;
         Assert.True(set.SetEquals([1, 2])); Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<int>>("<ISet><Item>1</Item><Item>01</Item><Item>bad</Item></ISet>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<int>>("<ISet><Item>1</Item><Item>01</Item><Item>bad</Item></ISet>", options)).InnerException);
         Assert.Equal(6, converter.Reads);
     }
 

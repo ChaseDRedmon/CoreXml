@@ -111,7 +111,7 @@ public sealed class ObservableCollectionTests
             var copy = Serializer.Deserialize<ObservableEnvelope>(Literal, context)!;
             Assert.Equal(new[] { 3, 4, 3 }, copy.Values!.ToArray()); Assert.Equal(3, ints.Reads);
             Serializer.Serialize(copy, context); Assert.Equal(3, ints.Writes);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values><Item>1</Item><Item>bad</Item></Values></ObservableEnvelope>", context));
+            Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values><Item>1</Item><Item>bad</Item></Values></ObservableEnvelope>", context)).InnerException);
             Assert.Equal(5, ints.Reads);
             Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal + "<extra/>", context));
             Assert.Equal(8, ints.Reads);

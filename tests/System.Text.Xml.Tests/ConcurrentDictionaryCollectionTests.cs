@@ -194,8 +194,8 @@ public sealed class ConcurrentDictionaryCollectionTests
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
         var bad = new CountingIntConverter(); var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(bad);
-        Assert.IsType<XmlException>(Xunit.Record.Exception(() => S.Deserialize<ConcurrentDictionary<string, int>>(
-            "<ConcurrentDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></ConcurrentDictionary>", badOptions)));
+        Assert.IsType<FormatException>(Assert.IsType<XmlProcessingException>(Xunit.Record.Exception(() => S.Deserialize<ConcurrentDictionary<string, int>>(
+            "<ConcurrentDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></ConcurrentDictionary>", badOptions))).InnerException);
         Assert.Equal(2, bad.Reads);
         const string root = "<ConcurrentDictionary>" + Entries + "</ConcurrentDictionary>";
         const string dtd = "<!DOCTYPE ConcurrentDictionary [<!ENTITY n '2'>]><ConcurrentDictionary><Entry key='a'><Value>&n;</Value></Entry></ConcurrentDictionary>";

@@ -54,7 +54,7 @@ public sealed class StackCollectionTests
         var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         Assert.Equal(new[] { 2, 1, 1 }, Serializer.Deserialize<Stack<int>>("<Stack><Item>1</Item><Item>01</Item><Item>2</Item></Stack>", options)!.ToArray());
         Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>("<Stack><Item>1</Item><Item>bad</Item></Stack>", options)); Assert.Equal(5, converter.Reads);
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>("<Stack><Item>1</Item><Item>bad</Item></Stack>", options)).InnerException); Assert.Equal(5, converter.Reads);
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>("<Stack><Item>3</Item></Stack><extra/>", options)); Assert.Equal(6, converter.Reads);
     }
 

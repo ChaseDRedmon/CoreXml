@@ -170,8 +170,8 @@ public sealed class SortedDictionaryCollectionTests
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
         var bad = new CountingIntConverter(); var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(bad);
-        Assert.IsType<XmlException>(Xunit.Record.Exception(() => S.Deserialize<SortedDictionary<string, int>>(
-            "<SortedDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedDictionary>", badOptions)));
+        Assert.IsType<FormatException>(Assert.IsType<XmlProcessingException>(Xunit.Record.Exception(() => S.Deserialize<SortedDictionary<string, int>>(
+            "<SortedDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedDictionary>", badOptions))).InnerException);
         Assert.Equal(2, bad.Reads);
         const string root = "<SortedDictionary>" + Entries + "</SortedDictionary>";
         const string dtd = "<!DOCTYPE SortedDictionary [<!ENTITY n '2'>]><SortedDictionary><Entry key='a'><Value>&n;</Value></Entry></SortedDictionary>";

@@ -122,9 +122,9 @@ public sealed class ImmutableListCollectionTests
         foreach (string bad in new[] { "<Root><Values><Item>3</Item><Item>bad</Item></Values></Root>", "<Root><Values><Item>3</Item><Item>4", "<Root><Values><Item>3</Item></Wrong></Root>" })
         {
             converter.Reads = 0; assigned.Clear();
-            // The inherited typed collector owns ordinary integer conversion failures.
+            // Subtree typed reads delegate integer conversion to the owned candidate reader.
             if (bad.Contains("bad", StringComparison.Ordinal))
-                Assert.Throws<XmlException>(() => Serializer.Deserialize(bad, options, info));
+                Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info)).InnerException);
             else
                 Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info));
             Assert.Empty(assigned);
