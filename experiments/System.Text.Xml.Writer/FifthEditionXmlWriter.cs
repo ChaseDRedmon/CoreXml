@@ -15,6 +15,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
+    private readonly bool _fourthEdition;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
 #if !XML_EXPERIMENTAL_WRITER
     private readonly bool _literalLayout;
@@ -71,8 +72,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         bool nmTokenContent, bool nameContent, bool characterReferenceContent,
         bool predefinedEntityReferenceContent, bool splitCDataSections,
         Action? flush, bool spaceBeforeEmptyClose, bool literalLayout = false,
-        XmlWriterSettings? settings = null)
+        XmlWriterSettings? settings = null, bool fourthEdition = false)
     {
+        _fourthEdition = fourthEdition;
         _flush = flush;
         _splitCDataSections = splitCDataSections;
         _predefinedEntityReferenceContent = predefinedEntityReferenceContent;
@@ -106,7 +108,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
             maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose,
-            deferAutomaticDeclarations: settings is not null);
+            deferAutomaticDeclarations: settings is not null, fourthEdition: fourthEdition);
 #endif
         _namespaceAware = namespaceAware;
         _maxNameLength = maxNameLength;
@@ -121,7 +123,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
-        return Create(new BorrowedSink(output, null), options.MaxDepth, options.WriterSettings());
+        return Create(new BorrowedSink(output, null), options.MaxDepth, options.WriterSettings(), options.FourthEdition);
     }
 
     internal static FifthEditionXmlWriter Create(TextWriter output, XmlSerializerOptions options)
@@ -132,7 +134,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         var settings = options.WriterSettings();
         // TextWriter owns encoding; expose its actual encoding, not the stream UTF-8 policy.
         settings.Encoding = output.Encoding;
-        return Create(new BorrowedSink(null, output), options.MaxDepth, settings);
+        return Create(new BorrowedSink(null, output), options.MaxDepth, settings, options.FourthEdition);
     }
 
     // Detached, mutable observations, not native read-only Settings identity/parity.
@@ -145,7 +147,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
 
     public override XmlWriterSettings? Settings => _settings is null ? null : CloneSettings(_settings);
 
-    private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth, XmlWriterSettings settings) =>
+    private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth, XmlWriterSettings settings,
+        bool fourthEdition) =>
         new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
@@ -153,7 +156,8 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             qualifiedNameContent: true, base64Content: false, binHexContent: true,
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
-            flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings);
+            flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
+            fourthEdition: fourthEdition);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
     {
@@ -272,7 +276,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             {
                 bool first = i == 0;
                 int scalar = char.ConvertToUtf32(localName, i);
-                if (!(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
+                if (!(first ? XmlNameCharacters.IsStart(scalar, _fourthEdition) : XmlNameCharacters.IsCharacter(scalar, _fourthEdition)))
                     throw new ArgumentException("Invalid XML attribute name.", nameof(localName));
                 if (scalar > char.MaxValue) i++;
             }
@@ -331,7 +335,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
     {
         if (name.Length == 0 || name.Length > _maxNameLength)
             throw new ArgumentException("A bounded NCName is required.");
-        if (!XmlNameCharacters.IsNCName(name))
+        if (!XmlNameCharacters.IsNCName(name, _fourthEdition))
             throw new ArgumentException("Invalid NCName.");
     }
 
@@ -1072,7 +1076,7 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
         for (int i = 0; i < nmToken.Length; i++)
         {
             int scalar = char.ConvertToUtf32(nmToken, i);
-            if (!XmlNameCharacters.IsCharacter(scalar) && scalar != ':')
+            if (!XmlNameCharacters.IsCharacter(scalar, _fourthEdition) && scalar != ':')
                 throw new ArgumentException("Invalid XML NMTOKEN.", nameof(nmToken));
             if (scalar > char.MaxValue) i++;
         }
