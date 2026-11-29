@@ -1,3 +1,5 @@
+// Compatibility navigation adapted from .NET runtime v10.0.8 XmlReader.cs (MIT).
+// See experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt.
 using System.Xml;
 
 namespace System.Text.Xml;
@@ -41,16 +43,16 @@ internal sealed partial class DepthLimitedXmlReader
                 return string.Empty;
             }
         }
-        string result = string.Empty;
+        StringBuilder? result = null;
         while (NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
         {
-            result += Value;
+            (result ??= new StringBuilder()).Append(Value);
             if (!ReadNavigationNode())
             {
                 break;
             }
         }
-        return result;
+        return result?.ToString() ?? string.Empty;
     }
 
     public override XmlNodeType MoveToContent()
