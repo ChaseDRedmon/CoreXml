@@ -143,9 +143,16 @@ public sealed class GeneratedSettingsTests
                 using var nativeText = new StringReader(xml); using var nativeStream = new MemoryStream(bytes);
                 void Read(bool native) {
                     var settings = new XmlReaderSettings { MaxCharactersInDocument = context.Options.MaxCharactersInDocument, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, CloseInput = false };
-                    using var reader = native ? (encoding == 0 ? XmlReader.Create(nativeText, settings) : XmlReader.Create(nativeStream, settings)) :
-                        (encoding == 0 ? context.Options.CreateReader(text) : context.Options.CreateReader(stream));
-                    reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                    if (native)
+                    {
+                        using var reader = encoding == 0 ? XmlReader.Create(nativeText, settings) : XmlReader.Create(nativeStream, settings);
+                        reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                    }
+                    else
+                    {
+                        using var reader = encoding == 0 ? context.Options.CreateReader(text) : context.Options.CreateReader(stream);
+                        reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                    }
                 }
                 var nativeError = Xunit.Record.Exception(() => Read(true)); var error = Xunit.Record.Exception(() => Read(false));
                 bool accepts = context.Options.MaxCharactersInDocument >= (encoding == 1 ? 11 : 9);

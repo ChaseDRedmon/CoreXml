@@ -99,9 +99,9 @@ public sealed class P3PublicNativeClosureTests
                 Assert.True(reader.Read());
                 Assert.Equal("urn:root", reader.NamespaceURI);
                 Assert.Equal("urn:outer", reader.LookupNamespace("p"));
-                var resolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
+                var resolver = Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
                 Assert.Equal("p", resolver.LookupPrefix("urn:outer"));
-                Assert.Equal("urn:root", resolver.GetNamespacesInScope(XmlNamespaceScope.All)[""]);
+                Assert.Equal("urn:root", resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All)[""]);
                 foreach (var (index, name, attributeValue) in new[] { (2, "first", "a"), (3, "p:middle", "b"), (4, "last", "c") })
                 {
                     reader.MoveToAttribute(index);
@@ -120,7 +120,7 @@ public sealed class P3PublicNativeClosureTests
                 Assert.True(reader.Read());
                 Assert.Equal("urn:child", reader.LookupNamespace("p"));
                 Assert.True(reader.Read());
-                Assert.Equal(XmlNodeType.Text, reader.NodeType);
+                Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
                 if (cached) Assert.Equal(value, reader.Value);
                 char[] buffer = new char[7];
                 Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadValueChunk(buffer, 0, -1));
@@ -130,7 +130,7 @@ public sealed class P3PublicNativeClosureTests
                 while ((count = reader.ReadValueChunk(buffer, 1, 5)) != 0) actual.Append(buffer, 1, count);
                 Assert.Equal(value, actual.ToString());
                 Assert.True(reader.Read());
-                Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+                Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
                 Assert.True(reader.Read());
                 Assert.Equal("after", reader.LocalName);
                 Assert.Equal("urn:outer", reader.LookupNamespace("p"));
@@ -217,10 +217,20 @@ public sealed class P3PublicNativeClosureTests
             {
                 Assert.Equal(expected, ReadLiteral(builtin));
                 Assert.Equal(expected, ReadLiteral(native));
-                Assert.Equal(expected, ReadLiteral(reader));
+                Assert.Equal(expected, ReadCoreLiteral(reader));
             }
             Assert.True(stream.CanRead);
             if (!bytes) Assert.Equal(-1, text.Peek());
+        }
+
+        static (string? Attribute, string Text) ReadCoreLiteral(CoreXmlReader reader)
+        {
+            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+            Assert.Equal("r", reader.Name);
+            string? attribute = reader.GetAttribute("a");
+            string text = reader.ReadElementContentAsString();
+            Assert.False(reader.Read());
+            return (attribute, text);
         }
 
         static (string? Attribute, string Text) ReadLiteral(XmlReader reader)
@@ -240,7 +250,7 @@ public sealed class P3PublicNativeClosureTests
         const string xml = "<r xmlns='urn:root' xmlns:p='urn:outer'><p:c xmlns:p='urn:child'/><p:after/></r>";
         using var source = new StringReader(xml);
         using var native = XmlReader.Create(source, new XmlReaderSettings { XmlResolver = null });
-        using var reader = new DepthLimitedXmlReader(native, 8);
+        using var reader = new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(native, 8));
         var resolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
         var direct = Assert.IsAssignableFrom<IXmlNamespaceResolver>(native);
         while (reader.Read())
@@ -370,7 +380,7 @@ public sealed class P3PublicNativeClosureTests
         Assert.True(reader.Read());
         Assert.Equal(" ordinary ", reader.GetAttribute("space"));
         Assert.Equal("en-US", reader.XmlLang);
-        Assert.Equal(XmlSpace.None, reader.XmlSpace);
+        Assert.Equal(CoreXmlSpace.None, reader.XmlSpace);
     }
 
     [Fact]
@@ -394,7 +404,7 @@ public sealed class P3PublicNativeClosureTests
             Assert.True(output.CanWrite);
             using var reader = options.CreateReader(new StringReader(expected));
             Assert.True(reader.Read());
-            Assert.Equal(space == "default" ? XmlSpace.Default : XmlSpace.Preserve, reader.XmlSpace);
+            Assert.Equal(space == "default" ? CoreXmlSpace.Default : CoreXmlSpace.Preserve, reader.XmlSpace);
         }
     }
 
