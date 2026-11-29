@@ -79,7 +79,8 @@ execution required. Source hashes, clean state and exact heads are rechecked
 before success; fresh independent evidence review remains necessary.
 
 Expected report: `terminal.txt` has exit 0, `gate.log` ends in the compile-only
-PASS, and `report/summary.json` has `status: passed` and 39 receipts:
+PASS, and `report/summary.json` has `status: passed` and 47 receipts (the
+original 39 retained, plus eight explicit edition-capability rows):
 
 - 38 generator/emit rows: 36 current/historical source rows and two mixed PE
   rows, all in Default and Metadata. Both Core versions accept ordinary mapped
@@ -96,6 +97,11 @@ PASS, and `report/summary.json` has `status: passed` and 39 receipts:
   generator in both modes. This is mixed **model-PE/current-Core** binding,
   not two same-identity Core assemblies referenced together, or old consumer
   runtime execution. No dependency is silently swapped to make emit succeed.
+- Eight additive `XmlEdition` rows: Fourth/Fifth × Default/Metadata × genuine
+  current/historical Core. Current emits the explicit enum default and a PE;
+  historical requires the exact STXG001 capability diagnostic, no generated
+  source, no generator exception or CS8785, and failed emit with zero PE bytes.
+  The source manifests include the linked experimental reader/writer inputs.
 
 Retain `inputs.json` (Core/generator/host/compiler/reference assembly identities
 and whole-file PE hashes), per-case `input.cs`, generated sources and their

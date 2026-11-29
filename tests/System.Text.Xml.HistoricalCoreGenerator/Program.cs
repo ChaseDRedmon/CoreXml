@@ -77,6 +77,16 @@ try
     receipts.Add(oldReceipt);
     foreach (string mode in new[] { "Default", "Metadata" })
         Run("mixed-old-model-current-core-" + mode, current, "", mode, null, oldPath, "OldModel");
+    // Preserve the original 39 receipts above. Explicit edition settings additionally
+    // exercise genuine current and historical capability, not a source-side fake Core.
+    foreach (string mode in new[] { "Default", "Metadata" })
+    foreach (string edition in new[] { "Fourth", "Fifth" })
+    {
+        Run("current-edition-" + edition + "-" + mode, current, Model("root", "ordinary_name-1"), mode, null, edition: edition);
+        Run("historical-edition-" + edition + "-" + mode, historical, Model("root", "ordinary_name-1"), mode,
+            "Context 'Context' cannot emit XmlEdition with the expected globally bound Core enum and properties.",
+            edition: edition, rejectionId: "STXG001");
+    }
     File.WriteAllText(Path.Combine(report, "summary.json"), JsonSerializer.Serialize(new { status = "passed", cases = receipts }, new JsonSerializerOptions { WriteIndented = true }));
 }
 catch (Exception ex)
@@ -93,10 +103,12 @@ CSharpCompilation Compile(string name, string source, string core, string? model
     return CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source, parse)], references, options);
 }
 
-void Run(string name, string core, string model, string mode, string? rejection, string? modelPe = null, string type = "Model")
+void Run(string name, string core, string model, string mode, string? rejection, string? modelPe = null, string type = "Model",
+    string? edition = null, string rejectionId = "STXG002")
 {
+    string editionArgument = edition is null ? "" : ", XmlEdition=global::System.Text.Xml.Xml10Edition." + edition;
     string source = "using System.Text.Xml.Serialization; " + model +
-        $" [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.{mode})] [XmlSerializable(typeof({type}))] public partial class Context : XmlSerializerContext {{ }}";
+        $" [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.{mode}{editionArgument})] [XmlSerializable(typeof({type}))] public partial class Context : XmlSerializerContext {{ }}";
     string directory = Path.Combine(report, name);
     Directory.CreateDirectory(directory);
     File.WriteAllText(Path.Combine(directory, "input.cs"), source);
@@ -133,13 +145,19 @@ void Run(string name, string core, string model, string mode, string? rejection,
             bool direct = generated.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", StringComparison.Ordinal);
             Require(direct == (mode == "Default"), name + ": wrong Default/Metadata direct-handler contrast");
         }
+        if (edition is not null)
+        {
+            string generated = string.Join("\n", result.GeneratedSources.Select(g => g.SourceText.ToString()));
+            Require(generated.Contains("XmlEdition = global::System.Text.Xml.Xml10Edition." + edition, StringComparison.Ordinal),
+                name + ": missing explicit edition assignment");
+        }
         File.WriteAllBytes(Path.Combine(directory, "consumer.dll"), pe.ToArray());
     }
     else
     {
         Require(run.Diagnostics.Length == 1, name + ": expected one diagnostic");
         var diagnostic = run.Diagnostics.Single();
-        Require(diagnostic.Id == "STXG002" && diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Descriptor.Category == "System.Text.Xml" && diagnostic.GetMessage() == rejection, name + ": wrong rejection");
+        Require(diagnostic.Id == rejectionId && diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Descriptor.Category == "System.Text.Xml" && diagnostic.GetMessage() == rejection, name + ": wrong rejection");
         Require(result.GeneratedSources.Length == 0 && !emitted.Success && pe.Length == 0, name + ": rejected contract emitted");
     }
     receipts.Add(evidence);

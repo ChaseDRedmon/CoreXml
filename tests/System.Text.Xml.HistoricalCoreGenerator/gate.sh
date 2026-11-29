@@ -21,7 +21,7 @@ printf 'startUtc=%s\ncurrent=%s\ncurrentHead=%s\nhistorical=%s\nhistoricalHead=%
 for root in "$current" "$historical"; do
     label=current
     [[ $root == "$current" ]] || label=historical
-    (cd "$root"; rtk proxy git ls-files -z -- src Directory.Build.props Directory.Build.targets global.json tests/System.Text.Xml.HistoricalCoreGenerator | rtk proxy xargs -0 sha256sum) > "$evidence/$label-source.sha256"
+    (cd "$root"; rtk proxy git ls-files -z -- src experiments/System.Text.Xml.Reader experiments/System.Text.Xml.Writer Directory.Build.props Directory.Build.targets global.json tests/System.Text.Xml.HistoricalCoreGenerator | rtk proxy xargs -0 sha256sum) > "$evidence/$label-source.sha256"
     rtk proxy git -C "$root" status --porcelain=v1 --untracked-files=all > "$evidence/$label-status.txt"
 done
 # Disable SDK first-use/telemetry/workload notification side effects; never read profiles.
