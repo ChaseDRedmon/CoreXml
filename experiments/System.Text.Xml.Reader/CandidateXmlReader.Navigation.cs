@@ -1,21 +1,21 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-using System.Xml;
-
 #if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
 #else
 namespace System.Text.Xml.Internal.Reader;
 #endif
 
-internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader, IXmlLineInfo, IXmlNamespaceResolver
+// Intentional ABI migration: owned primitives replace framework reader/line/resolver types.
+// Generic QName results are XmlExpandedName (or vectors), not framework QName shapes.
+internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreXmlReader
 {
     private Node? _attributeValueNode;
     private int _valueOffset;
     private int _attributePartIndex = -1;
 
-    public override XmlNodeType NodeType => _attributeValueNode?.Type ?? (_attributeIndex >= 0 ? XmlNodeType.Attribute : _node.Type);
+    public override CoreXmlNodeType NodeType => _attributeValueNode?.Type ?? (_attributeIndex >= 0 ? CoreXmlNodeType.Attribute : _node.Type);
     public override string Name => _attributeValueNode?.Name ?? (_attributeIndex >= 0 ? CurrentAttribute.Name : _node.Name);
     public override string LocalName => _attributeValueNode?.LocalName ?? (_attributeIndex >= 0 ? CurrentAttribute.LocalName : _node.LocalName);
     public override string Prefix => _attributeValueNode?.Prefix ?? (_attributeIndex >= 0 ? CurrentAttribute.Prefix : _node.Prefix);
@@ -58,42 +58,25 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         if (_namespaceLookupPending) GuardNavigation();
     }
 
-    public override object ReadContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    // Preserve the raw resolver fence without imposing the public facade's event policy.
+    protected override void CheckReaderOperation() => CheckTypedContentConversion();
+    protected override void CheckCompositeOperation() => GuardNavigation();
+
+    protected override object ConvertGenericContent(string value, Type returnType,
+        ICoreXmlNamespaceResolver? namespaceResolver, bool emptyElement)
     {
         CheckTypedContentConversion();
-        if (returnType != typeof(XmlQualifiedName) && returnType != typeof(XmlQualifiedName[]))
-            return base.ReadContentAs(returnType, namespaceResolver);
-
-        return ReadQNameContentAs(returnType, namespaceResolver,
-            contentType => base.ReadContentAs(contentType, namespaceResolver));
+        if (returnType == typeof(XmlExpandedName) || returnType == typeof(XmlExpandedName[]))
+            return ParseQNameContent(value, returnType, namespaceResolver, emptyElement);
+        return base.ConvertGenericContent(value, returnType, namespaceResolver, emptyElement);
     }
 
-    internal object ReadQNameContentAs(Type returnType, IXmlNamespaceResolver? namespaceResolver, Func<Type, object> collectContent)
-    {
-        // Reject resolver reentry before even the guarded wrapper collects content.
-        CheckTypedContentConversion();
-        // The caller supplies inherited node checks/collection, not compound inner navigation.
-        // ReadElementContentAs dispatches here before leaving the element's scope.
-        object content = collectContent(returnType == typeof(XmlQualifiedName) ? typeof(string) : typeof(string[]));
-        try
-        {
-            if (content is string value)
-                return ParseQName(value, namespaceResolver, trim: true);
-
-            return ParseQNames((string[])content, namespaceResolver);
-        }
-        catch (Exception error) when (error is FormatException or InvalidCastException)
-        {
-            throw new XmlProcessingException($"Content cannot be converted to the type {returnType}.", error, LineNumber, LinePosition);
-        }
-    }
-
-    // The normalized public wrapper supplies already collected lexical content. Raw/private
-    // readers retain ReadQNameContentAs's inherited collection and exception contract.
-    internal object ParseQNameContent(string value, Type returnType, IXmlNamespaceResolver? namespaceResolver, bool emptyElement = false)
+    // Both owned raw helpers and the guarded facade use this lexical conversion.
+    // Collection, conversion-error wrapping and element-scope timing belong to the caller.
+    internal object ParseQNameContent(string value, Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, bool emptyElement = false)
     {
         CheckTypedContentConversion();
-        if (returnType == typeof(XmlQualifiedName))
+        if (returnType == typeof(XmlExpandedName))
         {
             // Empty element conversion occurs after leaving its scope, without wrapping.
             if (emptyElement)
@@ -105,15 +88,15 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         return ParseQNames(value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries), namespaceResolver);
     }
 
-    private XmlQualifiedName[] ParseQNames(string[] values, IXmlNamespaceResolver? namespaceResolver)
+    private XmlExpandedName[] ParseQNames(string[] values, ICoreXmlNamespaceResolver? namespaceResolver)
     {
-        var names = new XmlQualifiedName[values.Length];
+        var names = new XmlExpandedName[values.Length];
         for (int i = 0; i < values.Length; i++)
             names[i] = ParseQName(values[i], namespaceResolver);
         return names;
     }
 
-    private XmlQualifiedName ParseQName(string value, IXmlNamespaceResolver? namespaceResolver, bool trim = false)
+    private XmlExpandedName ParseQName(string value, ICoreXmlNamespaceResolver? namespaceResolver, bool trim = false)
     {
         ReadOnlySpan<char> name = value.AsSpan();
         if (trim) name = name.Trim(" \t\r\n");
@@ -131,7 +114,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
             ns = LookupNamespace(prefix);
         else
         {
-            // Fence only caller code, not inherited content collection (which navigates).
+            // Fence only caller code, not owned content collection (which navigates).
             _namespaceLookupFailure = null;
             _namespaceLookupPending = true;
             try
@@ -150,7 +133,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         if (ns is null || (prefix.Length != 0 && ns.Length == 0))
             throw new InvalidCastException("The QName has no namespace binding in the supplied context.");
         string localName = colon < 0 && name.Length == value.Length ? value : localSpan.ToString();
-        return new XmlQualifiedName(localName, ns);
+        return new XmlExpandedName(localName, ns);
     }
 
     public override bool CanReadValueChunk => true;
@@ -162,7 +145,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
-        if (ReadState != ReadState.Interactive) return 0;
+        if (ReadState != CoreXmlReadState.Interactive) return 0;
         CheckCompleteAttributeValue();
         // ponytail: values are already materialized; incremental token scanning is needed to reduce peak memory.
         string value = CurrentValue;
@@ -185,16 +168,16 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
     public override int Depth => _attributeValueNode?.Depth ?? (_attributeIndex >= 0 ? _node.Depth + 1 : _node.Depth);
     public override string BaseURI => CurrentLocation.BaseUri ?? string.Empty;
     public override int AttributeCount => _node.Attributes.Count;
-    public override bool HasValue => NodeType is XmlNodeType.Attribute or XmlNodeType.Text or XmlNodeType.CDATA
-        or XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.XmlDeclaration
-        or XmlNodeType.DocumentType or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace;
-    public override bool IsEmptyElement => NodeType == XmlNodeType.Element && _node.Empty;
-    public override bool EOF => _state == ReadState.EndOfFile;
-    public override ReadState ReadState => _input.State == ParserInputState.Error && _state != ReadState.Closed ? ReadState.Error : _state;
-    public override XmlNameTable NameTable => _nameTable.Abi;
+    public override bool HasValue => NodeType is CoreXmlNodeType.Attribute or CoreXmlNodeType.Text or CoreXmlNodeType.CDATA
+        or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.XmlDeclaration
+        or CoreXmlNodeType.DocumentType or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace;
+    public override bool IsEmptyElement => NodeType == CoreXmlNodeType.Element && _node.Empty;
+    public override bool EOF => _state == CoreXmlReadState.EndOfFile;
+    public override CoreXmlReadState ReadState => _input.State == ParserInputState.Error && _state != CoreXmlReadState.Closed ? CoreXmlReadState.Error : _state;
+    public override CoreXmlNameTable NameTable => _nameTable;
     public override bool CanResolveEntity => false;
     public override string XmlLang => _elements.Count == 0 ? string.Empty : _elements.Peek().Lang;
-    public override XmlSpace XmlSpace => _elements.Count == 0 ? XmlSpace.None : _elements.Peek().Space;
+    public override CoreXmlSpace XmlSpace => _elements.Count == 0 ? CoreXmlSpace.None : _elements.Peek().Space;
     public override bool IsDefault => !_attributeValue && _attributeIndex >= 0 && CurrentAttribute.Default;
     public override char QuoteChar => !_attributeValue && _attributeIndex >= 0 ? CurrentAttribute.Quote : '"';
 
@@ -287,13 +270,13 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
             if (next >= parts.Count) return false;
             var part = parts[next];
             _attributeValueNode = part.Reference is { } reference ? ReferenceNode(reference, _node.Depth + 2)
-                : new Node(XmlNodeType.Text, Value: part.Value, Depth: _node.Depth + 2, Location: attribute.Location);
+                : new Node(CoreXmlNodeType.Text, Value: part.Value, Depth: _node.Depth + 2, Location: attribute.Location);
             _attributePartIndex = next;
         }
         else
         {
             if (_attributeValue) return false;
-            _attributeValueNode = new Node(XmlNodeType.Text, Value: attribute.Value, Depth: _node.Depth + 2, Location: attribute.Location);
+            _attributeValueNode = new Node(CoreXmlNodeType.Text, Value: attribute.Value, Depth: _node.Depth + 2, Location: attribute.Location);
         }
         // Navigation restarts immutable segments, even when Value trimmed the materialized remainder.
         _valueOffset = 0;
@@ -310,7 +293,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         return _input.Xml11 && prefix.Length != 0 && uri == "" ? null : uri;
     }
 
-    IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope)
+    public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)
     {
         var namespaces = _namespaces.GetNamespacesInScope(scope);
         if (_input.Xml11)
@@ -320,7 +303,7 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         return namespaces;
     }
 
-    string? IXmlNamespaceResolver.LookupPrefix(string namespaceName)
+    public override string? LookupPrefix(string namespaceName)
     {
         // Empty named context entries mask inherited bindings but do not bind a prefix.
         if (_input.Xml11 && namespaceName == "")
@@ -334,9 +317,9 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
         throw new InvalidOperationException("Entity resolution is unsupported by this reader.");
     }
 
-    public bool HasLineInfo() => CurrentLocation.Line > 0;
-    public int LineNumber => CurrentLocation.Line;
-    public int LinePosition => CurrentLocation.Column;
+    public override bool HasLineInfo() => CurrentLocation.Line > 0;
+    public override int LineNumber => CurrentLocation.Line;
+    public override int LinePosition => CurrentLocation.Column;
 
     private AttributeNode CurrentAttribute => _node.Attributes[_attributeIndex];
     private SourceLocation CurrentLocation => _attributeValueNode?.Location ?? (_attributeIndex >= 0 ? CurrentAttribute.Location : _node.Location);
