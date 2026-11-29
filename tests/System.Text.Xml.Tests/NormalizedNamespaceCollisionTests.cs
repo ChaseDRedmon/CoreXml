@@ -34,11 +34,11 @@ public sealed class NormalizedNamespaceCollisionTests
             var failure = Assert.Throws<XmlException>(() =>
             {
                 while (reader.Read())
-                    if (reader.NodeType == XmlNodeType.Element)
+                    if (reader.NodeType == CoreXmlNodeType.Element)
                         Assert.DoesNotContain(reader.LocalName, new[] { body.Contains("<bad") ? "bad" : "r" });
             });
             AssertGuardFailure(failure);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             int reads = text.Reads;
             int streamReads = stream.Reads;
             Assert.False(reader.Read()); Assert.False(reader.Read());
@@ -70,7 +70,7 @@ public sealed class NormalizedNamespaceCollisionTests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Dtd + body));
             using var reader = bytes ? Options().CreateReader(stream) : Options().CreateReader(text);
             while (reader.Read()) { }
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -96,12 +96,12 @@ public sealed class NormalizedNamespaceCollisionTests
                 else reader.Skip();
             });
             AssertGuardFailure(failure);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             int reads = text.Reads, streamReads = stream.Reads;
             Assert.False(reader.Read());
             reader.Skip();
             Assert.False(reader.Read());
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             Assert.Equal(reads, text.Reads);
             Assert.Equal(streamReads, stream.Reads);
         }
@@ -134,13 +134,13 @@ public sealed class NormalizedNamespaceCollisionTests
         if (!exhausted)
         {
             while (reader.Read()) { }
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             return;
         }
         var failure = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
         Assert.StartsWith("XML namespace comparison resource limit exceeded.", failure.Message);
         Assert.Equal("resource-limit-policy", XmlConformance.Selection.PolicyReason(failure));
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         int reads = text.Reads;
         Assert.False(reader.Read());
         Assert.False(reader.Read());

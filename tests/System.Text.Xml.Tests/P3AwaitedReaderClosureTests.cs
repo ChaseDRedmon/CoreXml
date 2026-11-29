@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Xml.Internal.Reader;
 using System.Threading.Channels;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -23,13 +23,13 @@ public sealed class P3AwaitedReaderClosureTests
         using var text = new P3AwaitedTextReader(xml, gates, chunk);
         using var reader = bytes ? new CandidateXmlReader(stream, allowDtd: true, bufferSize: 1)
             : new CandidateXmlReader(text, allowDtd: true, bufferSize: 1);
-        var nodes = new List<(XmlNodeType Type, string Name, string Value)>();
+        var nodes = new List<(CoreXmlNodeType Type, string Name, string Value)>();
         async Task ReadAll()
         {
             while (await reader.ReadAsync())
             {
                 nodes.Add((reader.NodeType, reader.Name, reader.Value));
-                if (reader.NodeType != XmlNodeType.Element) continue;
+                if (reader.NodeType != CoreXmlNodeType.Element) continue;
                 Assert.Equal("root", reader.LocalName);
                 Assert.Equal("urn:p", reader.NamespaceURI);
                 Assert.Equal("urn:p", reader.LookupNamespace("p"));
@@ -42,17 +42,17 @@ public sealed class P3AwaitedReaderClosureTests
         }
         await gates.Drive(ReadAll());
         Assert.Equal(new[] {
-            (XmlNodeType.XmlDeclaration, "xml", "version='1.0'"),
-            (XmlNodeType.Comment, "", "before"),
-            (XmlNodeType.ProcessingInstruction, "note", "ready"),
-            (XmlNodeType.DocumentType, "p:root", subset),
-            (XmlNodeType.Element, "p:root", ""),
-            (XmlNodeType.Text, "", "hello"),
-            (XmlNodeType.CDATA, "", "<é😀>"),
-            (XmlNodeType.EndElement, "p:root", ""),
-            (XmlNodeType.Comment, "", "after") }, nodes);
+            (CoreXmlNodeType.XmlDeclaration, "xml", "version='1.0'"),
+            (CoreXmlNodeType.Comment, "", "before"),
+            (CoreXmlNodeType.ProcessingInstruction, "note", "ready"),
+            (CoreXmlNodeType.DocumentType, "p:root", subset),
+            (CoreXmlNodeType.Element, "p:root", ""),
+            (CoreXmlNodeType.Text, "", "hello"),
+            (CoreXmlNodeType.CDATA, "", "<é😀>"),
+            (CoreXmlNodeType.EndElement, "p:root", ""),
+            (CoreXmlNodeType.Comment, "", "after") }, nodes);
         Assert.True(reader.EOF);
-        Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         Assert.True(gates.Eof);
         Assert.True(gates.Reads > 10);
         Assert.Equal(0, gates.Active);
@@ -86,7 +86,7 @@ public sealed class P3AwaitedReaderClosureTests
         finally { release.TrySetResult(); }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(P3RefillGates.Limit));
         Assert.Equal(0, gates.Active);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         reader.Close();
         Assert.False(stream.Closed);
         Assert.False(text.Closed);
