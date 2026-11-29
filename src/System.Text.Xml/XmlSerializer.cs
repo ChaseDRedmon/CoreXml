@@ -609,20 +609,34 @@ public static partial class XmlSerializer
         writer.Dispose();
     }
 
+    private static void ThrowIfReaderFailed(CoreXmlReader reader)
+    {
+        switch (reader)
+        {
+            case DepthLimitedXmlReader candidate:
+                candidate.ThrowIfFailed();
+                break;
+            case FrameworkNativeReaderAdapter { FrameworkReader: FrameworkNativeReaderGuard } native:
+                native.ThrowIfFailed();
+                break;
+            default:
+                throw new InvalidCastException("Binding requires an owned, guarded document reader.");
+        }
+    }
+
     // Shared production binding seam; internal callers supply prepared options and an owned, depth-limited document reader.
-    internal static object? ReadRoot(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    internal static object? ReadRoot(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
         ValidateRootContract(options, rootInfo);
         var root = RootName(type, options, ref rootInfo);
-        var guarded = (DepthLimitedXmlReader)reader;
-        guarded.ThrowIfFailed();
+        ThrowIfReaderFailed(reader);
         VerifySelectedEditionName(root.Name, options);
-        if (!guarded.IsFactoryCandidateReader)
+        if (reader is not DepthLimitedXmlReader { IsFactoryCandidateReader: true })
         {
             options.VerifyNativeReaderEdition();
             VerifyNativeName(root.Name);
         }
-        if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
+        if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
         if (participating)
@@ -644,10 +658,10 @@ public static partial class XmlSerializer
             type = selected.Type;
         }
         object? result = ReadElement(reader, type, options, rootInfo, participating);
-        guarded.ThrowIfFailed();
+        ThrowIfReaderFailed(reader);
         var trailing = reader.MoveToContent();
-        guarded.ThrowIfFailed();
-        if (trailing != XmlNodeType.None) throw Error(reader, "Content after the root element.");
+        ThrowIfReaderFailed(reader);
+        if (trailing != CoreXmlNodeType.None) throw Error(reader, "Content after the root element.");
         return result;
     }
 
@@ -933,7 +947,7 @@ public static partial class XmlSerializer
 
     // Drain this value even after non-S text is detected so late native faults win.
     // Do not advance: nil and object binding have different next-node error ordering.
-    private static bool DrainWhitespaceChunks(DepthLimitedXmlReader reader, ref char[]? buffer, bool whitespace = true)
+    private static bool DrainWhitespaceChunks(CoreXmlReader reader, ref char[]? buffer, bool whitespace = true)
     {
         buffer ??= new char[1024];
         int count;
@@ -942,14 +956,14 @@ public static partial class XmlSerializer
         return whitespace;
     }
 
-    private static bool ReadNilContentIsXmlWhitespace(XmlReader reader)
+    private static bool ReadNilContentIsXmlWhitespace(CoreXmlReader reader)
     {
-        if (reader is not DepthLimitedXmlReader { CanReadValueChunk: true } guarded)
+        if (!reader.CanReadValueChunk)
             return IsXmlWhitespaceOrEmpty(reader.ReadElementContentAsString());
 
         bool empty = reader.IsEmptyElement;
         bool hasContent = reader.Read();
-        guarded.ThrowIfFailed();
+        ThrowIfReaderFailed(reader);
         if (empty) return true;
         bool whitespace = true;
         char[]? buffer = null;
@@ -957,33 +971,33 @@ public static partial class XmlSerializer
         {
             switch (reader.NodeType)
             {
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     // Match ReadElementContentAsString: native failure past the close wins.
                     reader.Read();
-                    guarded.ThrowIfFailed();
+                    ThrowIfReaderFailed(reader);
                     return whitespace;
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     throw Error(reader, "A nil element must not contain child elements.");
-                case XmlNodeType.Text:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
-                    whitespace = DrainWhitespaceChunks(guarded, ref buffer, whitespace);
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    whitespace = DrainWhitespaceChunks(reader, ref buffer, whitespace);
                     break;
-                case XmlNodeType.Comment:
-                case XmlNodeType.ProcessingInstruction:
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
                     break;
                 default:
                     throw Error(reader, "Unexpected node in a nil element.");
             }
             // Drain all values and parse later nodes even after finding non-S text.
             hasContent = reader.Read();
-            guarded.ThrowIfFailed();
+            ThrowIfReaderFailed(reader);
         }
         throw Error(reader, "Unexpected end of XML.");
     }
 
-    private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
+    private static object? ReadElement(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && Scalar.ParseBoolean(nil))
@@ -997,19 +1011,19 @@ public static partial class XmlSerializer
         if (converter is not null)
         {
             // Limit consumption so a converter cannot read sibling elements accidentally.
-            var guarded = (DepthLimitedXmlReader)reader;
+            ThrowIfReaderFailed(reader);
             object? result;
             using (var subtree = reader.ReadSubtree())
             {
                 subtree.Read();
                 result = converter.ReadCore(subtree, options);
-                guarded.ThrowIfFailed();
+                ThrowIfReaderFailed(reader);
                 if (!subtree.EOF) throw Error(subtree, "Converter must consume exactly one complete element.");
             }
             // Native subtree Close can swallow a reader failure; successful callbacks cannot hide it.
-            guarded.ThrowIfFailed();
+            ThrowIfReaderFailed(reader);
             reader.Read();
-            guarded.ThrowIfFailed();
+            ThrowIfReaderFailed(reader);
             return result;
         }
         if (Scalar.IsSupported(type))
@@ -1021,10 +1035,10 @@ public static partial class XmlSerializer
         return shape.ItemType is null ? ReadObject(reader, type, options, rootInfo, participatingRoot) : ReadCollection(reader, shape, options, rootInfo);
     }
 
-    private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
+    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
-        if (!((DepthLimitedXmlReader)reader).IsFactoryCandidateReader) VerifyNativeMemberNames(info);
+        if (reader is not DepthLimitedXmlReader { IsFactoryCandidateReader: true }) VerifyNativeMemberNames(info);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
@@ -1079,10 +1093,10 @@ public static partial class XmlSerializer
         char[]? valueBuffer = null;
         if (!empty)
         {
-            while (reader.NodeType != XmlNodeType.EndElement)
+            while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
                 if (reader.EOF) throw Error(reader, "Unexpected end of XML.");
-                if (reader.NodeType == XmlNodeType.Element)
+                if (reader.NodeType == CoreXmlNodeType.Element)
                 {
                     if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
                     {
@@ -1092,7 +1106,7 @@ public static partial class XmlSerializer
                         {
                             // Skip through the guarded reader, retaining lexical, depth and quota validation.
                             reader.Skip();
-                            ((DepthLimitedXmlReader)reader).ThrowIfFailed();
+                            ThrowIfReaderFailed(reader);
                             seen[index] = true;
                         }
                         else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
@@ -1112,20 +1126,20 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+                    if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                     {
-                        if (text is not null && reader.NodeType == XmlNodeType.Text &&
-                            reader is DepthLimitedXmlReader { CanReadValueChunk: true } native)
+                        if (text is not null && reader.NodeType == CoreXmlNodeType.Text &&
+                            reader.CanReadValueChunk)
                         {
                             // Value can force the native reader to assemble a partial text node first.
                             valueBuffer ??= new char[1024];
                             int count;
-                            while ((count = native.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                            while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
                                 text.Append(valueBuffer, 0, count);
                         }
                         else if (text is not null) text.Append(reader.Value);
-                        else if (!(reader is DepthLimitedXmlReader { CanReadValueChunk: true } guarded
-                            ? DrainWhitespaceChunks(guarded, ref valueBuffer)
+                        else if (!(reader.CanReadValueChunk
+                            ? DrainWhitespaceChunks(reader, ref valueBuffer)
                             : IsXmlWhitespaceOrEmpty(reader.Value)))
                             throw Error(reader, "Unexpected text in an object element.");
                     }
@@ -1164,7 +1178,7 @@ public static partial class XmlSerializer
         return value!;
     }
 
-    private static void Assign(object? target, XmlPropertyInfo property, object? value, XmlReader reader, XmlSerializerOptions options, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
+    private static void Assign(object? target, XmlPropertyInfo property, object? value, CoreXmlReader reader, XmlSerializerOptions options, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
     {
         if (seen[index]) throw Error(reader, $"Duplicate member '{property.Name}'.");
         if (value is null && options.RespectNullableAnnotations && !property.IsSetNullable)
@@ -1175,7 +1189,7 @@ public static partial class XmlSerializer
         seen[index] = true;
     }
 
-    private static object ReadCollection(XmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null)
+    private static object ReadCollection(CoreXmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         var target = existing ?? (shape.IsArray ? new ArrayList() : shape.Create!());
@@ -1183,9 +1197,9 @@ public static partial class XmlSerializer
         reader.ReadStartElement();
         if (!empty)
         {
-            while (reader.MoveToContent() != XmlNodeType.EndElement)
+            while (reader.MoveToContent() != CoreXmlNodeType.EndElement)
             {
-                if (reader.NodeType != XmlNodeType.Element) throw Error(reader, "Expected a collection item.");
+                if (reader.NodeType != CoreXmlNodeType.Element) throw Error(reader, "Expected a collection item.");
                 string expected = shape.IsDictionary ? "Entry" : "Item";
                 if (reader.LocalName != expected || reader.NamespaceURI.Length != 0)
                 {
@@ -1200,10 +1214,10 @@ public static partial class XmlSerializer
                     var dictionary = (IDictionary)target;
                     if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
                     reader.ReadStartElement();
-                    if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
+                    if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
                         throw Error(reader, "A dictionary entry needs one Value element.");
                     object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
-                    if (reader.MoveToContent() != XmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
+                    if (reader.MoveToContent() != CoreXmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
                     reader.ReadEndElement();
                     dictionary.Add(key, item);
                 }
@@ -1223,7 +1237,7 @@ public static partial class XmlSerializer
         return array;
     }
 
-    private static void ValidateAttributes(XmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil)
+    private static void ValidateAttributes(CoreXmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil)
     {
         if (!reader.MoveToFirstAttribute()) return;
         do
@@ -1240,17 +1254,17 @@ public static partial class XmlSerializer
         reader.MoveToElement();
     }
 
-    private static void Unknown(XmlReader reader, XmlSerializerOptions options) => Unknown(reader, options.UnmappedMemberHandling);
+    private static void Unknown(CoreXmlReader reader, XmlSerializerOptions options) => Unknown(reader, options.UnmappedMemberHandling);
 
-    private static void Unknown(XmlReader reader, XmlUnmappedMemberHandling handling)
+    private static void Unknown(CoreXmlReader reader, XmlUnmappedMemberHandling handling)
     {
         if (handling == XmlUnmappedMemberHandling.Disallow)
             throw Error(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
     }
 
-    private static XmlProcessingException Error(XmlReader reader, string message)
+    private static XmlProcessingException Error(CoreXmlReader reader, string message)
     {
-        var info = reader as IXmlLineInfo;
-        return new XmlProcessingException(message, null, info?.LineNumber ?? 0, info?.LinePosition ?? 0);
+        bool hasLineInfo = reader.HasLineInfo();
+        return new XmlProcessingException(message, null, hasLineInfo ? reader.LineNumber : 0, hasLineInfo ? reader.LinePosition : 0);
     }
 }

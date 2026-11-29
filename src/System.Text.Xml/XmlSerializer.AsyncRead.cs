@@ -49,12 +49,12 @@ public static partial class XmlSerializer
         // Both candidate factories are lazy. Never call the synchronous public factory/prime here.
         // Private qualification keeps its full finite byte profile and raw parser failures.
         using var reader = useCandidate ? options.CreateCandidateReader(xml)
-            : publicCandidate ? options.CreatePublicByteReader(xml) : XmlReader.Create(transport!, settings!);
+            : publicCandidate ? options.CreatePublicByteReader(xml) : new FrameworkNativeReaderAdapter(XmlReader.Create(transport!, settings!));
 
         ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken, transport);
-        while (await ReadNode().ConfigureAwait(false) && reader.NodeType is XmlNodeType.XmlDeclaration or
-            XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace) { }
-        if (reader.NodeType != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
+        while (await ReadNode().ConfigureAwait(false) && reader.NodeType is CoreXmlNodeType.XmlDeclaration or
+            CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace) { }
+        if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         var value = await ReadAsyncScalar(reader, type, options, cancellationToken).ConfigureAwait(false);
         // Match ReadElementContentAsString: advance past the element before conversion,
@@ -63,7 +63,7 @@ public static partial class XmlSerializer
         T? result = value.IsNil ? default : (T?)Scalar.Parse(value.Text, type);
         while (more)
         {
-            if (reader.NodeType is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace))
+            if (reader.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace))
                 throw Error(reader, "Content after the root element.");
             more = await ReadNode().ConfigureAwait(false);
         }
@@ -71,7 +71,7 @@ public static partial class XmlSerializer
         return result;
     }
 
-    private static async ValueTask<bool> ReadAsyncNode(XmlReader reader, XmlSerializerOptions options,
+    private static async ValueTask<bool> ReadAsyncNode(CoreXmlReader reader, XmlSerializerOptions options,
         CancellationToken cancellationToken, BomObservingStream? transport = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -82,19 +82,20 @@ public static partial class XmlSerializer
         bool read = await reader.ReadAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!read) return false;
-        if (reader.NodeType == XmlNodeType.Element)
+        if (reader.NodeType == CoreXmlNodeType.Element)
         {
             if (reader.Depth >= options.MaxDepth) throw Error(reader, $"XML depth exceeds the limit of {options.MaxDepth}.");
             if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
         }
-        if (reader.NodeType == XmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
-        if (reader.NodeType == XmlNodeType.XmlDeclaration && DepthLimitedXmlReader.DeclarationError(reader, transport: transport) is string error)
+        if (reader.NodeType == CoreXmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
+        if (reader.NodeType == CoreXmlNodeType.XmlDeclaration && reader is FrameworkNativeReaderAdapter native &&
+            FrameworkNativeReaderGuard.DeclarationError(native.FrameworkReader, transport: transport) is string error)
             throw Error(reader, error);
         return true;
     }
 
     // Stops on the scalar's closing node, without demanding the next sibling.
-    private static async ValueTask<(bool IsNil, string Text)> ReadAsyncScalar(XmlReader reader, Type type,
+    private static async ValueTask<(bool IsNil, string Text)> ReadAsyncScalar(CoreXmlReader reader, Type type,
         XmlSerializerOptions options, CancellationToken cancellationToken)
     {
         string? nil = reader.GetAttribute("nil", Xsi);
@@ -106,9 +107,9 @@ public static partial class XmlSerializer
         char[]? nilBuffer = null;
         if (!reader.IsEmptyElement)
         {
-            while (await ReadAsyncNode(reader, options, cancellationToken).ConfigureAwait(false) && reader.NodeType != XmlNodeType.EndElement)
+            while (await ReadAsyncNode(reader, options, cancellationToken).ConfigureAwait(false) && reader.NodeType != CoreXmlNodeType.EndElement)
             {
-                if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+                if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                 {
                     if (isNil)
                     {
@@ -124,16 +125,16 @@ public static partial class XmlSerializer
                         text.Append(value);
                     }
                 }
-                else if (reader.NodeType is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction))
+                else if (reader.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction))
                     throw Error(reader, "A scalar element cannot contain child elements.");
             }
-            if (reader.NodeType != XmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
+            if (reader.NodeType != CoreXmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
         }
         return (isNil, text.ToString());
     }
 
     // Drain only the current value, even after non-S text, so late native failures win.
-    private static async ValueTask<bool> IsAsyncNilValueWhitespace(XmlReader reader, char[] buffer,
+    private static async ValueTask<bool> IsAsyncNilValueWhitespace(CoreXmlReader reader, char[] buffer,
         CancellationToken cancellationToken)
     {
         bool whitespace = true;
