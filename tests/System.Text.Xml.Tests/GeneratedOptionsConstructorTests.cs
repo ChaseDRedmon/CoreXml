@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.SourceGeneration;
@@ -223,15 +224,16 @@ public sealed class GeneratedOptionsConstructorTests
 
     [Theory]
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entity")] [InlineData("external")] [InlineData("external-subset")]
+    // Legacy test name retained; reader policies now run through the shipping owned reader.
     public void Generated_constructor_preserves_native_reader_policies_for_Stream_and_TextReader(string policy)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity" }; string xml, message;
+        var options = new XmlSerializerOptions(); string xml, message;
         switch (policy)
         {
             case "dtd": xml="<!DOCTYPE r [<!ENTITY e 'value'>]><r>&e;</r>"; message="DTD"; break;
-            case "depth": options.MaxDepth=1; xml="<r><child/></r>"; message="XML depth exceeds the limit of 1"; break;
-            case "document": options.MaxCharactersInDocument=32; xml="<r>"+new string('x',64)+"</r>"; message="MaxCharactersInDocument"; break;
-            case "entity": options.AllowDtd=true; options.MaxCharactersFromEntities=4; xml="<!DOCTYPE r [<!ENTITY e '12345'>]><r>&e;</r>"; message="MaxCharactersFromEntities"; break;
+            case "depth": options.MaxDepth=1; xml="<r><child/></r>"; message="XML element nesting limit exceeded."; break;
+            case "document": options.MaxCharactersInDocument=32; xml="<r>"+new string('x',64)+"</r>"; message="XML document character limit exceeded."; break;
+            case "entity": options.AllowDtd=true; options.MaxCharactersFromEntities=4; xml="<!DOCTYPE r [<!ENTITY e '12345'>]><r>&e;</r>"; message="XML expanded entity character limit exceeded."; break;
             case "external": options.AllowDtd=true; xml="<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>"; message="External XML entities and DTDs are not permitted."; break;
             default: options.AllowDtd=true; xml="<!DOCTYPE r SYSTEM 'urn:blocked'><r/>"; message="External XML entities and DTDs are not permitted."; break;
         }
@@ -239,8 +241,15 @@ public sealed class GeneratedOptionsConstructorTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            var error = Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while(reader.Read()){} });
-            Assert.Contains(message, error.Message); Assert.Same(options, context.Options); Assert.True(options.IsReadOnly);
+            var error = Assert.Throws<XmlProcessingException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while(reader.Read()){} });
+            Assert.Contains(message, error.Message);
+            ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entity" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(message, failure.RawMessage);
+            }
+            Assert.Same(options, context.Options); Assert.True(options.IsReadOnly);
         }
     }
 
