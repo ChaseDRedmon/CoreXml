@@ -422,18 +422,29 @@ public sealed class XmlSerializerOptions
         var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
-            contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true, eventObservation: eventObservation);
+            contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
+            eventObservation: eventObservation, fourthEdition: FourthEdition);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
+    }
+
+    internal void VerifyNativeReaderEdition()
+    {
+        if (FourthEdition)
+            throw new NotSupportedException("The native XML reader does not support explicit XML 1.0 Fourth Edition selection.");
     }
 
     private XmlReader CreateNativeReader(Stream input)
     {
+        VerifyNativeReaderEdition();
         var transport = new BomObservingStream(input);
         return new DepthLimitedXmlReader(XmlReader.Create(transport, ReaderSettings()), MaxDepth, transport, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
     }
 
-    private XmlReader CreateNativeReader(TextReader input) =>
-        new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
+    private XmlReader CreateNativeReader(TextReader input)
+    {
+        VerifyNativeReaderEdition();
+        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
+    }
 
     /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. The default candidate performs an initial bounded physical read without parsing. Leaves input open; freezes these options.</summary>
     /// <remarks>AllowDtd enables the selected parser's internal-DTD profile. UseNativeReader selects the whole
@@ -460,7 +471,7 @@ public sealed class XmlSerializerOptions
         var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
-            contentModelDepthLimit: CandidateContentModelDepthLimit);
+            contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition);
         return new DepthLimitedXmlReader(candidate, this);
     }
 
@@ -475,7 +486,8 @@ public sealed class XmlSerializerOptions
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
-            contentModelDepthLimit: CandidateContentModelDepthLimit, eventObservation: eventObservation);
+            contentModelDepthLimit: CandidateContentModelDepthLimit,
+            eventObservation: eventObservation, fourthEdition: FourthEdition);
 
     internal XmlReaderSettings ReaderSettings() => new()
     {

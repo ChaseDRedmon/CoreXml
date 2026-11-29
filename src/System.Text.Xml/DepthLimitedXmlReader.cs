@@ -78,7 +78,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                 documentTypeName = Name;
                 var model = candidate.Dtd!; // Published together with the actual DOCTYPE event.
                 content = new(model, documentTypeName, candidate.Standalone == true);
-                attributes = new(model, candidate.Standalone == true);
+                attributes = new(model, candidate.Standalone == true, fourthEdition: candidate.Input.FourthEdition);
             }
             else if (NodeType == XmlNodeType.EntityReference)
             {
@@ -460,7 +460,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             return base.ReadInnerXml();
 
         using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        using (var writer = new CandidateFragmentWriter(output))
+        using (var writer = new CandidateFragmentWriter(output, ((Internal.Reader.CandidateXmlReader)inner).Input.FourthEdition))
         {
             // Match XmlReader's private inner-element loop, including quote selection
             // and the final read past the enclosing end tag. All reads use this facade.
@@ -516,14 +516,14 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             return base.ReadOuterXml();
 
         using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        using (var writer = new CandidateFragmentWriter(output))
+        using (var writer = new CandidateFragmentWriter(output, ((Internal.Reader.CandidateXmlReader)inner).Input.FourthEdition))
             writer.WriteNode(this, false);
         return output.ToString();
     }
 
     // Keep the legacy fragment writer's namespace, quote, empty-element and name
     // behavior. This private typed PI hook is the only generated-markup projection.
-    private sealed class CandidateFragmentWriter(TextWriter output) : XmlTextWriter(output)
+    private sealed class CandidateFragmentWriter(TextWriter output, bool fourthEdition) : XmlTextWriter(output)
     {
         public override void WriteProcessingInstruction(string name, string? text)
         {
@@ -539,7 +539,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             }
 
             var bytes = new System.Buffers.ArrayBufferWriter<byte>();
-            var pi = new Utf8XmlWriter(bytes, maxDepth: 1, maxNameLength: int.MaxValue,
+            var pi = new Utf8XmlWriter(bytes, fourthEdition ? Xml10Edition.Fourth : Xml10Edition.Fifth,
+                maxDepth: 1, maxNameLength: int.MaxValue,
                 maxAttributes: 0, maxDocumentBytes: long.MaxValue, lexicalMode: true);
             pi.ProcessingInstruction(name, text ?? string.Empty);
             string validated = Encoding.UTF8.GetString(bytes.WrittenSpan);
