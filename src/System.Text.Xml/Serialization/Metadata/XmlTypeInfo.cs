@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Internal;
-using System.Xml;
 
 namespace System.Text.Xml.Serialization.Metadata;
 
@@ -243,7 +242,7 @@ public class XmlTypeInfo
         if (namespaceUri == "http://www.w3.org/2000/xmlns/")
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
         Type = type;
-        RootName = new XmlQualifiedName(rootName, namespaceUri);
+        RootName = new XmlExpandedName(rootName, namespaceUri);
         CreateObject = createObject;
         var members = properties.OrderBy(p => p?.Order ?? 0).ToArray();
         Properties = new ReadOnlyCollection<XmlPropertyInfo>(members);
@@ -396,7 +395,7 @@ public class XmlTypeInfo
     internal bool HasCallbacks => OnSerializing is not null || OnSerialized is not null || OnDeserializing is not null || OnDeserialized is not null;
 
     public Type Type { get; }
-    public XmlQualifiedName RootName { get; }
+    public XmlExpandedName RootName { get; }
     public Func<object>? CreateObject { get; }
     /// <summary>Scalar root creator; null for legacy zero-argument definitions.</summary>
     public Func<object?[], object>? CreateObjectWithArgs { get; }

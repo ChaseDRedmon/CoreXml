@@ -42,7 +42,7 @@ public static partial class XmlSerializer
     }
 
     private sealed class ScalarAsyncEnumerable<T>(Stream input, XmlSerializerOptions options, Type type,
-        XmlQualifiedName root, CancellationToken methodToken, bool useCandidate) : IAsyncEnumerable<T?>
+        XmlExpandedName root, CancellationToken methodToken, bool useCandidate) : IAsyncEnumerable<T?>
     {
         private int acquired;
 
@@ -59,7 +59,7 @@ public static partial class XmlSerializer
         private readonly Stream input;
         private readonly XmlSerializerOptions options;
         private readonly Type type;
-        private readonly XmlQualifiedName root;
+        private readonly XmlExpandedName root;
         private readonly CancellationToken token;
         private readonly CancellationTokenSource? linked;
         private readonly bool useCandidate;
@@ -72,7 +72,7 @@ public static partial class XmlSerializer
         public T? Current { get; private set; }
 
         public ScalarAsyncEnumerator(Stream input, XmlSerializerOptions options, Type type,
-            XmlQualifiedName root, CancellationToken methodToken, CancellationToken cancellationToken, bool useCandidate)
+            XmlExpandedName root, CancellationToken methodToken, CancellationToken cancellationToken, bool useCandidate)
         {
             this.input = input;
             this.options = options;
