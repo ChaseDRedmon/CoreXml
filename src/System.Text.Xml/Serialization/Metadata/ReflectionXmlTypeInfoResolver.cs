@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Xml;
+using System.Text.Xml.Internal;
 
 namespace System.Text.Xml.Serialization.Metadata;
 
@@ -130,7 +130,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 canBeNull && nullable.WriteState != NullabilityState.NotNull));
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
-        var info = new XmlTypeInfo(type, root?.Name ?? XmlConvert.EncodeLocalName(type.Name),
+        var info = new XmlTypeInfo(type, root?.Name ?? XmlNameCharacters.EncodeLocalName(type.Name),
             constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "",
             callbacks && typeof(IXmlOnSerializing).IsAssignableFrom(type) ? static o => ((IXmlOnSerializing)o).OnSerializing() : null,
             callbacks && typeof(IXmlOnSerialized).IsAssignableFrom(type) ? static o => ((IXmlOnSerialized)o).OnSerialized() : null,
