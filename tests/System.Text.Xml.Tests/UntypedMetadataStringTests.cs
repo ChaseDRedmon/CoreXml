@@ -195,18 +195,18 @@ public sealed class UntypedMetadataStringTests
         public int Calls; public bool Reenter; public bool Consume = true;
         private void Check(XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; if (Reenter) { var inner = new XmlTypeInfo(typeof(string), "inner", null, []); string xml = S.Serialize("nested", options, inner); Assert.Equal("<inner>nested</inner>", xml); Assert.Equal("nested", S.Deserialize(xml, options, inner)); } }
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Check(options); return Consume ? reader.ReadElementContentAsInt() - 5 : 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Check(options); writer.WriteValue(value + 5); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Check(options); writer.WriteValue(value + 5); }
     }
     private sealed class NullableConverter(XmlSerializerOptions expected) : XmlConverter<int?>
     {
         public int Calls;
         public override int? Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int? value, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; writer.WriteValue(value ?? throw new InvalidOperationException("nil conversion")); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int? value, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; writer.WriteValue(value ?? throw new InvalidOperationException("nil conversion")); }
     }
     private sealed class ModelConverter : XmlConverter<Model>
     {
         public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("derived", reader.ReadElementContentAsString()); return new Derived(); }
-        public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString(value is Derived ? "derived" : "base");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString(value is Derived ? "derived" : "base");
     }
     private class Model { public string? Name { get; set; } public Model? Next { get; set; } public Foreign? Other { get; set; } public List<Model>? Items { get; set; } public Dictionary<string, Model>? Map { get; set; } }
     private sealed class Derived : Model;

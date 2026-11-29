@@ -204,16 +204,16 @@ public sealed class TypedMetadataCharSpanTests
     {
         public int Reads; public bool Consume = true; public XmlSerializerOptions? Seen;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("write must not run");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("write must not run");
     }
     private sealed class ModelConverter : XmlConverter<Model>
     {
         public int Reads; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new Exception("read must not run"); }
-        public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) => throw new Exception("write must not run");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) => throw new Exception("write must not run");
     }
     private sealed class WalkingConverter : XmlConverter<string>
     {
         public override string Read(CoreXmlReader reader, XmlSerializerOptions options) { while (reader.Read()) { } return "converted"; }
-        public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => throw new Exception("write must not run");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, string value, XmlSerializerOptions options) => throw new Exception("write must not run");
     }
 }

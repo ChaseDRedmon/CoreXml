@@ -188,19 +188,19 @@ public sealed class SortedSetCollectionTests
             };
             Items.Add(item); return item;
         }
-        public override void Write(XmlWriter writer, SortedSetLeaf value, XmlSerializerOptions options) => writer.WriteString(value.Tag);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SortedSetLeaf value, XmlSerializerOptions options) => writer.WriteString(value.Tag);
     }
     private sealed class SetConverter : XmlConverter<SortedSet<int>>
     {
         internal int Reads, Writes;
         public override SortedSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
-        public override void Write(XmlWriter writer, SortedSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SortedSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class DuplicateDuringWrite(SortedSet<int> source) : XmlConverter<int>
     {
         internal int Writes;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++; Assert.Equal(1, value); Assert.False(source.Add(value)); writer.WriteValue(value);
         }

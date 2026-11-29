@@ -327,7 +327,7 @@ public sealed class RuntimeTypeReadStreamTests
     {
         public int Reads; public XmlSerializerOptions? Options;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Options = options; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
     }
     private sealed class Input(byte[] bytes, int maxRead = int.MaxValue, bool failAfterReads = false) : Stream
     {

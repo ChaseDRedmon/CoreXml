@@ -167,5 +167,5 @@ public sealed class ShouldSerializeTests
     public sealed class Model { public string Current { get; set; } = ""; public List<string> Trace { get; } = []; public Dictionary<string, object?> Seen { get; } = []; }
     public sealed class Outer { }
     private sealed class FixedResolver(XmlTypeInfo info) : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type type) => type == info.Type ? info : null; }
-    private sealed class ModelConverter : XmlConverter<Model> { public int Writes; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
+    private sealed class ModelConverter : XmlConverter<Model> { public int Writes; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
 }

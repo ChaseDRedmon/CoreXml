@@ -214,7 +214,7 @@ public sealed class MetadataTryQueryTests
     private sealed class EffectConverter(Action invoke) : XmlConverter<Model>
     {
         public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { invoke(); reader.ReadElementContentAsString(); return new(); }
-        public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) { invoke(); writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { invoke(); writer.WriteString("opaque"); }
     }
 
     [Fact]

@@ -146,6 +146,6 @@ public sealed class RuntimeRootValidationTests
     private sealed class AbstractConverter : XmlConverter<AbstractModel>
     {
         public override AbstractModel Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("derived", reader.ReadElementContentAsString()); return new DerivedModel(); }
-        public override void Write(System.Xml.XmlWriter writer, AbstractModel value, XmlSerializerOptions options) => writer.WriteString(value is DerivedModel ? "derived" : throw new InvalidOperationException("unexpected model"));
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, AbstractModel value, XmlSerializerOptions options) => writer.WriteString(value is DerivedModel ? "derived" : throw new InvalidOperationException("unexpected model"));
     }
 }

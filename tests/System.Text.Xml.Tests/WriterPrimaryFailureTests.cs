@@ -149,7 +149,7 @@ public sealed class WriterPrimaryFailureTests
     {
         internal int Writes;
         public override Payload Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, Payload value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Payload value, XmlSerializerOptions options)
         {
             Writes++; writer.WriteString("value");
             if (failure is not null) ThrowPrimary(failure);

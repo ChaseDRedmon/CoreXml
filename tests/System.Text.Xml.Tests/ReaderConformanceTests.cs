@@ -115,6 +115,6 @@ public sealed class ReaderConformanceTests
     private sealed class ReadingConverter : XmlConverter<int>
     {
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { while (reader.Read()) { } return 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }

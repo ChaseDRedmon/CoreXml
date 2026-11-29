@@ -305,7 +305,7 @@ public sealed class UnmappedMetadataTests
     private sealed class Converter : XmlConverter<Model>
     {
         public int Reads, Writes;
-        public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteAttributeString("converted", "yes"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteAttributeString("converted", "yes"); }
         public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return new Model { V = 22 }; }
     }
     private sealed class Model { public int A, V, Assignments; public Model? Self; public List<Model>? Items; public Dictionary<string, Model>? Map; public Other? Foreign; }

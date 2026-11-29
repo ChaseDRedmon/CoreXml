@@ -222,6 +222,6 @@ public sealed class ProtocolAttributeTests
     {
         internal int Calls;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Calls++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }

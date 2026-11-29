@@ -283,6 +283,6 @@ public sealed class RuntimeTypeSpanTests
     {
         public int Reads, Writes; public XmlSerializerOptions? Options;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Options = options; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteString(XmlConvert.ToString(value)); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteString(XmlConvert.ToString(value)); }
     }
 }

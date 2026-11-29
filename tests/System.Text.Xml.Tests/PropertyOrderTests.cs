@@ -184,7 +184,7 @@ public sealed class PropertyOrderTests
     private sealed class OpaqueConverter : XmlConverter<OrderedModel>
     {
         public override OrderedModel Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return new OrderedModel(); }
-        public override void Write(System.Xml.XmlWriter writer, OrderedModel value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, OrderedModel value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class CountingResolver : IXmlTypeInfoResolver
     {
