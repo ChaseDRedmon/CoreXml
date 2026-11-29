@@ -1,7 +1,8 @@
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
-using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
+using Code = System.Text.Xml.Internal.Reader.ParserErrorCode;
 using Xunit;
 using S = System.Text.Xml.XmlSerializer;
 
@@ -34,13 +35,35 @@ public sealed class Utf8TokenRoutingBoundaryTests
                 (o, v) => ((Message)o).Text = (string?)v, XmlMemberKind.Text)
         });
         using var sync = new MemoryStream(bytes, writable: false);
-        Assert.Equal(expected, S.Deserialize(sync, new XmlSerializerOptions { UseNativeReader = true }, info)!.Text);
+        // Retired native selection is not a shipping serializer route.
+        if (profile == "latin1")
+            OwnedReaderFailureAssertions.AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() =>
+                S.Deserialize(sync, new XmlSerializerOptions(), info)), Code.UnsupportedEncoding);
+        else
+            Assert.Equal(expected, S.Deserialize(sync, new XmlSerializerOptions(), info)!.Text);
         Assert.True(sync.CanRead);
 
         // Async input currently admits built-in scalars, not object metadata.
         using var asyncInput = new MemoryStream(bytes, writable: false);
-        Assert.Equal(expected, await S.DeserializeAsync<string>(asyncInput, new XmlSerializerOptions { UseNativeReader = true }));
+        if (profile == "latin1")
+            OwnedReaderFailureAssertions.AssertOwnedFailure(await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                S.DeserializeAsync<string>(asyncInput).AsTask()), Code.UnsupportedEncoding);
+        else
+            Assert.Equal(expected, await S.DeserializeAsync<string>(asyncInput));
         Assert.True(asyncInput.CanRead);
+        if (profile == "latin1")
+        {
+            // Separate nonshipping direct decoder positive on the original bytes, not binding.
+            using var historicalInput = new MemoryStream(bytes, writable: false);
+            using (var reader = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
+            {
+                Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+                Assert.Equal("String", reader.LocalName); Assert.Equal("", reader.NamespaceURI);
+                Assert.Equal(expected, reader.ReadElementContentAsString());
+                Assert.False(reader.Read()); Assert.True(reader.EOF);
+            }
+            Assert.True(historicalInput.CanRead);
+        }
         RejectTokens(bytes);
     }
 
