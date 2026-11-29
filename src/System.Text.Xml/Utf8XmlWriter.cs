@@ -335,6 +335,7 @@ public sealed class Utf8XmlWriter
                     scratch[..bytes].CopyTo(destination);
                     _sink.Advance(bytes);
                     _bytesWritten += bytes;
+                    _bracketSuffix = 0; // Both binary alphabets end outside the bracket suffix.
                 }
                 finally { _inSinkCallback = false; }
                 value = value[length..];
