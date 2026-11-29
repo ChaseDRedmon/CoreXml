@@ -50,7 +50,11 @@ public sealed class IndependentScalarFormattingTests
         CheckOutputs(new IndependentScalarMembers<T> { Attribute = value, Element = value },
             "<scalar a=\"" + literal + "\"><value>" + literal + "</value></scalar>");
         CheckOutputs(new IndependentScalarText<T> { Value = value }, "<text>" + literal + "</text>");
-        CheckOutputs(new[] { value }, "<Array><Item>" + literal + "</Item></Array>");
+        // byte[] is the existing Base64 scalar contract, not an integer collection.
+        if (typeof(T) == typeof(byte))
+            CheckOutputs(new List<T> { value }, "<List><Item>" + literal + "</Item></List>");
+        else
+            CheckOutputs(new[] { value }, "<Array><Item>" + literal + "</Item></Array>");
         CheckOutputs(new Dictionary<string, T> { ["k"] = value },
             "<Dictionary><Entry key=\"k\"><Value>" + literal + "</Value></Entry></Dictionary>");
     }
