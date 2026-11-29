@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
@@ -147,40 +148,43 @@ public sealed class GenericCharSpanTests
     }
 
     [Fact]
+    // Owned failures retain the exact parser reason; legacy method identity is unchanged.
     public void Native_dtd_default_internal_opt_in_and_external_denial_remain_active()
     {
         const string dtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>";
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(dtd.AsSpan()));
         Assert.Equal("ok", S.Deserialize<string>(dtd.AsSpan(), new XmlSerializerOptions { AllowDtd = true }));
         foreach (string external in new[] { "<!DOCTYPE String SYSTEM 'urn:blocked'><String>x</String>", "<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(external.AsSpan(), new XmlSerializerOptions { AllowDtd = true })).ToString());
+            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(external.AsSpan(), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
     }
 
     [Theory]
     [InlineData(false)][InlineData(true)]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Supplementary_characters_charge_exact_utf16_document_or_entity_units(bool entity)
     {
         string xml = entity ? "<!DOCTYPE String [<!ENTITY e '😀é'>]><String>&e;</String>" : "<String>😀é</String>";
         long exact = entity ? 3 : xml.Length;
-        var restricted = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = entity }; var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = entity };
+        var restricted = new XmlSerializerOptions { AllowDtd = entity }; var relaxed = new XmlSerializerOptions { AllowDtd = entity };
         if (entity) { restricted.MaxCharactersFromEntities = exact - 1; relaxed.MaxCharactersFromEntities = exact; }
         else { restricted.MaxCharactersInDocument = exact - 1; relaxed.MaxCharactersInDocument = exact; }
-        Assert.Contains(entity ? "MaxCharactersFromEntities" : "MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(xml.AsSpan(), restricted)).Message);
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(xml.AsSpan(), restricted)), entity ? ParserErrorCode.EntityLimit : ParserErrorCode.DocumentLimit, entity ? "XML expanded entity character limit exceeded." : "XML document character limit exceeded.");
         Assert.Equal("😀é", S.Deserialize<string>(xml.AsSpan(), relaxed));
     }
 
     [Theory]
     [InlineData(2)][InlineData(8)]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Skipped_content_and_consuming_converter_keep_native_depth_limits(int maxDepth)
     {
         var info = new XmlTypeInfo(typeof(Model), "r", () => new Model(), []);
-        var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = maxDepth, TypeInfoResolver = new Resolver(_ => info) };
-        var converted = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = maxDepth }; var converter = new StringConverter(); converted.Converters.Add(converter);
+        var options = new XmlSerializerOptions { MaxDepth = maxDepth, TypeInfoResolver = new Resolver(_ => info) };
+        var converted = new XmlSerializerOptions { MaxDepth = maxDepth }; var converter = new StringConverter(); converted.Converters.Add(converter);
         const string objectXml = "<r><unknown><deeper/></unknown></r>", converterXml = "<String><a><b>value</b></a></String>";
         if (maxDepth == 2)
         {
-            Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize<Model>(objectXml.AsSpan(), options)).Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize<string>(converterXml.AsSpan(), converted)).Message, StringComparison.OrdinalIgnoreCase);
+            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<Model>(objectXml.AsSpan(), options)), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
+            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(converterXml.AsSpan(), converted)), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
         }
         else { Assert.NotNull(S.Deserialize<Model>(objectXml.AsSpan(), options)); Assert.Equal("converted", S.Deserialize<string>(converterXml.AsSpan(), converted)); }
         Assert.Same(converted, converter.Seen); Assert.Equal(1, converter.Reads);
@@ -227,6 +231,14 @@ public sealed class GenericCharSpanTests
             native.ReadStartElement(); Assert.Equal(XmlNodeType.Whitespace, native.NodeType);
             Assert.Throws<XmlException>(() => native.MoveToContent()); Assert.Equal(1, after); Assert.Equal(1, stringAfter);
         }
+    }
+
+    // Native resource diagnostics are retired; assert the owned normalized failure and actual parser cause.
+    private static void AssertParserFailure(XmlProcessingException error, ParserErrorCode code, string rawMessage)
+    {
+        var failure = Assert.IsType<ParserFailure>(error.InnerException);
+        Assert.Equal(code, failure.Code); Assert.Equal(rawMessage, failure.RawMessage);
+        Assert.Contains(rawMessage, error.Message);
     }
 
     private static XmlPropertyInfo Property() => new("v", typeof(int), _ => throw new Exception("no getters"), (o,v) => ((Model)o).Value = (int)v!);
