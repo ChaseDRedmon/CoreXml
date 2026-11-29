@@ -72,7 +72,7 @@ Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
         })
     }),
     Trials = trials,
-    Limits = "Local warm string API probe; native wrappers included. BCL writes use comparison-only empty-tag normalization in owned XML trees; raw outputs are untouched, not byte-identical. Post-run hashes are endpoint observations. Thread allocations only. No CPU isolation, cold-start, stack/allocation profile, regression threshold or superiority claim."
+    Limits = "Local warm string API probe; library writes use the public candidate writer (empty converters). Library reads and BCL deserialization use the bounded public candidate reader, including wrapper costs; BCL writes use native XmlWriter. These are not matched native backends. BCL writes use comparison-only empty-tag normalization in owned XML trees; raw outputs are untouched, not byte-identical. Post-run hashes are endpoint observations. Thread allocations only. No CPU isolation, cold-start, stack/allocation profile, regression threshold or superiority claim."
 }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
 static (int Iterations, bool VerifyOnly) Parse(string[] args)
@@ -88,7 +88,7 @@ static Scenario Create(string name, Sample value, int divisor)
 {
     var reflection = new XmlSerializerOptions();
     var generated = new XmlSerializerOptions { TypeInfoResolver = SampleContext.Default };
-    var readerOptions = new XmlSerializerOptions(); // Same bounded native reader as the library paths, not bare BCL input.
+    var readerOptions = new XmlSerializerOptions(); // Same bounded public candidate reader as the library paths, not bare BCL input.
     var bcl = new BclSerializer(typeof(Sample));
     var namespaces = new System.Xml.Serialization.XmlSerializerNamespaces(); namespaces.Add("", "");
     string wire = Serializer.Serialize(value, reflection);

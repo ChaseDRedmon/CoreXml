@@ -25,6 +25,7 @@ public sealed class Utf8XmlStreamWriter
     private readonly Stage _stage;
     private readonly Utf8XmlWriter _writer;
     private int _busy;
+    private long _completedWriteBytes;
     private bool _faulted;
     private bool _completed;
 
@@ -32,6 +33,14 @@ public sealed class Utf8XmlStreamWriter
     public Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
         bool namespaceMode = false, bool lexicalMode = false)
+        : this(destination, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes,
+            stagingBudget, namespaceMode, lexicalMode, spaceBeforeEmptyClose: false)
+    {
+    }
+
+    internal Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, int stagingBudget,
+        bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (stagingBudget is < 1 or > 1024 * 1024)
@@ -39,12 +48,17 @@ public sealed class Utf8XmlStreamWriter
         _destination = destination;
         _stage = new Stage(stagingBudget);
         _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
-            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget);
+            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget, spaceBeforeEmptyClose);
     }
 
     // Counts bytes staged by the model, not acknowledged transport bytes. After a fault
     // the stream may have accepted an unknown prefix; this is not a delivery receipt.
     public long BytesWritten => _writer.BytesWritten;
+
+    /// <summary>Bytes submitted in destination writes observed to complete successfully.
+    /// Excludes pending writes and unknown prefixes of failed writes. Includes a successful
+    /// write even if the enclosing operation then reports cancellation. Not a durability receipt.</summary>
+    public long CompletedWriteBytes => Volatile.Read(ref _completedWriteBytes);
 
     public ValueTask StartElementAsync(string name, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Start, name, null, false, null, cancellationToken);
@@ -52,25 +66,63 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Attribute, name, value, false, null, cancellationToken);
     public ValueTask TextAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Text, value, null, false, null, cancellationToken);
+    /// <summary>Writes a selected UTF-16 range as one bounded staged text operation.</summary>
+    public ValueTask TextAsync(string value, int index, int count, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.TextRange, value, null, false, null, cancellationToken, index: index, count: count);
     public ValueTask CharacterReferenceAsync(int scalar, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.CharacterReference, null, null, false, null, cancellationToken, scalar);
+    public ValueTask PredefinedEntityReferenceAsync(string name, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.PredefinedEntityReference, name, null, false, null, cancellationToken);
+    /// <summary>Writes literal XML S whitespace outside the root as one staged operation; requires lexical mode.</summary>
+    public ValueTask DocumentWhitespaceAsync(string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.DocumentWhitespace, value, null, false, null, cancellationToken);
+    // Serializer-owned literal XML S only; the model validates content and state.
+    internal ValueTask LiteralElementWhitespaceAsync(string value, CancellationToken cancellationToken) =>
+        ExecuteAsync(Operation.LiteralElementWhitespace, value, null, false, null, cancellationToken);
     public ValueTask CommentAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Comment, value, null, false, null, cancellationToken);
     public ValueTask ProcessingInstructionAsync(string target, string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.PI, target, value, false, null, cancellationToken);
     public ValueTask CDataAsync(string value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.CData, value, null, false, null, cancellationToken);
+    /// <summary>Writes adjacent CDATA sections as one bounded staged operation; requires lexical mode.</summary>
+    public ValueTask CDataSectionsAsync(string value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.CDataSections, value, null, false, null, cancellationToken);
+    /// <summary>Writes an initial physical UTF-8 BOM as one bounded staged operation; requires lexical mode.</summary>
+    public ValueTask Utf8PreambleAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Preamble, null, null, false, null, cancellationToken);
     public ValueTask XmlDeclarationAsync(bool includeEncoding, bool? standalone, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Declaration, null, null, includeEncoding, standalone, cancellationToken);
+    /// <summary>Writes an exact XML 1.0 Fifth Edition VersionNum (1.[0-9]+) as one
+    /// bounded staged operation; requires lexical mode and does not enable XML 1.1.</summary>
+    public ValueTask Xml10DeclarationAsync(string version, bool includeEncoding, bool? standalone,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Xml10Declaration, version, null, includeEncoding, standalone, cancellationToken);
     public ValueTask EndElementAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.End, null, null, false, null, cancellationToken);
+    /// <summary>Closes the current element with an explicit end tag as one staged operation, even when empty.</summary>
+    public ValueTask FullEndElementAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.FullEnd, null, null, false, null, cancellationToken);
     public ValueTask CompleteAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Complete, null, null, false, null, cancellationToken);
     public ValueTask FlushAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Flush, null, null, false, null, cancellationToken);
+    /// <summary>Writes hexadecimal element text as one bounded staged operation.</summary>
+    public ValueTask BinHexAsync(ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.BinHex, null, null, false, null, cancellationToken, binary: value);
+    /// <summary>Writes one complete padded Base64 value as one bounded staged operation.</summary>
+    public ValueTask Base64ValueAsync(ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.Base64Value, null, null, false, null, cancellationToken, binary: value);
+    /// <summary>Writes strict UTF-8 input as escaped element text in one bounded staged operation.</summary>
+    public ValueTask TextUtf8Async(ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.TextUtf8, null, null, false, null, cancellationToken, binary: value);
+    /// <summary>Writes strict UTF-8 input as one bounded staged attribute operation.</summary>
+    public ValueTask AttributeUtf8Async(string name, ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(Operation.AttributeUtf8, name, null, false, null, cancellationToken, binary: value);
 
     private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
-        bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0)
+        bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0,
+        int index = 0, int count = 0, ReadOnlyMemory<byte> binary = default)
     {
         // Exclusion takes precedence over fault/completion/cancellation; a rejected caller
         // cannot mutate the owner, reset its stage, or release its lease.
@@ -91,13 +143,35 @@ public sealed class Utf8XmlStreamWriter
                     case Operation.Start: _writer.StartElement(first!); break;
                     case Operation.Attribute: _writer.Attribute(first!, second!); break;
                     case Operation.Text: _writer.Text(first!); break;
+                    case Operation.TextRange: _writer.Text(first!, index, count); break;
                     case Operation.CharacterReference: _writer.CharacterReference(scalar); break;
+                    case Operation.PredefinedEntityReference: _writer.PredefinedEntityReference(first!); break;
+                    case Operation.DocumentWhitespace: _writer.DocumentWhitespace(first!); break;
+                    case Operation.LiteralElementWhitespace: _writer.LiteralElementWhitespace(first.AsSpan()); break;
                     case Operation.Comment: _writer.Comment(first!); break;
                     case Operation.PI: _writer.ProcessingInstruction(first!, second!); break;
                     case Operation.CData: _writer.CData(first!); break;
+                    case Operation.CDataSections: _writer.CDataSections(first!); break;
+                    case Operation.Preamble: _writer.Utf8Preamble(); break;
                     case Operation.Declaration: _writer.XmlDeclaration(includeEncoding, standalone); break;
+                    case Operation.Xml10Declaration: _writer.Xml10Declaration(first!, includeEncoding, standalone); break;
                     case Operation.End: _writer.EndElement(); break;
+                    case Operation.FullEnd: _writer.FullEndElement(); break;
                     case Operation.Complete: _writer.Complete(); break;
+                    case Operation.BinHex:
+                        if (binary.Length > _stage.Capacity / 2) throw new InvalidOperationException("Operation staging budget exceeded.");
+                        _writer.BinHex(binary.Span);
+                        break;
+                    case Operation.Base64Value:
+                        if (binary.Length > 3 * (_stage.Capacity / 4)) throw new InvalidOperationException("Operation staging budget exceeded.");
+                        _writer.Base64Value(binary.Span);
+                        break;
+                    case Operation.TextUtf8:
+                    case Operation.AttributeUtf8:
+                        if (binary.Length > _stage.Capacity) throw new InvalidOperationException("Operation staging budget exceeded.");
+                        if (operation == Operation.TextUtf8) _writer.TextUtf8(binary.Span);
+                        else _writer.AttributeUtf8(first!, binary.Span);
+                        break;
                     case Operation.Flush:
                         await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
                         break;
@@ -106,6 +180,7 @@ public sealed class Utf8XmlStreamWriter
                 if (_stage.Count != 0)
                 {
                     await _destination.WriteAsync(_stage.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                    Volatile.Write(ref _completedWriteBytes, _writer.BytesWritten);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
                 if (operation == Operation.Complete) _completed = true;
@@ -119,7 +194,7 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference }
+    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value, TextUtf8, AttributeUtf8, LiteralElementWhitespace }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
     // Only this private sink is supplied to the model; callers cannot bypass validation.
@@ -127,6 +202,7 @@ public sealed class Utf8XmlStreamWriter
     {
         private readonly byte[] _bytes;
         public Stage(int capacity) => _bytes = new byte[capacity];
+        public int Capacity => _bytes.Length;
         public int Count { get; private set; }
         public ReadOnlyMemory<byte> WrittenMemory => _bytes.AsMemory(0, Count);
         public void Reset() => Count = 0;

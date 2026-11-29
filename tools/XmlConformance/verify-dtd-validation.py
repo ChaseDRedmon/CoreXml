@@ -153,6 +153,42 @@ REPAIRS = {
              '77dbfa6e1a4b9ae55a416dfd56883231a77069c855d1c372796dff9042e36426'),
 }
 
+# Independent original-byte identities; no producer import or renderer-derived oracle.
+NEW_PINS = (
+    ('valid-sa-069', 'xmlconf/xmltest/valid/sa/069.xml', 93, '66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2'),
+    ('rmt-e2e-24', 'xmlconf/eduni/errata-2e/E24.xml', 96, '39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174'),
+    ('rmt-e2e-2a', 'xmlconf/eduni/errata-2e/E2a.xml', 84, '8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f'),
+    ('rmt-e2e-2b', 'xmlconf/eduni/errata-2e/E2b.xml', 137, '91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552'),
+    ('rmt-e2e-15e', 'xmlconf/eduni/errata-2e/E15e.xml', 92, '05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b'),
+    ('rmt-e2e-15f', 'xmlconf/eduni/errata-2e/E15f.xml', 96, '2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e'),
+    ('rmt-e2e-15g', 'xmlconf/eduni/errata-2e/E15g.xml', 70, '5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc'),
+    ('rmt-e2e-15h', 'xmlconf/eduni/errata-2e/E15h.xml', 100, 'a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003'),
+    ('rmt-e2e-9a', 'xmlconf/eduni/errata-2e/E9a.xml', 193, '9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3'),
+    ('rmt-e2e-9b', 'xmlconf/eduni/errata-2e/E9b.xml', 184, 'ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211'),
+)
+PINS += NEW_PINS
+REPAIRS.update({
+    'rmt-e2e-2a': (b'(one|one)', b'(one)', '8ac1c50298328a403e2c7457fbd18905682fcef7eb9bc657775e74b18c7d27ea'),
+    'rmt-e2e-2b': (b'(one|one)', b'(one)', 'd8a0305709aefde0fafad1ebf4c107abf91d0da0f5a9370ae0b310fa0eadcf0f'),
+    'rmt-e2e-15g': (b'&#32;', b' ', '83801d4fe936233e72a6ce4c47452dd8fc9b46fea4399bf1e68c754c7530f52b'),
+    'rmt-e2e-15h': (b'&#38;#32;', b'&#32;', '2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e'),
+    'rmt-e2e-9b': (b'ENTITY "7"', b'ENTITY "undeclared"', '9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3'),
+})
+NEW_ERRORS = (0, 0, 1, 1, 0, 0, 1, 1, 0, 1)
+REC = 'https://www.w3.org/TR/2008/REC-xml-20081126/'
+NEW_RULES = {
+    'valid-sa-069': f'XML 1.0 Fifth Edition section 4.7 [82] NotationDecl and [83] PublicID ({REC}#Notations)',
+    'rmt-e2e-24': f'XML 1.0 Fifth Edition section 2.4, [14] CharData ({REC}#syntax); Second Edition erratum E24',
+    'rmt-e2e-2a': f'XML 1.0 Fifth Edition section 3.3.1, [59] Enumeration, VC: No Duplicate Tokens ({REC}#NoDuplicateTokens); Second Edition erratum E2',
+    'rmt-e2e-2b': f'XML 1.0 Fifth Edition section 3.3.1, [58] NotationType, VC: No Duplicate Tokens ({REC}#NoDuplicateTokens); Second Edition erratum E2',
+    **{f'rmt-e2e-15{s}': f'XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid ({REC}#elementvalid); Second Edition erratum E15' for s in 'efgh'},
+    **{f'rmt-e2e-9{s}': f'XML 1.0 Fifth Edition section 3.3.2, VC: Attribute Default Value Syntactically Correct ({REC}#defattrvalid); Second Edition erratum E9' for s in 'ab'},
+}
+NEW_FORMS = {
+    'valid-sa-069': b"<!DOCTYPE doc [\n<!NOTATION n PUBLIC 'whatever'>\n]>\n<doc></doc>",
+    'rmt-e2e-24': b'<foo>You can use ]]&gt; or ]]&gt;</foo>',
+}
+
 
 def require(condition, message):
     if not condition:
@@ -163,8 +199,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def result(row, identity, expected, errors=0, classification='schema-validity'):
-    for key, value in dict(Id=identity, Expected=expected, Status='pass',
+def result(row, identity, expected, errors=0, classification='schema-validity', status='pass',
+           native_missing_location=False):
+    for key, value in dict(Id=identity, Expected=expected, Status=status,
                            Stage='complete', Classification=classification,
                            Eof=True, ValidityErrors=errors, Detail='').items():
         require(type(row[key]) is type(value) and row[key] == value,
@@ -172,8 +209,15 @@ def result(row, identity, expected, errors=0, classification='schema-validity'):
     diagnostics = row['Diagnostics']
     require(len(diagnostics) == errors, f'{identity}: diagnostic count')
     for diagnostic in diagnostics:
+        # Only the original native E9b comparison admits this exact raw missing-location state.
+        # It is not positive diagnostic-location evidence; controls use the strict default.
+        missing = (native_missing_location and identity == 'rmt-e2e-9b' and errors == 1
+                   and diagnostic == dict(Severity='Error',
+                       Message="The default value of 'bar' attribute is invalid according to its datatype.",
+                       Line=0, Position=0)
+                   and type(diagnostic['Line']) is int and type(diagnostic['Position']) is int)
         require(diagnostic['Severity'] == 'Error' and diagnostic['Message']
-                and diagnostic['Line'] > 0 and diagnostic['Position'] > 0,
+                and ((diagnostic['Line'] > 0 and diagnostic['Position'] > 0) or missing),
                 f'{identity}: validity error diagnostic')
 
 
@@ -199,6 +243,10 @@ def authenticate(path):
              '47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078'),
             ('xmlconf/xmltest/valid/not-sa/out/005.xml', 19,
              '47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078'),
+            ('xmlconf/eduni/errata-2e/errata2e.xml', 8543,
+             'e0b9d33d9e7785e905c26f07ebccfc0091d92453528730c25bd9aa58e3c762ee'),
+            ('xmlconf/xmltest/valid/sa/out/069.xml', 62,
+             'c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007'),
             ('xmlconf/sun/sun-invalid.xml', 15563, '4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132'),
         ):
             require(source.namelist().count(member) == 1, f'Unique catalog: {member}')
@@ -290,6 +338,18 @@ def authenticate(path):
                      f'ID="{identity}" ENTITIES="none" SECTIONS="3.3.1" '
                      f'OUTPUT="invalid/P58/out/ibm58i{number}.xml">').encode()
             require(catalog.count(entry) == 1, 'Unique original IBM P58 catalog entry')
+        catalog = source.read('xmlconf/eduni/errata-2e/errata2e.xml')
+        for identity, member, _, _ in NEW_PINS[1:]:
+            suffix = member.rsplit('/', 1)[1]
+            section = 'E' + re.match(r'E([0-9]+)', suffix)[1]
+            category = 'invalid' if identity in REPAIRS else 'valid'
+            entry = (f'<TEST RECOMMENDATION="XML1.0-errata2e" SECTIONS="{section}" '
+                     f'URI="{suffix}" ID="{identity}" TYPE="{category}">').encode()
+            require(catalog.count(entry) == 1, 'Exact original errata catalog entry')
+        require(source.read('xmlconf/xmltest/xmltest.xml').count(
+            b'<TEST TYPE="valid" ENTITIES="none" ID="valid-sa-069"\n'
+            b'\tURI="valid/sa/069.xml" SECTIONS="4.7"\n'
+            b'\tOUTPUT="valid/sa/out/069.xml">') == 1, 'Original 069 catalog identity')
         original = source.read('xmlconf/ibm/invalid/P60/ibm60i02.xml')
         target, replacement, _ = REPAIRS[P60_ID]
         require(original.count(target) == 1, 'P60 unique instance target')
@@ -299,23 +359,39 @@ def authenticate(path):
     return authentication, repaired_hashes
 
 
-def validate_report(report, authentication, repaired_hashes):
+NATIVE_MISSES = ('rmt-e2e-15g', 'rmt-e2e-15h')
+
+
+def validate_report(report, authentication, repaired_hashes, native_comparison=False):
     for key, value in dict(Mode='finite-pinned-dtd-validation', Stage='complete',
                            Failure=None, FailureClassification=None, Authenticated=True,
                            ArchiveSha256=ARCHIVE_HASH, Authentication=authentication).items():
         require(report[key] == value, f'report: {key}')
+    def no_pairs(value):
+        if isinstance(value, dict):
+            require('NonvalidatingOriginal' not in value, 'No recursive/legacy paired fields')
+            for child in value.values():
+                no_pairs(child)
+        elif isinstance(value, list):
+            for child in value:
+                no_pairs(child)
+    no_pairs(report)
     rows = report['Results']
     require([r['Id'] for r in rows] == ['valid-sa-078', 'o-p08fail1', 'valid-ext-sa-001', 'id08', 'id09',
             'ibm-invalid-P56-ibm56i01.xml', 'ibm-invalid-P56-ibm56i02.xml',
             'ibm-valid-P56-ibm56v04.xml', 'sa01', 'valid-sa-091', 'ibm-valid-P54-ibm54v01.xml',
             'valid-not-sa-007', 'valid-not-sa-005',
             'ibm-invalid-P32-ibm32i01.xml', 'ibm-invalid-P32-ibm32i03.xml',
-            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04', P60_ID, *P58_IDS],
-            'Exact ordered twenty-two-case set')
-    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2)):
+            'ibm-invalid-P32-ibm32i04.xml', P49_ID, 'id05', 'id04', P60_ID, *P58_IDS,
+            *[pin[0] for pin in NEW_PINS]], 'Exact ordered thirty-two-case set; prior twenty-two retained')
+    for row, errors in zip(rows, (0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2) + NEW_ERRORS):
         # P32 i04 has three direct element-content whitespace groups; the
         # three-error expectation remains subject to the compiled gate.
-        result(row, row['Id'], 'invalid' if errors else 'valid', errors)
+        native_miss = native_comparison and row['Id'] in NATIVE_MISSES and row['Status'] == 'fail'
+        observed_errors = 0 if native_miss else errors
+        result(row, row['Id'], 'invalid' if errors or native_miss else 'valid', observed_errors,
+               status='fail' if native_miss else 'pass',
+               native_missing_location=native_comparison and row['Id'] == 'rmt-e2e-9b')
     require(rows[0]['Controls'] is None and rows[2]['Controls'] is None, 'Unexpected controls')
     require(rows[7]['Controls'] is None, 'Independent valid original has no derived controls')
     require(rows[8]['Controls'] is None and rows[8]['Requests'] == [],
@@ -418,7 +494,14 @@ def validate_report(report, authentication, repaired_hashes):
         result(controls['Repaired'], identity, 'valid')
         for witness in (row, controls['Syntax'], controls['Repaired']):
             require(witness['Requests'] == requests, f'{identity}: exact P32 DTD request')
-            require(witness.get('DefaultAttribute') is None, 'P32 default evidence excluded')
+            expected_attribute = (dict(Name='color', Value='yellow', IsDefault=witness is row)
+                                  if ordinal == 13 and witness is not controls['Syntax'] else
+                                  dict(Name='class', Value='NMTOKEN_with_leading_and_trailing_space', IsDefault=False)
+                                  if ordinal == 14 and witness is not controls['Syntax'] else None)
+            attribute = witness.get('DefaultAttribute')
+            require(attribute == expected_attribute and
+                    (attribute is None or type(attribute['IsDefault']) is bool),
+                    'P32 actual validating attribute provenance; syntax/i04 omit')
         require(controls['Syntax']['Controls'] is None and controls['Repaired']['Controls'] is None,
                 'Unexpected nested P32 controls')
         excluded.extend((row, controls['Syntax'], controls['Repaired']))
@@ -509,7 +592,7 @@ def validate_report(report, authentication, repaired_hashes):
         require(attribute == dict(Name='chapter', Value=value, IsDefault=default)
                 and type(attribute['IsDefault']) is bool, 'P60 actual default provenance')
         excluded.append(witness)
-    for row in rows[20:]:
+    for row in rows[20:22]:
         identity = row['Id']
         controls = row['Controls']
         target, replacement, pinned = REPAIRS[identity]
@@ -533,6 +616,40 @@ def validate_report(report, authentication, repaired_hashes):
                     'P58 rule, requests and default evidence')
             require(witness is row or witness['Controls'] is None, 'P58 recursive controls')
             excluded.append(witness)
+    for row, pin, errors in zip(rows[22:], NEW_PINS, NEW_ERRORS):
+        identity = pin[0]
+        witnesses = [row]
+        if identity in REPAIRS:
+            controls = row['Controls']
+            target, replacement, sha = REPAIRS[identity]
+            require(set(controls) == {'Repair', 'RepairedSha256', 'Syntax', 'Repaired'} and
+                    controls['Repair'] == f'Only {target.decode()} -> {replacement.decode()}; derived bytes, not a corpus member' and
+                    controls['RepairedSha256'] == sha == repaired_hashes[identity], 'Exact new repair identity')
+            result(controls['Syntax'], identity, 'valid', classification='nonvalidating-syntax')
+            result(controls['Repaired'], identity, 'valid')
+            witnesses.extend((controls['Syntax'], controls['Repaired']))
+        else:
+            require(row['Controls'] is None, 'Valid original has no derived controls')
+        for witness in witnesses:
+            require(witness.get('Rule') == NEW_RULES[identity], 'Exact new normative rule attribution')
+            require(witness['Requests'] == [] and witness.get('CompoundControls') is None and
+                    witness.get('OmittedControl') is None and
+                    (witness is row or witness['Controls'] is None), 'New row requests/nested controls')
+            attribute = witness.get('DefaultAttribute')
+            expected = (dict(Name='bar', Value='declared', IsDefault=False)
+                        if identity in ('rmt-e2e-9a', 'rmt-e2e-9b') and
+                        witness is not (row['Controls'] or {}).get('Syntax') else None)
+            require(attribute == expected and (attribute is None or type(attribute['IsDefault']) is bool),
+                    'E9 explicit attribute provenance; no unused-default substitution')
+            if identity in NEW_FORMS:
+                wire = NEW_FORMS[identity]
+                require(type(witness['ThirdForm']['Bytes']) is int and
+                    witness['ThirdForm'] == dict(Classification='actual-third-form-utf8',
+                    Detail='Bounded finite subset only; not compared to OUTPUT3.',
+                    Utf8Base64=base64.b64encode(wire).decode('ascii'), Sha256=digest(wire), Bytes=len(wire)),
+                    'Independent original Third Form')
+            else:
+                excluded.append(witness)
     for row in excluded:
         require(row is rows[19] or row.get('OmittedControl') is None,
                 'Unexpected nested or previous omission controls')
@@ -545,11 +662,36 @@ def validate_report(report, authentication, repaired_hashes):
             f"{row['Id']}: invalid/derived Third Form must be excluded")
 
 
+def validate_paired_report(report, legacy, authentication, repaired_hashes, native_comparison=False):
+    require(report['Mode'] == 'finite-pinned-dtd-validation-paired-originals', 'Paired mode')
+    require(len(report['Results']) == len(legacy['Results']) == 32, 'Exact paired row count')
+    stripped = dict(report, Mode='finite-pinned-dtd-validation', Results=[])
+    for original, row in zip(legacy['Results'], report['Results']):
+        syntax = row['NonvalidatingOriginal']
+        pin, = [p for p in PINS if p[0] == row['Id'] and p[1].endswith('.xml')]
+        identity, member, length, sha = pin
+        require(set(syntax) == {'Mode', 'Id', 'Expected', 'Input', 'Status', 'Stage',
+                'Classification', 'Eof', 'ValidityErrors', 'Diagnostics', 'Requests',
+                'DependenciesComplete', 'Detail'}, 'Exact paired syntax shape; no controls')
+        require(syntax['Mode'] == 'native-ValidationType.None-original' and
+                syntax['Expected'] == original['Expected'] and
+                syntax['Input'] == dict(Path=member, Sha256=sha, Length=length) and
+                type(syntax['Input']['Length']) is int and
+                syntax['DependenciesComplete'] is True and syntax['Requests'] == original['Requests'],
+                'Paired original identity and independent dependency receipt')
+        result(syntax, identity, original['Expected'], classification='nonvalidating-syntax')
+        stripped['Results'].append({k: v for k, v in row.items() if k != 'NonvalidatingOriginal'})
+    require(stripped == legacy, 'Legacy validating rows unchanged after removing only opt-in field')
+    validate_report(stripped, authentication, repaired_hashes, native_comparison)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ('host', 'dll', 'zip', 'evidence'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--native-comparison', action='store_true',
+                        help='opt in to authenticated native E15g/E15h misses and exact original E9b missing location; comparison only')
     args = parser.parse_args()
     require(sys.flags.isolated, 'Run with python3 -I (isolated mode).')
     for name in ('host', 'dll', 'zip'):
@@ -564,8 +706,9 @@ def main():
     require(digest(archive) == ARCHIVE_HASH, 'Pinned archive SHA-256 mismatch')
     authentication, repaired_hashes = authenticate(args.zip)
 
-    def run(label, zip_path, report, expected_exit, parse_report=True):
-        command = [str(args.host), str(args.dll), '--validate-dtd', str(zip_path), str(report)]
+    def run(label, zip_path, report, expected_exit, parse_report=True, paired=False):
+        command = [str(args.host), str(args.dll), '--validate-dtd',
+                   *(['--paired-originals'] if paired else []), str(zip_path), str(report)]
         receipt = dict(Command=command, TimeoutSeconds=60)
         try:
             with (evidence / (label + '.stdout')).open('xb') as out, \
@@ -578,13 +721,28 @@ def main():
             raise
         finally:
             (evidence / (label + '.command.json')).write_text(json.dumps(receipt, indent=2) + '\n')
-        require(completed.returncode == expected_exit, f'{label}: exit {completed.returncode}')
+        if expected_exit is not None:
+            require(completed.returncode == expected_exit, f'{label}: exit {completed.returncode}')
+        elif completed.returncode not in (0, 1):
+            raise RuntimeError(f'{label}: unexpected exit {completed.returncode}')
         require(report.stat().st_size <= 4 * 1024 * 1024, f'{label}: oversized report')
         return json.loads(report.read_bytes()) if parse_report else None
 
     report_path = evidence / 'validation.json'
-    report = run('validation', args.zip, report_path, 0)
-    validate_report(report, authentication, repaired_hashes)
+    report = run('validation', args.zip, report_path, None if args.native_comparison else 0)
+    validate_report(report, authentication, repaired_hashes, args.native_comparison)
+    known_misses = [row['Id'] for row in report['Results'] if row['Status'] == 'fail']
+    require(all(identity in NATIVE_MISSES for identity in known_misses), 'Unexpected native comparison outcome')
+    actual_exit = 1 if known_misses else 0
+    require(json.loads((evidence / 'validation.command.json').read_bytes())['ExitCode'] == actual_exit,
+            'validation: producer exit does not match native comparison outcome')
+    paired = run('paired-originals', args.zip, evidence / 'paired-originals.json',
+                 None if args.native_comparison else 0, paired=True)
+    validate_paired_report(paired, report, authentication, repaired_hashes, args.native_comparison)
+    paired_misses = [row['Id'] for row in paired['Results'] if row['Status'] == 'fail']
+    require(paired_misses == known_misses and
+            json.loads((evidence / 'paired-originals.command.json').read_bytes())['ExitCode'] == actual_exit,
+            'paired-originals: native outcome/producer exit differs')
 
     # A one-byte archive drift must fail authentication, before any XML validation.
     drift_path = evidence / 'drift.zip'
@@ -600,7 +758,27 @@ def main():
     existing.write_bytes(before)
     run('existing-report', args.zip, existing, 2, parse_report=False)
     require(existing.read_bytes() == before, 'Existing report was overwritten')
-    print('PASS: finite compiled --validate-dtd regression; evidence: ' + str(evidence))
+    run('paired-existing-report', args.zip, existing, 2, parse_report=False, paired=True)
+    require(existing.read_bytes() == before, 'Paired invocation overwrote existing report')
+    refused = evidence / 'refused-report.json'
+    for label, options in (
+            ('paired-missing-report', ['--paired-originals', str(args.zip)]),
+            ('paired-duplicate-option', ['--paired-originals', '--paired-originals', str(args.zip), str(refused)]),
+            ('paired-trailing-option', [str(args.zip), str(refused), '--paired-originals'])):
+        command = [str(args.host), str(args.dll), '--validate-dtd', *options]
+        with (evidence / (label + '.stdout')).open('xb') as out, (evidence / (label + '.stderr')).open('xb') as err:
+            completed = subprocess.run(command, cwd=evidence, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, timeout=60, check=False)
+        (evidence / (label + '.command.json')).write_text(json.dumps(dict(
+            Command=command, TimeoutSeconds=60, ExitCode=completed.returncode), indent=2) + '\n')
+        require(completed.returncode == 2 and not refused.exists(), label + ': CLI refusal/no output')
+    if args.native_comparison:
+        misses = [row['Id'] for row in report['Results'] if row['Status'] == 'fail']
+        require(all(identity in NATIVE_MISSES for identity in misses), 'Unexpected native comparison outcome')
+        print(('COMPARISON ONLY: native misses ' + ', '.join(misses) if misses else
+               'COMPARISON ONLY: native matches all 32 cases') + '; evidence: ' + str(evidence))
+    else:
+        print('PASS: finite compiled --validate-dtd regression; evidence: ' + str(evidence))
 
 
 if __name__ == '__main__':

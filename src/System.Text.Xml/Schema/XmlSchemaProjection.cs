@@ -72,7 +72,7 @@ public static class XmlSchemaProjection
                 var condition = EffectiveCondition(property, options);
                 bool conditional = !property.IsRequired && (property.ShouldSerialize is not null ||
                     condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull ||
-                    property.IgnoreCondition is null && options.IgnoreNullValues && CanBeNull(property.PropertyType));
+                    property.IgnoreCondition is null && options.IgnoreNullValues);
                 bool nullable = CanBeNull(property.PropertyType) &&
                     (!options.RespectNullableAnnotations || property.IsGetNullable) &&
                     (property.IsRequired || !(condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull) &&
@@ -88,13 +88,11 @@ public static class XmlSchemaProjection
             foreach (var property in typeInfo.Properties)
             {
                 if (property.Kind != XmlMemberKind.Attribute || Omitted(property, options)) continue;
-                var condition = EffectiveCondition(property, options);
-                bool optional = !property.IsRequired && (CanBeNull(property.PropertyType) ||
-                    property.ShouldSerialize is not null || condition == XmlIgnoreCondition.WhenWritingDefault);
+                // Even a value-typed optional attribute is omitted if its metadata getter returns null.
                 writer.WriteStartElement("xs", "attribute", Xsd);
                 writer.WriteAttributeString("name", property.Name);
                 writer.WriteAttributeString("type", SchemaType(property.PropertyType));
-                writer.WriteAttributeString("use", optional ? "optional" : "required");
+                writer.WriteAttributeString("use", property.IsRequired ? "required" : "optional");
                 writer.WriteEndElement();
             }
             writer.WriteEndElement();

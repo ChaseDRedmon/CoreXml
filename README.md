@@ -73,6 +73,10 @@ See the [feature guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/mai
 - [Engineering and verification](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/ENGINEERING.md) — contributing, tests and development workflow.
 - [Detailed contracts and historical notes](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/CONTRACTS.md) — implementation details and earlier technical evidence.
 
-> **Preview status:** The serializer currently uses the platform `System.Xml` backend. Full W3C conformance, complete System.Text.Json-style parity, production backend replacement and general trimming/NativeAOT support are not claimed. This is not a Microsoft product or a drop-in replacement for `System.Xml.Serialization`.
+## XML processing in P3
+
+The default synchronous reader uses the library’s production parser for strict UTF-8 and UTF-16 byte input. Set `XmlSerializerOptions.UseNativeReader = true` to opt into the platform `System.Xml` reader. Framework reader and writer types remain part of the API. See the [feature guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/USER-FEATURES.md) for writer selection, internal DTD validation and deployment scope.
+
+P3 merged on November 29, 2026 (UTC). Its conformance and deployment results apply to the exercised profiles. This independent project is an experimental preview. [P3 verification receipt](https://github.com/ChaseDRedmon/System.Text.Xml/issues/148#issuecomment-7250345340)
 
 [Report an issue](https://github.com/ChaseDRedmon/System.Text.Xml/issues) · [Track development](https://github.com/ChaseDRedmon/System.Text.Xml/milestones)

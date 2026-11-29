@@ -12,7 +12,10 @@ namespace System.Text.Xml.Internal;
 
 internal static class XmlNameCharacters
 {
-    internal static bool IsNCName(string name)
+    internal static bool IsNCName(string name) =>
+        name.Length != 0 && IsNCName(System.MemoryExtensions.AsSpan(name));
+
+    internal static bool IsNCName(System.ReadOnlySpan<char> name)
     {
         if (name.Length == 0) return false;
         for (int i = 0; i < name.Length; i++)

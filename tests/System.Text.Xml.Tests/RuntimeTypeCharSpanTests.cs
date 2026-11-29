@@ -98,17 +98,17 @@ public sealed class RuntimeTypeCharSpanTests
             Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external.AsSpan(), typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
 
         string document = "<String>123456789</String>";
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(document.AsSpan(), typeof(string), new XmlSerializerOptions { MaxCharactersInDocument = 8 })).Message);
-        Assert.Equal("123456789", S.Deserialize(document.AsSpan(), typeof(string), new XmlSerializerOptions()));
+        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(document.AsSpan(), typeof(string), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 })).Message);
+        Assert.Equal("123456789", S.Deserialize(document.AsSpan(), typeof(string), new XmlSerializerOptions { UseNativeReader = true }));
         string entity = "<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>";
-        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), typeof(string), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 })).Message);
-        Assert.Equal("123456789", S.Deserialize(entity.AsSpan(), typeof(string), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 9 }));
+        Assert.Contains("MaxCharactersFromEntities", Assert.Throws<XmlException>(() => S.Deserialize(entity.AsSpan(), typeof(string), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 2 })).Message);
+        Assert.Equal("123456789", S.Deserialize(entity.AsSpan(), typeof(string), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersFromEntities = 9 }));
 
         var depthInfo = new XmlTypeInfo(typeof(Model), "r", () => new Model(), []);
         Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model),
-            new XmlSerializerOptions { MaxDepth = 2, TypeInfoResolver = new Resolver(_ => depthInfo) })).Message, StringComparison.OrdinalIgnoreCase);
+            new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2, TypeInfoResolver = new Resolver(_ => depthInfo) })).Message, StringComparison.OrdinalIgnoreCase);
         Assert.IsType<Model>(S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model),
-            new XmlSerializerOptions { MaxDepth = 8, TypeInfoResolver = new Resolver(_ => depthInfo) }));
+            new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 8, TypeInfoResolver = new Resolver(_ => depthInfo) }));
         var selected = new XmlTypeInfo(typeof(Model), "r", () => new Model(), [], "urn:selected");
         var supplied = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => selected) };
         Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlException>(() => S.Deserialize("<r xmlns='wrong'/>".AsSpan(), typeof(Model), supplied)).Message);
@@ -205,7 +205,7 @@ public sealed class RuntimeTypeCharSpanTests
     {
         string xml = entity ? "<!DOCTYPE String [<!ENTITY e '😀é'>]><String>&e;</String>" : "<String>😀é</String>";
         long exact = entity ? 3 : xml.Length;
-        var restricted = new XmlSerializerOptions { AllowDtd = true }; var relaxed = new XmlSerializerOptions { AllowDtd = true };
+        var restricted = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }; var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (entity) { restricted.MaxCharactersFromEntities = exact - 1; relaxed.MaxCharactersFromEntities = exact; }
         else { restricted.MaxCharactersInDocument = exact - 1; relaxed.MaxCharactersInDocument = exact; }
         Assert.Contains(entity ? "MaxCharactersFromEntities" : "MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(string), restricted)).Message);
@@ -218,7 +218,7 @@ public sealed class RuntimeTypeCharSpanTests
         const string xml = "<String><a><b>value</b></a></String>";
         foreach (int maxDepth in new[] { 2, 8 })
         {
-            var converter = new StringConverter(); var options = new XmlSerializerOptions { MaxDepth = maxDepth, TypeInfoResolver = new Resolver(_ => throw new Exception("converter metadata query")) };
+            var converter = new StringConverter(); var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = maxDepth, TypeInfoResolver = new Resolver(_ => throw new Exception("converter metadata query")) };
             options.Converters.Add(converter);
             if (maxDepth == 2) Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(string), options)).Message, StringComparison.OrdinalIgnoreCase);
             else Assert.Equal("converted", S.Deserialize(xml.AsSpan(), typeof(string), options));

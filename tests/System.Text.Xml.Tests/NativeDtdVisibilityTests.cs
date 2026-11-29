@@ -89,7 +89,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
                 Assert.False(result.Accepted);
                 Assert.Equal(id == "rmt-ns10-012"
                     ? ParserErrorCode.MalformedDocument
-                    : ParserErrorCode.MalformedSubset, result.FailureCode);
+                    : ParserErrorCode.ColonInDtdDeclarationName, result.FailureCode);
             }
             // Legacy outcome is measured, not guessed from its Normalization switch.
             output.WriteLine($"{route}: accepted={result.Accepted}; declarations exposed as structured events={result.Declarations}");
@@ -210,7 +210,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             using var input = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-            var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 100000 };
+            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 100000 };
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input);
             bool sawDtd = false, sawRoot = false;
             while (reader.Read())
@@ -235,7 +235,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             using var text = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-            var options = new XmlSerializerOptions { AllowDtd = true };
+            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
             Assert.Equal(ReadState.Initial, reader.ReadState);
             Assert.Equal(XmlNodeType.None, reader.NodeType);
@@ -253,8 +253,10 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("<!ELEMENT r (child*)>", "")]
-    [InlineData("", "<!ELEMENT r (child*)>")]
+    // The former (child*) inputs are now recognized; retain this fallback identity
+    // with the existing percent ceiling and test the original models separately below.
+    [InlineData("<!-- % -->", "")]
+    [InlineData("", "<!-- % -->")]
     public void Unsupported_prefix_or_suffix_delegates_the_whole_subset(string before, string after)
     {
         string subset = before + "<!ENTITY bad:name 'unused'>" + after;
@@ -264,7 +266,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         {
             using var text = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-            var options = new XmlSerializerOptions { AllowDtd = true };
+            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
             Assert.Equal(ReadState.Initial, reader.ReadState);
             Assert.Equal(XmlNodeType.None, reader.NodeType);
@@ -277,6 +279,42 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         }
         // In particular, do not issue an early colon verdict before seeing an
         // unsupported suffix. These native-accepted negatives are not standards passes.
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT r (child*)>")]
+    [InlineData("<!ATTLIST r a CDATA #IMPLIED>")]
+    [InlineData("<!ELEMENT r (#PCDATA | child | other)*>")]
+    [InlineData("<!ELEMENT r ((child|other)+,tail?)>")]
+    public void Complete_supported_prefix_and_suffix_retain_the_declaration_verdict(string supported)
+    {
+        const string declaration = "<!ENTITY bad:name 'unused'>";
+        foreach (string subset in new[] { supported + declaration, declaration + supported })
+        {
+            string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+            AssertNativeSubset(literal, subset);
+            AssertColonRefusal(literal, bytes: false);
+            AssertColonRefusal(literal, bytes: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void Children_group_depth_is_a_whole_subset_recognition_ceiling(int depth)
+    {
+        string model = "<!ELEMENT r " + new string('(', depth) + "child" + new string(')', depth) + ">";
+        const string declaration = "<!ENTITY bad:name 'unused'>";
+        foreach (string subset in new[] { model + declaration, declaration + model })
+        {
+            string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+            AssertNativeSubset(literal, subset);
+            foreach (bool bytes in new[] { false, true })
+            {
+                if (depth == 64) AssertColonRefusal(literal, bytes);
+                else Assert.True(Observe(literal, "production", bytes).Accepted);
+            }
+        }
     }
 
     [Fact]
@@ -343,7 +381,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         AssertNativeSubset(literal, "<!ENTITY bad:name 'unused'>");
         using var text = new StringReader(literal);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
-        var options = new XmlSerializerOptions { AllowDtd = true };
+        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
         Assert.Equal(ReadState.Initial, reader.ReadState);
         var failure = Assert.Throws<XmlException>(() =>
@@ -383,7 +421,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
         var options = new XmlSerializerOptions
         {
-            AllowDtd = true, MaxCharactersInDocument = documentLimit,
+            UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = documentLimit,
             MaxCharactersFromEntities = 128, MaxDepth = 8
         };
         using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input))
@@ -425,7 +463,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
         var options = new XmlSerializerOptions
         {
-            AllowDtd = true, MaxCharactersInDocument = 2048,
+            UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 2048,
             MaxCharactersFromEntities = 128, MaxDepth = 8
         };
         using XmlReader reader = route switch

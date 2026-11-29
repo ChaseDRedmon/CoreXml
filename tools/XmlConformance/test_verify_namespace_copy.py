@@ -7,6 +7,7 @@ import base64
 import copy
 import importlib.util
 import os
+import re
 from unittest import mock
 from pathlib import Path
 import tempfile
@@ -29,12 +30,16 @@ class NamespaceOracleTests(unittest.TestCase):
             raise unittest.SkipTest('configured archive/corpus unavailable')
         cls.sources = v.originals(cls.archive, cls.corpus)
         cls.routes = v.ROUTES
-        cls.report = {'Mode': 'namespace-copy', 'Results': []}
+        cls.report = dict(Mode='namespace-copy', Schema='namespace-copy-v1',
+                          CatalogSha256=v.CATALOG_HASH, Results=[])
         for key, raw in cls.sources.items():
             # Independently selected finite root slice, not output from the producer.
-            wire = raw[raw.index(b'<foo') if b'<foo' in raw else raw.index(b'<a:foo'):].rstrip(b'\r\n')
+            start = re.search(rb'<(?:foo|a:foo|xml:foo|x)(?=[\s/>])', raw)
+            wire = raw[start.start():].rstrip(b'\r\n')
+            events = v.root_events(raw, document_type=v.DOCTYPES.get(key), named=True)
             cls.report['Results'].append(dict(Id=key, InputSha256=v.hashlib.sha256(raw).hexdigest(),
-                Routes=[dict(Route=r, OutputBase64=base64.b64encode(wire).decode(), Matched=True) for r in cls.routes]))
+                Routes=[dict(Route=r, OutputBase64=base64.b64encode(wire).decode(), Matched=True,
+                             SourceEvents=events, OutputEvents=events) for r in cls.routes]))
 
     def test_all_originals_and_three_routes(self):
         v.verify(self.report, self.sources)
@@ -78,12 +83,57 @@ class NamespaceOracleTests(unittest.TestCase):
         for number in v.PINS:
             path = root / v.relative(number)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(self.sources['rmt-ns10-' + number])
+            path.write_bytes(self.sources[v.identity(number)])
         v.originals(self.archive, root)
         path = root / v.relative('020')
         path.write_bytes(path.read_bytes() + b' ')
         with self.assertRaisesRegex(ValueError, 'original drift'):
             v.originals(self.archive, root)
+
+    def test_stream_and_token_reports(self):
+        report = copy.deepcopy(self.report)
+        kinds = dict(element='StartElement', end='EndElement', text='Text', attribute='Attribute')
+        for row in report['Results']:
+            for route in row['Routes']:
+                wire = base64.b64decode(route['OutputBase64'])
+                events = route['OutputEvents']
+                tokens = [dict(Kind='NamespaceDeclaration' if e['Namespace'] == 'http://www.w3.org/2000/xmlns/'
+                               else kinds[e['Kind']], Name=e['Name'], Value=e['Value'], NamespaceUri=e['Namespace'],
+                               HasExpandedName=None if e['Kind'] == 'text' else True) for e in events]
+                token = dict(Matched=True, Detail='control', EOF=True, Tokens=tokens,
+                             BytesProcessed=len(wire), CompletedReadBytes=len(wire), HasUtf8Preamble=False)
+                route['StreamOutput'] = dict(OutputBase64=route['OutputBase64'], Matched=True, Detail='control',
+                    OutputEvents=events, BytesWritten=len(wire), CompletedWriteBytes=len(wire),
+                    DestinationLength=len(wire), TokenReread=token, SyncTokenReread=copy.deepcopy(token))
+        v.verify(report, self.sources, True, True)
+        for field, wrong in (('EOF', False), ('Tokens', []), ('HasUtf8Preamble', True),
+                              ('BytesProcessed', 0), ('CompletedReadBytes', True), ('Matched', False)):
+            changed = copy.deepcopy(report)
+            changed['Results'][0]['Routes'][0]['StreamOutput']['SyncTokenReread'][field] = wrong
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                v.verify(changed, self.sources, True, True)
+        for field, wrong in (('BytesWritten', 0), ('CompletedWriteBytes', True),
+                              ('DestinationLength', 4097), ('OutputEvents', []), ('Matched', False)):
+            changed = copy.deepcopy(report)
+            changed['Results'][0]['Routes'][0]['StreamOutput'][field] = wrong
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                v.verify(changed, self.sources, True, True)
+        with self.assertRaisesRegex(ValueError, 'requested sync'):
+            v.verify(report, self.sources, True, False)
+
+    def test_optional_stream_records_required_and_legacy_omission(self):
+        with self.assertRaisesRegex(ValueError, 'requested stream'):
+            v.verify(self.report, self.sources, stream_output=True)
+        report = copy.deepcopy(self.report)
+        report['Results'][0]['Routes'][0]['StreamOutput'] = None
+        with self.assertRaisesRegex(ValueError, 'requested stream'):
+            v.verify(report, self.sources)
+
+    def test_report_events_cannot_replace_independent_oracle(self):
+        report = copy.deepcopy(self.report)
+        report['Results'][0]['Routes'][0]['SourceEvents'] = []
+        with self.assertRaisesRegex(ValueError, 'named events'):
+            v.verify(report, self.sources)
 
     def test_route_names_are_pinned(self):
         self.assertEqual(v.ROUTES, ('stream', 'nonseekable-short-read', 'text-reader-strict-utf8'))
@@ -113,6 +163,84 @@ class NamespaceOracleTests(unittest.TestCase):
             v.verify(report, self.sources)
 
 
+class PublicReportShapeTests(unittest.TestCase):
+    def report(self, stream=False, sync=False):
+        token = dict(Matched=True, Detail=None, EOF=True, Tokens=[], BytesProcessed=7,
+                     CompletedReadBytes=7, HasUtf8Preamble=False)
+        route = dict(Route='stream', OutputBase64='PHJvb3QvPg==', Matched=True, Detail=None,
+                     SourceEvents=[], OutputEvents=[])
+        if stream:
+            route['StreamOutput'] = dict(OutputBase64=route['OutputBase64'], Matched=True,
+                Detail=None, OutputEvents=[], BytesWritten=7, CompletedWriteBytes=7,
+                DestinationLength=7, TokenReread=token)
+            if sync:
+                route['StreamOutput']['SyncTokenReread'] = copy.deepcopy(token)
+        return dict(Mode='namespace-copy', Schema='namespace-copy-public-v1',
+                    Profile='public-default-reader', CatalogSha256=v.CATALOG_HASH,
+                    Projection='finite fixture', Limitations=['not execution evidence'],
+                    Results=[dict(Id='fixture', InputSha256='a' * 64, Routes=[route])])
+
+    def test_public_synthetic_report_semantics_and_flag_binding(self):
+        # One literal root, not a substitute for the ten authenticated originals.
+        events = [dict(Kind=kind, Name='root', LocalName='root', Prefix='', Namespace='',
+                       Value='', Depth=0, DefaultBinding='', ABinding=None,
+                       XmlBinding='http://www.w3.org/XML/1998/namespace',
+                       XmlnsBinding='http://www.w3.org/2000/xmlns/') for kind in ('element', 'end')]
+        for stream, sync in ((False, False), (True, False), (True, True)):
+            report = self.report(stream, sync)
+            row = report['Results'][0]
+            row['InputSha256'] = v.hashlib.sha256(b'<root/>').hexdigest()
+            route = row['Routes'][0]
+            route.update(SourceEvents=events, OutputEvents=events)
+            if stream:
+                output = route['StreamOutput']
+                output['OutputEvents'] = events
+                tokens = [dict(Kind=kind, Name='root', Value='', NamespaceUri='', HasExpandedName=True)
+                          for kind in ('StartElement', 'EndElement')]
+                output['TokenReread']['Tokens'] = tokens
+                if sync:
+                    output['SyncTokenReread']['Tokens'] = tokens
+            row['Routes'] = [dict(copy.deepcopy(route), Route=name) for name in
+                             ('stream', 'nonseekable-short-read', 'text-reader-strict-utf8')]
+            sources = {'fixture': b'<root/>'}
+            v.verify(report, sources, stream, sync, True)
+            changed = copy.deepcopy(report)
+            changed['Results'][0]['Routes'][0]['SourceEvents'][0]['LocalName'] = 'wrong'
+            with self.assertRaisesRegex(ValueError, 'named events'):
+                v.verify(changed, sources, stream, sync, True)
+            if stream:
+                with self.assertRaises(ValueError):
+                    v.verify(report, sources, False, False, True)
+
+    def test_actual_public_optional_shapes_are_exact(self):
+        # Shape-only controls deliberately do not claim authenticated input semantics.
+        for stream, sync in ((False, False), (True, False), (True, True)):
+            report = self.report(stream, sync)
+            v.public_shape(report, stream, sync)
+            objects = [report, report['Results'][0], report['Results'][0]['Routes'][0]]
+            if stream:
+                output = objects[-1]['StreamOutput']
+                objects.extend([output, output['TokenReread']])
+                if sync:
+                    objects.append(output['SyncTokenReread'])
+            for target in objects:
+                for key in tuple(target):
+                    value = target.pop(key)
+                    with self.subTest(stream=stream, sync=sync, key=key), self.assertRaises(ValueError):
+                        v.public_shape(report, stream, sync)
+                    target[key] = value
+                target['Unexpected'] = None
+                with self.assertRaises(ValueError):
+                    v.public_shape(report, stream, sync)
+                del target['Unexpected']
+        report = self.report()
+        report['Profile'] = 'native-reader'
+        with self.assertRaisesRegex(ValueError, 'profile identity'):
+            v.public_shape(report, False, False)
+        with self.assertRaisesRegex(ValueError, 'Mode/schema/catalog'):
+            v.verify(self.report(), {}, public_reader=False)
+
+
 class ReportBoundaryTests(unittest.TestCase):
     def test_bounded_read_before_json(self):
         stream = mock.MagicMock()
@@ -132,6 +260,33 @@ class ReportBoundaryTests(unittest.TestCase):
                     mock.patch('sys.stderr'), self.assertRaises(SystemExit) as error:
                 v.main()
             self.assertEqual(error.exception.code, 2)
+
+    def test_optional_flag_refusals_before_input(self):
+        for flags in (['--sync-token-reread'], ['--stream-output', '--stream-output'],
+                      ['--sync-token-reread', '--stream-output'],
+                      ['--stream-output', '--sync-token-reread', '--sync-token-reread']):
+            with mock.patch.object(v.sys, 'argv', ['verifier', 'report.json', '--archive', 'archive.zip',
+                                                 '--corpus', 'corpus', *flags]), \
+                    mock.patch.object(v, 'read_report') as read, mock.patch('sys.stderr'), \
+                    self.assertRaises(SystemExit) as error:
+                v.main()
+            self.assertEqual(error.exception.code, 2)
+            read.assert_not_called()
+
+    def test_public_order_and_duplicates_refused_before_input(self):
+        for flags in (['--public-reader', '--public-reader'],
+                      ['--stream-output', '--public-reader'],
+                      ['--public-reader', '--sync-token-reread'],
+                      ['--public-reader', '--sync-token-reread', '--stream-output'],
+                      ['--public-reader', '--stream-output', '--stream-output'],
+                      ['--public-reader', '--stream-output', '--sync-token-reread', '--sync-token-reread']):
+            with mock.patch.object(v.sys, 'argv', ['verifier', 'report.json', '--archive', 'archive.zip',
+                                                 '--corpus', 'corpus', *flags]), \
+                    mock.patch.object(v, 'read_report') as read, mock.patch('sys.stderr'), \
+                    self.assertRaises(SystemExit) as error:
+                v.main()
+            self.assertEqual(error.exception.code, 2)
+            read.assert_not_called()
 
     def test_report_read(self):
         path = mock.Mock()

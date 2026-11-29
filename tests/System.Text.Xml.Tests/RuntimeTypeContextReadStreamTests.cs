@@ -247,7 +247,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         byte[] bytes = (profile is "utf8bom" or "utf16le" or "utf16be" ? encoding.GetPreamble() : [])
             .Concat(encoding.GetBytes(declaration + $"<String>{value}</String>")).ToArray();
         using var input = new SpyStream(bytes, maxRead: 1);
-        Assert.Equal(value, S.Deserialize(input, typeof(string), TestContext.Default)); AssertOpenReadOnly(input);
+        Assert.Equal(value, S.Deserialize(input, typeof(string), new TestContext(new XmlSerializerOptions { UseNativeReader = true }))); AssertOpenReadOnly(input);
     }
 
     [Theory]
@@ -288,7 +288,7 @@ public sealed class RuntimeTypeContextReadStreamTests
     [InlineData("<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>")]
     public void External_subset_and_entity_are_rejected_with_same_reason(string xml)
     {
-        var context = new ProbeContext(new XmlSerializerOptions { AllowDtd = true }); using var input = new SpyStream(Encoding.UTF8.GetBytes(xml));
+        var context = new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }); using var input = new SpyStream(Encoding.UTF8.GetBytes(xml));
         Assert.Contains("External XML entities and DTDs are not permitted.",
             Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string), context)).ToString()); AssertOpenReadOnly(input);
     }
@@ -298,14 +298,14 @@ public sealed class RuntimeTypeContextReadStreamTests
     public void Character_quota_uses_xml_characters_not_physical_utf16_bytes(bool documentQuota, bool utf16)
     {
         string xml = documentQuota ? "<String>123456789</String>" : "<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>";
-        var options = new XmlSerializerOptions { AllowDtd = true };
+        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (documentQuota) options.MaxCharactersInDocument = 8; else options.MaxCharactersFromEntities = 2;
         var context = new ProbeContext(options);
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
         using var bad = new SpyStream(bytes);
         Assert.Contains(documentQuota ? "MaxCharactersInDocument" : "MaxCharactersFromEntities",
             Assert.Throws<XmlException>(() => S.Deserialize(bad, typeof(string), context)).Message); AssertOpenReadOnly(bad);
-        var relaxedOptions = new XmlSerializerOptions { AllowDtd = true };
+        var relaxedOptions = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
         if (utf16)
         {
             // Native UTF-8 bootstrap can overcharge; only this UTF-16 profile asserts exact character boundaries.
@@ -321,10 +321,10 @@ public sealed class RuntimeTypeContextReadStreamTests
     {
         byte[] bytes = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
         using var shallow = new SpyStream(bytes);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(shallow, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(shallow, typeof(Record), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
         AssertOpenReadOnly(shallow);
         using var deep = new SpyStream(bytes);
-        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(deep, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 64 }))).Children).Name); AssertOpenReadOnly(deep);
+        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(deep, typeof(Record), new ProbeContext(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 64 }))).Children).Name); AssertOpenReadOnly(deep);
     }
 
     [Fact]

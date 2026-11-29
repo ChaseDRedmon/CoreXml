@@ -15,7 +15,7 @@ internal static class CandidateCanonicalOutput
     private const int ChunkBytes = 4096;
 
     public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes, bool dtdAware = false,
-        string? documentFileName = null)
+        string? documentFileName = null, Uri? documentUri = null)
     {
         if (maxOutputBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputBytes));
         if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
@@ -150,26 +150,31 @@ internal static class CandidateCanonicalOutput
                 {
                     Write("<!NOTATION ");
                     Write(notation.Name);
-                    if (notation.PublicId is { } publicId)
+                    if (notation.NormalizedPublicId is { } publicId)
                     {
                         // The canonical grammar has no escape for a single quote in a literal.
                         if (publicId.Contains('\''))
                             throw new NotSupportedException("Canonical public identifier cannot contain a single quote.");
                         Write(" PUBLIC '");
-                        Write(string.Join(" ", publicId.Split(new[] { ' ', '\r', '\n' },
-                            StringSplitOptions.RemoveEmptyEntries)));
+                        Write(publicId);
                         Write("'");
                     }
                     if (notation.SystemId is { } systemId)
                     {
                         // Relative paths need no physical base when declared directly in the
                         // document. Exclude a self-reference: the empty URI could be shorter.
-                        bool relative = notation.Origin.Location.EntityId == 0
+                        bool documentOrigin = notation.Origin.Location.EntityId == 0
                             && notation.Origin.Location.BaseUri.Length == 0
-                            && !notation.Origin.IsFromParameterEntity
-                            && !string.IsNullOrEmpty(documentFileName)
+                            && !notation.Origin.IsFromParameterEntity;
+                        bool relative = documentOrigin && !string.IsNullOrEmpty(documentFileName)
                             && !string.Equals(systemId, documentFileName, StringComparison.OrdinalIgnoreCase)
                             && IsShortestRelativePath(systemId);
+                        if (!relative && documentOrigin
+                            && TryRelativeFileIdentifier(systemId, documentUri, out string fileRelative))
+                        {
+                            systemId = fileRelative;
+                            relative = true;
+                        }
                         // Preserve the existing finite remote authority-root profile.
                         if (!relative && (!Uri.TryCreate(systemId, UriKind.Absolute, out var uri)
                             || (uri.Scheme != "http" && uri.Scheme != "https")
@@ -177,7 +182,7 @@ internal static class CandidateCanonicalOutput
                             || uri.Query.Length != 0 || uri.Fragment.Length != 0
                             || systemId != uri.AbsoluteUri
                             || systemId.Any(c => c > 127 || c == '\'' || c == '%')))
-                            throw new NotSupportedException("Canonical notation system identifier is outside the finite ASCII authority-root or direct document-relative shortest-path profile; absolute file URIs require installation-dependent relative normalization.");
+                            throw new NotSupportedException("Canonical notation system identifier is outside the finite ASCII authority-root, direct document-relative or local file shortest-path profile.");
                         Write(notation.PublicId is null ? " SYSTEM '" : " '");
                         Write(systemId);
                         Write("'");
@@ -294,6 +299,49 @@ internal static class CandidateCanonicalOutput
                     throw new NotSupportedException($"Unsupported decoded canonical node {reader.NodeType}.");
             }
         }
+    }
+
+    private static bool TryRelativeFileIdentifier(string value, Uri? documentUri, out string relative)
+    {
+        relative = "";
+        // URI arithmetic only: never probe or reinterpret the notation target as an OS path.
+        // Bound per-declaration work even when a long document base is repeated many times.
+        const int pathLimit = 4096;
+        if (value.Length > pathLimit || !value.StartsWith("file:/", StringComparison.Ordinal)
+            || !IsShortestRelativePath(value[6..])
+            || documentUri is null || documentUri.OriginalString.Length > pathLimit
+            || !documentUri.IsAbsoluteUri || !documentUri.IsFile
+            || documentUri.IsUnc || documentUri.Host.Length != 0
+            || documentUri.Query.Length != 0 || documentUri.Fragment.Length != 0)
+            return false;
+        string basis = documentUri.AbsoluteUri;
+        if (basis.Length > pathLimit || !basis.StartsWith("file:///", StringComparison.Ordinal)
+            || !IsShortestRelativePath(basis[8..])) return false;
+
+        string targetPath = value[5..];
+        string documentPath = basis[7..];
+        if (targetPath == documentPath
+            || targetPath.StartsWith(documentPath + "/", StringComparison.Ordinal)) return false;
+        string[] directories = documentPath[1..].Split('/');
+        string[] target = targetPath[1..].Split('/');
+        int directoryCount = directories.Length - 1;
+        int common = 0;
+        while (common < directoryCount && common < target.Length
+            && string.Equals(directories[common], target[common], StringComparison.Ordinal)) common++;
+        // A target naming a containing directory has no unambiguous file-path spelling.
+        if (common == target.Length) return false;
+        relative = string.Join("/", Enumerable.Repeat("..", directoryCount - common)
+            .Concat(target.Skip(common)));
+        // An absolute-path reference also inherits the base scheme and authority.
+        if (targetPath.Length < relative.Length) relative = targetPath;
+        // Verify the exact URI path, ordinally; file-URI/platform case rules are not an oracle.
+        if (!Uri.TryCreate(documentUri, relative, out var resolved)
+            || !string.Equals(resolved.AbsoluteUri, "file://" + targetPath, StringComparison.Ordinal))
+        {
+            relative = "";
+            return false;
+        }
+        return true;
     }
 
     private static bool IsShortestRelativePath(string value)

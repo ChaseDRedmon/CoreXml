@@ -1,6 +1,6 @@
 # System.Text.Xml — detailed contracts and historical engineering notes
 
-> This is the former technical README, retained for its detailed contract descriptions and historical evidence. Milestones and verification checkpoints are dated records, not live status. For current consumer documentation see [README](README.md); for current tracking see [issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) and [verification](docs/VERIFICATION.md).
+> Historical technical README from the pre-P3 tree (`9cd404f`), archived against the November 29, 2026 (UTC) P3 merge. Backend descriptions, milestone status and test counts below describe their original checkpoints. For the current reader, writer and deployment scope, see the [consumer feature guide](docs/USER-FEATURES.md) and [P3 receipt](https://github.com/ChaseDRedmon/System.Text.Xml/issues/148#issuecomment-7250345340).
 
 **Experimental, independent .NET library. Not a Microsoft product, and not a complete
 System.Text.Json-for-XML implementation yet.** The requested full parity/conformance goal is
@@ -20,7 +20,7 @@ or Text hosts. Converters receive the real native writer with `Settings.Indent=f
 operation options control layout. Caller-data escaping is unchanged. This is not arbitrary
 mixed-content pretty-printing.
 
-The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
+At the pre-P3 checkpoint the parser used System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
 **1,390 passes, 319 mismatches, 867 not-run cases, 9 catalog-path errors** in the raw catalog.
 An explicit path overlay makes all nine missing cases runnable: **1,398 passes, 320 mismatches,
 867 not-run cases, zero harness errors**. Four malformed cases are fixed; full conformance still fails.

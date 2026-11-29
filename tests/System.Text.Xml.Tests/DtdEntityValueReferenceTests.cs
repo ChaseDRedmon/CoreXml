@@ -32,7 +32,7 @@ public sealed class DtdEntityValueReferenceTests
             var lexer = new InternalSubsetReader(input);
             var failure = Assert.Throws<ParserFailure>(() => result = projection ? lexer.ReadAll() : lexer.ReadModel());
             Assert.Null(result);
-            Assert.Equal(ParserErrorCode.MalformedSubset, failure.Code);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, failure.Code);
             Assert.Contains("EntityValue cannot reference unparsed entity 'u'", failure.Message);
             AssertTerminal(input, source);
         }
@@ -78,7 +78,7 @@ public sealed class DtdEntityValueReferenceTests
             using var input = new ParserInput(new StringReader(subset), bufferSize: buffer);
             var lexer = new InternalSubsetReader(input);
             if (first == 2)
-                Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
+                Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
             else
             {
                 var model = lexer.ReadModel();
@@ -135,7 +135,7 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
             var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
             Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
             Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
             Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
@@ -153,7 +153,7 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
             var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
             Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
             Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
             Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
@@ -194,7 +194,7 @@ public sealed class DtdEntityValueReferenceTests
                 : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: "document");
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(new SourceLocation("document", 1, document.IndexOf("&u;", StringComparison.Ordinal) + 1, 0), error.Location);
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
             Assert.Null(reader.Dtd); Assert.Equal(XmlNodeType.None, reader.NodeType);
             Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
             int calls = bytes ? stream.ReadCalls : text.Requests.Count;
@@ -206,7 +206,7 @@ public sealed class DtdEntityValueReferenceTests
     }
 
     [Theory]
-    [InlineData("<!ENTITY a '&#38;u;'><!ENTITY u SYSTEM 'unused' NDATA n>", "MalformedSubset")]
+    [InlineData("<!ENTITY a '&#38;u;'><!ENTITY u SYSTEM 'unused' NDATA n>", "UnparsedEntityReference")]
     [InlineData("<!ENTITY a '&u;'><!ENTITY u SYSTEM 'unused'>", "ExternalResource")]
     [InlineData("<!ENTITY a '&a;'>", "RecursiveEntity")]
     [InlineData("<!ENTITY a '&missing;'>", "MalformedSubset")]
@@ -245,7 +245,7 @@ public sealed class DtdEntityValueReferenceTests
             using var exact = new ParserInput(new StringReader(subset), documentLimit: subset.Length + replacement.Length,
                 entityLimit: replacement.Length, bufferSize: buffer);
             var lexer = new InternalSubsetReader(exact);
-            if (recognized) Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
+            if (recognized) Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
             else Assert.Equal("&u;", lexer.ReadModel().Entities[("owner", false)].Text);
             Assert.Equal(subset.Length + replacement.Length, exact.Budget.DocumentCharacters);
             Assert.Equal(replacement.Length, exact.Budget.EntityCharacters);
@@ -310,7 +310,7 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new MemoryStream(bytes);
             using var reader = new CandidateXmlReader(source, true, bufferSize: buffer);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
             Assert.Contains("EntityValue cannot reference unparsed entity 'unparsed'", error.Message);
             Assert.Equal(3, error.Location.Line); Assert.Equal(16, error.Location.Column);
             Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState);

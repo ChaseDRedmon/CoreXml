@@ -103,7 +103,7 @@ public sealed class ContextSerializerOverloadsTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Context_deserialization_preserves_reader_policy_on_every_input_route(string policy)
     {
-        var options = new XmlSerializerOptions(); string xml, expected;
+        var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entities" }; string xml, expected;
         switch (policy)
         {
             case "dtd": xml = "<!DOCTYPE String [<!ENTITY x 'value'>]><String>&x;</String>"; expected = "DTD"; break;
@@ -124,7 +124,7 @@ public sealed class ContextSerializerOverloadsTests
     [Fact]
     public void Stream_failures_leave_callers_open_and_writer_may_leave_partial_output()
     {
-        var context = new OwnedOptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
+        var context = new OwnedOptionsContext(P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { MaxDepth = 1 }));
         using var output = new MemoryStream();
         Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
         Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());

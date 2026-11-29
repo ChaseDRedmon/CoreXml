@@ -111,11 +111,11 @@ public sealed class GenericContextCharSpanTests
         Assert.Equal("ok", S.Deserialize<string>(dtd.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true })));
         Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<string>("<!DOCTYPE String SYSTEM 'urn:no'><String/>".AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true }))).ToString());
         const string unicode = "<String>😀é</String>";
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { MaxCharactersInDocument = unicode.Length - 1 }))).Message);
-        Assert.Equal("😀é", S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { MaxCharactersInDocument = unicode.Length })));
+        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = unicode.Length - 1 }))).Message);
+        Assert.Equal("😀é", S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = unicode.Length })));
         var info = new XmlTypeInfo(typeof(Model), "r", () => new Model(), []);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
-        Assert.IsType<Model>(S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { MaxDepth = 8 })));
+        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.IsType<Model>(S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 8 })));
     }
 
     [Fact]

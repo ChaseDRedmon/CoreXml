@@ -25,12 +25,15 @@ internal static class CanonicalComparison
             if (args.Length < 6) throw new ArgumentException("Expected --canonical or --canonical-dtd <manifest> <report> [--overlay <json>] --case <exact-id> <OUTPUT|OUTPUT3> (maximum 32).");
             string manifest = Path.GetFullPath(args[1]);
             string root = Path.GetDirectoryName(manifest)!;
-            string? overlayPath = null;
+            string? overlayPath = null, actualBytesPath = null;
+            var captured = new List<object>();
             var selections = new List<(string Id, string Attribute)>();
             for (int i = 3; i < args.Length;)
             {
                 if (args[i] == "--overlay" && overlayPath is null && i + 1 < args.Length)
                 { overlayPath = args[i + 1]; i += 2; }
+                else if (args[i] == "--actual-bytes" && actualBytesPath is null && i + 1 < args.Length && dtdAware)
+                { actualBytesPath = args[i + 1]; i += 2; }
                 else if (args[i] == "--case" && i + 2 < args.Length)
                 {
                     string id = args[i + 1], attribute = args[i + 2];
@@ -42,6 +45,9 @@ internal static class CanonicalComparison
                 else throw new ArgumentException("Unknown, duplicate or incomplete canonical option.");
             }
             if (selections.Count == 0) throw new ArgumentException("Explicit selections are required.");
+            if (actualBytesPath is not null && selections.Any(s => s.Attribute != "OUTPUT"
+                || s.Id is not ("ibm-valid-P29-ibm29v01.xml" or "sa02")))
+                throw new ArgumentException("Actual-byte capture is limited to P29 and sa02 original OUTPUT selections.");
             var snapshot = new Snapshot(root);
             byte[] manifestBytes = snapshot.Read(new Uri(manifest));
             using var source = new MemoryStream(manifestBytes, writable: false);
@@ -101,7 +107,7 @@ internal static class CanonicalComparison
                         int outputLimit = Math.Min(FileLimit, TotalLimit - snapshot.Total);
                         if (outputLimit == 0) throw new CanonicalResourceLimitException("Aggregate snapshot/output byte limit exceeded.");
                         actual = CandidateCanonicalOutput.Render(input, outputLimit, dtdAware,
-                            Path.GetFileName(inputPath));
+                            Path.GetFileName(inputPath), inputUri);
                         if (actual.Length > FileLimit) throw new CanonicalResourceLimitException("Output exceeds byte limit.");
                         snapshot.Charge(actual.Length);
                         int common = Math.Min(actual.Length, expected.Length), index = 0;
@@ -134,6 +140,10 @@ internal static class CanonicalComparison
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
                 { status = "invalid-input"; detail = e.Message; }
                 success &= status == "pass";
+                if (actualBytesPath is not null)
+                    captured.Add(new { selection.Id, selection.Attribute,
+                        OutputBase64 = (status is "pass" or "mismatch") && actual is not null
+                            ? Convert.ToBase64String(actual) : null });
                 rows.Add(new { selection.Id, selection.Attribute, Status = status, Detail = detail,
                     Attributes = attributes, InputPath = inputPath, ExpectedPath = expectedPath,
                     Input = Identity(input), Expected = Identity(expected), Actual = Identity(actual), FirstDifferingByte = difference });
@@ -147,6 +157,18 @@ internal static class CanonicalComparison
                 Manifest = manifest, ManifestIdentity = Identity(manifestBytes), AppliedOverlay = overlay,
                 FileLimit, TotalLimit, SnapshotAndOutputBytes = snapshot.Total, Results = rows
             }, new JsonSerializerOptions { WriteIndented = true });
+            // The ordinary report and exit still describe comparison to immutable OUTPUT.
+            // Capture only the actual successful renderer return, never reconstructed bytes.
+            if (actualBytesPath is not null)
+            {
+                report.Dispose();
+                using var comparison = File.OpenRead(args[2]);
+                var comparisonIdentity = new { Length = comparison.Length,
+                    Sha256 = Convert.ToHexString(SHA256.HashData(comparison)).ToLowerInvariant() };
+                using var capture = new FileStream(actualBytesPath, FileMode.CreateNew, FileAccess.Write);
+                JsonSerializer.Serialize(capture, new { ComparisonReport = comparisonIdentity, Results = captured },
+                    new JsonSerializerOptions { WriteIndented = true });
+            }
             return success ? 0 : 1;
         }
         catch (CanonicalResourceLimitException e)

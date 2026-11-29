@@ -439,7 +439,8 @@ public sealed class FormattingOptionsTests
         {
             var primary = new ApplicationException(scenario); var secondary = new IOException("cleanup"); var trace = new List<string>();
             using var sink = new ObservedStream(secondary, failFlush: true, trace: trace);
-            var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented };
+            // Preserve the historical buffered native trace without dispatching this unrelated converter.
+            var options = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented });
             Exception? observed;
             if (scenario == "enumerator")
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new OnePass(trace, primary), options, new XmlTypeInfo<OnePass>("r", null, [])));
@@ -471,6 +472,43 @@ public sealed class FormattingOptionsTests
                 Assert.Equal(new[] { scenario == "before" ? "before" : "key:k", "write", "flush", "flush" }, trace);
                 Assert.Equal("<r />", prefix);
             }
+        }
+    }
+
+    [Fact]
+    public void Default_candidate_model_failures_close_healthy_output_without_replay_or_ownership_transfer()
+    {
+        foreach (bool indented in new[] { false, true }) foreach (string scenario in new[] { "before", "after", "enumerator", "policy" })
+        {
+            var primary = new ApplicationException(scenario); var trace = new List<string>();
+            using var sink = new ObservedStream(trace: trace);
+            var options = new XmlSerializerOptions { WriteIndented = indented, NewLine = "\n", IndentSize = 2 };
+            Exception? observed;
+            if (scenario == "enumerator")
+                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new OnePass(trace, primary), options, new XmlTypeInfo<OnePass>("r", null, [])));
+            else if (scenario == "policy")
+            {
+                options.DictionaryKeyPolicy = new ThrowingPolicy(trace, primary);
+                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, options, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+            }
+            else
+            {
+                var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("v", typeof(int), _ => { trace.Add("get"); return 1; }, null)], "",
+                    _ => { trace.Add("before"); if (scenario == "before") throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
+                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), options, info));
+            }
+            Assert.Same(primary, observed);
+            string[] effects = scenario switch {
+                "after" => ["before", "get", "after"],
+                "enumerator" => ["enumerator", "move:0", "current", "move:1", "dispose"],
+                _ => [scenario == "before" ? "before" : "key:k"] };
+            Assert.Equal(effects, trace.Where(e => e is not ("write" or "flush")));
+            string expected = scenario switch {
+                "after" => indented ? "<r>\n  <v>1</v></r>" : "<r><v>1</v></r>",
+                "enumerator" => indented ? "<r>\n  <Item>5</Item></r>" : "<r><Item>5</Item></r>",
+                _ => "<r />" };
+            Assert.Equal(expected, Encoding.UTF8.GetString(sink.ToArray()));
+            Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks); Assert.True(sink.CanWrite);
         }
     }
 
@@ -648,6 +686,8 @@ public sealed class FormattingOptionsTests
         public int Writes, Flushes, Closes, Seeks;
         public override void Write(byte[] buffer, int offset, int count)
         { trace?.Add("write"); Writes++; if (failAfterWrites >= 0 && Writes > failAfterWrites) throw failure!; base.Write(buffer, offset, count); }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        { trace?.Add("write"); Writes++; if (failAfterWrites >= 0 && Writes > failAfterWrites) throw failure!; byte[] bytes = buffer.ToArray(); base.Write(bytes, 0, bytes.Length); }
         public override void Flush() { trace?.Add("flush"); Flushes++; if (failFlush) throw failure!; base.Flush(); }
         public override long Seek(long offset, SeekOrigin loc) { Seeks++; throw new Exception("Seek"); }
         protected override void Dispose(bool disposing) { Closes++; base.Dispose(disposing); }

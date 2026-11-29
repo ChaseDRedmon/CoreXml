@@ -30,7 +30,7 @@ For source generation, also add this to your application project:
 
 ### From a private local feed
 
-The verified local preview uses matching runtime and analyzer packages at `0.1.0-preview.1`, not a public release. Obtain the actual packages or follow the [local package preparation procedure](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/CONTRACTS.md#local-net-10-preview-candidate). Use a matching pair from the same accepted build when using generated contracts.
+The verified local preview uses matching runtime and analyzer packages at `0.1.0-preview.1`, not a public release. Obtain the actual packages or follow the [local package preparation procedure](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/CONTRACTS.md#local-net-10-preview-candidate). Use a matching pair from the same accepted build when using generated contracts. The preview version alone does not identify the source revision. To try the P3 backend, build from the P3 merge or use local packages verified against that revision.
 
 Place the packages in a private local feed. Example `NuGet.Config` (adjust the path):
 
@@ -89,11 +89,11 @@ public class Order
 
 ## 3. Use generated metadata
 
-With the analyzer reference in place, add this declaration after the model in the same program, or in a separate C# file:
+With the analyzer reference in place, add this declaration after the model in the same program, or in a separate C# file with `using System.Text.Xml.Serialization;`:
 
 ```csharp
 [XmlSerializable(typeof(Order))]
-public partial class OrderContext : XmlSerializerContext;
+public partial class OrderContext : XmlSerializerContext { }
 ```
 
 Replace the serialization and deserialization calls with:
@@ -120,6 +120,17 @@ Order? fromStream = XmlSerializer.Deserialize<Order>(stream, options);
 ```
 
 The borrowed stream remains open. The serializer freezes options on use, so configure them before the first operation. For selected asynchronous operations see the [bounded async examples and restrictions](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/CONTRACTS.md#p2-bounded-async-streaming-and-deployment). For direct UTF-8 token operations, see the [token API guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/UTF8-TOKENS.md).
+
+## Choose the reader
+
+The examples above use the default synchronous production reader. For a comparison with the platform reader, create fresh options before deserializing:
+
+```csharp
+var platformOptions = new XmlSerializerOptions { UseNativeReader = true };
+Order? platformOrder = XmlSerializer.Deserialize<Order>(utf8, platformOptions);
+```
+
+DTD processing is disabled by default. For documents that need supported internal-DTD validity checks, use the production reader’s explicit validation API. External resource retrieval remains denied. See the [feature guide](USER-FEATURES.md#io-and-streaming).
 
 ## Where next?
 

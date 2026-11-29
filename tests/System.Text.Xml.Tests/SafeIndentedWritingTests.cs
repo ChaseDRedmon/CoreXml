@@ -32,8 +32,22 @@ public sealed class SafeIndentedWritingTests
             if (family == 3) S.Serialize(sink, value, options, definition);
             else Write(family, sink, value, options, typed, context);
             Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.ToArray());
-            Assert.Equal(2, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
+            Assert.Equal(options.Converters.Count == 0 ? 1 : 2, sink.Flushes);
+            Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
             Assert.True(sink.CanWrite); Assert.True(options.IsReadOnly);
+            // Retain the native two-flush oracle without replaying existing converter effects.
+            if (options.Converters.Count == 0)
+            {
+                var residual = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions(options));
+                residual.TypeInfoResolver = null;
+                var residualContext = new ResidualContext(residual, context);
+                using var nativeSink = new ObservedStream();
+                if (family == 3) S.Serialize(nativeSink, value, residual, definition);
+                else Write(family, nativeSink, value, residual, typed, residualContext);
+                Assert.Equal(Encoding.UTF8.GetBytes(expected), nativeSink.ToArray());
+                Assert.Equal(2, nativeSink.Flushes); Assert.Equal(0, nativeSink.Closes); Assert.Equal(0, nativeSink.Seeks);
+                Assert.True(nativeSink.CanWrite);
+            }
         }
         Assert.Throws<InvalidOperationException>(() => options.WriteIndented = !options.WriteIndented);
         var copy = new XmlSerializerOptions(options);
@@ -278,7 +292,7 @@ public sealed class SafeIndentedWritingTests
             foreach (int depth in new[] { 1, 2 })
             {
                 using var sink = new ObservedStream();
-                Assert.Throws<XmlException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, new XmlSerializerOptions { WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+                Assert.Throws<XmlException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { WriteIndented = indented, MaxDepth = depth }), new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
                 string prefix = Encoding.UTF8.GetString(sink.ToArray());
                 if (depth == 1) Assert.DoesNotContain("Entry", prefix);
                 else { Assert.Contains("key=\"k\"", prefix); Assert.DoesNotContain("Value", prefix); Assert.DoesNotContain(N + "    ", prefix); }
@@ -297,7 +311,7 @@ public sealed class SafeIndentedWritingTests
         {
             var primary = new ApplicationException(scenario); var secondary = new IOException("cleanup"); var trace = new List<string>();
             using var sink = new ObservedStream(secondary, failFlush: true, trace: trace);
-            var options = new XmlSerializerOptions { WriteIndented = indented };
+            var options = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { WriteIndented = indented });
             Exception? observed;
             if (scenario == "enumerator")
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new OnePass(trace, primary), options, new XmlTypeInfo<OnePass>("r", null, [])));
@@ -417,6 +431,8 @@ public sealed class SafeIndentedWritingTests
         }
     }
 
+    private sealed class ResidualContext(XmlSerializerOptions options, XmlSerializerContext original) : XmlSerializerContext(options)
+    { public override XmlTypeInfo? GetTypeInfo(Type type) => original.GetTypeInfo(type); }
     private sealed class DefinitionContext(XmlSerializerOptions options, XmlTypeInfo definition) : XmlSerializerContext(options)
     { public override XmlTypeInfo? GetTypeInfo(Type type) => type == definition.Type ? definition : ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type); }
     private sealed class Definitions(params XmlTypeInfo[] definitions) : IXmlTypeInfoResolver

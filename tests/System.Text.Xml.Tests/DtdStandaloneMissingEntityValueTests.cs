@@ -43,7 +43,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
             {
                 var error = Assert.Throws<ParserFailure>(() => reader.Read());
                 Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
-                Assert.Equal(Location(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
+                // The profile gate precedes missing-reference checks and reports the first nonempty effective PE binding.
+                Assert.Equal(Location(xml, "<!ENTITY % "), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
             }
             Assert.Equal(history == "none" ? 0 : Comment.Length, reader.Input.Budget.EntityCharacters);
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
@@ -185,7 +186,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         {
             Assert.Contains("EntityValue cannot reference unparsed entity 'target'.", error.Message);
-            Assert.Equal(Location(subset, "&target;"), error.Location); Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+            Assert.Equal(Location(subset, "&target;"), error.Location); Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
         }
     }
 
@@ -235,7 +236,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             {
                 var profile = Assert.Throws<ParserFailure>(() => reader.Read());
                 Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, profile.Code); Assert.Null(profile.UnresolvedReference); Assert.Null(reader.Dtd);
-                Assert.Equal(Location(xml, "<!DOCTYPE"), profile.Location);
+                Assert.Equal(Location(xml, "<!ENTITY % p"), profile.Location);
                 Assert.Equal(profile.Location.Line, profile.LineNumber); Assert.Equal(profile.Location.Column, profile.LinePosition);
                 Assert.Equal(Comment.Length, reader.Input.Budget.EntityCharacters);
                 var profileCursor = reader.Input.Location; long profileBudget = reader.Input.Budget.DocumentCharacters;
@@ -301,8 +302,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
             });
         foreach (var (extra, ending, code, token) in new[] {
             ("", "]x><r/>", ParserErrorCode.MalformedDocument, ""), ("", "]", ParserErrorCode.TruncatedToken, ""),
-            (Pe(Comment), "]><r/>", ParserErrorCode.UnsupportedDtdProfile, "<!DOCTYPE"),
-            ("<!ENTITY owner2 '&u;'><!ENTITY u SYSTEM '' NDATA n>", "]><r/>", ParserErrorCode.MalformedSubset, "&u;") })
+            (Pe(Comment), "]><r/>", ParserErrorCode.UnsupportedDtdProfile, "<!ENTITY % p"),
+            ("<!ENTITY owner2 '&u;'><!ENTITY u SYSTEM '' NDATA n>", "]><r/>", ParserErrorCode.UnparsedEntityInEntityValue, "&u;") })
         {
             string xml = Document("<!ENTITY owner '&missing;'>" + extra, ending);
             Check(xml, reader =>

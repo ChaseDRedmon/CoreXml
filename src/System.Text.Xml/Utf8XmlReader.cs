@@ -26,10 +26,32 @@ namespace System.Text.Xml;
 public sealed partial class Utf8XmlReader
 {
     public enum TokenKind { StartElement, Attribute, Text, EndElement, NamespaceDeclaration,
-        XmlDeclaration, ProcessingInstruction, Comment, CData }
+        XmlDeclaration, ProcessingInstruction, Comment, CData, DocumentWhitespace }
     public sealed record Token(TokenKind Kind, string Name, string Value)
     {
         public string NamespaceUri { get; init; } = "";
+
+        /// <summary>Matches an element, attribute or namespace declaration's stored expanded
+        /// name using allocation-free ordinal comparisons (local name first). Other kinds and
+        /// empty local names never match. Does not validate names or resolve namespaces.</summary>
+        public bool HasExpandedName(ReadOnlySpan<char> localName, ReadOnlySpan<char> namespaceUri)
+        {
+            if (Kind is not (TokenKind.StartElement or TokenKind.EndElement or
+                TokenKind.Attribute or TokenKind.NamespaceDeclaration) ||
+                localName.IsEmpty || Name is null || NamespaceUri is null)
+                return false;
+
+            ReadOnlySpan<char> name = Name.AsSpan();
+            int colon = name.IndexOf(':');
+            if (colon >= 0)
+            {
+                // Caller-created tokens are not revalidated, but malformed separators must not match.
+                if (colon == 0 || colon == name.Length - 1) return false;
+                name = name[(colon + 1)..];
+                if (name.IndexOf(':') >= 0) return false;
+            }
+            return name.SequenceEqual(localName) && NamespaceUri.AsSpan().SequenceEqual(namespaceUri);
+        }
     }
 
     /// <summary>All limits are positive. Character limits count UTF-16 code units; document
@@ -46,6 +68,7 @@ public sealed partial class Utf8XmlReader
     private enum State { Content, Open, StartName, Between, AttributeName, BeforeEquals,
         BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
     private readonly Limits limits;
+    private readonly bool preserveDocumentWhitespace;
     private readonly Utf8XmlNamespaceScope? namespaces;
     private readonly List<KeyValuePair<string, string>> stagedAttributes = new();
     private int stagedCharacters;
@@ -58,9 +81,31 @@ public sealed partial class Utf8XmlReader
     private State state, referenceReturn;
     private string attributeName = "";
     private int quote, attributeCount, brackets, tokenScalars, output, tokens;
-    private int utfRemaining, utfScalar, utfMinimum;
+    private int utfRemaining, utfScalar;
+    private byte utfLead; // Nonzero only until the first continuation.
     private long bytes;
-    private bool firstScalar = true, initialUtf8Bom, skipLf, rootSeen, finished, invalid, feeding;
+    private bool firstScalar = true, skipLf, rootSeen, finished, invalid, feeding;
+
+    /// <summary>
+    /// Cumulative physical input bytes admitted by the document-byte quota before decoding,
+    /// including BOM and incomplete UTF-8/token bytes. A byte exceeding the document-byte limit is excluded,
+    /// although the Feed out position includes it. Other failures after charging include
+    /// the detecting byte; EOF-only failures add nothing. Available after success or failure.
+    /// Concurrent access, including observation during Feed, is unsupported.
+    /// </summary>
+    public long BytesProcessed => bytes;
+
+    /// <summary>
+    /// Physical admitted-byte prefix observation: true after EF BB BF, false at the first
+    /// mismatch (even invalid UTF-8), or null with no admitted bytes or only EF or EF BB.
+    /// A pending prefix stays null on final error; true does not establish a valid document,
+    /// and false does not identify an encoding. Quota-refused bytes are excluded.
+    /// Observe only between settled feeds, including after EOF or failure; concurrent access
+    /// is unsupported. This observation does not sniff, retry or change decoding.
+    /// </summary>
+    public bool? HasUtf8Preamble { get; private set; }
+
+    internal long RemainingDocumentBytes => limits.MaxDocumentBytes - bytes;
 
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
         : this(limits, namespaceAware, lexicalMode, false) { }
@@ -68,9 +113,18 @@ public sealed partial class Utf8XmlReader
     /// <summary>With lexicalMode, allow any VersionNum 1.[0-9]+ under XML 1.0 Fifth
     /// Edition §2.8. This never enables XML 1.1 body semantics or rewrites input.</summary>
     public Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers)
+        : this(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, false) { }
+
+    /// <summary>Optionally emits normalized XML whitespace outside the root as
+    /// DocumentWhitespace tokens. Preservation requires lexicalMode; all arguments are required.</summary>
+    public Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode,
+        bool allowXml10VersionNumbers, bool preserveDocumentWhitespace)
     {
         if (allowXml10VersionNumbers && !lexicalMode)
             throw new ArgumentException("XML version-number opt-in requires lexical mode.", nameof(allowXml10VersionNumbers));
+        if (preserveDocumentWhitespace && !lexicalMode)
+            throw new ArgumentException("Document whitespace preservation requires lexical mode.", nameof(preserveDocumentWhitespace));
+        this.preserveDocumentWhitespace = preserveDocumentWhitespace;
         this.allowXml10VersionNumbers = allowXml10VersionNumbers;
         this.lexicalMode = lexicalMode;
         namespaces = namespaceAware ? new Utf8XmlNamespaceScope() : null;
@@ -164,21 +218,34 @@ public sealed partial class Utf8XmlReader
     {
         if (bytes == limits.MaxDocumentBytes) Quota("Document byte limit.");
         bytes++;
+        if (bytes <= 3 && !HasUtf8Preamble.HasValue)
+        {
+            if (b != (bytes == 1 ? 0xEF : bytes == 2 ? 0xBB : 0xBF))
+                HasUtf8Preamble = false;
+            else if (bytes == 3)
+                HasUtf8Preamble = true;
+        }
         if (utfRemaining == 0)
         {
-            if (b < 0x80) Scalar(b, events);
-            else if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; utfMinimum = 0x80; }
-            else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; utfMinimum = 0x800; }
-            else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; utfMinimum = 0x10000; }
+            if (b < 0x80) { Scalar(b, events); return; }
+            utfLead = b;
+            if (b >= 0xC2 && b <= 0xDF) { utfRemaining = 1; utfScalar = b & 31; }
+            else if (b >= 0xE0 && b <= 0xEF) { utfRemaining = 2; utfScalar = b & 15; }
+            else if (b >= 0xF0 && b <= 0xF4) { utfRemaining = 3; utfScalar = b & 7; }
             else Fail("Invalid UTF-8 lead byte.");
         }
         else
         {
             if ((b & 0xC0) != 0x80) Fail("Invalid UTF-8 continuation.");
+            // RFC 3629: these lead bytes restrict the first continuation, not later ones.
+            if ((utfLead == 0xE0 && b < 0xA0) || (utfLead == 0xED && b > 0x9F) ||
+                (utfLead == 0xF0 && b < 0x90) || (utfLead == 0xF4 && b > 0x8F))
+                Fail("Invalid UTF-8 scalar.");
+            utfLead = 0;
             utfScalar = (utfScalar << 6) | (b & 63);
             if (--utfRemaining == 0)
             {
-                if (utfScalar < utfMinimum || !IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
+                if (!IsXmlChar(utfScalar)) Fail("Invalid UTF-8 scalar.");
                 Scalar(utfScalar, events);
             }
         }
@@ -214,7 +281,7 @@ public sealed partial class Utf8XmlReader
         if (firstScalar)
         {
             firstScalar = false;
-            if (c == 0xFEFF) { initialUtf8Bom = true; return; }
+            if (c == 0xFEFF) return;
         }
         if (!IsXmlChar(c)) Fail("Forbidden XML character.");
         // The markup opener belongs to the next physical token, not completed text.
@@ -230,7 +297,11 @@ public sealed partial class Utf8XmlReader
                 declarationStart = declarationAllowed;
                 declarationAllowed = false;
                 if (c == '<') { brackets = 0; state = State.Open; }
-                else if (elements.Count == 0) { if (!Space(c)) Fail("Text outside root."); }
+                else if (elements.Count == 0)
+                {
+                    if (!Space(c)) Fail("Text outside root.");
+                    if (preserveDocumentWhitespace) Append(c);
+                }
                 else if (c == '&') { brackets = 0; BeginReference(State.Content); }
                 else
                 {
@@ -243,7 +314,7 @@ public sealed partial class Utf8XmlReader
                 if (lexicalMode && c == '?') { lexicalState = LexicalState.Target; }
                 else if (lexicalMode && c == '!') { lexicalState = LexicalState.Bang; }
                 else if (c == '/') { state = State.EndName; }
-                else { if (!Name(c, true)) Fail("Unsupported markup."); StartName(c); state = State.StartName; }
+                else { if (!Name(c, true)) Fail("Unsupported markup."); AppendName(c); state = State.StartName; }
                 break;
             case State.StartName:
                 if (Name(c, false)) AppendName(c);
@@ -275,6 +346,9 @@ public sealed partial class Utf8XmlReader
                     if (c == '=') state = State.BeforeValue;
                     else if (Space(c)) state = State.BeforeEquals;
                     else Fail("Expected equals.");
+                    // AppendName already bounded this name together with the staged tag.
+                    // Keep it charged while the same buffer is reused for its value.
+                    if (namespaces != null) stagedCharacters += attributeName.Length;
                 }
                 break;
             case State.BeforeEquals:
@@ -291,9 +365,7 @@ public sealed partial class Utf8XmlReader
                     if (namespaces == null) Emit(events, TokenKind.Attribute, attributeName, value);
                     else
                     {
-                        if (attributeName.Length > limits.MaxOutputCharacters - stagedCharacters - value.Length)
-                            Quota("Staged tag limit.");
-                        stagedCharacters += attributeName.Length + value.Length;
+                        stagedCharacters += value.Length; // Append bounded every decoded unit.
                         stagedAttributes.Add(new(attributeName, value));
                     }
                     state = State.AfterValue;
@@ -315,7 +387,10 @@ public sealed partial class Utf8XmlReader
                 if (Name(c, buffer.Length == 0)) AppendName(c);
                 else
                 {
-                    if (buffer.Length == 0 || elements.Count == 0 || Take() != elements.Peek()) Fail("Mismatched end tag.");
+                    if (buffer.Length == 0 || elements.Count == 0) Fail("Mismatched end tag.");
+                    bool matches = buffer.Equals(elements.Peek().AsSpan());
+                    buffer.Clear();
+                    if (!matches) Fail("Mismatched end tag.");
                     if (c == '>') { End(events); state = State.Content; }
                     else if (Space(c)) state = State.EndClose;
                     else Fail("Invalid end tag.");
@@ -374,7 +449,8 @@ public sealed partial class Utf8XmlReader
     }
     private void FlushText(List<Token> events)
     {
-        if (buffer.Length != 0) Emit(events, TokenKind.Text, "", Take());
+        if (buffer.Length != 0)
+            Emit(events, elements.Count == 0 ? TokenKind.DocumentWhitespace : TokenKind.Text, "", Take());
     }
     private void Emit(List<Token> events, TokenKind kind, string name, string value, string namespaceUri = "")
     {

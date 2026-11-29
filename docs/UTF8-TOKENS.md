@@ -61,12 +61,13 @@ state/options/DOM/converter types.
   in the instance; there is no exported resumable state, reset or callback API.
 - **Utf8XmlWriter** moves `CandidateUtf8XmlWriter`: borrowed `IBufferWriter<byte>`,
   explicit depth/name/attribute/document-byte limits and independent namespace/lexical
-  switches. Operations are `StartElement`, `Attribute`, `Text`, `CharacterReference(int scalar)`, `EndElement`,
+  switches. Operations are `StartElement`, `Attribute`, `Text`, `BinHex(ReadOnlySpan<byte> value)`, `Base64Value(ReadOnlySpan<byte> value)`, `CharacterReference(int scalar)`, `EndElement`, `FullEndElement`,
   `Comment`, `ProcessingInstruction`, `CData`, typed `XmlDeclaration(bool
   includeEncoding, bool? standalone)`, `Complete` and `BytesWritten`.
 - **Utf8XmlStreamReader** moves the stream reader: borrowed `Stream`, buffer size
-  (default 4096; 1–65536), reader limits and switches; `ReadAsync(CancellationToken)`
-  returns `ValueTask<Utf8XmlReader.Token[]?>`; `Dispose` releases only the adapter.
+  (default 4096; 1–65536), reader limits and switches; synchronous `Read()` returns
+  `Utf8XmlReader.Token[]?`, and `ReadAsync(CancellationToken)` returns
+  `ValueTask<Utf8XmlReader.Token[]?>`; `Dispose` releases only the adapter.
 - **Utf8XmlStreamWriter** moves the stream writer: borrowed `Stream`, explicit writer
   limits, staging budget (1 byte–1 MiB) and switches; asynchronous counterparts of
   the writer operations, `CompleteAsync`, explicit `FlushAsync` and `BytesWritten`.
@@ -76,6 +77,172 @@ The evaluation tool must move to these exact public symbols without changing any
 existing case/oracle inputs. Native interop, serializer, generated contracts and
 `XmlConverter` remain unchanged. Package-only consumption, not a project reference
 back into experiments, must eventually prove the public boundary.
+
+## Selected text ranges
+
+`Utf8XmlWriter.Text(string value, int index, int count)` and
+`Utf8XmlStreamWriter.TextAsync(string value, int index, int count,
+CancellationToken cancellationToken = default)` select UTF-16 code units without
+creating a substring. Only the selected range is XML-character validated; splitting
+a surrogate pair rejects before closing the pending start tag. Invalid characters
+outside the range are ignored. Negative index/count or an overrun throws
+`ArgumentOutOfRangeException` (index checked first), after the usual active,
+element-state and null checks. An empty range behaves like `Text("")`.
+The stream overload uses the normal bounded staging, exclusion, cancellation and
+transport path; quotas, terminal failures and borrowed ownership are unchanged.
+Attribute and namespace staging are unchanged.
+
+## Synchronous UTF-8 element text
+
+`Utf8XmlWriter.TextUtf8(ReadOnlySpan<byte> value)` is a distinct synchronous
+operation for escaped element text in every namespace/lexical mode combination.
+An active element is required; empty input seals a pending start tag like `Text("")`.
+The entire input is preflighted before `CloseStart`, using `Rune.DecodeFromUtf8`
+and the existing XML 1.0 Char predicate. Malformed, overlong, surrogate, out-of-range
+or truncated RFC 3629 encodings and forbidden XML characters throw `ArgumentException`
+without replacement decoding or committing a pending tag.
+
+Emission decodes and revalidates into a fixed 1024-character stack buffer, always
+retaining complete scalars (including surrogate pairs), then calls the existing
+text escaping path. There is no whole-string conversion or whole-value buffer.
+Ampersand, less-than, greater-than and CR use the same escaping as `Text`;
+always escaping greater-than prevents literal `]]>` across chunks and calls.
+No unchecked caller bytes reach encoding after sink callbacks: only locally stable,
+validated characters are encoded, and subsequent chunks are decoded again after
+callbacks. Changed invalid input therefore rejects when encountered; earlier output
+may already have advanced and is not rolled back.
+
+The caller must keep the entire input stable and available throughout the call,
+including pending-tag and output callbacks, and disjoint from all sink destination
+memory. Chunk stability is not a snapshot or permission for concurrent mutation;
+valid changes to future input are not detected. No input or sink memory is retained.
+Existing output-byte quotas, `BytesWritten`, namespace commit, sticky faults,
+callback reentry rejection and borrowed sink ownership are unchanged. Serializer routing
+is unchanged. This is a source contract, not executed verification.
+
+## UTF-8 attribute values
+
+`Utf8XmlWriter.AttributeUtf8(string name, ReadOnlySpan<byte> value)` accepts strict UTF-8 in every writer mode. It performs the active/open-tag checks before decoding, rejects invalid UTF-8 or XML characters before attribute registration, and then shares the existing `Attribute` validation, escaping, quota, namespace and callback path. A raw byte-length guard checks remaining document and namespace pending-tag budget before decoding; exact escaped and markup costs remain enforced by that path. Empty input is valid, BOM bytes are not stripped, and the input is never retained. Decoding allocates one immutable string; this API is not allocation-free. No existing `Attribute` behavior changes.
+
+`Utf8XmlStreamWriter.AttributeUtf8Async` accepts `ReadOnlyMemory<byte>` and follows
+the stream writer's guarded asynchronous dispatch. Before accessing `.Span` or
+performing decoding, it rejects raw input longer than the fixed staging budget;
+empty input is valid. This pre-admission bound does not guarantee acceptance:
+escaping and markup can exceed the per-operation budget, and namespace mode also
+applies the same budget to the cumulative deferred pending start tag. It adds no
+staging buffer. Keep the input stable until the operation completes. Namespace
+staging retains the decoded string, not the caller’s memory; staging alone does not
+advance `CompletedWriteBytes`. No zero-allocation guarantee is made.
+
+## Synchronous hexadecimal element text
+
+`Utf8XmlWriter.BinHex(ReadOnlySpan<byte> value)` emits two uppercase ASCII hex
+characters per input byte as safe element text, without lexical mode or a string
+intermediate. It requires an active element; empty input seals the pending start
+tag just like `Text("")`. Namespace validation/commit, terminal failure, callback
+reentry rejection and borrowed sink ownership follow the existing text contract.
+This is not raw output: caller bytes cannot bypass XML grammar. The stream
+counterpart is `Utf8XmlStreamWriter.BinHexAsync`.
+
+One fixed 1024-byte stack scratch buffer is reused for chunks of at most 512 input
+bytes. Each chunk is encoded before its sink callbacks using the .NET 10
+`Convert.TryToHexString(ReadOnlySpan<byte>, Span<byte>, out int)` uppercase UTF-8
+overload. The guarded `GetSpan`/copy/`Advance` path requests at most 1024 output
+bytes per chunk, rejects undersized buffers, checks remaining document quota and
+counts bytes only after successful `Advance`. A failure can leave earlier chunks
+committed; there is no whole-operation buffer or rollback.
+
+The caller must keep the entire input stable for the duration of the call,
+including all sink callbacks, and disjoint from all destination memory supplied
+by the sink. Scratch encoding protects the current chunk from callback-time input
+changes, but does not snapshot future chunks or input before pending-tag callbacks.
+Neither input nor destination memory is retained after the call.
+
+## Complete Base64 element values
+
+`Utf8XmlWriter.Base64Value(ReadOnlySpan<byte>)` writes one complete standard-alphabet
+Base64 value per call, with required `=` padding and no line breaks. Calls do not
+carry partial triples: encoding two separate values is not stream continuation
+and need not equal encoding their concatenated input. No lexical mode is required;
+an active element is required and empty input seals a pending start tag.
+
+The shared binary path retains BinHex's guards and callbacks. Base64 uses BCL
+`System.Buffers.Text.Base64.EncodeToUtf8` with at most 768 input bytes per chunk
+(full chunks aligned to triples), the same 1024-byte scratch, and bounded output
+size `4 * ((chunkLength + 2) / 3)`. It verifies `Done`, consumed and written counts
+before sink callbacks. There is no whole-operation size calculation or buffer.
+Input must remain stable and disjoint from sink destinations throughout callbacks,
+including pending-tag callbacks. Quotas and `BytesWritten` count encoded output
+and markup; failures are terminal and can leave earlier chunks committed.
+
+`Utf8XmlStreamWriter.Base64ValueAsync(ReadOnlyMemory<byte>, CancellationToken = default)`
+uses the same lease, cancellation and staging path as `BinHexAsync`: memory is
+accessed only after lease/state/cancellation checks and must remain stable and
+available until settlement. After those checks and stage reset, the writer rejects
+BinHex input longer than `stage.Capacity / 2` and Base64 input longer than
+`3 * (stage.Capacity / 4)` before accessing `memory.Span`. These input limits follow from the exact payload sizes:
+`2 * n` bytes for BinHex and `4 * ceil(n / 3)` for padded Base64. Oversize input
+faults the adapter before span acquisition or element-state validation and advances
+neither byte counter. An admitted payload plus pending markup must still fit one stage
+and the remaining document budget. Staging failure sends no operation bytes.
+At most one destination write occurs.
+`BytesWritten` counts staged bytes; `CompletedWriteBytes` counts writes observed
+to succeed, including a successful write followed by observed cancellation.
+Other failures/cancellation are terminal; a failed write may deliver an unknown prefix.
+
+`Utf8XmlStreamWriter.TextUtf8Async(ReadOnlyMemory<byte>, CancellationToken = default)`
+passes the memory's span to the synchronous `Utf8XmlWriter.TextUtf8` stage only
+inside the guarded operation, after lease/state/cancellation checks. For custom
+memory managers, `GetSpan` is therefore invoked under that guard. Keep the memory
+stable and disjoint from destination buffers until the returned operation settles.
+For both `TextUtf8Async` and `AttributeUtf8Async`, an input longer than the staging
+budget faults the writer before `GetSpan`, UTF-8 validation, or element-state checks.
+Escaping never shortens valid UTF-8. An input exactly as long as the budget can still
+overflow it after escaping or adding pending markup. Neither validation nor staging
+failures send bytes to the destination for that operation.
+The private stage bytes counted by `BytesWritten` are distinct from successfully acknowledged
+writes counted by `CompletedWriteBytes`; a failed transport may have accepted an
+unknown prefix. This async entry point reuses the synchronous UTF-8 text implementation;
+it is not a second encoder implementation and makes no performance claim.
+
+## Matching token expanded names
+
+`Token.HasExpandedName(ReadOnlySpan<char> localName, ReadOnlySpan<char> namespaceUri)`
+uses local-name-first order, like `XmlReader.GetAttribute(localName, namespaceURI)`.
+It compares exact ordinal UTF-16 spans over the token's already-owned lexical `Name`
+and `NamespaceUri`, without allocation, caching, prefix/URI normalization or reader
+re-entry. It neither changes those snapshots nor adds local-name/prefix getters or
+changes record equality. Only `StartElement`, `EndElement`, `Attribute` and
+`NamespaceDeclaration` can match; all other kinds, including processing instructions
+and XML declarations, return false. Compare `Kind` too when start versus end matters.
+
+For namespace-aware input
+`<p:item xmlns:p="urn:items" xmlns:q="urn:items" xmlns="urn:default" id="7"><q:item/></p:item>`,
+both `p:item` and `q:item` element tokens match
+`token.HasExpandedName("item", "urn:items")`; their lexical `Name` values remain
+`p:item` and `q:item`. The unprefixed `id` attribute matches
+`token.HasExpandedName("id", "")`, not `("id", "urn:default")`: default namespaces
+do not apply to unprefixed attributes. For example:
+
+```csharp
+if (token.Kind == Utf8XmlReader.TokenKind.StartElement &&
+    token.HasExpandedName("item", "urn:items"))
+{
+    // Handle either prefix alias, but not its end token.
+}
+```
+
+Namespace declarations match their own expanded name, not the binding in `Value`:
+default `xmlns="urn:default"` matches `("xmlns", "http://www.w3.org/2000/xmlns/")`,
+and `xmlns:p="urn:items"` matches `("p", "http://www.w3.org/2000/xmlns/")`.
+Namespace-free reader names match with an empty namespace URI.
+
+An empty requested local name never matches. Null stored `Name` or `NamespaceUri`
+returns false. Caller-created tokens are not NCName-validated or namespace-resolved;
+leading/trailing colons and multiple separators return false rather than matching a
+misleading suffix. Otherwise comparison uses only the stored name and URI; it does
+not inspect `Value` or prove a caller-created token is valid XML. The matching method
+allocates nothing; creating tokens and parsing batches still allocate.
 
 ## Grammar, encoding and security
 
@@ -141,8 +308,22 @@ with unprefixed attributes. The expanded-name set is needed only when at least t
 are prefixed. Tags without ordinary
 prefixed attributes skip that pass entirely. Indexed iteration avoids interface
 enumerator allocations on the single ordinary-attribute, declaration-free path.
-The allocation regression check compares warmed scope pushes with one unprefixed
+QName validation uses spans and returns the colon index instead of splitting names
+into prefix/local strings. Prefix resolution uses the existing ordinal dictionary's
+.NET 10 `GetAlternateLookup<ReadOnlySpan<char>>()`; it adds no cache or index.
+Only stored declaration prefixes and local names inserted into the expanded-name
+set need substring materialization. The second pass reuses the first pass's QName
+validation: both production callers supply their own private staged lists of immutable
+strings, unchanged during `Push`, before events or sink callbacks. The standalone
+`AttributeNamespace` entry still validates arbitrary QNames before lookup, including
+namespace declarations. String and span NCName checks share the same scalar loop;
+the string overload retains its null rejection and empty-name behavior, including
+in the linked generator and experimental projects.
+
+This is a source-only change, not a measured allocation or throughput result.
+The existing allocation regression check compares warmed scope pushes with one unprefixed
 attribute against empty pushes. It is not an end-to-end throughput measurement.
+The historical probes below do not verify this span-based candidate.
 
 In a local Release probe, 32 siblings each used eight attributes in one inherited namespace. With a 2,060-character URI, median time per document across three warm processes ranged from 385–393 µs before to 107–109 µs after for writing, and 471–475 µs before to 189–192 µs after for reading (including checking the returned URIs). Wire digests and token counts matched. Allocations rose by 280 bytes per document on both routes. With a 36-character URI, read timing ranges overlapped. These are fixture observations, not a general throughput guarantee.
 
@@ -151,11 +332,86 @@ A separate prefix-depth probe used 32 nested elements, with the binding on the o
 `lexicalMode` independently enables validated XML declarations,
 comments, PIs and CDATA. `TokenKind` is exactly `StartElement`, `Attribute`, `Text`,
 `EndElement`, `NamespaceDeclaration`, `XmlDeclaration`, `ProcessingInstruction`,
-`Comment`, `CData`; `Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
+`Comment`, `CData`, `DocumentWhitespace` (appended last, with existing numeric values unchanged);
+`Token` contains `Kind`, lexical `Name`, `Value`, and `NamespaceUri`.
 Lexical support is not byte-preserving roundtrip or canonicalization. Writer lexical
-literals reject CR rather than silently normalize it; comments reject `--` and a trailing
-hyphen, PIs reject reserved `xml` targets and `?>`, and CDATA rejects `]]>`.
-Declarations must be first; `Complete` does not implicitly close open elements.
+comment, PI and CDATA literals reject CR rather than silently normalize it; comments reject `--` and a trailing
+hyphen, PIs reject reserved `xml` targets and `?>`, and single-section `CData` rejects `]]>`.
+Declarations must be the first grammar operation, after any explicit UTF-8 preamble;
+`Complete` does not implicitly close open elements.
+
+`Utf8XmlWriter.Utf8Preamble()` and
+`Utf8XmlStreamWriter.Utf8PreambleAsync(CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and emit exactly the three physical UTF-8 BOM bytes
+`EF BB BF` through the existing strict UTF-8, document-quota and sink path. They
+are allowed only before any grammar operation and while `BytesWritten` is zero:
+a staged namespace start tag already disallows them, even before it emits bytes.
+Success does not start the grammar, so either declaration API, a root element or
+legal document Misc may follow. A repeated or late preamble or a lexical-mode
+error is terminal. Reentry and terminal-state guards retain declaration-style
+precedence and do not poison an active callback owner.
+
+The async form uses the existing lease, cancellation fences, bounded staging and
+awaited transport settlement. The three bytes count toward document and staging
+budgets; a staging failure sends no bytes from that operation. Borrowed sinks and
+streams remain open, with no implicit flush. A successful flush alone does not
+consume preamble or declaration eligibility; a flush after the preamble does not
+permit another preamble. Initial means the beginning of this writer's output,
+not `Stream.Position == 0`: no position query, seek or stream reset is performed.
+This is an explicit physical preamble, not text output or an unchecked raw-byte API.
+
+Writer `void DocumentWhitespace(string value)` and stream writer
+`ValueTask DocumentWhitespaceAsync(string value, CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and depth zero: before the root or after its explicit
+`EndElement`/`EndElementAsync` close, before `Complete`/`CompleteAsync`. They do not
+close an open element or create an implicit root. The whole operand is validated
+before any output: null throws `ArgumentNullException`; empty or any character
+other than space, TAB, CR or LF (XML 1.0 Fifth Edition S [3]) throws
+`ArgumentException`. This is not general Unicode whitespace, escaped text or raw
+output. A successful nonempty operation consumes the first declaration slot, so
+an XML declaration must precede it.
+
+Whitespace is emitted as literal UTF-8 bytes, including CR; it is never escaped as
+`&#xD;` (character references are not legal in document Misc). Physical output thus
+preserves CR/CRLF, while XML readback normalizes literal CR and CRLF to LF. The
+token readers by default ignore whitespace outside the root, even in lexical mode.
+Opt-in `DocumentWhitespace` tokens can be replayed through these writer methods
+for semantic read-to-write replay, not raw-byte EOL preservation.
+
+Normal active-state/reentry precedence, terminal admitted failures, sink callbacks
+and document-byte quotas apply. Buffer-sink quota/callback failures can leave a
+prefix committed; there is no rollback. The async method uses the existing
+exclusion lease and cancellation fences as one bounded staged operation. Staging
+failure sends no bytes from that operation; earlier output remains committed.
+Transport is awaited to settlement, and failures can leave an unknown delivered
+prefix. Neither API flushes, closes, disposes or changes ownership of its borrowed
+sink/stream. These source contracts are not execution or readiness evidence.
+
+Writer `void CDataSections(string value)` and stream writer
+`ValueTask CDataSectionsAsync(string value, CancellationToken cancellationToken = default)`
+require lexical mode and an active element. They validate the entire input with the
+existing XML-character and no-CR rules, and validate placement before closing a
+pending start tag. Each literal `]]>` is split between its `]]` and `>` into adjacent
+CDATA sections. For `a]]>b`, the exact content wire is
+`<![CDATA[a]]]]><![CDATA[>b]]>`; inside `<r>` the lexical reader token sequence is
+`StartElement("r")`, `CData("a]]")`, `CData(">b")`, `EndElement("r")`.
+This preserves concatenated character content, not a single CDATA token. Empty
+input emits one `<![CDATA[]]>`; input without `]]>` is byte-identical to `CData`.
+Existing `CData`/`CDataAsync` remain strict single-section APIs and still reject `]]>`.
+
+Splitting scans shrinking spans in linear time, writing span runs and fixed wrappers
+through the existing bounded UTF-8 encoder; it allocates no split strings or
+caller-sized encoded temporary. Every wrapper and pending start-tag byte counts
+against the document quota. Buffer-sink failures remain terminal and may leave
+already advanced bytes, including a closed start tag or partial sections; there is
+no rollback. The async call uses the existing dispatcher as **one operation**, with
+one exclusion lease and staging budget for all sections plus pending start-tag output,
+not one budget per section. Staging failure sends no bytes from this operation;
+earlier output remains committed. Existing cancellation, transport settlement,
+terminal failure and unknown-prefix partial-write semantics apply unchanged.
+This is lexical element content only, not attribute/raw output or a change to any
+adapter, default or serializer/backend route. These contracts are not execution,
+conformance, allocation-measurement or readiness evidence.
 
 Writer `CharacterReference(int scalar)` and
 `CharacterReferenceAsync(int scalar, CancellationToken cancellationToken = default)`
@@ -177,6 +433,51 @@ after the cancellation check, with the same staging and post-transport cancellat
 fences. Staging failure sends no bytes from that operation, not a rollback of earlier
 output. Constructors, defaults and ordinary text escaping are unchanged.
 
+Writer `void PredefinedEntityReference(string name)` and stream writer
+`ValueTask PredefinedEntityReferenceAsync(string name, CancellationToken cancellationToken = default)`
+require `lexicalMode=true` and an active element, just like numeric character
+references. Only the exact case-sensitive bare names `lt`, `gt`, `amp`, `apos` and
+`quot` are accepted, emitting respectively `&lt;`, `&gt;`, `&amp;`, `&apos;` and
+`&quot;`. After state, lexical-mode and element checks, null throws
+`ArgumentNullException`; every other name throws `ArgumentException`, including
+empty, uppercase, whitespace, numeric, unknown and already-delimited names.
+Validation precedes any bytes or pending start-tag commit from this operation.
+Length-gated constant comparisons select constant wire literals without scanning
+or allocating a caller-sized string. Admitted failures remain terminal; reentry
+and terminal-state precedence match `CharacterReference`.
+
+This is element content only, not an attribute, DTD/general entity or raw-output
+API. Reader tokens still contain decoded values, not preserved entity spellings.
+The complete literal uses the existing write path and document byte quota; a
+pending start tag can already be committed when a buffer-sink quota/callback
+failure occurs. The async API dispatches inside the existing operation lease,
+after cancellation admission, using the same bounded staging, transport settlement
+and cancellation fences as numeric references. Staging failure sends no bytes from
+that operation; earlier output is not rolled back. No constructor, default, ordinary
+text escaping or serializer/backend routing changes.
+
+`Utf8XmlWriter.Xml10Declaration(string version, bool includeEncoding, bool? standalone)`
+and `Utf8XmlStreamWriter.Xml10DeclarationAsync(string version, bool includeEncoding,
+bool? standalone, CancellationToken cancellationToken = default)` explicitly write
+XML 1.0 Fifth Edition [26] VersionNum spelling. They require lexical mode and the
+first grammar operation (after any explicit UTF-8 preamble), just like the existing
+declaration methods. After reentry/terminal, lexical-mode and first-grammar-operation
+checks, null throws `ArgumentNullException` and
+anything other than `1.[0-9]+` throws `ArgumentException`, before any sink callback.
+Only ASCII digits are accepted; no trimming, numeric parsing or raw markup is used.
+The exact version text is retained, including leading/trailing zeroes and literal
+`1.1`; none selects XML 1.1 character, name or line-ending rules.
+
+The original `XmlDeclaration`/`XmlDeclarationAsync` still emit `1.0` with unchanged
+callback chunks and quota boundaries; explicit `1.0` shares that path. Other versions
+are emitted through bounded runs, without constructing an unbounded declaration.
+Existing document quotas and terminal failure behavior apply; a synchronous sink
+failure can leave a prefix. The async method uses the normal operation gate,
+cancellation admission, bounded staging and awaited transport settlement. Staging
+failure sends no bytes from the operation, not a rollback of earlier output.
+Reader acceptance of non-`1.0` spelling requires the opt-in below and remains subject
+to reader limits. This is not arbitrary reader/writer roundtrip preservation.
+
 The original optional reader constructors and defaults are unchanged and delegate
 with `allowXml10VersionNumbers=false`. Explicit opt-in uses required arguments only:
 
@@ -197,16 +498,71 @@ sticky failure/EOF lifetimes remain unchanged. The original `x-rmt-008b` input i
 expected to reach unsupported DTD policy, not fully pass. No serializer/backend,
 caller routing or edition-matrix selection changes.
 
+In lexical mode, `<!DOCTYPE` followed by XML whitespace is a DTD policy refusal
+only in the prolog. Once the root has started, XML 1.0 [1], [22] and [43]
+exclude a doctypedecl both in element content and in the epilog. The same opener
+there throws an ordinary `FormatException` at the whitespace byte, without
+reading the declaration body. This distinction does not enable DTD parsing or
+imply that an unsupported prolog declaration is well-formed.
+
+Document whitespace preservation is independently opt-in through new terminal overloads
+with **all arguments required** (the old signatures and optional defaults are unchanged):
+
+```csharp
+new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace);
+new Utf8XmlStreamReader(stream, bufferSize, limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace);
+```
+
+`preserveDocumentWhitespace=true` requires `lexicalMode=true`, otherwise construction
+throws `ArgumentException` before stream callbacks; existing null, buffer-size,
+version-switch and limit validation ordering and operation leases remain unchanged.
+Old overloads delegate with preservation disabled. When enabled, only exact XML S
+(space, TAB, CR, LF) at depth zero is buffered in the existing text buffer. Literal
+CR and CRLF normalize to LF through the existing scalar path, including across feeds.
+One contiguous run emits one nonempty `DocumentWhitespace` value at the next markup
+opener or after validated final EOF, never at a feed boundary. `Name` and
+`NamespaceUri` are empty. Element text and CDATA are unchanged. References and other
+outside-root text still reject; whitespace does not permit a late declaration,
+an empty document or a document with no root.
+
+Buffered whitespace uses existing bounded Append accounting; published values count
+against `MaxOutputCharacters` and each new event against `MaxTokens`. Physical XML S
+scalars, including both halves of CRLF, still count against `MaxTokenScalars`;
+only enabled whitespace emission introduces a new reset of that event interval.
+Disabled behavior and quota intervals are unchanged. `MaxDocumentBytes`, Feed positions
+and `BytesProcessed` retain physical-byte accounting, not normalized-value lengths.
+A failing feed returns no events from that call; earlier batches, including whitespace
+before a later invalid root or declaration, remain provisional until successful final
+EOF. No rollback is provided. Stream cancellation, read-ahead, settlement, terminal
+failure and borrowed-stream ownership remain unchanged; final whitespace tokens are
+returned before null, subject to the existing cancellation fences. These are source
+contracts, not executed verification or readiness evidence.
+
 Strict UTF-8 rejects malformed/overlong encodings, surrogates, forbidden XML characters,
-and truncated final scalars. An optional BOM is consumed only at byte zero, even split
+and truncated final scalars. After `E0`, `ED`, `F0`, or `F4`, the first continuation
+must respectively be `A0–BF`, `80–9F`, `90–BF`, or `80–8F` (hex). A second byte
+outside that range fails immediately, even on a nonfinal feed; bytes after it are not
+charged or consumed by the parser. The document-byte quota is still checked before
+decoding that byte. A viable but unfinished prefix can still span feeds.
+An optional BOM is consumed only at byte zero, even split
 across feeds. Later U+FEFF is ordinary data/name content, not XML whitespace outside
 the root. UTF-16/32 input and non-UTF-8 declaration encodings reject; lexical declarations
 are XML 1.0 and, when encoding is supplied, UTF-8. In lexical mode, a physically
 observed initial UTF-8 BOM plus a syntactically complete XML 1.0 declaration naming
-`ISO-8859-1`, `US-ASCII`, `UTF-16`, `UTF-16LE`, `UTF-16BE`, `UTF-32`, `UTF-32LE` or
-`UTF-32BE` (exact ASCII names, case-insensitive) is a contradiction and throws an
-ordinary `FormatException`, not an `Unsupported` `PolicyException`. The entire
-declaration must validate before this distinction is made. Without that BOM, or
+one of these exact, case-insensitive legal EncNames is a contradiction:
+
+- ASCII: `US-ASCII`, `ASCII`.
+- Latin-1: `ISO-8859-1`, `ISO_8859-1`, `latin1`, `l1`, `IBM819`, `CP819`, `csISOLatin1`.
+- UTF-16/32 and related names: `UTF-16`, `UTF-16LE`, `UTF-16BE`, `unicode`, `unicodeFFFE`,
+  `ucs-2`, `iso-10646-ucs-2`, `UTF-32`, `UTF-32LE`, `UTF-32BE`, `ucs-4`, `iso-10646-ucs-4`.
+- Other known incompatible names: `iso-8859-2`, `windows-1252`, `utf-7`.
+
+These names throw an ordinary `FormatException`, not an `Unsupported`
+`PolicyException`. The token and stream readers share the finite conflict list; neither
+consults encoding providers for this check. `UTF8` and unknown legal EncNames remain
+unsupported token policy even with a BOM. `ISO_8859-1:1987` remains malformed token declaration syntax
+because a colon is not legal in EncName; native-only aliases are not token aliases.
+The entire declaration must validate before this distinction is made. Without that BOM, or
 for an unknown encoding alias, a syntactically valid non-UTF-8 declaration remains
 unsupported policy. By default, XML 1.1 is not adjudicated as a BOM contradiction:
 its unsupported-version policy retains precedence. With version-number opt-in,
@@ -217,11 +573,17 @@ Malformed declarations remain syntax errors. Later literal or referenced U+FEFF
 does not establish BOM evidence. This adds no encoding sniffing or retry.
 The reader validates a declaration's single owned body string before emitting that
 same string as the token value. Declaration field values are spans over that body,
-not separate substring copies. Canonical incompatible encoding names are compared
+not separate substring copies. The finite incompatible encoding names are compared
 ordinally, case-insensitively, without an uppercased copy, only when an initial BOM
 and an admitted version make the distinction relevant. Body strings and event
 batches still allocate; this is not an allocation-free or measured speed claim.
-Output is strict BOMless UTF-8.
+Sharing the native UTF-8 BOM check adds nine legal conflict names to the token reader;
+its previous list covered 15. The native reader's separate wide-signature checks are
+unchanged. Historical runs for eight canonical names do not verify all 24 legal
+spellings or the behavior of this revision.
+Token writer output is strict UTF-8 and remains BOMless by default. Only the explicit
+lexical-mode preamble methods above emit an initial BOM; ordinary text U+FEFF remains
+content, not a request for a preamble. Serializer and other backend defaults are unchanged.
 DTD and external entities remain prohibited in every switch combination: no resolver,
 network/file fetching or parser retry. There is no unchecked raw-output bypass.
 
@@ -244,7 +606,14 @@ Reader `Limits` defaults and units are:
 | MaxTokens | 1048576 | Published events |
 | MaxDocumentBytes | 67108864 | Physical input bytes, including BOM |
 
-All reader limits must be positive and are checked before bounded growth. Writer
+All reader limits must be positive and are checked before bounded growth. While a
+namespace-aware start tag is pending, its local staging check counts the element name,
+completed attributes, and the current attribute name and decoded value together. A
+value that exceeds this limit fails at the first excess scalar (at `;` for a reference),
+not at the closing quote. Cumulative output and resolved URI charges still apply at
+publication; no tokens from an incomplete namespace tag are returned.
+
+Writer
 limits are explicit: positive depth, name UTF-16 length and emitted UTF-8 document bytes
 (including escaping/markup); attribute count may be zero. Stream writer staging also
 caps the retained pending namespace tag. A pending tag plus the next operation can
@@ -254,6 +623,34 @@ promise: output strings/batches and caller-retained events allocate and remain l
 Reader malformed syntax uses `FormatException`; structured `PolicyException` derives
 from it with `ResourceLimit` or `Unsupported`. Preserve the existing error categories,
 not invented conformance passes for policy exclusions.
+
+## Explicit full end tags (#9)
+
+`Utf8XmlWriter.FullEndElement()` and
+`Utf8XmlStreamWriter.FullEndElementAsync(CancellationToken cancellationToken = default)`
+close the current element with an explicit `</name>` tag, including when empty:
+`<r></r>` rather than `<r/>`. They work in every namespace/lexical switch
+combination; lexical mode is not required. Existing `EndElement` operations are
+unchanged: an open start tag uses `/>`, otherwise an explicit end tag is written.
+This is a finite lexical choice, not additional infoset preservation or a reader,
+serializer-routing or backend-adoption change.
+
+The full-close operation shares the existing close path, checking for an active
+element before committing a pending start tag through `CloseStart`. Namespace
+validation runs before output. For a still-pending namespace start tag, the writer
+checks the full close against the remaining document and pending-tag byte budgets
+before the first sink callback. Replacing `/>` with `></name>` needs two extra
+markup bytes plus the UTF-8 byte length of `name`. An over-budget close faults
+without emitting that element; earlier output is not rolled back. This does not
+make arbitrary sink failures atomic or change namespace-free writes. The experimental writer adapter routes
+`WriteFullEndElement` through this operation, after its existing base64 draining,
+not through synthetic empty text.
+
+The async form stages the entire close as one bounded operation under the existing
+lease and cancellation fences. Staging failure sends no bytes from that operation;
+earlier output is not rolled back. Transport is awaited to settlement, and faults
+precede cancellation observed afterward. Neither form flushes, closes or disposes
+its borrowed sink/stream. These are source contracts, not executed verification.
 
 ## Positions, lifetimes and terminal behavior
 
@@ -268,21 +665,106 @@ bytes in a segment reports that segment's start. Positions are not token-start l
 line/column diagnostics or stream delivery receipts; normalization prevents interpreting
 UTF-16 value lengths as byte offsets.
 
+Both readers expose `public long BytesProcessed`: cumulative physical bytes admitted
+by the existing document-byte quota before decoding. The push reader exposes its
+existing counter directly; the stream adapter forwards that value. BOM bytes and
+incomplete UTF-8/token bytes count. A document-quota-rejected byte does **not** count,
+although the per-call `Feed` out count/position includes that byte. Malformed UTF-8,
+syntax and other failures after charging include the detecting byte; EOF-only failures
+add nothing. This is neither a token boundary nor a successful-parse count.
+
+For example, feeding the four ASCII bytes `<r/>` with `MaxDocumentBytes: 3` throws
+on `>`: the span overload reports `consumed == 4`, but `BytesProcessed == 3`.
+With a stream adapter using a four-byte buffer and a stream that returns all four
+bytes in one read, the same quota failure leaves `BytesProcessed == 3` even though
+the borrowed stream has advanced four bytes. Transport read-ahead is not parser
+progress. Bytes read but canceled before feeding also do not count; bytes already
+charged before cancellation remain counted.
+
+Both readers expose `public bool? HasUtf8Preamble`, a physical observation of
+only the first three bytes admitted by the document-byte quota, before decoding.
+It is `null` with no admitted byte or an undecided `EF` or `EF BB` prefix,
+`false` at the first mismatch (including invalid UTF-8), and `true` exactly when
+`EF BB BF` has been admitted. Empty feeds and EOF do not settle an undecided
+prefix: it remains `null` even after a final incomplete-input error. Once true
+or false, it never changes. True may precede an invalid document; false does not
+identify an encoding. Later literal or referenced U+FEFF cannot change it.
+
+Quota-refused bytes and bytes canceled before feeding do not contribute. Stream
+read-ahead can therefore include bytes that have not settled this observation,
+even when `CompletedReadBytes` has advanced. Observe the push reader only between
+settled feeds and the stream adapter only between settled operations, never during
+a read or disposal. Concurrent observation is unsupported, unlike
+`CompletedReadBytes`. The value remains available after EOF, failure and adapter
+disposal; disposal does not reset it. This reuses admitted input with no second
+sniff, side read, allocation or retry, and does not alter BOM skipping, decoding,
+quotas, declaration diagnostic priorities or token events. The existing declaration
+contradiction guard uses this same observation only when it is `true`.
+
+The eight-argument `Utf8XmlStreamReader` constructor adds a required final
+`limitReadAheadToDocumentQuota` switch. When true, each read requests at most the
+remaining document-byte quota plus one byte, never more than the configured buffer
+size. At the limit it requests one byte: zero returned means final EOF, and one
+returned reaches the parser’s normal quota failure. With a three-byte quota and a
+4096-byte buffer, the first request is four bytes, not 4096. This bounds requests
+to the borrowed stream, not buffering inside that stream or read-ahead relative to
+a syntax error. Existing overloads retain full-buffer requests.
+
+Concurrent access to `BytesProcessed` is unsupported. Observe the push reader between
+feeds and the adapter only between settled operations, not while a read or disposal
+is in flight. The value remains observable after successful EOF, terminal failure and
+adapter disposal; disposal neither drains input nor resets the count. No synchronization
+or live-progress guarantee is provided for `BytesProcessed`.
+
+The stream adapter separately exposes `public ulong CompletedReadBytes`, an atomic
+snapshot of cumulative bytes returned by reads it has observed to complete successfully
+with a count valid for the actual requested byte count. The operation gate provides
+the sole writer; `Volatile.Write` publishes each positive return and `Volatile.Read`
+allows concurrent observation, including while reading or disposing. Zero returns add
+nothing. Pending reads, throwing or canceled awaits, and impossible negative or
+larger-than-request counts contribute nothing, even if the stream moved internally.
+The entire valid return counts before post-read cancellation and parsing, even if
+cancellation, syntax, UTF-8, quota or another later failure terminates the operation.
+The snapshot remains observable after EOF, failure and disposal and never resets.
+This exception does not make other concurrent reader access supported.
+
+This is not `Stream.Position`, upstream buffering, a quota counter or parser admission.
+For the four-byte `<r/>` read with a three-byte quota above, `CompletedReadBytes` is 4
+while `BytesProcessed` is 3. `ulong` preserves the exact total beyond `long.MaxValue`:
+all prior successful feeds fully consume and admit their reads within the signed
+document quota, and at most one additional valid read of at most 65536 bytes can
+arrive before terminal failure. Thus the total fits `ulong` without saturation or
+wraparound. The reference pack supports the `Volatile.Read`/`Volatile.Write` overloads
+for `ulong`; no stream position query, option or quota change is needed.
+
 `finalBlock=true`, including an empty final feed, validates complete UTF-8, closed grammar
 and exactly one root. Success seals the reader; later feeds reject. A failed feed returns
 no events from that call and permanently invalidates the reader, including allocation
 failures. Earlier successful batches remain provisional until final EOF. No rollback,
 reset or recovery. Nested feeds reject before mutation; concurrency is unsupported.
 
+The stream reader's synchronous `Read()` calls `stream.Read(buffer, 0, request)`
+directly, without an async state machine, task blocking, a cancellation parameter or
+additional stream probes. It shares the async path's instance gate, parser, limits,
+request sizing, returned-count validation, counters and terminal state. Negative or
+over-request counts throw `IOException` (also in checked builds) before counting or
+feeding. Both paths continue past empty batches. They may alternate between settled
+operations, but cannot overlap each other or disposal; rejected nested operations do
+not poison the active owner. Admitted transport, count or parser failures are sticky.
+A synchronous read runs to settlement; no cancellation or abandonment is provided.
+This is a source contract update, not executed verification or readiness evidence.
+
 The stream reader treats a zero-byte read as final EOF, returns final tokens before
 `null`, and later successful EOF calls return `null` without more I/O. Disposal is
 idempotent and does not drain/validate unread input or close the stream. Overlaps and
 reentrant disposal reject without changing the active operation. Disposed/faulted state
-precedes cancellation. An admitted cancellation, even pre-cancellation or cancellation
+precedes async cancellation. An admitted cancellation, even pre-cancellation or cancellation
 on an otherwise idempotent EOF call, faults the adapter. Pre-cancellation does no stream
 or parser work. Pending reads are awaited to settlement, even on non-cooperative streams;
 read faults/invalid counts precede post-read cancellation, which is checked before feed
-and publication. Streams remain open at possibly read-ahead offsets.
+and publication. Async cancellation is checked after counting and before feeding,
+and again after feeding but before EOF state or token publication. Streams remain
+open at possibly read-ahead offsets; neither read path disposes the borrowed stream.
 
 The buffer writer borrows its sink and never flushes/disposes it. `Complete` validates
 one closed document, not transport delivery; later operations reject. Sink callback
@@ -295,7 +777,22 @@ explicit flush remains available after successful completion. Overlaps/reentry r
 without poisoning the active owner. Other admitted failures and observed cancellation
 are terminal. Await writes/flushes to settlement before releasing state; transport faults
 win over cancellation observed afterward. A failed write may have delivered an unknown
-prefix. `BytesWritten` counts model/staged bytes, not acknowledged delivery. No borrowed
+prefix. `BytesWritten` counts model/staged bytes, not acknowledged delivery.
+
+`BinHexAsync(ReadOnlyMemory<byte>, CancellationToken)` borrows the input until its
+returned `ValueTask` settles. The memory must remain stable and available throughout
+that interval. The adapter obtains the span under the operation lease, after
+adapter state and cancellation checks. A nested operation attempted from a
+custom `MemoryManager.GetSpan` is rejected as busy. If span acquisition throws,
+the admitted operation faults the adapter without writing to the destination.
+The **encoded output**, including any pending-tag bytes, must fit one stage.
+Only staged bytes are passed to the destination, in at most one `WriteAsync`.
+
+`CompletedWriteBytes` counts only buffers whose destination `WriteAsync` the adapter
+has observed to succeed. Its atomic snapshot stays at the previous total during a
+pending write or after a failed write. A successful write counts before the adapter
+checks cancellation again. Staging alone, completion and flushing do not advance it;
+neither counter measures durability or the underlying stream position. No borrowed
 stream is closed, completed or implicitly flushed; no cancellation-as-settlement shortcut.
 
 ## Predeclared future performance protocol (no results)

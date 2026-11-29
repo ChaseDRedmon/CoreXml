@@ -4,7 +4,7 @@ using System.Xml;
 namespace XmlConformance;
 
 // Tool-only: caller authenticates the finite grammar and validates through EOF.
-// Not a general DTD canonicalizer; declaration output has two finite profiles.
+// Not a general DTD canonicalizer; declaration output has three finite profiles.
 internal sealed class ThirdFormWriter
 {
     private const int Limit = 1024 * 1024;
@@ -28,7 +28,7 @@ internal sealed class ThirdFormWriter
     // Caller admits only authenticated originals. Never copy InternalSubset.
     internal void ObserveDeclarations(byte[] bytes) => ObserveDeclarations(bytes, false);
 
-    internal void ObserveDeclarations(byte[] bytes, bool multiple)
+    internal void ObserveDeclarations(byte[] bytes, bool multiple, bool publicOnly = false)
     {
         if (finished || failed || output.Length != 0 || root)
             throw new InvalidOperationException("Declaration metadata must precede events.");
@@ -43,24 +43,27 @@ internal sealed class ThirdFormWriter
             using var reader = XmlReader.Create(input, settings);
             var document = new XmlDocument { XmlResolver = null };
             document.Load(reader);
-            WriteDeclarations(document.DocumentType, multiple);
+            WriteDeclarations(document.DocumentType, multiple, publicOnly);
         }
         catch { failed = true; throw; }
     }
 
-    private void WriteDeclarations(XmlDocumentType? dtd, bool multiple)
+    private void WriteDeclarations(XmlDocumentType? dtd, bool multiple, bool publicOnly)
     {
+        if (publicOnly && multiple) throw new NotSupportedException("Conflicting declaration profiles.");
         int count = multiple ? 2 : 1;
         if (dtd is null || dtd.Name != (multiple ? "root" : "doc") || !string.IsNullOrEmpty(dtd.PublicId)
-            || !string.IsNullOrEmpty(dtd.SystemId) || dtd.Notations.Count != count || dtd.Entities.Count != count)
+            || !string.IsNullOrEmpty(dtd.SystemId) || dtd.Notations.Count != count || dtd.Entities.Count != (publicOnly ? 0 : count))
             throw new NotSupportedException("Declaration metadata outside finite profile.");
         var notations = dtd.Notations.Cast<XmlNotation>().ToList();
         var entities = dtd.Entities.Cast<XmlEntity>().ToList();
         // Exact finite allowlist. Relative identifiers are direct filenames, not resolution requests.
         foreach (var n in notations)
-            if (!string.IsNullOrEmpty(n.PublicId) || (multiple
-                ? (n.Name, n.SystemId) is not (("gif", "gif") or ("UTF-8", "UTF-8"))
-                : (n.Name, n.SystemId) != ("n", "http://www.w3.org/")))
+            if (publicOnly
+                ? n.Name != "n" || n.PublicId != "whatever" || !string.IsNullOrEmpty(n.SystemId)
+                : !string.IsNullOrEmpty(n.PublicId) || (multiple
+                    ? (n.Name, n.SystemId) is not (("gif", "gif") or ("UTF-8", "UTF-8"))
+                    : (n.Name, n.SystemId) != ("n", "http://www.w3.org/")))
                 throw new NotSupportedException("Unsupported notation metadata.");
         foreach (var e in entities)
             if (!string.IsNullOrEmpty(e.PublicId) || (multiple
@@ -70,7 +73,10 @@ internal sealed class ThirdFormWriter
         notations.Sort((a, b) => CompareNames(a.Name, b.Name));
         entities.Sort((a, b) => CompareNames(a.Name, b.Name));
         Write("<!DOCTYPE " + dtd.Name + " [\n");
-        foreach (var n in notations) Write("<!NOTATION " + n.Name + " SYSTEM '" + n.SystemId + "'>\n");
+        // Original ZIP sun/cxml.html DTD2 (inherited by DTD3) permits PUBLIC without a SystemLiteral.
+        // Reference SHA-256: a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc.
+        foreach (var n in notations)
+            Write("<!NOTATION " + n.Name + (publicOnly ? " PUBLIC '" + n.PublicId : " SYSTEM '" + n.SystemId) + "'>\n");
         foreach (var e in entities) Write("<!ENTITY " + e.Name + " SYSTEM '" + e.SystemId + "' NDATA " + e.NotationName + ">\n");
         Write("]>\n");
     }

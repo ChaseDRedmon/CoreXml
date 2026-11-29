@@ -3,7 +3,11 @@
 
 using System.Xml;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 internal enum ParserInputState { Active, EndOfInput, Error, Closed }
 internal enum ParserErrorCode
@@ -13,8 +17,28 @@ internal enum ParserErrorCode
     MalformedDocument, ElementNestingLimit, DtdProhibited, InvalidEncoding, UnsupportedEncoding,
     ValueChunkCapacity, UnsupportedDtdProfile,
     // Opt-in version selection policy, never evidence of an XML well-formedness violation.
-    UnsupportedXml11Profile
+    UnsupportedXml11Profile,
+    // Proven content entity nesting violation (XML 1.0 §4.3.2), not an ordinary bad tag.
+    EntityBoundaryMismatch,
+    // Optional report for reserved xml:space values (XML §2.10), not a syntax verdict.
+    InvalidXmlSpace,
+    UnparsedEntityInEntityValue,
+    // Namespace NCName constraint on PI targets, not XML-alone malformed syntax.
+    ColonInProcessingInstructionTarget,
+    ColonInDtdDeclarationName,
+    // Namespace NCName constraints at notation-use sites, not notation validity checks.
+    ColonInNDataNotationName,
+    ColonInNotationAttributeMember,
+    ColonInGeneralEntityReference,
+    // Completed PEReference with no prior binding; not by itself syntax or validity evidence.
+    MissingPriorParameterEntityBinding,
+    SystemIdentifierFragment,
+    ExternalParsedEntityInAttributeValue,
+    UnparsedEntityReference
 }
+
+// Throw-site evidence for the two proven content boundary paths only.
+internal enum EntityBoundaryFailureReason { MatchingEndTagCrossesEntity, ReplacementEndsWithUnclosedElement }
 
 internal readonly record struct SourceLocation(string BaseUri, int Line, int Column, long EntityId);
 
@@ -28,14 +52,18 @@ internal sealed record UnresolvedEntityReference(string Name, EntityReferenceCon
 internal readonly record struct AttributeValuePart(string Value, UnresolvedEntityReference? Reference = null);
 
 internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
-    UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null)
+    UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null,
+    EntityBoundaryFailureReason? entityBoundaryReason = null)
     : XmlException(message, inner, location.Line, location.Column)
 {
+    // XmlException.Message already includes location; facades must not format it twice.
+    internal string RawMessage { get; } = message;
     internal ParserErrorCode Code { get; } = code;
     internal SourceLocation Location { get; } = location;
     internal UnresolvedEntityReference? UnresolvedReference { get; } = unresolvedReference;
     // Throw-site evidence only; synthetic failures without evidence remain unknown.
     internal bool? IsInGeneralEntityReplacement { get; } = isInGeneralEntityReplacement;
+    internal EntityBoundaryFailureReason? EntityBoundaryReason { get; } = entityBoundaryReason;
 }
 
 internal readonly record struct DeclarationOrigin(SourceLocation Location, bool IsFromParameterEntity)
@@ -48,6 +76,8 @@ internal sealed record EntityDefinition(string Name, bool IsParameter, string Te
     string BaseUri = "", int Line = 1, int Column = 1, DeclarationOrigin? Origin = null,
     string? PublicId = null, string? SystemId = null, string? NotationName = null)
 {
+    internal string? NormalizedPublicId => PublicIdNormalization.Normalize(PublicId);
+
     // Nullness matters: an empty SYSTEM identifier is still external, never an empty expansion.
     internal bool IsExternal => SystemId is not null || PublicId is not null;
     internal bool IsUnparsed => NotationName is not null;

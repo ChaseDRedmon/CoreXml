@@ -10,6 +10,34 @@ internal sealed record DtdCasePin(string Id, string Expected, string Rule, DtdFi
 // Original ZIP and catalog provenance: docs/DTD-VALIDATION-CONTROLS.md.
 internal static class DtdValidationOracle
 {
+    // Separate local-rule cohort: never appended to or substituted for the historical DTD32.
+    // Both originals declare one.chapter and two.chapter CDATA #REQUIRED internally.
+    // v02 supplies both; i01 supplies only one.chapter. TYPE is provenance, not the rule oracle.
+    internal sealed record RequiredAttributeRulePin(DtdCasePin Original, string ExpectedLocalObservation);
+    internal static readonly IReadOnlyList<RequiredAttributeRulePin> RequiredAttributeCases = System.Array.AsReadOnly(new[]
+    {
+        new RequiredAttributeRulePin(new DtdCasePin(
+            "ibm-valid-P60-ibm60v02.xml", "valid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Required Attribute (https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr)",
+            new DtdFilePin("xmlconf/ibm/valid/P60/ibm60v02.xml",
+                "c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5", 477), []),
+            "no-local-violation"),
+        new RequiredAttributeRulePin(new DtdCasePin(
+            "ibm-invalid-P60-ibm60i01.xml", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Required Attribute (https://www.w3.org/TR/2008/REC-xml-20081126/#RequiredAttr)",
+            new DtdFilePin("xmlconf/ibm/invalid/P60/ibm60i01.xml",
+                "49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe", 472), []),
+            "missing:two.chapter")
+    });
+
+    // Separate production-only original, using EditionMatrix's exact authenticated E13 pin.
+    // Normative invalidity is independent of the public validator's observed result.
+    internal static readonly DtdCasePin ProductionEntityDeclaredCase = new(
+        "rmt-e3e-13", "invalid",
+        "XML 1.0 Fifth Edition section 4.1, VC: Entity Declared (https://www.w3.org/TR/2008/REC-xml-20081126/#vc-entdecl)",
+        new DtdFilePin("xmlconf/eduni/errata-3e/E13.xml",
+            "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14", 252), []);
+
     internal static readonly IReadOnlyList<DtdCasePin> Cases = System.Array.AsReadOnly(new[]
     {
         new DtdCasePin(
@@ -173,6 +201,56 @@ internal static class DtdValidationOracle
             "XML 1.0 Fifth Edition section 3.3.1, VC: Notation Attributes (https://www.w3.org/TR/2008/REC-xml-20081126/#notatn)",
             new DtdFilePin("xmlconf/ibm/invalid/P58/ibm58i02.xml",
                 "33f8c0dc09df4f6119aab7183f73e5fa7103bff0b50b3ea1b03b08a033894c00", 547),
-            System.Array.Empty<DtdFilePin>())
+            System.Array.Empty<DtdFilePin>()),
+        new DtdCasePin(
+        "valid-sa-069", "valid",
+        "XML 1.0 Fifth Edition section 4.7 [82] NotationDecl and [83] PublicID (https://www.w3.org/TR/2008/REC-xml-20081126/#Notations)",
+        new DtdFilePin("xmlconf/xmltest/valid/sa/069.xml",
+            "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2", 93), []),
+        new DtdCasePin(
+            "rmt-e2e-24", "valid",
+            "XML 1.0 Fifth Edition section 2.4, [14] CharData (https://www.w3.org/TR/2008/REC-xml-20081126/#syntax); Second Edition erratum E24",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E24.xml",
+                "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174", 96), []),
+        new DtdCasePin(
+            "rmt-e2e-2a", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, [59] Enumeration, VC: No Duplicate Tokens (https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens); Second Edition erratum E2",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E2a.xml",
+                "8b7c9dc1fb615accc8e8af901de6714398dd2440fded8ba7e8af13a2004b974f", 84), []),
+        new DtdCasePin(
+            "rmt-e2e-2b", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.1, [58] NotationType, VC: No Duplicate Tokens (https://www.w3.org/TR/2008/REC-xml-20081126/#NoDuplicateTokens); Second Edition erratum E2",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E2b.xml",
+                "91a6613350270bd29faac8c40f584dec935bc738bd7fa4017a1f8cec4c821552", 137), []),
+        new DtdCasePin(
+            "rmt-e2e-15e", "valid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15e.xml",
+                "05482fd04cd5644212186a938e3fa058f87fbdb98fb1026f7c454b0876820b3b", 92), []),
+        new DtdCasePin(
+            "rmt-e2e-15f", "valid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15f.xml",
+                "2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e", 96), []),
+        new DtdCasePin(
+            "rmt-e2e-15g", "invalid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15g.xml",
+                "5f3a35757058984efb8d664c9d3a7d13c9fcb998d0f7968a9ea575d46bffafdc", 70), []),
+        new DtdCasePin(
+            "rmt-e2e-15h", "invalid",
+            "XML 1.0 Fifth Edition section 3.2, children content model, VC: Element Valid (https://www.w3.org/TR/2008/REC-xml-20081126/#elementvalid); Second Edition erratum E15",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E15h.xml",
+                "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", 100), []),
+        new DtdCasePin(
+            "rmt-e2e-9a", "valid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Attribute Default Value Syntactically Correct (https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid); Second Edition erratum E9",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E9a.xml",
+                "9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3", 193), []),
+        new DtdCasePin(
+            "rmt-e2e-9b", "invalid",
+            "XML 1.0 Fifth Edition section 3.3.2, VC: Attribute Default Value Syntactically Correct (https://www.w3.org/TR/2008/REC-xml-20081126/#defattrvalid); Second Edition erratum E9",
+            new DtdFilePin("xmlconf/eduni/errata-2e/E9b.xml",
+                "ab2d9ef48f4e3d788cbb07dc48a40bb5824db19b1dc86d0c496148d236c13211", 184), [])
     });
 }
