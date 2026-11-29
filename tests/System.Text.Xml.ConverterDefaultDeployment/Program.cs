@@ -47,7 +47,7 @@ internal static class Program
 {
     private static int checks, passed; private static readonly List<(string Name, string Error)> failures = [];
     private static void Check(bool b) { if (!b) throw new Exception("Check " + (checks + 1)); checks++; }
-    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) { checks++; return e; } throw new Exception("Expected " + typeof(T)); }
+    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { checks++; return e; } throw new Exception("Expected " + typeof(T)); }
     private static void Case(string name, Action action) { try { action(); passed++; } catch (Exception e) { failures.Add((name, e.ToString())); } }
     private static XmlPropertyInfo Member<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(string name, Func<object, T> get, Action<object, T>? set, XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false, int order = 0, Func<object, T, bool>? shouldSerialize = null) where T : struct
     {
@@ -136,7 +136,7 @@ internal static class Program
         Case("existing-validation-and-typed-boundary", () =>
         {
             Check(Throws<ArgumentNullException>(() => Member<int>("v", null!, null)).ParamName == "get");
-            Throws<XmlException>(() => Member<int>("bad name", _ => 0, null));
+            Throws<XmlProcessingException>(() => Member<int>("bad name", _ => 0, null));
             Throws<ArgumentOutOfRangeException>(() => Member<int>("v", _ => 0, null, (XmlMemberKind)99));
             var p = Member<Plain>("v", _ => default, null, XmlMemberKind.Attribute);
             Throws<NotSupportedException>(() => new XmlTypeInfo<Owner<Plain>>("n", () => new(), [p]));

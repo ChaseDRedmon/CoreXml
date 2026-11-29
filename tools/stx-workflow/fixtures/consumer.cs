@@ -49,15 +49,15 @@ public static class Program
         Values(Serializer.Deserialize<Record>(input, context));
         Check(input.CanRead, "borrowed read stream");
         Trace("deserializing:0:0", "deserialized:11:17");
-        Reject(() => Serializer.Deserialize<Record>(wire.Replace("<later>", "<extra/><later>"), context), "Unmapped XML member '{}extra'.");
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>(wire.Replace("<later>", "<extra/><later>"), context), "Unmapped XML member '{}extra'.");
         var native = new PackageContext(new XmlSerializerOptions(supplied) { TypeInfoResolver = null, UseNativeReader = true });
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, native), "DTD is prohibited");
+        Reject<XmlException>(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, native), "DTD is prohibited");
         var dtd = new PackageContext(new XmlSerializerOptions { AllowDtd = true });
         Record.Events.Clear();
         Values(Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'tea &amp; coffee 😀'>]>" +
             wire.Replace("tea &amp; coffee 😀", "&e;"), dtd));
         Trace("deserializing:0:0", "deserialized:11:17");
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e SYSTEM 'urn:stx:blocked'>]>" +
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e SYSTEM 'urn:stx:blocked'>]>" +
             wire.Replace("tea &amp; coffee 😀", "&e;"), dtd), "External XML entities and DTDs are not permitted.");
         // The failed external read above may leave its before-read callback; start a new phase.
         Record.Events.Clear();
@@ -84,9 +84,9 @@ public static class Program
             Trace("deserializing:0:0", "deserialized:11:17");
         }
         Check(aliasInput.CanRead, "borrowed alias stream");
-        Reject(() => Serializer.Deserialize<Record>(alias, context), "Unmapped XML member '{}iD'.");
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>(alias, context), "Unmapped XML member '{}iD'.");
         Trace("deserializing:0:0");
-        Reject(() => Serializer.Deserialize<Record>(alias, context.Options, info), "Unmapped XML member '{}iD'.");
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>(alias, context.Options, info), "Unmapped XML member '{}iD'.");
         Trace("deserializing:0:0");
         before = Record.Constructed;
         Values(Serializer.Deserialize<Record>(alias, new XmlSerializerOptions { PropertyNameCaseInsensitive = true }, info));
@@ -95,7 +95,7 @@ public static class Program
         Check(Serializer.Serialize(value, generated) == wire, "case setting leaves write names/order unchanged");
         Trace("serializing:11:17", "serialized:11:17");
         var nativeGenerated = new PackageContext(new XmlSerializerOptions(generated.Options) { TypeInfoResolver = null, UseNativeReader = true });
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, nativeGenerated), "DTD is prohibited");
+        Reject<XmlException>(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, nativeGenerated), "DTD is prohibited");
         Check(Record.Events.Count == 0, "generated DTD denial precedes model hooks");
         foreach (var candidate in new[] { context, generated })
         {
@@ -106,10 +106,10 @@ public static class Program
                 Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, candidate);
                 throw new InvalidOperationException("Expected candidate DTD rejection");
             }
-            catch (XmlException error)
+            catch (XmlProcessingException error)
             {
-                Check(error.GetType() == typeof(XmlException) && error.LineNumber == 1 && error.LinePosition == 10 &&
-                      error.Message == new XmlException("DTD processing is prohibited.", null, 1, 10).Message &&
+                Check(error.GetType() == typeof(XmlProcessingException) && error.LineNumber == 1 && error.LinePosition == 10 &&
+                      error.Message == new XmlProcessingException("DTD processing is prohibited.", null, 1, 10).Message &&
                       error.InnerException is XmlException cause &&
                       cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
                       cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
@@ -602,10 +602,10 @@ public static class Program
     private static void Values(object? value) => Check(value is Record { Id: 11, Later: 17, Name: "tea & coffee 😀" }, "actual read values");
     private static void Trace(params string[] expected)
     { Check(Record.Events.SequenceEqual(expected), "callback order/values"); Record.Events.Clear(); }
-    private static void Reject(Action action, string reason)
+    private static void Reject<T>(Action action, string reason) where T : Exception
     {
         try { action(); }
-        catch (XmlException error)
+        catch (T error) when (error.GetType() == typeof(T))
         { Check(error.ToString().Contains(reason, StringComparison.Ordinal), "Wrong XML rejection: " + error); return; }
         throw new InvalidOperationException("Expected XML rejection: " + reason);
     }

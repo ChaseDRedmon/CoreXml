@@ -21,7 +21,7 @@ internal static class Program
     private static void Check(bool value, string name) { checks++; if (!value) throw new InvalidOperationException("check " + checks + ": " + name); }
     private static T Throws<T>(Action action) where T : Exception
     {
-        try { action(); } catch (T error) { checks++; return error; }
+        try { action(); } catch (T error) when (typeof(T) != typeof(XmlProcessingException) || error.GetType() == typeof(XmlProcessingException)) { checks++; return error; }
         throw new InvalidOperationException("Expected " + typeof(T).Name);
     }
     private sealed record Spec(int Family, int Shape, Type Declared, string Payload, string[] Expected)
@@ -91,10 +91,10 @@ internal static class Program
         var empty = S.Deserialize<Graph>(Host(spec, ""), context)!; object a = Values(empty)[spec.Family * 5 + spec.Shape]!; Contents(a, spec, []);
         string full = "<packet><" + spec.Property + (spec.Namespace.Length == 0 ? "" : " xmlns='" + spec.Namespace + "'") + "></" + spec.Property + "></packet>";
         object b = Values(S.Deserialize<Graph>(full, context)!)[spec.Family * 5 + spec.Shape]!; Contents(b, spec, []); Check(ReferenceEquals(a, b), "native empty result may share identity");
-        Throws<XmlException>(() => S.Deserialize<Graph>(input[..^9], context));
-        Throws<XmlException>(() => S.Deserialize<Graph>("<!DOCTYPE packet [<!ENTITY e '1'>]>" + input, context));
+        Throws<XmlProcessingException>(() => S.Deserialize<Graph>(input[..^9], context));
+        Throws<XmlProcessingException>(() => S.Deserialize<Graph>("<!DOCTYPE packet [<!ENTITY e '1'>]>" + input, context));
         string wrong = spec.Family == 4 ? "<w:Entry xmlns:w='urn:wrong' key='a'><Value>1</Value></w:Entry>" : "<w:Item xmlns:w='urn:wrong'>1</w:Item>";
-        Throws<XmlException>(() => S.Deserialize<Graph>(Host(spec, wrong), context));
+        Throws<XmlProcessingException>(() => S.Deserialize<Graph>(Host(spec, wrong), context));
         if (spec.Shape == 0)
         {
             var owned = new IOException("owned source read"); using var source = new FailedRead(owned);
@@ -103,7 +103,7 @@ internal static class Program
         if (spec.Family == 4 && spec.Shape == 0)
         {
             var counter = new IntReader(); var options = new XmlSerializerOptions(); options.Converters.Add(counter); XmlSerializerContext custom = metadata ? new MetadataContext(options) : new DefaultContext(options);
-            var duplicate = Throws<XmlException>(() => S.Deserialize<Graph>(Host(spec, "<Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>bad</Value></Entry>"), custom));
+            var duplicate = Throws<XmlProcessingException>(() => S.Deserialize<Graph>(Host(spec, "<Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>bad</Value></Entry>"), custom));
             Check(duplicate.Message.Contains("Duplicate dictionary key", StringComparison.Ordinal) && counter.Reads == 1, "duplicate before second Value conversion");
         }
         if (spec.Family == 0 && spec.Shape == 0)
